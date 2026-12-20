@@ -3,7 +3,7 @@
 # Checks for every pull request and every push to main (issue #16): a DCO
 # sign-off on every commit in a pull request, then the Rust workspace's
 # format, lints and tests, which include the byte-for-byte round trip over
-# tests/corpus. Licence, security and build checks join as the app grows.
+# tests/corpus. Licence and security checks are in security.yml.
 #
 # Hardening: actions are pinned by commit SHA, jobs read the repository
 # only and receive no secrets.
