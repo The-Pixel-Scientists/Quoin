@@ -57,11 +57,70 @@ pub const HOUSE_VALUES: &[&str] = &[
 const SYMBOL_MODULES: &[&str] = &["sym", "emoji"];
 
 /// Settings that change what the editor owns.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Config {
     /// Extra names the editor may own, such as a template's `slot` and
     /// `frame` functions, or a value used as text like `#product-name`.
     pub template_functions: Vec<String>,
+    /// Also own calls to names the document defines with `#let` or imports
+    /// from a file in its own folder. On by default.
+    pub infer_local: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            template_functions: Vec::new(),
+            infer_local: true,
+        }
+    }
+}
+
+/// A declaration file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationError(pub String);
+
+impl Config {
+    /// Add the names a module defines with top-level `#let`. Call this with
+    /// each file in the document's folder that the document imports with
+    /// `*`, since those names are not visible from the document itself.
+    pub fn add_module_names(&mut self, module_source: &str) {
+        for name in local_names(&parse(module_source)) {
+            if !self.template_functions.contains(&name) {
+                self.template_functions.push(name);
+            }
+        }
+    }
+
+    /// Add the names declared in a TOML file: a document's `quoin.toml`
+    /// (an `[editor]` table) or a Typst package's `typst.toml` (a
+    /// `[tool.quoin]` table). Both take `functions` and `values`, each a
+    /// list of names. A file with neither table adds nothing.
+    pub fn add_declarations(&mut self, toml_text: &str) -> Result<(), DeclarationError> {
+        let doc: toml::Table = toml_text
+            .parse()
+            .map_err(|e: toml::de::Error| DeclarationError(e.to_string()))?;
+        let table = doc
+            .get("editor")
+            .or_else(|| doc.get("tool").and_then(|t| t.get("quoin")))
+            .and_then(|t| t.as_table());
+        let Some(table) = table else { return Ok(()) };
+        for key in ["functions", "values"] {
+            let Some(v) = table.get(key) else { continue };
+            let list = v
+                .as_array()
+                .ok_or_else(|| DeclarationError(format!("`{key}` must be a list of names")))?;
+            for item in list {
+                let name = item
+                    .as_str()
+                    .ok_or_else(|| DeclarationError(format!("`{key}` must hold only names")))?;
+                if !self.template_functions.iter().any(|f| f == name) {
+                    self.template_functions.push(name.to_string());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What a block is.
@@ -163,7 +222,15 @@ impl Document {
     pub fn open(source: impl Into<String>, config: Config) -> Self {
         let source = source.into();
         let root = parse(&source);
-        let blocks = map_blocks(&root, &config);
+        let mut effective = config.clone();
+        if config.infer_local {
+            for name in local_names(&root) {
+                if !effective.template_functions.contains(&name) {
+                    effective.template_functions.push(name);
+                }
+            }
+        }
+        let blocks = map_blocks(&root, &effective);
         Self {
             source,
             root,
@@ -391,6 +458,71 @@ impl Document {
         let mut out = String::new();
         collect_plain(&self.root, 0, &range, &mut out);
         out
+    }
+}
+
+/// Names the document defines with a top-level `#let`, or imports by name
+/// from a file in its own folder (not from a package).
+fn local_names(root: &SyntaxNode) -> Vec<String> {
+    let mut out = Vec::new();
+    for node in root.children() {
+        match node.kind() {
+            SyntaxKind::LetBinding => {
+                // `let name = ...` or `let name(params) = ...`.
+                for c in node.children() {
+                    match c.kind() {
+                        SyntaxKind::Ident => {
+                            out.push(c.leaf_text().to_string());
+                            break;
+                        }
+                        SyntaxKind::Closure => {
+                            if let Some(id) = c.children().find(|k| k.kind() == SyntaxKind::Ident) {
+                                out.push(id.leaf_text().to_string());
+                            }
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            SyntaxKind::ModuleImport => {
+                let from_file = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::Str)
+                    .is_some_and(|s| !s.leaf_text().starts_with("\"@"));
+                if !from_file {
+                    continue;
+                }
+                if let Some(items) = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::ImportItems)
+                {
+                    collect_import_names(items, &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn collect_import_names(node: &SyntaxNode, out: &mut Vec<String>) {
+    for c in node.children() {
+        match c.kind() {
+            // `a as b` makes `b` the local name.
+            SyntaxKind::RenamedImportItem => {
+                if let Some(id) = c.children().rfind(|k| k.kind() == SyntaxKind::Ident) {
+                    out.push(id.leaf_text().to_string());
+                }
+            }
+            SyntaxKind::ImportItemPath => {
+                if let Some(id) = c.children().rfind(|k| k.kind() == SyntaxKind::Ident) {
+                    out.push(id.leaf_text().to_string());
+                }
+            }
+            SyntaxKind::Ident => out.push(c.leaf_text().to_string()),
+            _ => {}
+        }
     }
 }
 

@@ -2,7 +2,9 @@
 //!
 //! Run with `cargo run --example stats -- tests/corpus/documents`.
 //!
-//! The second line of output assumes every function or value a document uses
+//! The three lines show the house subset alone, the default (which also
+//! owns names the document defines or imports from its own folder), and an
+//! upper bound that assumes every function or value a document uses
 //! from markup has been declared by its template or package (issue #56), to show
 //! how much that step could win. Arguments must still be in the house subset.
 
@@ -45,7 +47,14 @@ fn label(text: &str) -> String {
         .collect()
 }
 
-fn measure(dir: &str, declare_all: bool) -> (usize, Totals) {
+#[derive(Clone, Copy)]
+enum Mode {
+    Plain,
+    Inferred,
+    DeclareAll,
+}
+
+fn measure(dir: &str, mode: Mode) -> (usize, Totals) {
     let mut t = Totals {
         owned: 0,
         locked: 0,
@@ -61,12 +70,16 @@ fn measure(dir: &str, declare_all: bool) -> (usize, Totals) {
     paths.sort();
     for p in paths {
         let s = std::fs::read_to_string(&p).unwrap();
-        let config = if declare_all {
-            Config {
+        let config = match mode {
+            Mode::Plain => Config {
+                infer_local: false,
+                ..Config::default()
+            },
+            Mode::Inferred => Config::default(),
+            Mode::DeclareAll => Config {
                 template_functions: call_names(&s),
-            }
-        } else {
-            Config::default()
+                ..Config::default()
+            },
         };
         let d = Document::open(s.clone(), config);
         files += 1;
@@ -102,11 +115,12 @@ fn measure(dir: &str, declare_all: bool) -> (usize, Totals) {
 
 fn main() {
     let dir = std::env::args().nth(1).expect("a folder of .typ files");
-    for (declare_all, title) in [
-        (false, "as built"),
-        (true, "with every called function declared"),
+    for (mode, title) in [
+        (Mode::Plain, "house subset only"),
+        (Mode::Inferred, "with the document's own names (default)"),
+        (Mode::DeclareAll, "with every name declared"),
     ] {
-        let (files, t) = measure(&dir, declare_all);
+        let (files, t) = measure(&dir, mode);
         let share = 100.0 * t.owned as f64 / (t.owned + t.locked).max(1) as f64;
         println!(
             "{title}: {files} files, body owned {share:.1}%, {} inline chips",

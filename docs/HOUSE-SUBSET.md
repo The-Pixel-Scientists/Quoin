@@ -33,6 +33,23 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `outline` and `bibliography`, plus any function the document's
 template declares for its slots and frames.
 
+**Names the document or its template declare.** Calls to a function, or
+uses of a value such as `#product-name`, are also owned when:
+
+- the document defines the name with a top-level `#let`;
+- the document imports it by name from a file in its own folder
+  (`#import "lib.typ": theorem`), not from a package;
+- a file the document imports with `*` from its own folder defines it (the
+  app reads those files and calls `Config::add_module_names`);
+- the document's `quoin.toml` lists it under `[editor]`, or the template
+  package's `typst.toml` lists it under `[tool.quoin]`:
+
+```toml
+[tool.quoin]
+functions = ["definition", "theorem", "proof"]
+values = ["product-name"]
+```
+
 A call is owned only when every argument is a string, number, length, label,
 `true`, `false`, `auto`, `none`, a figure kind or alignment (`table`,
 `image`, `raw`, `top`, `left`, `center` and the like), an array of those, another owned call, or a
@@ -88,7 +105,10 @@ papers, lecture notes, manuals and a book) from public repositories under
 open licences (#55). On 20 December 2026 the editor owned 49% of their body
 bytes as built. Most of the rest is the document's or template's own
 functions, such as `definition`, `theorem`, `proof` and text values like
-`#pmg`. If those were declared (#56), the share rises to about 80%. The
+`#pmg`. With every such name declared the share rises to about 80%. Quoin now
+infers the names a file defines itself and reads declarations (#56), which
+takes single files to 51%; the rest needs each document's template files or
+package manifest, which the app will supply when it opens a folder. The
 largest items still locked after that are figures (#57), custom citation
 calls with variable arguments, slides, and layout calls such as `block` and
 `grid` (#58). Reproduce with `cargo run --example stats -- tests/corpus/documents`.

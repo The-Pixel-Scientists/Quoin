@@ -9,4 +9,5 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 typst-syntax = "=0.15.1"
