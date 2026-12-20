@@ -179,6 +179,9 @@ pub struct Block {
     /// Locked pieces inside an owned block, such as an unknown function
     /// call in a paragraph. Shown as inline chips.
     pub locked: Vec<Range<usize>>,
+    /// How deeply a list, numbered list or term item is nested: 0 at the
+    /// top level. Always 0 for other blocks.
+    pub depth: usize,
 }
 
 /// A text replacement: put `text` where `range` was.
@@ -442,8 +445,8 @@ impl Document {
         let block = self.owned_block_for(&(at..at))?;
         let text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
-            BlockKind::ListItem => "\n- ".to_string(),
-            BlockKind::EnumItem => "\n+ ".to_string(),
+            BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
+            BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
             // A heading splits into the heading and a paragraph after it.
             BlockKind::Heading(_) => "\n\n".to_string(),
             _ => return Err(EditError::WrongKind),
@@ -463,6 +466,107 @@ impl Document {
             range: start..end,
             text,
         })
+    }
+
+    /// The spaces between the start of the line and `at`.
+    fn indent_of(&self, at: usize) -> &str {
+        let s = self.src.text();
+        let line_start = s[..at].rfind('\n').map_or(0, |i| i + 1);
+        &s[line_start..at]
+    }
+
+    /// The item at `block` and the items nested under it, as a range of
+    /// block indices.
+    fn subtree(&self, block: usize) -> Result<Range<usize>, EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if !is_item(&b.kind) {
+            return Err(EditError::WrongKind);
+        }
+        let mut end = block + 1;
+        let mut i = block + 1;
+        while i < self.blocks.len() {
+            let n = &self.blocks[i];
+            if n.kind == BlockKind::Break && !self.src.text()[n.range.clone()].contains("\n\n") {
+                i += 1;
+                continue;
+            }
+            if is_item(&n.kind) && n.depth > b.depth {
+                end = i + 1;
+                i += 1;
+                continue;
+            }
+            break;
+        }
+        Ok(block..end)
+    }
+
+    /// Patch to change the leading whitespace of every line of an item and
+    /// its nested items: add `add`, or remove `remove` bytes.
+    fn reindent(&self, blocks: Range<usize>, add: &str, remove: usize) -> Result<Patch, EditError> {
+        let s = self.src.text();
+        let first = &self.blocks[blocks.start];
+        let start = first.range.start - self.indent_of(first.range.start).len();
+        let end = self.blocks[blocks.end - 1].range.end;
+        let mut out = String::new();
+        for (n, line) in s[start..end].split('\n').enumerate() {
+            if n > 0 {
+                out.push('\n');
+            }
+            let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
+            if remove > 0 {
+                if lead < remove {
+                    return Err(EditError::WrongKind);
+                }
+                out.push_str(&line[remove..]);
+            } else {
+                out.push_str(add);
+                out.push_str(line);
+            }
+        }
+        Ok(Patch {
+            range: start..end,
+            text: out,
+        })
+    }
+
+    /// Patch to nest the item at `block` (and its own nested items) one
+    /// level deeper, as Tab does in a list. It needs an item before it at
+    /// the same depth to nest under.
+    pub fn indent_item(&self, block: usize) -> Result<Patch, EditError> {
+        let tree = self.subtree(block)?;
+        let b = &self.blocks[block];
+        let prev = self.blocks[..block]
+            .iter()
+            .rev()
+            .find(|p| {
+                p.kind != BlockKind::Break || self.src.text()[p.range.clone()].contains("\n\n")
+            })
+            .ok_or(EditError::NoNeighbour)?;
+        if !is_item(&prev.kind) || prev.depth < b.depth {
+            return Err(EditError::NoNeighbour);
+        }
+        self.reindent(tree, "  ", 0)
+    }
+
+    /// Patch to move the item at `block` (and its own nested items) out one
+    /// level, as Shift+Tab does in a list.
+    pub fn outdent_item(&self, block: usize) -> Result<Patch, EditError> {
+        let tree = self.subtree(block)?;
+        let b = &self.blocks[block];
+        if b.depth == 0 {
+            return Err(EditError::WrongKind);
+        }
+        let parent = self.blocks[..block]
+            .iter()
+            .rev()
+            .find(|p| is_item(&p.kind) && p.depth == b.depth - 1)
+            .ok_or(EditError::NoNeighbour)?;
+        let own = self.indent_of(b.range.start).len();
+        let theirs = self.indent_of(parent.range.start).len();
+        if own <= theirs {
+            return Err(EditError::WrongKind);
+        }
+        self.reindent(tree, "", own - theirs)
     }
 
     /// Patch to join the block at `block` with the next owned paragraph, as
@@ -910,14 +1014,19 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
             if bk == BlockKind::Locked {
                 locked.clear();
             }
-            push_merging(
-                &mut blocks,
-                Block {
-                    kind: bk,
-                    range: start..end,
-                    locked,
-                },
-            );
+            if is_item(&bk) {
+                push_item(&mut blocks, node, start, 0, locked);
+            } else {
+                push_merging(
+                    &mut blocks,
+                    Block {
+                        kind: bk,
+                        range: start..end,
+                        locked,
+                        depth: 0,
+                    },
+                );
+            }
         } else if kind == SyntaxKind::Hash && unit_nodes >= 2 && is_block_code(children[i + 1]) {
             // `#set`, `#show`, `#let`, `#import` and similar stand alone.
             flush(&mut para, &mut blocks);
@@ -927,6 +1036,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                     kind: BlockKind::Locked,
                     range: start..end,
                     locked: vec![],
+                    depth: 0,
                 },
             );
         } else if kind == SyntaxKind::Space && para.is_none() {
@@ -937,6 +1047,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                     kind: BlockKind::Break,
                     range: start..end,
                     locked: vec![],
+                    depth: 0,
                 },
             );
         } else {
@@ -945,6 +1056,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                 kind: BlockKind::Paragraph,
                 range: start..start,
                 locked: vec![],
+                depth: 0,
             });
             p.range.end = end;
             let mut chips = Vec::new();
@@ -973,6 +1085,103 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
         }
     }
     blocks
+}
+
+fn is_item(kind: &BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::ListItem | BlockKind::EnumItem | BlockKind::TermItem
+    )
+}
+
+fn item_kind(node: &SyntaxNode) -> Option<BlockKind> {
+    match node.kind() {
+        SyntaxKind::ListItem => Some(BlockKind::ListItem),
+        SyntaxKind::EnumItem => Some(BlockKind::EnumItem),
+        SyntaxKind::TermItem => Some(BlockKind::TermItem),
+        _ => None,
+    }
+}
+
+/// Push an owned list, numbered list or term item, giving each nested item
+/// a block of its own so the editor can show and edit it as a line.
+///
+/// The item keeps everything up to its first nested item; the newline and
+/// indent before each nested item become a break. If the item has more of
+/// its own text after its nested items (a continuation paragraph), it stays
+/// one block, as before.
+fn push_item(
+    blocks: &mut Vec<Block>,
+    node: &SyntaxNode,
+    start: usize,
+    depth: usize,
+    locked: Vec<Range<usize>>,
+) {
+    let kind = item_kind(node).unwrap_or(BlockKind::Locked);
+    let whole = Block {
+        kind: kind.clone(),
+        range: start..start + node.len(),
+        locked: locked.clone(),
+        depth,
+    };
+    let Some(body) = node
+        .children()
+        .last()
+        .filter(|c| c.kind() == SyntaxKind::Markup)
+    else {
+        blocks.push(whole);
+        return;
+    };
+    let body_start = start + node.len() - body.len();
+    let kids: Vec<&SyntaxNode> = body.children().collect();
+    let Some(first) = (0..kids.len().saturating_sub(1)).find(|&j| {
+        kids[j].kind() == SyntaxKind::Space
+            && kids[j].leaf_text().contains('\n')
+            && item_kind(kids[j + 1]).is_some()
+    }) else {
+        blocks.push(whole);
+        return;
+    };
+    if !kids[first..]
+        .iter()
+        .all(|k| k.kind() == SyntaxKind::Space || item_kind(k).is_some())
+    {
+        blocks.push(whole);
+        return;
+    }
+    let own_end = body_start + kids[..first].iter().map(|k| k.len()).sum::<usize>();
+    blocks.push(Block {
+        kind,
+        range: start..own_end,
+        locked: locked
+            .iter()
+            .filter(|r| r.end <= own_end)
+            .cloned()
+            .collect(),
+        depth,
+    });
+    let mut o = own_end;
+    for k in &kids[first..] {
+        if k.kind() == SyntaxKind::Space {
+            push_merging(
+                blocks,
+                Block {
+                    kind: BlockKind::Break,
+                    range: o..o + k.len(),
+                    locked: vec![],
+                    depth: 0,
+                },
+            );
+        } else {
+            let inner = locked
+                .iter()
+                .filter(|r| r.start >= o && r.end <= o + k.len())
+                .cloned()
+                .collect();
+            push_item(blocks, k, o, depth + 1, inner);
+        }
+        o += k.len();
+    }
 }
 
 /// Push a block, joining adjacent locked or break blocks.
