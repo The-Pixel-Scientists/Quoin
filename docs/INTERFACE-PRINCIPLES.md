@@ -38,10 +38,12 @@ lists the study behind it.
    working faster, at the cost of more stress and frustration (Mark, Gudith
    and Klocke, CHI 2008).
 9. **No AI built in: bring your own, or none at all.** None of our products
-   embeds an AI assistant. If you want one, use your own, through open file
-   formats, the command line or an API; every product works fully without
-   one. The gains are often smaller than they feel: experienced developers in
-   a randomised trial were 19% slower with AI tools while believing they were
+   embeds an AI assistant. Each one offers an MCP server (the Model Context
+   Protocol, an open standard for connecting assistants), so you can bring
+   the assistant you already use and choose what it may see and do. It is
+   off until you switch it on, and every product works fully without it. The
+   gains are often smaller than they feel: experienced developers in a
+   randomised trial were 19% slower with AI tools while believing they were
    faster (METR, 2025).
 
 ## Sources
@@ -64,5 +66,6 @@ lists the study behind it.
   individuals. ACM TOCHI. https://jeffhuang.com/papers/Readability_TOCHI22.pdf
 - Mark, G., Gudith, D. and Klocke, U. (2008). The cost of interrupted work:
   more speed and stress. CHI 2008. https://interruptions.net/literature/Mark-CHI08.pdf
+- Model Context Protocol specification. https://modelcontextprotocol.io
 - METR (2025). Measuring the impact of early-2025 AI on experienced
   open-source developer productivity. https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/
