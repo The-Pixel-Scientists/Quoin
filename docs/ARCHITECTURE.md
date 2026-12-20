@@ -1,0 +1,70 @@
+# Architecture
+
+Quoin is one native program: a Tauri 2 shell with the Typst compiler built
+in, and a web interface with two panes, the editor and the page preview.
+
+```
+Interface (web view)                        Shell (Tauri 2, Rust)
++---------------+  +--------------+         +----------------+  +----------------+  +-----------+
+| Editor pane   |  | Page preview |  <--->  | Source mapper  |  | Typst compiler |->| Exporters |
++---------------+  +--------------+         +----------------+  +----------------+  +-----------+
+                                                    |                   ^
+                                              text patches            source
+                                                    v                   |
+                                            +---------------------------------+     +----------------+
+                                            | Document folder (Typst source)  | <-> | Git, optional  |
+                                            +---------------------------------+     +----------------+
+```
+
+## The parts
+
+| Part | Built with | What it does |
+| --- | --- | --- |
+| Interface | React 19, Vite, Tailwind 4, Radix, Fairfold's tokens and components, ProseMirror with Tiptap core, MathLive | The Write, Design and Layout workspaces, the page preview and the source view |
+| Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
+| Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
+| Exporters | Typst, plus writers from the editor's document model | PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, web page, LaTeX |
+| Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
+
+## The editing model
+
+The editor owns a defined part of Typst, the house subset: paragraphs,
+headings, emphasis, lists, tables, figures, footnotes, citations,
+cross-references, maths, and calls to the template's own functions for
+slots and frames. Anything else stays as a locked code block. It is shown as
+a chip, edited in a source drawer, and never rewritten.
+
+Edits are small text patches. A file opened and saved with no changes is
+byte-for-byte the same; CI checks this against a corpus of real documents.
+
+## A document
+
+A document is a folder: `main.typ`, chapter files, a template package,
+`assets/`, a bibliography (BibTeX or Hayagriva), data files, and
+`quoin.toml` for settings. Git is optional. Where the folder is a git
+repository, Quoin shows its history and can push to any remote.
+
+## Decisions
+
+- **Typst underneath, LaTeX as an export.** Typst's source is regular enough
+  for a visual editor to change without breaking, it compiles in
+  milliseconds inside the app, and it produces tagged PDF natively. LaTeX
+  export serves journals and LaTeX users.
+- **Own a subset, lock the rest.** Trying to understand all of Typst breaks
+  on real files. Owning a subset and locking the rest keeps hand-written
+  source safe.
+- **One native program.** No separate runtime to install; Typst is a Rust
+  library compiled into the shell.
+- **Tauri, not Electron.** Smaller installers, at the cost of testing
+  WebKitGTK on Linux with care.
+
+## Packaging
+
+| System | Installer | Signing |
+| --- | --- | --- |
+| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | Authenticode |
+| macOS 12 and later | `.dmg` per architecture | Developer ID, notarised |
+| Linux | AppImage, `.deb`, `.rpm` | Signed checksums |
+
+Every release carries a software bill of materials, a licence inventory and
+its lockfiles.
