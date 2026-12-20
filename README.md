@@ -33,9 +33,12 @@ says when, with v1.0 planned for 12 May 2028.
 - **Keep the source.** One click shows the Typst source, and any Typst file
   opens. Anything the editor does not understand is kept exactly as written.
 
-Quoin has no AI features, no accounts and no telemetry. It reaches the
+Quoin has no AI built in, no accounts and no telemetry. It reaches the
 network only to fetch a Typst package you ask for, check for updates (which
-you can switch off), or push to a git remote you set up.
+you can switch off), or push to a git remote you set up. If you want an
+assistant, an optional MCP server is planned
+([#50](https://github.com/The-Pixel-Scientists/Quoin/issues/50)) so you can
+bring your own; it is off until you switch it on.
 
 ## How it is built
 
