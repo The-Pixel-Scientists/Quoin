@@ -528,6 +528,121 @@ impl Document {
         Ok(patch)
     }
 
+    /// Patch to replace the maths at `range` (a whole `$...$`) with new
+    /// maths source, as the maths editor produces it.
+    pub fn replace_math(&self, range: Range<usize>, math: &str) -> Result<Patch, EditError> {
+        self.owned_block_for(&range)?;
+        let node = find_node(&self.root, 0, &range).ok_or(EditError::WrongKind)?;
+        if node.kind() != SyntaxKind::Equation {
+            return Err(EditError::WrongKind);
+        }
+        if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
+            return Err(EditError::WrongKind);
+        }
+        Ok(Patch {
+            range,
+            text: math.to_string(),
+        })
+    }
+
+    /// Patch to set a named argument of the owned call at `call` (the range
+    /// of `#name(...)` as the view gives it), such as a figure's placement.
+    /// Adds the argument if it is missing. The value must be in the house
+    /// subset, so a settings panel cannot write code.
+    pub fn set_named_arg(
+        &self,
+        call: Range<usize>,
+        name: &str,
+        value: &str,
+    ) -> Result<Patch, EditError> {
+        self.owned_block_for(&call)?;
+        if !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+            || name.is_empty()
+        {
+            return Err(EditError::WrongKind);
+        }
+        let code = typst_syntax::parse_code(value);
+        let exprs: Vec<&SyntaxNode> = code.children().filter(|c| !c.kind().is_trivia()).collect();
+        let mut chips = Vec::new();
+        if exprs.len() != 1
+            || !owned_arg(exprs[0], 0, &self.config, &mut chips)
+            || !chips.is_empty()
+        {
+            return Err(EditError::Locked);
+        }
+        let expr_start = call.start + 1;
+        let node = find_node_at(&self.root, 0, expr_start, SyntaxKind::FuncCall)
+            .ok_or(EditError::WrongKind)?;
+        let mut o = expr_start;
+        let mut kids = node.children();
+        let callee = kids.next().ok_or(EditError::WrongKind)?;
+        o += callee.len();
+        let Some(args) = kids.next() else {
+            return Err(EditError::WrongKind);
+        };
+        {
+            let has_parens = args
+                .children()
+                .next()
+                .is_some_and(|c| c.kind() == SyntaxKind::LeftParen);
+            if !has_parens {
+                // Only trailing content blocks: add parentheses.
+                return Ok(Patch {
+                    range: o..o,
+                    text: format!("({name}: {value})"),
+                });
+            }
+            let mut ao = o;
+            let mut items = 0;
+            for a in args.children() {
+                match a.kind() {
+                    SyntaxKind::Named => {
+                        items += 1;
+                        let key = a.children().next().map(|k| k.leaf_text().to_string());
+                        if key.as_deref() == Some(name) {
+                            let mut vo = ao;
+                            let mut seen_colon = false;
+                            for c in a.children() {
+                                if seen_colon && c.kind() != SyntaxKind::Space {
+                                    return Ok(Patch {
+                                        range: vo..ao + a.len(),
+                                        text: value.to_string(),
+                                    });
+                                }
+                                seen_colon |= c.kind() == SyntaxKind::Colon;
+                                vo += c.len();
+                            }
+                            return Err(EditError::WrongKind);
+                        }
+                    }
+                    SyntaxKind::RightParen => {
+                        let text = if items > 0 {
+                            format!(", {name}: {value}")
+                        } else {
+                            format!("{name}: {value}")
+                        };
+                        // Put it before any trailing comma and space.
+                        let before = &self.source[o..ao];
+                        let trimmed = before
+                            .trim_end_matches([' ', '\n', '\t'])
+                            .trim_end_matches(',');
+                        let at = o + trimmed.len();
+                        return Ok(Patch {
+                            range: at..ao,
+                            text,
+                        });
+                    }
+                    SyntaxKind::LeftParen | SyntaxKind::Comma | SyntaxKind::Space => {}
+                    _ => items += 1,
+                }
+                ao += a.len();
+            }
+        }
+        Err(EditError::WrongKind)
+    }
+
     /// Patch to delete `range`.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
         self.owned_block_for(&range)?;
@@ -973,6 +1088,51 @@ fn markup_owned(
 
 fn contains_kind(node: &SyntaxNode, kind: SyntaxKind) -> bool {
     node.kind() == kind || node.children().any(|c| contains_kind(c, kind))
+}
+
+/// The node whose range is exactly `range`, searching inner nodes first.
+fn find_node<'a>(
+    node: &'a SyntaxNode,
+    offset: usize,
+    range: &Range<usize>,
+) -> Option<&'a SyntaxNode> {
+    let mut o = offset;
+    for c in node.children() {
+        let r = o..o + c.len();
+        if r.start <= range.start && range.end <= r.end {
+            if let Some(found) = find_node(c, o, range) {
+                return Some(found);
+            }
+            if r == *range {
+                return Some(c);
+            }
+        }
+        o += c.len();
+    }
+    None
+}
+
+/// The first node of `kind` that starts at `at`.
+fn find_node_at(
+    node: &SyntaxNode,
+    offset: usize,
+    at: usize,
+    kind: SyntaxKind,
+) -> Option<&SyntaxNode> {
+    let mut o = offset;
+    for c in node.children() {
+        if o == at && c.kind() == kind {
+            return Some(c);
+        }
+        if o <= at
+            && at < o + c.len()
+            && let Some(found) = find_node_at(c, o, at, kind)
+        {
+            return Some(found);
+        }
+        o += c.len();
+    }
+    None
 }
 
 fn callee_name(node: &SyntaxNode) -> Option<String> {
