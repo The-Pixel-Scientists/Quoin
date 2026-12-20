@@ -1,0 +1,80 @@
+# The house subset
+
+Quoin's visual editor owns part of Typst, called the house subset. It shows
+everything else as a locked chip and never rewrites it. This page says which
+is which. The code that applies it is `crates/quoin-source`.
+
+## Owned
+
+**Blocks**
+
+- Paragraphs: text with the inline markup below.
+- Headings (`=` to `======`).
+- Bullet, numbered and term list items (`-`, `+` or `1.`, `/ Term:`).
+- Paragraph breaks and comments, kept exactly as written.
+
+**Inline markup**
+
+- Text, spaces, line breaks (`\`), escapes, shorthands (`--`, `...`, `~`)
+  and smart quotes.
+- Strong (`*...*`) and emphasis (`_..._`).
+- Raw text and code blocks (`` `...` `` and fenced).
+- Links, labels (`<name>`) and references (`@name`, with a supplement).
+- Maths (`$...$`), edited as a whole in the maths editor, as long as it holds
+  no `#` code.
+
+**Function calls** written as `#name(...)` or `#name[...]` in markup, where
+the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
+(with `table.cell`, `table.header`, `table.footer`, `table.hline` and
+`table.vline`), `image`, `emph`, `strong`, `underline`, `strike`,
+`highlight`, `smallcaps`, `sub`, `super`, `quote`, `linebreak`,
+`pagebreak`, `colbreak`, `h` and `v`, plus any function the document's
+template declares for its slots and frames.
+
+A call is owned only when every argument is a string, number, length, label,
+`true`, `false`, `auto`, `none`, an array of those, another owned call, or a
+content block (`[...]`) that is itself fully owned. Named arguments follow the
+same rule.
+
+## Locked
+
+- `#set`, `#show`, `#let`, `#import`, `#include`, `#if`, `#for`, `#while`,
+  `#{...}` and `#context`, as whole blocks.
+- Any other function call, and an owned call with an argument outside the
+  rule above. Inside a paragraph these become inline chips; the text around
+  them stays editable.
+- Maths that holds `#` code, and anything with a syntax error.
+
+## How edits work
+
+Every edit is a text patch: a byte range and the text that replaces it.
+Quoin checks each patch before keeping it:
+
+1. The range sits inside one owned block and touches no locked chip, unless
+   it removes a chip whole.
+2. The patched source is parsed again and must have no more syntax errors
+   than before.
+3. Every locked piece outside the range must still be there, unchanged.
+
+Typed text is escaped so it reads back exactly as typed. These characters
+are always escaped with a backslash:
+
+```
+\ * _ ` $ # [ ] < > @ ~ / = + -
+```
+
+A `.` is escaped only where it would make `...` or start a numbered list. Bold over part of a word uses `#strong[...]`, since `*`
+needs a word boundary.
+
+A file opened and saved with no edits is byte for byte the same, because
+blocks are copied from the source, never regenerated. CI checks this on
+every file in `tests/corpus`.
+
+## What the corpus shows so far
+
+The corpus is the starting `main.typ` of 80 templates from Typst Universe.
+On 20 December 2026 the editor owned 45% of their bytes. That is low because
+starter files are mostly template set-up (`#import`, `#show`, `#set` and
+long configuration calls), which is meant to be locked. The prose those
+files hold is owned. The spike report (#9) will measure real documents
+rather than starters before the go or no-go.

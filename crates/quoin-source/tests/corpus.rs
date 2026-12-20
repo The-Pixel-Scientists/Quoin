@@ -1,0 +1,138 @@
+//! Round-trip and coverage checks over the corpus in `tests/corpus`.
+
+use std::path::PathBuf;
+
+use quoin_source::{BlockKind, Config, Document};
+
+fn corpus() -> Vec<(String, String)> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("corpus folder")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "typ"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(&p).expect("utf-8 source"))
+        })
+        .collect()
+}
+
+#[test]
+fn corpus_is_present() {
+    assert!(corpus().len() >= 50, "expected the round-trip corpus");
+}
+
+#[test]
+fn every_file_round_trips_byte_for_byte() {
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        assert_eq!(doc.to_source(), src, "{name} changed on save");
+    }
+}
+
+#[test]
+fn blocks_cover_the_source_exactly() {
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        let mut pos = 0;
+        for b in doc.blocks() {
+            assert_eq!(b.range.start, pos, "{name}: gap or overlap at byte {pos}");
+            assert!(b.range.end >= b.range.start, "{name}: backwards block");
+            for chip in &b.locked {
+                assert!(
+                    b.range.start <= chip.start && chip.end <= b.range.end,
+                    "{name}: chip outside block"
+                );
+            }
+            pos = b.range.end;
+        }
+        assert_eq!(pos, src.len(), "{name}: blocks stop short");
+    }
+}
+
+#[test]
+fn coverage_report() {
+    // Not a pass mark: prints how much of each file the editor owns, for
+    // the spike report.
+    let mut total = quoin_source::Coverage::default();
+    let mut rows = Vec::new();
+    for (name, src) in corpus() {
+        let c = Document::open(src, Config::default()).coverage();
+        total.owned += c.owned;
+        total.locked += c.locked;
+        rows.push((c.owned_share(), name));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (share, name) in &rows {
+        println!("{:5.1}%  {name}", share * 100.0);
+    }
+    println!("overall owned: {:.1}%", total.owned_share() * 100.0);
+}
+
+#[test]
+fn an_edit_in_every_file_touches_only_its_range() {
+    for (name, src) in corpus() {
+        let mut doc = Document::open(src.clone(), Config::default());
+        let Some(at) = doc
+            .blocks()
+            .iter()
+            .find(|b| b.kind == BlockKind::Paragraph && !b.range.is_empty())
+            .map(|b| b.range.start)
+        else {
+            continue;
+        };
+        let Ok(patch) = doc.insert_text(at, "Quoin ") else {
+            continue;
+        };
+        doc.apply(&patch)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let out = doc.source();
+        assert_eq!(
+            &out[..at],
+            &src[..at],
+            "{name}: bytes before the edit changed"
+        );
+        assert_eq!(
+            &out[at + patch.text.len()..],
+            &src[at..],
+            "{name}: bytes after the edit changed"
+        );
+    }
+}
+
+#[test]
+fn text_can_be_inserted_into_every_owned_block() {
+    let mut tried = 0;
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        for b in doc.blocks() {
+            if !matches!(
+                b.kind,
+                BlockKind::Paragraph
+                    | BlockKind::Heading(_)
+                    | BlockKind::ListItem
+                    | BlockKind::EnumItem
+            ) {
+                continue;
+            }
+            // Insert at the end of the block, the usual place to type.
+            let at = b.range.end;
+            let Ok(patch) = doc.insert_text(at, " and *more* text") else {
+                continue;
+            };
+            let mut copy = doc.clone();
+            copy.apply(&patch).unwrap_or_else(|e| {
+                panic!(
+                    "{name} at {at}: {e:?} near {:?}",
+                    &src[b.range.start..b.range.end.min(b.range.start + 80)]
+                )
+            });
+            tried += 1;
+        }
+    }
+    assert!(tried > 200, "only {tried} insertions tried");
+}

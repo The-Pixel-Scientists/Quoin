@@ -1,0 +1,743 @@
+//! Quoin's source mapper.
+//!
+//! Quoin edits Typst source directly. This crate reads a Typst file, splits
+//! it into blocks, and decides which parts the visual editor owns (the house
+//! subset, see `docs/HOUSE-SUBSET.md`) and which are locked. Edits become
+//! small text patches. Nothing outside a patch's range ever changes, so a
+//! file opened and saved without edits is byte-for-byte the same.
+
+use std::ops::Range;
+
+use typst_syntax::{SyntaxKind, SyntaxNode, parse};
+
+/// Functions the editor understands when called from markup, beyond any a
+/// template adds for its own slots and frames.
+pub const HOUSE_FUNCTIONS: &[&str] = &[
+    "footnote",
+    "cite",
+    "ref",
+    "link",
+    "figure",
+    "table",
+    "table.cell",
+    "table.header",
+    "table.footer",
+    "table.hline",
+    "table.vline",
+    "image",
+    "emph",
+    "strong",
+    "underline",
+    "strike",
+    "highlight",
+    "smallcaps",
+    "sub",
+    "super",
+    "quote",
+    "linebreak",
+    "pagebreak",
+    "colbreak",
+    "h",
+    "v",
+];
+
+/// Settings that change what the editor owns.
+#[derive(Debug, Clone, Default)]
+pub struct Config {
+    /// Extra function names the editor may own, such as a template's
+    /// `slot` and `frame` functions.
+    pub template_functions: Vec<String>,
+}
+
+/// What a block is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlockKind {
+    /// Prose: text with inline markup.
+    Paragraph,
+    /// A heading of the given level.
+    Heading(u8),
+    /// A bullet list item.
+    ListItem,
+    /// A numbered list item.
+    EnumItem,
+    /// A term list item.
+    TermItem,
+    /// Paragraph breaks and other whitespace between blocks.
+    Break,
+    /// A comment, kept as written.
+    Comment,
+    /// Source the editor does not own. Shown as a chip, never rewritten.
+    Locked,
+}
+
+impl BlockKind {
+    /// Whether the editor owns this block.
+    pub fn is_owned(&self) -> bool {
+        !matches!(self, BlockKind::Locked)
+    }
+}
+
+/// One block of the document, with its byte range in the source.
+#[derive(Debug, Clone)]
+pub struct Block {
+    pub kind: BlockKind,
+    pub range: Range<usize>,
+    /// Locked pieces inside an owned block, such as an unknown function
+    /// call in a paragraph. Shown as inline chips.
+    pub locked: Vec<Range<usize>>,
+}
+
+/// A text replacement: put `text` where `range` was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Patch {
+    pub range: Range<usize>,
+    pub text: String,
+}
+
+/// Why an edit was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditError {
+    /// The position or range is outside the document.
+    OutOfBounds,
+    /// The position or range touches locked source.
+    Locked,
+    /// The range crosses from one block into another.
+    CrossesBlocks,
+    /// The block is not the kind this edit needs.
+    WrongKind,
+    /// Text for `insert_text` may not hold a line break.
+    LineBreak,
+    /// The heading level must be 1 to 6.
+    BadLevel,
+    /// The patched source has new syntax errors.
+    BreaksSyntax,
+    /// The patch changed locked source.
+    ChangesLocked,
+}
+
+/// Byte counts for owned and locked source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Coverage {
+    pub owned: usize,
+    pub locked: usize,
+}
+
+impl Coverage {
+    /// Share of bytes the editor owns, from 0 to 1.
+    pub fn owned_share(&self) -> f64 {
+        let total = self.owned + self.locked;
+        if total == 0 {
+            1.0
+        } else {
+            self.owned as f64 / total as f64
+        }
+    }
+}
+
+/// An open Typst document.
+#[derive(Debug, Clone)]
+pub struct Document {
+    source: String,
+    root: SyntaxNode,
+    blocks: Vec<Block>,
+    config: Config,
+}
+
+impl Document {
+    /// Parse `source` and map it into blocks.
+    pub fn open(source: impl Into<String>, config: Config) -> Self {
+        let source = source.into();
+        let root = parse(&source);
+        let blocks = map_blocks(&root, &config);
+        Self {
+            source,
+            root,
+            blocks,
+            config,
+        }
+    }
+
+    /// The current source text.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The blocks, in source order. Their ranges cover the whole source
+    /// with no gaps or overlaps.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The source written back out. Blocks are copied, never regenerated,
+    /// so this equals the source until an edit is applied.
+    pub fn to_source(&self) -> String {
+        self.blocks
+            .iter()
+            .map(|b| &self.source[b.range.clone()])
+            .collect()
+    }
+
+    /// Number of syntax errors in the parsed source.
+    pub fn error_count(&self) -> usize {
+        count_errors(&self.root)
+    }
+
+    /// Owned and locked byte counts. Inline chips count as locked.
+    pub fn coverage(&self) -> Coverage {
+        let mut c = Coverage::default();
+        for b in &self.blocks {
+            let len = b.range.len();
+            if b.kind.is_owned() {
+                let chips: usize = b.locked.iter().map(|r| r.len()).sum();
+                c.owned += len - chips;
+                c.locked += chips;
+            } else {
+                c.locked += len;
+            }
+        }
+        c
+    }
+
+    /// The locked pieces of source, in order: whole locked blocks and
+    /// inline chips.
+    pub fn locked_texts(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            if b.kind.is_owned() {
+                out.extend(b.locked.iter().map(|r| &self.source[r.clone()]));
+            } else {
+                out.push(&self.source[b.range.clone()]);
+            }
+        }
+        out
+    }
+
+    fn block_at(&self, pos: usize) -> Option<(usize, &Block)> {
+        self.blocks
+            .iter()
+            .enumerate()
+            .find(|(_, b)| b.range.start <= pos && pos < b.range.end)
+    }
+
+    fn owned_block_for(&self, range: &Range<usize>) -> Result<&Block, EditError> {
+        if range.start > range.end || range.end > self.source.len() {
+            return Err(EditError::OutOfBounds);
+        }
+        // An insertion at the very end of a block belongs to that block.
+        // An insertion at a block's start belongs to that block unless it
+        // is whitespace or locked.
+        let starts_here = self.blocks.iter().any(|b| {
+            b.range.start == range.start
+                && b.kind.is_owned()
+                && !matches!(b.kind, BlockKind::Break | BlockKind::Comment)
+        });
+        let probe = if range.is_empty() && range.start > 0 && !starts_here {
+            range.start - 1
+        } else {
+            range.start
+        };
+        let (_, block) = self.block_at(probe).ok_or(EditError::OutOfBounds)?;
+        if !block.kind.is_owned() {
+            return Err(EditError::Locked);
+        }
+        if range.end > block.range.end {
+            return Err(EditError::CrossesBlocks);
+        }
+        for chip in &block.locked {
+            let touches = if range.is_empty() {
+                chip.start < range.start && range.start < chip.end
+            } else {
+                chip.start < range.end && range.start < chip.end
+            };
+            let whole = range.start <= chip.start && chip.end <= range.end;
+            if touches && !(whole && !range.is_empty()) {
+                return Err(EditError::Locked);
+            }
+        }
+        Ok(block)
+    }
+
+    /// Patch to insert plain text at byte `at`, escaped so it reads as
+    /// text and nothing else.
+    pub fn insert_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        let block = self.owned_block_for(&(at..at))?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        if !self.source.is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        let before = self.source[..at].chars().next_back();
+        let after = self.source[at..].chars().next();
+        Ok(Patch {
+            range: at..at,
+            text: escape_text(text, before, after),
+        })
+    }
+
+    /// Patch to set the level of the heading at `block`.
+    pub fn set_heading_level(&self, block: usize, level: u8) -> Result<Patch, EditError> {
+        if !(1..=6).contains(&level) {
+            return Err(EditError::BadLevel);
+        }
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if !matches!(b.kind, BlockKind::Heading(_)) {
+            return Err(EditError::WrongKind);
+        }
+        let marker_len = self.source[b.range.clone()]
+            .bytes()
+            .take_while(|&c| c == b'=')
+            .count();
+        Ok(Patch {
+            range: b.range.start..b.range.start + marker_len,
+            text: "=".repeat(level as usize),
+        })
+    }
+
+    /// Patch to make the text in `range` strong. Uses `*...*` where that
+    /// parses cleanly, otherwise `#strong[...]`.
+    pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        if range.is_empty() {
+            return Err(EditError::OutOfBounds);
+        }
+        self.owned_block_for(&range)?;
+        let inner = &self.source[range.clone()];
+        let before = self.source[..range.start].chars().next_back();
+        let after = self.source[range.end..].chars().next();
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let text =
+            if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
+                format!("#strong[{inner}]")
+            } else {
+                format!("*{inner}*")
+            };
+        Ok(Patch { range, text })
+    }
+
+    /// Patch to delete `range`.
+    pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        self.owned_block_for(&range)?;
+        Ok(Patch {
+            range,
+            text: String::new(),
+        })
+    }
+
+    /// Apply a patch, reparse and check it. On error the document is
+    /// unchanged.
+    pub fn apply(&mut self, patch: &Patch) -> Result<(), EditError> {
+        if patch.range.end > self.source.len()
+            || !self.source.is_char_boundary(patch.range.start)
+            || !self.source.is_char_boundary(patch.range.end)
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        let mut next = String::with_capacity(self.source.len() + patch.text.len());
+        next.push_str(&self.source[..patch.range.start]);
+        next.push_str(&patch.text);
+        next.push_str(&self.source[patch.range.end..]);
+        let candidate = Document::open(next, self.config.clone());
+        if candidate.error_count() > self.error_count() {
+            return Err(EditError::BreaksSyntax);
+        }
+        // Every locked piece outside the patch must survive unchanged.
+        let kept: Vec<&str> = self
+            .locked_ranges()
+            .into_iter()
+            .filter(|r| r.end <= patch.range.start || r.start >= patch.range.end)
+            .map(|r| &self.source[r])
+            .collect();
+        let after = candidate.locked_texts();
+        if !is_subsequence(&kept, &after) {
+            return Err(EditError::ChangesLocked);
+        }
+        *self = candidate;
+        Ok(())
+    }
+
+    fn locked_ranges(&self) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            if b.kind.is_owned() {
+                out.extend(b.locked.iter().cloned());
+            } else {
+                out.push(b.range.clone());
+            }
+        }
+        out
+    }
+
+    /// The text a reader would see in `range`, with escapes resolved.
+    /// Used by tests to check that inserted text reads back unchanged.
+    pub fn plain_text(&self, range: Range<usize>) -> String {
+        let mut out = String::new();
+        collect_plain(&self.root, 0, &range, &mut out);
+        out
+    }
+}
+
+fn is_subsequence(needle: &[&str], hay: &[&str]) -> bool {
+    let mut it = hay.iter();
+    needle.iter().all(|n| it.any(|h| h == n))
+}
+
+fn count_errors(node: &SyntaxNode) -> usize {
+    let own = usize::from(node.kind() == SyntaxKind::Error);
+    own + node.children().map(count_errors).sum::<usize>()
+}
+
+fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &mut String) {
+    let end = offset + node.len();
+    if end <= range.start || offset >= range.end {
+        return;
+    }
+    match node.kind() {
+        SyntaxKind::Text | SyntaxKind::Space | SyntaxKind::SmartQuote | SyntaxKind::Shorthand => {
+            out.push_str(node.leaf_text());
+        }
+        SyntaxKind::Escape => {
+            let t = node.leaf_text();
+            if let Some(hex) = t.strip_prefix("\\u{").and_then(|t| t.strip_suffix('}')) {
+                if let Some(c) = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                    out.push(c);
+                }
+            } else {
+                out.push_str(&t[1..]);
+            }
+        }
+        _ => {
+            let mut o = offset;
+            for child in node.children() {
+                collect_plain(child, o, range, out);
+                o += child.len();
+            }
+        }
+    }
+}
+
+/// Characters that mean something in Typst markup and are always escaped
+/// in inserted text.
+const ALWAYS_ESCAPE: &[char] = &[
+    '\\', '*', '_', '`', '$', '#', '[', ']', '<', '>', '@', '~', '/', '=', '+',
+];
+
+fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 8);
+    for (i, &c) in chars.iter().enumerate() {
+        let prev = if i == 0 { before } else { Some(chars[i - 1]) };
+        let next = chars.get(i + 1).copied().or(after);
+        let escape = ALWAYS_ESCAPE.contains(&c)
+            // "-", "--", "---" and "-?" are shorthands or list markers.
+            || c == '-'
+            // "..." is an ellipsis.
+            || (c == '.' && (prev == Some('.') || next == Some('.')))
+            // "1." at the start of a line is a numbered list item.
+            || (c == '.' && prev.is_some_and(|p| p.is_ascii_digit()) && i > 0 && at_line_start(&chars[..i], before))
+            // "'" and '"' stay as they are: Typst shows them as smart quotes.
+            ;
+        if escape {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn at_line_start(prefix: &[char], before: Option<char>) -> bool {
+    let digits = prefix
+        .iter()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    digits == prefix.len() && before.is_none_or(|b| b == '\n')
+}
+
+fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let children: Vec<&SyntaxNode> = root.children().collect();
+    let mut offset = 0;
+    let mut i = 0;
+    // A paragraph being built from inline nodes.
+    let mut para: Option<Block> = None;
+
+    let flush = |para: &mut Option<Block>, blocks: &mut Vec<Block>| {
+        if let Some(p) = para.take() {
+            blocks.push(p);
+        }
+    };
+
+    while i < children.len() {
+        let node = children[i];
+        let start = offset;
+        let kind = node.kind();
+
+        // A `#` and the expression after it form one unit.
+        // A `;` that ends the expression belongs to it.
+        let (unit_len, unit_nodes) = if kind == SyntaxKind::Hash && i + 1 < children.len() {
+            match children.get(i + 2) {
+                Some(semi) if semi.kind() == SyntaxKind::Semicolon => {
+                    (node.len() + children[i + 1].len() + semi.len(), 3)
+                }
+                _ => (node.len() + children[i + 1].len(), 2),
+            }
+        } else {
+            (node.len(), 1)
+        };
+        let end = start + unit_len;
+
+        let block_kind = match kind {
+            SyntaxKind::Heading => Some(BlockKind::Heading(heading_level(node))),
+            SyntaxKind::ListItem => Some(BlockKind::ListItem),
+            SyntaxKind::EnumItem => Some(BlockKind::EnumItem),
+            SyntaxKind::TermItem => Some(BlockKind::TermItem),
+            SyntaxKind::Parbreak => Some(BlockKind::Break),
+            SyntaxKind::LineComment | SyntaxKind::BlockComment => Some(BlockKind::Comment),
+            _ => None,
+        };
+
+        if let Some(bk) = block_kind {
+            flush(&mut para, &mut blocks);
+            let mut locked = Vec::new();
+            let owned = bk == BlockKind::Break
+                || bk == BlockKind::Comment
+                || inline_owned(node, start, config, &mut locked);
+            // A structural block whose own syntax is outside the house
+            // subset is locked whole; one with locked calls inside keeps
+            // them as chips.
+            let bk = if owned { bk } else { BlockKind::Locked };
+            if bk == BlockKind::Locked {
+                locked.clear();
+            }
+            push_merging(
+                &mut blocks,
+                Block {
+                    kind: bk,
+                    range: start..end,
+                    locked,
+                },
+            );
+        } else if kind == SyntaxKind::Hash && unit_nodes >= 2 && is_block_code(children[i + 1]) {
+            // `#set`, `#show`, `#let`, `#import` and similar stand alone.
+            flush(&mut para, &mut blocks);
+            push_merging(
+                &mut blocks,
+                Block {
+                    kind: BlockKind::Locked,
+                    range: start..end,
+                    locked: vec![],
+                },
+            );
+        } else if kind == SyntaxKind::Space && para.is_none() {
+            // Whitespace between blocks.
+            push_merging(
+                &mut blocks,
+                Block {
+                    kind: BlockKind::Break,
+                    range: start..end,
+                    locked: vec![],
+                },
+            );
+        } else {
+            // Inline content: part of a paragraph.
+            let p = para.get_or_insert_with(|| Block {
+                kind: BlockKind::Paragraph,
+                range: start..start,
+                locked: vec![],
+            });
+            p.range.end = end;
+            let mut chips = Vec::new();
+            let ok = if unit_nodes >= 2 {
+                owned_expr(children[i + 1], config)
+            } else {
+                inline_owned(node, start, config, &mut chips)
+            };
+            if ok {
+                p.locked.extend(chips);
+            } else {
+                p.locked.push(start..end);
+            }
+            // A newline ends the paragraph's line run only at a Parbreak, so
+            // keep going.
+        }
+        offset = end;
+        i += unit_nodes;
+    }
+    flush(&mut para, &mut blocks);
+    // A paragraph that is all chip is simply locked.
+    for b in &mut blocks {
+        if b.kind == BlockKind::Paragraph && b.locked.len() == 1 && b.locked[0] == b.range {
+            b.kind = BlockKind::Locked;
+            b.locked.clear();
+        }
+    }
+    blocks
+}
+
+/// Push a block, joining adjacent locked or break blocks.
+fn push_merging(blocks: &mut Vec<Block>, block: Block) {
+    if let Some(last) = blocks.last_mut()
+        && last.kind == block.kind
+        && matches!(block.kind, BlockKind::Locked | BlockKind::Break)
+        && last.range.end == block.range.start
+    {
+        last.range.end = block.range.end;
+        return;
+    }
+    blocks.push(block);
+}
+
+fn heading_level(node: &SyntaxNode) -> u8 {
+    node.children()
+        .find(|c| c.kind() == SyntaxKind::HeadingMarker)
+        .map(|m| m.len().min(6) as u8)
+        .unwrap_or(1)
+}
+
+fn is_block_code(node: &SyntaxNode) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::SetRule
+            | SyntaxKind::ShowRule
+            | SyntaxKind::LetBinding
+            | SyntaxKind::ModuleImport
+            | SyntaxKind::ModuleInclude
+            | SyntaxKind::Conditional
+            | SyntaxKind::ForLoop
+            | SyntaxKind::WhileLoop
+            | SyntaxKind::CodeBlock
+            | SyntaxKind::Contextual
+    )
+}
+
+/// Whether an inline or structural markup node is in the house subset.
+/// Locked calls nested in it are recorded as chips rather than locking the
+/// whole node.
+fn inline_owned(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
+    use SyntaxKind::*;
+    match node.kind() {
+        Text | Space | Linebreak | Escape | Shorthand | SmartQuote | Link | Label | RefMarker
+        | Star | Underscore | HeadingMarker | ListMarker | EnumMarker | TermMarker | Colon
+        | LineComment | BlockComment | LeftBracket | RightBracket => true,
+        Raw => true,
+        Equation => !contains_kind(node, Hash) && !contains_kind(node, Error),
+        Ref | Strong | Emph | Heading | ListItem | EnumItem | TermItem | ContentBlock => {
+            children_owned(node, offset, config, chips)
+        }
+        Markup => markup_owned(node, offset, config, chips),
+        _ => false,
+    }
+}
+
+fn children_owned(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
+    let mut o = offset;
+    for c in node.children() {
+        if !inline_owned(c, o, config, chips) {
+            return false;
+        }
+        o += c.len();
+    }
+    true
+}
+
+fn markup_owned(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
+    let kids: Vec<&SyntaxNode> = node.children().collect();
+    let mut o = offset;
+    let mut i = 0;
+    while i < kids.len() {
+        let k = kids[i];
+        if k.kind() == SyntaxKind::Hash && i + 1 < kids.len() {
+            let semi = kids
+                .get(i + 2)
+                .is_some_and(|n| n.kind() == SyntaxKind::Semicolon);
+            let len = k.len() + kids[i + 1].len() + if semi { kids[i + 2].len() } else { 0 };
+            if !owned_expr(kids[i + 1], config) {
+                chips.push(o..o + len);
+            }
+            o += len;
+            i += if semi { 3 } else { 2 };
+            continue;
+        }
+        if k.kind() == SyntaxKind::Parbreak {
+            // Paragraph breaks inside content blocks are fine.
+        } else if !inline_owned(k, o, config, chips) {
+            chips.push(o..o + k.len());
+        }
+        o += k.len();
+        i += 1;
+    }
+    true
+}
+
+fn contains_kind(node: &SyntaxNode, kind: SyntaxKind) -> bool {
+    node.kind() == kind || node.children().any(|c| contains_kind(c, kind))
+}
+
+fn callee_name(node: &SyntaxNode) -> Option<String> {
+    match node.kind() {
+        SyntaxKind::Ident => Some(node.leaf_text().to_string()),
+        SyntaxKind::FieldAccess => {
+            let parts: Vec<String> = node
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::Ident)
+                .map(|c| c.leaf_text().to_string())
+                .collect();
+            (parts.len() == 2).then(|| parts.join("."))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a code expression after `#` in markup is an owned call.
+fn owned_expr(node: &SyntaxNode, config: &Config) -> bool {
+    if node.kind() != SyntaxKind::FuncCall {
+        return false;
+    }
+    let mut kids = node.children();
+    let Some(name) = kids.next().and_then(callee_name) else {
+        return false;
+    };
+    let known =
+        HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name);
+    known
+        && kids.all(|args| {
+            args.kind() == SyntaxKind::Args && args.children().all(|a| owned_arg(a, config))
+        })
+}
+
+fn owned_arg(node: &SyntaxNode, config: &Config) -> bool {
+    use SyntaxKind::*;
+    match node.kind() {
+        LeftParen | RightParen | Comma | Space | Colon | Str | Label | Int | Float | Numeric
+        | Bool | Auto | None => true,
+        ContentBlock => {
+            let mut chips = Vec::new();
+            children_owned(node, 0, config, &mut chips) && chips.is_empty()
+        }
+        FuncCall => owned_expr(node, config),
+        Named => {
+            let mut kids = node.children();
+            kids.next().is_some_and(|k| k.kind() == Ident) && kids.all(|c| owned_arg(c, config))
+        }
+        Array => node.children().all(|c| owned_arg(c, config)),
+        _ => false,
+    }
+}
