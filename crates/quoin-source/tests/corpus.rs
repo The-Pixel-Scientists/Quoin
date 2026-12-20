@@ -93,7 +93,8 @@ fn an_edit_in_every_file_touches_only_its_range() {
         let Ok(patch) = doc.insert_text(at, "Quoin ") else {
             continue;
         };
-        doc.apply(&patch)
+        let undo = doc
+            .apply(&patch)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let out = doc.source();
         assert_eq!(
@@ -106,6 +107,9 @@ fn an_edit_in_every_file_touches_only_its_range() {
             &src[at..],
             "{name}: bytes after the edit changed"
         );
+        doc.apply(&undo)
+            .unwrap_or_else(|e| panic!("{name}: undo failed: {e:?}"));
+        assert_eq!(doc.source(), src, "{name}: undo did not restore the file");
     }
 }
 

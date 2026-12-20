@@ -203,6 +203,11 @@ pub enum EditError {
     BreaksSyntax,
     /// The patch changed locked source.
     ChangesLocked,
+    /// The block spans more than one line, so it can't become a heading or
+    /// list item without changing its meaning.
+    MultiLine,
+    /// There is no owned block of the right kind next to this one.
+    NoNeighbour,
 }
 
 /// Byte counts for owned and locked source.
@@ -398,6 +403,15 @@ impl Document {
     /// Patch to make the text in `range` strong. Uses `*...*` where that
     /// parses cleanly, otherwise `#strong[...]`.
     pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        self.wrap(range, '*', "strong")
+    }
+
+    /// Patch to emphasise the text in `range`, with `_..._` or `#emph[...]`.
+    pub fn make_emph(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        self.wrap(range, '_', "emph")
+    }
+
+    fn wrap(&self, range: Range<usize>, delim: char, func: &str) -> Result<Patch, EditError> {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
@@ -408,11 +422,107 @@ impl Document {
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let text =
             if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
-                format!("#strong[{inner}]")
+                format!("#{func}[{inner}]")
             } else {
-                format!("*{inner}*")
+                format!("{delim}{inner}{delim}")
             };
         Ok(Patch { range, text })
+    }
+
+    /// Patch to split the block at `at`, as pressing Enter does: a paragraph
+    /// becomes two, and a list item gets a new item after it.
+    pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        let text = match block.kind {
+            BlockKind::Paragraph => "\n\n".to_string(),
+            BlockKind::ListItem => "\n- ".to_string(),
+            BlockKind::EnumItem => "\n+ ".to_string(),
+            // A heading splits into the heading and a paragraph after it.
+            BlockKind::Heading(_) => "\n\n".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        // Spaces either side of the split would hang on the old line or
+        // start the new one; take them out.
+        let src = self.source.as_bytes();
+        let mut start = at;
+        while start > block.range.start && src[start - 1] == b' ' {
+            start -= 1;
+        }
+        let mut end = at;
+        while end < block.range.end && src[end] == b' ' {
+            end += 1;
+        }
+        Ok(Patch {
+            range: start..end,
+            text,
+        })
+    }
+
+    /// Patch to join the block at `block` with the next owned paragraph, as
+    /// pressing Delete at its end does.
+    pub fn join_with_next(&self, block: usize) -> Result<Patch, EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if !matches!(b.kind, BlockKind::Paragraph) {
+            return Err(EditError::WrongKind);
+        }
+        let mut i = block + 1;
+        while i < self.blocks.len() && self.blocks[i].kind == BlockKind::Break {
+            i += 1;
+        }
+        let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
+        if next.kind != BlockKind::Paragraph {
+            return Err(EditError::NoNeighbour);
+        }
+        Ok(Patch {
+            range: b.range.end..next.range.start,
+            text: " ".to_string(),
+        })
+    }
+
+    /// Patch to turn a one-line block into another kind: a paragraph, a
+    /// heading of some level, or a bullet or numbered list item.
+    pub fn set_block_kind(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        let text = &self.source[b.range.clone()];
+        let marker_len = match b.kind {
+            BlockKind::Paragraph => 0,
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
+                let m = text.find(' ').map(|i| i + 1).unwrap_or(text.len());
+                // Keep "1." style numbers out of it: only plain markers.
+                m
+            }
+            _ => return Err(EditError::WrongKind),
+        };
+        if text.trim_end().contains('\n') {
+            return Err(EditError::MultiLine);
+        }
+        let marker = match kind {
+            BlockKind::Paragraph => String::new(),
+            BlockKind::Heading(level) if (1..=6).contains(&level) => {
+                format!("{} ", "=".repeat(level as usize))
+            }
+            BlockKind::Heading(_) => return Err(EditError::BadLevel),
+            BlockKind::ListItem => "- ".to_string(),
+            BlockKind::EnumItem => "+ ".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        let mut patch = Patch {
+            range: b.range.start..b.range.start + marker_len,
+            text: marker,
+        };
+        // A paragraph that starts with a marker character would turn into
+        // something else when the marker is removed; escape it.
+        if kind == BlockKind::Paragraph {
+            let rest = &text[marker_len..];
+            if rest.starts_with(['=', '-', '+', '/'])
+                || rest
+                    .split_once('.')
+                    .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+            {
+                patch.text.push('\\');
+            }
+        }
+        Ok(patch)
     }
 
     /// Patch to delete `range`.
@@ -426,7 +536,8 @@ impl Document {
 
     /// Apply a patch, reparse and check it. On error the document is
     /// unchanged.
-    pub fn apply(&mut self, patch: &Patch) -> Result<(), EditError> {
+    /// Returns the patch that undoes it.
+    pub fn apply(&mut self, patch: &Patch) -> Result<Patch, EditError> {
         if patch.range.end > self.source.len()
             || !self.source.is_char_boundary(patch.range.start)
             || !self.source.is_char_boundary(patch.range.end)
@@ -452,8 +563,12 @@ impl Document {
         if !is_subsequence(&kept, &after) {
             return Err(EditError::ChangesLocked);
         }
+        let undo = Patch {
+            range: patch.range.start..patch.range.start + patch.text.len(),
+            text: self.source[patch.range.clone()].to_string(),
+        };
         *self = candidate;
-        Ok(())
+        Ok(undo)
     }
 
     fn locked_ranges(&self) -> Vec<Range<usize>> {

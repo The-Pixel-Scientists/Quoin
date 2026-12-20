@@ -255,3 +255,86 @@ fn simple_layout_calls_keep_their_prose_editable() {
         doc.blocks()[0].locked
     );
 }
+
+#[test]
+fn enter_splits_paragraphs_and_list_items() {
+    let mut doc = open("One two three");
+    let p = doc.split_block(4).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One\n\ntwo three");
+    let mut doc = open("- first second");
+    let p = doc.split_block(8).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "- first\n- second");
+    let kinds: Vec<_> = doc
+        .blocks()
+        .iter()
+        .map(|b| b.kind.clone())
+        .filter(|k| *k != BlockKind::Break)
+        .collect();
+    assert_eq!(kinds, [BlockKind::ListItem, BlockKind::ListItem]);
+}
+
+#[test]
+fn delete_at_the_end_joins_paragraphs() {
+    let mut doc = open("First.\n\nSecond.");
+    let p = doc.join_with_next(0).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "First. Second.");
+    let doc = open("First.\n\n= Heading");
+    assert_eq!(doc.join_with_next(0), Err(EditError::NoNeighbour));
+}
+
+#[test]
+fn block_kinds_change_by_their_markers() {
+    let mut doc = open("Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Heading(2)).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "== Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::ListItem).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "- Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Paragraph).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "Title");
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    let doc = open("Two\nlines");
+    assert_eq!(
+        doc.set_block_kind(0, BlockKind::Heading(1)),
+        Err(EditError::MultiLine)
+    );
+}
+
+#[test]
+fn removing_a_marker_keeps_marker_like_text_as_text() {
+    let mut doc = open("- - not a list");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Paragraph).unwrap())
+        .unwrap();
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    assert_eq!(doc.plain_text(0..doc.source().len()), "- not a list");
+}
+
+#[test]
+fn every_patch_comes_with_its_undo() {
+    let src = "Some text here\n\n== Head";
+    let mut doc = open(src);
+    let edits = [doc.insert_text(4, " more").unwrap()];
+    for p in edits {
+        let undo = doc.apply(&p).unwrap();
+        assert_ne!(doc.source(), src);
+        doc.apply(&undo).unwrap();
+        assert_eq!(doc.source(), src);
+    }
+    let undo = doc.apply(&doc.make_emph(5..9).unwrap()).unwrap();
+    assert_eq!(doc.source(), "Some _text_ here\n\n== Head");
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+    let h = doc
+        .blocks()
+        .iter()
+        .position(|b| b.kind == BlockKind::Heading(2))
+        .unwrap();
+    let undo = doc.apply(&doc.set_heading_level(h, 1).unwrap()).unwrap();
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+}

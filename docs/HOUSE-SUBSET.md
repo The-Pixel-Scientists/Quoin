@@ -93,6 +93,21 @@ A file opened and saved with no edits is byte for byte the same, because
 blocks are copied from the source, never regenerated. CI checks this on
 every file in `tests/corpus`.
 
+## Edits the mapper offers
+
+| Edit | What it writes |
+| --- | --- |
+| Type text | The text, escaped so it reads back exactly |
+| Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
+| Enter | A paragraph break, or a new `-` or `+` list item |
+| Delete at the end of a paragraph | Joins it to the next paragraph |
+| Heading level | Changes the `=` marker only |
+| Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
+| Delete a range | Removes it, if that leaves no new syntax errors |
+
+Every applied patch returns the patch that undoes it, so undo and redo are
+patches too.
+
 ## What the corpus shows so far
 
 The corpus is the starting `main.typ` of 80 templates from Typst Universe.
