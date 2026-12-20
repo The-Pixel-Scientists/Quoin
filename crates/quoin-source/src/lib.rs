@@ -1443,6 +1443,9 @@ fn owned_arg(
         LeftParen | RightParen | Comma | Space | Colon | Str | Label | Int | Float | Numeric
         | Bool | Auto | None => true,
         ContentBlock => children_owned(node, offset, config, chips),
+        // Maths and raw text written straight in as an argument, such as a
+        // table cell `$x$` rather than `[$x$]`.
+        Equation | Raw => inline_owned(node, offset, config, chips),
         FuncCall => owned_expr(node, offset, config, chips),
         // `-1em` and the like.
         Unary => node
