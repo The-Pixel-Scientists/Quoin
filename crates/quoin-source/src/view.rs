@@ -355,6 +355,15 @@ impl Walker<'_> {
                     range,
                 });
             }
+            SyntaxKind::Equation | SyntaxKind::Raw => {
+                let mut inlines = Vec::new();
+                self.sequence(&[(offset, node)], &[], &mut inlines);
+                out.push(Arg::Content {
+                    name,
+                    inlines,
+                    range,
+                });
+            }
             _ => out.push(Arg::Value {
                 name,
                 source: self.src(&range).to_string(),
