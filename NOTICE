@@ -21,6 +21,13 @@ Round-trip corpus (tests/corpus)
   full text for each package is in tests/corpus/licences/ and the source
   and version of each file are listed in tests/corpus/SOURCES.md.
 
+Real-document corpus (tests/corpus/documents)
+  Documents and chapters from public GitHub repositories, used unchanged as
+  test data. Each keeps its repository's licence (MIT, CC-BY-4.0, CC0-1.0,
+  BSD-2-Clause, BSD-3-Clause, Apache-2.0); licence texts are in
+  tests/corpus/documents/licences/ and each file's repository, path and
+  commit are listed in tests/corpus/documents/SOURCES.md.
+
 Rust crates
   typst-syntax, Apache-2.0, Copyright the Typst project developers.
   Other crates are listed in Cargo.lock with their own licences.
