@@ -59,8 +59,8 @@ const SYMBOL_MODULES: &[&str] = &["sym", "emoji"];
 /// Settings that change what the editor owns.
 #[derive(Debug, Clone, Default)]
 pub struct Config {
-    /// Extra function names the editor may own, such as a template's
-    /// `slot` and `frame` functions.
+    /// Extra names the editor may own, such as a template's `slot` and
+    /// `frame` functions, or a value used as text like `#product-name`.
     pub template_functions: Vec<String>,
 }
 
@@ -728,6 +728,12 @@ fn owned_expr(node: &SyntaxNode, config: &Config) -> bool {
             .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
             .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
     }
+    if node.kind() == SyntaxKind::Ident {
+        return config
+            .template_functions
+            .iter()
+            .any(|f| f.as_str() == node.leaf_text().as_str());
+    }
     if node.kind() != SyntaxKind::FuncCall {
         return false;
     }
@@ -757,7 +763,7 @@ fn owned_arg(node: &SyntaxNode, config: &Config) -> bool {
             let mut kids = node.children();
             kids.next().is_some_and(|k| k.kind() == Ident) && kids.all(|c| owned_arg(c, config))
         }
-        Array => node.children().all(|c| owned_arg(c, config)),
+        Array | Parenthesized => node.children().all(|c| owned_arg(c, config)),
         Ident => HOUSE_VALUES.contains(&node.leaf_text().as_str()),
         _ => false,
     }

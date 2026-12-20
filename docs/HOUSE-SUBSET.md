@@ -80,3 +80,15 @@ On 20 December 2026 the editor owned 47.5% of their bytes overall and 68% of the
 starter files are mostly template set-up (`#import`, `#show`, `#set` and
 long configuration calls), which is meant to be locked. The prose those
 files hold is owned. See `docs/adr/0001-spike-report.md` (#9).
+
+## Real documents
+
+`tests/corpus/documents` holds 25 real documents and chapters (theses,
+papers, lecture notes, manuals and a book) from public repositories under
+open licences (#55). On 20 December 2026 the editor owned 49% of their body
+bytes as built. Most of the rest is the document's or template's own
+functions, such as `definition`, `theorem`, `proof` and text values like
+`#pmg`. If those were declared (#56), the share rises to about 80%. The
+largest items still locked after that are figures (#57), custom citation
+calls with variable arguments, slides, and layout calls such as `block` and
+`grid` (#58). Reproduce with `cargo run --example stats -- tests/corpus/documents`.
