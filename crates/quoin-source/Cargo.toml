@@ -1,0 +1,12 @@
+[package]
+name = "quoin-source"
+version = "0.1.0"
+description = "Reads Typst source into Quoin's editing model and turns edits into minimal text patches"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+typst-syntax = "=0.15.1"
