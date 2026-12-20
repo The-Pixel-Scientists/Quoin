@@ -59,6 +59,9 @@ apps, so someone who knows one knows the others:
   can be shared, kept in a document folder for a repeat job, or reset to the
   shipped version. Basic mode keeps one fixed layout.
 
+The interface follows [our interface principles](INTERFACE-PRINCIPLES.md),
+shared by every product we build and each backed by published research.
+
 ## What v1.0 holds
 
 - Writing: styles, headings, lists, tables, figures, footnotes, captions,
