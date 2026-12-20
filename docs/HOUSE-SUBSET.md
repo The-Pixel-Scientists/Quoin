@@ -50,19 +50,20 @@ functions = ["definition", "theorem", "proof"]
 values = ["product-name"]
 ```
 
-A call is owned only when every argument is a string, number, length, label,
-`true`, `false`, `auto`, `none`, a figure kind or alignment (`table`,
-`image`, `raw`, `top`, `left`, `center` and the like), an array of those, another owned call, or a
-content block (`[...]`) that is itself fully owned. Named arguments follow the
-same rule.
+Arguments of an owned call that fall outside the house subset become
+chips inside the call, so the rest stays editable: a figure whose body is a
+drawing keeps an editable caption, and a table cell holding an unknown call
+keeps its text. Owned argument values are strings, numbers, lengths
+(including `-1em`), labels, `true`, `false`, `auto`, `none`, figure kinds,
+alignments, named colours, `rgb`, `luma` and `cmyk`, arrays of those,
+declared names, other owned calls, and content blocks (`[...]`).
 
 ## Locked
 
 - `#set`, `#show`, `#let`, `#import`, `#include`, `#if`, `#for`, `#while`,
   `#{...}` and `#context`, as whole blocks.
-- Any other function call, and an owned call with an argument outside the
-  rule above. Inside a paragraph these become inline chips; the text around
-  them stays editable.
+- Any other function call. Inside a paragraph, or as an argument of an
+  owned call, it becomes a chip; the text around it stays editable.
 - Maths that holds `#` code, and anything with a syntax error.
 
 ## How edits work
@@ -102,13 +103,14 @@ files hold is owned. See `docs/adr/0001-spike-report.md` (#9).
 
 `tests/corpus/documents` holds 25 real documents and chapters (theses,
 papers, lecture notes, manuals and a book) from public repositories under
-open licences (#55). On 20 December 2026 the editor owned 49% of their body
-bytes as built. Most of the rest is the document's or template's own
-functions, such as `definition`, `theorem`, `proof` and text values like
-`#pmg`. With every such name declared the share rises to about 80%. Quoin now
-infers the names a file defines itself and reads declarations (#56), which
-takes single files to 51%; the rest needs each document's template files or
-package manifest, which the app will supply when it opens a folder. The
-largest items still locked after that are figures (#57), custom citation
-calls with variable arguments, slides, and layout calls such as `block` and
-`grid` (#58). Reproduce with `cargo run --example stats -- tests/corpus/documents`.
+open licences (#55). Measured on 20 December 2026 with
+`cargo run --example stats -- tests/corpus/documents`:
+
+| | Body bytes owned |
+| --- | --- |
+| House subset only | 50% |
+| Default: names the file defines itself (#56) | 53% |
+| Every name declared, as the app will do from template files (#56) | 92% |
+
+What stays locked with every name declared is mostly `#set` and `#let`
+lines, drawings (`cetz.canvas`, diagrams) and a few layout calls (#58).

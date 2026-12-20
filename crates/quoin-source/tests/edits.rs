@@ -207,3 +207,38 @@ fn names_from_a_wildcard_import_come_from_the_module() {
     assert_eq!(last.kind, BlockKind::Paragraph);
     assert!(last.locked.is_empty());
 }
+
+#[test]
+fn a_figure_keeps_its_caption_editable_around_a_locked_drawing() {
+    let src = "#figure(rect(width: 4cm, stroke: 0.4pt + red), caption: [A *box*.]) <fig>";
+    let doc = open(src);
+    let b = &doc.blocks()[0];
+    assert_eq!(b.kind, BlockKind::Paragraph);
+    assert_eq!(b.locked.len(), 1);
+    assert_eq!(
+        &src[b.locked[0].clone()],
+        "rect(width: 4cm, stroke: 0.4pt + red)"
+    );
+    let in_caption = src.find("A *box*").unwrap() + 1;
+    let mut edited = doc.clone();
+    let p = edited.insert_text(in_caption, " red").unwrap();
+    edited.apply(&p).unwrap();
+    assert!(edited.source().contains("[A red *box*.]"));
+    let in_rect = src.find("4cm").unwrap();
+    assert_eq!(doc.insert_text(in_rect, "x"), Err(EditError::Locked));
+}
+
+#[test]
+fn table_cells_are_editable() {
+    let src =
+        "#table(columns: (1fr, 2fr), [Name], [Value], table.cell(colspan: 2)[Total #mystery()])";
+    let doc = open(src);
+    let b = &doc.blocks()[0];
+    assert_eq!(b.kind, BlockKind::Paragraph);
+    assert_eq!(b.locked.len(), 1);
+    assert_eq!(&src[b.locked[0].clone()], "#mystery()");
+    let mut d = doc.clone();
+    let p = d.insert_text(src.find("Value").unwrap(), "Net ").unwrap();
+    d.apply(&p).unwrap();
+    assert!(d.source().contains("[Net Value]"));
+}

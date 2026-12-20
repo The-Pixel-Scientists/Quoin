@@ -44,12 +44,17 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "align",
     "outline",
     "bibliography",
+    "rgb",
+    "luma",
+    "cmyk",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and
 /// alignments.
 pub const HOUSE_VALUES: &[&str] = &[
     "table", "image", "raw", "top", "bottom", "left", "right", "center", "horizon", "start", "end",
+    "black", "gray", "silver", "white", "navy", "blue", "aqua", "teal", "eastern", "purple",
+    "fuchsia", "maroon", "red", "orange", "yellow", "olive", "green", "lime",
 ];
 
 /// Symbol and emoji modules whose fields are owned when written in markup,
@@ -698,7 +703,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
             p.range.end = end;
             let mut chips = Vec::new();
             let ok = if unit_nodes >= 2 {
-                owned_expr(children[i + 1], config)
+                owned_expr(children[i + 1], start + node.len(), config, &mut chips)
             } else {
                 inline_owned(node, start, config, &mut chips)
             };
@@ -816,7 +821,10 @@ fn markup_owned(
                 .get(i + 2)
                 .is_some_and(|n| n.kind() == SyntaxKind::Semicolon);
             let len = k.len() + kids[i + 1].len() + if semi { kids[i + 2].len() } else { 0 };
-            if !owned_expr(kids[i + 1], config) {
+            let mut inner = Vec::new();
+            if owned_expr(kids[i + 1], o + k.len(), config, &mut inner) {
+                chips.extend(inner);
+            } else {
                 chips.push(o..o + len);
             }
             o += len;
@@ -853,50 +861,111 @@ fn callee_name(node: &SyntaxNode) -> Option<String> {
     }
 }
 
-/// Whether a code expression after `#` in markup is an owned call.
-fn owned_expr(node: &SyntaxNode, config: &Config) -> bool {
-    if node.kind() == SyntaxKind::FieldAccess {
-        return callee_name(node)
-            .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
-            .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
-    }
-    if node.kind() == SyntaxKind::Ident {
-        return config
-            .template_functions
-            .iter()
-            .any(|f| f.as_str() == node.leaf_text().as_str());
-    }
-    if node.kind() != SyntaxKind::FuncCall {
-        return false;
+/// Whether a code expression after `#` in markup is owned. For a call to a
+/// known function, arguments outside the house subset become chips inside
+/// it (recorded at their byte offsets) rather than locking the whole call,
+/// so a figure's caption stays editable even when its body is a drawing.
+fn owned_expr(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
+    match node.kind() {
+        SyntaxKind::FieldAccess => {
+            return callee_name(node)
+                .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
+                .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
+        }
+        SyntaxKind::Ident => {
+            return config
+                .template_functions
+                .iter()
+                .any(|f| f.as_str() == node.leaf_text().as_str());
+        }
+        SyntaxKind::FuncCall => {}
+        _ => return false,
     }
     let mut kids = node.children();
-    let Some(name) = kids.next().and_then(callee_name) else {
+    let Some(callee) = kids.next() else {
         return false;
     };
-    let known =
-        HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name);
-    known
-        && kids.all(|args| {
-            args.kind() == SyntaxKind::Args && args.children().all(|a| owned_arg(a, config))
-        })
+    let Some(name) = callee_name(callee) else {
+        return false;
+    };
+    if !(HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name)) {
+        return false;
+    }
+    let mut o = offset + callee.len();
+    for args in kids {
+        if args.kind() != SyntaxKind::Args {
+            return false;
+        }
+        let mut a_off = o;
+        for a in args.children() {
+            arg_or_chip(a, a_off, config, chips);
+            a_off += a.len();
+        }
+        o += args.len();
+    }
+    true
 }
 
-fn owned_arg(node: &SyntaxNode, config: &Config) -> bool {
+/// Own an argument, or record it as a chip. For a named argument only the
+/// value becomes a chip, so the name stays visible.
+fn arg_or_chip(node: &SyntaxNode, offset: usize, config: &Config, chips: &mut Vec<Range<usize>>) {
+    if node.kind() == SyntaxKind::Named {
+        let mut o = offset;
+        for (i, c) in node.children().enumerate() {
+            if i > 0 && !matches!(c.kind(), SyntaxKind::Colon | SyntaxKind::Space) {
+                arg_or_chip(c, o, config, chips);
+            }
+            o += c.len();
+        }
+        return;
+    }
+    let mut inner = Vec::new();
+    if owned_arg(node, offset, config, &mut inner) {
+        chips.extend(inner);
+    } else {
+        chips.push(offset..offset + node.len());
+    }
+}
+
+fn owned_arg(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
     use SyntaxKind::*;
     match node.kind() {
         LeftParen | RightParen | Comma | Space | Colon | Str | Label | Int | Float | Numeric
         | Bool | Auto | None => true,
-        ContentBlock => {
-            let mut chips = Vec::new();
-            children_owned(node, 0, config, &mut chips) && chips.is_empty()
+        ContentBlock => children_owned(node, offset, config, chips),
+        FuncCall => owned_expr(node, offset, config, chips),
+        // `-1em` and the like.
+        Unary => node
+            .children()
+            .all(|c| matches!(c.kind(), Minus | Plus | Int | Float | Numeric)),
+        Array | Parenthesized => {
+            let mut o = offset;
+            let mut inner = Vec::new();
+            for c in node.children() {
+                if !owned_arg(c, o, config, &mut inner) || !inner.is_empty() {
+                    return false;
+                }
+                o += c.len();
+            }
+            true
         }
-        FuncCall => owned_expr(node, config),
-        Named => {
-            let mut kids = node.children();
-            kids.next().is_some_and(|k| k.kind() == Ident) && kids.all(|c| owned_arg(c, config))
+        Ident => {
+            HOUSE_VALUES.contains(&node.leaf_text().as_str())
+                || config
+                    .template_functions
+                    .iter()
+                    .any(|f| f.as_str() == node.leaf_text().as_str())
         }
-        Array | Parenthesized => node.children().all(|c| owned_arg(c, config)),
-        Ident => HOUSE_VALUES.contains(&node.leaf_text().as_str()),
         _ => false,
     }
 }
