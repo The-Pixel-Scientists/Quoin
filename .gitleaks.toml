@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# gitleaks configuration: the default rules, with no allowlist. If a test
+# ever needs a fake credential, add an allowlist that names its rule, its
+# file and the fake value, never a global one: gitleaks skips every file a
+# global allowlist's path matches.
+
+title = "Quoin"
+
+[extend]
+useDefault = true

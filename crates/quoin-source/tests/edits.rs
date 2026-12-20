@@ -338,3 +338,90 @@ fn every_patch_comes_with_its_undo() {
     doc.apply(&undo).unwrap();
     assert_eq!(doc.source(), src);
 }
+
+#[test]
+fn maths_is_replaced_whole_and_checked() {
+    let mut doc = open("Area is $pi r^2$ here.\n");
+    let at = doc.source().find('$').unwrap();
+    let range = at..at + "$pi r^2$".len();
+    let patch = doc.replace_math(range.clone(), "$pi r^2 / 2$").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
+
+    let range = at..at + "$pi r^2 / 2$".len();
+    assert_eq!(
+        doc.replace_math(range.clone(), "pi").unwrap_err(),
+        EditError::WrongKind
+    );
+    // Maths that does not parse is refused when applied.
+    let bad = doc.replace_math(range.clone(), "$frac(1$").unwrap();
+    assert!(doc.apply(&bad).is_err());
+    assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
+    // Not maths at all.
+    assert!(doc.replace_math(0..4, "$x$").is_err());
+}
+
+#[test]
+fn named_arguments_are_set_added_and_kept_safe() {
+    let src = "See #figure(image(\"a.png\"), placement: top)[A cat] now.\n";
+    let mut doc = open(src);
+    let at = doc.source().find("#figure").unwrap();
+    let end = doc.source().find(" now").unwrap();
+    let patch = doc.set_named_arg(at..end, "placement", "bottom").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "See #figure(image(\"a.png\"), placement: bottom)[A cat] now.\n"
+    );
+
+    let end = doc.source().find(" now").unwrap();
+    let patch = doc.set_named_arg(at..end, "gap", "1em").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "See #figure(image(\"a.png\"), placement: bottom, gap: 1em)[A cat] now.\n"
+    );
+
+    // Code is refused as a value.
+    let end = doc.source().find(" now").unwrap();
+    assert_eq!(
+        doc.set_named_arg(at..end, "gap", "calc.pow(2, 3) * 1em")
+            .unwrap_err(),
+        EditError::Locked
+    );
+
+    // A call with only content gets parentheses.
+    let mut doc = open("#align[Middle]\n");
+    let patch = doc.set_named_arg(0..14, "alignment", "center").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "#align(alignment: center)[Middle]\n");
+
+    // Empty parentheses get no comma.
+    let mut doc = open("#outline()\n");
+    let patch = doc.set_named_arg(0..10, "depth", "2").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "#outline(depth: 2)\n");
+}
+
+#[test]
+fn typing_and_deleting_keep_the_tree_in_step_with_the_text() {
+    let start = "= Title\n\nA paragraph with *bold* and $x$ in it.\n\n- one\n- two\n\n#figure(image(\"a.png\"))[Cap]\n";
+    let mut doc = open(start);
+    let mut at = doc.source().find(" in it").unwrap();
+    let mut undos = Vec::new();
+    for ch in "hello *world* [x] #y $z".chars() {
+        let patch = doc.insert_text(at, &ch.to_string()).unwrap();
+        at += patch.text.len();
+        undos.push(doc.apply(&patch).unwrap());
+        let fresh = open(doc.source());
+        assert_eq!(doc.view(), fresh.view(), "after typing {ch:?}");
+    }
+    let typed = doc.source().to_string();
+    // Backspace, one typed character (with its escape) at a time.
+    while let Some(undo) = undos.pop() {
+        doc.apply(&undo).unwrap();
+        assert_eq!(doc.view(), open(doc.source()).view());
+    }
+    assert_eq!(doc.source(), start);
+    assert_ne!(typed, start);
+}

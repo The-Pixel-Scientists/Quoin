@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Licence and security checks (issue #16), on every pull request, every
+# push to main and every night, so a new advisory against an unchanged
+# Cargo.lock is caught:
+#
+# - cargo-deny checks every Rust dependency's licence against deny.toml,
+#   and refuses crates from anywhere but crates.io;
+# - gitleaks scans the whole history for secrets;
+# - OSV-Scanner checks Cargo.lock (and the interface's lockfile, once it
+#   exists) against the OSV vulnerability database.
+#
+# Hardening: actions are pinned by commit SHA; downloaded tools are checked
+# against .github/tool-checksums.sha256, crates.io's checksums or the Go
+# checksum database; jobs read the repository only and receive no secrets.
+
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '53 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: '1.97'
+  CARGO_DENY_VERSION: 0.22.3
+  GITLEAKS_VERSION: 8.30.1
+  OSV_SCANNER_VERSION: 2.8.0
+
+jobs:
+  licences:
+    name: Licences (cargo-deny)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      # `cargo install --locked` checks every crate against crates.io's checksums.
+      - name: Install cargo-deny
+        run: cargo install --locked "cargo-deny@${CARGO_DENY_VERSION}"
+      - name: Check licences and sources
+        run: cargo deny --all-features check licenses sources bans
+
+  gitleaks:
+    name: gitleaks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          bash .github/scripts/fetch-tool.sh \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$RUNNER_TEMP/tools"
+          tar -xzf "$RUNNER_TEMP/tools/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -C "$RUNNER_TEMP/tools" gitleaks
+      - name: Scan the history for secrets
+        run: >-
+          "$RUNNER_TEMP/tools/gitleaks" git --no-banner --redact --exit-code 1
+          --config .gitleaks.toml .
+
+  vulnerabilities:
+    name: Vulnerabilities (OSV-Scanner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      # `go install` checks the module against the Go checksum database.
+      - name: Install OSV-Scanner
+        run: |
+          GOBIN="$RUNNER_TEMP/tools" go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@v${OSV_SCANNER_VERSION}"
+      - name: Scan every lockfile against the OSV database
+        run: |
+          lockfiles=()
+          for file in Cargo.lock app/pnpm-lock.yaml; do
+            [ -f "$file" ] && lockfiles+=(--lockfile "$file")
+          done
+          "$RUNNER_TEMP/tools/osv-scanner" scan source "${lockfiles[@]}"

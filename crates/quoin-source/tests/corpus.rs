@@ -131,7 +131,7 @@ fn text_can_be_inserted_into_every_owned_block() {
                 )
             })
             .collect();
-        // Every reparse reads the whole file, so sample long documents
+        // Each check reads the whole file afresh, so sample long documents
         // evenly rather than trying every block.
         let step = owned.len().div_ceil(60).max(1);
         for b in owned.into_iter().step_by(step) {
@@ -147,8 +147,108 @@ fn text_can_be_inserted_into_every_owned_block() {
                     &src[b.range.start..b.range.end.min(b.range.start + 80)]
                 )
             });
+            // The incremental reparse must agree with reading the file afresh.
+            let fresh = Document::open(copy.source(), Config::default());
+            let shape = |d: &Document| -> Vec<_> {
+                d.blocks()
+                    .iter()
+                    .map(|b| (b.kind.clone(), b.range.clone(), b.locked.clone()))
+                    .collect()
+            };
+            assert_eq!(
+                shape(&copy),
+                shape(&fresh),
+                "{name} at {at}: reparse differs"
+            );
+            assert_eq!(copy.view(), fresh.view(), "{name} at {at}: view differs");
             tried += 1;
         }
     }
     assert!(tried > 200, "only {tried} insertions tried");
+}
+
+#[test]
+fn the_view_of_every_file_maps_back_to_its_source() {
+    use quoin_source::Inline;
+    fn check(src: &str, name: &str, inlines: &[Inline]) {
+        for i in inlines {
+            match i {
+                Inline::Text {
+                    text,
+                    range,
+                    exact: true,
+                    ..
+                } => {
+                    assert_eq!(
+                        &src[range.clone()],
+                        text,
+                        "{name}: text run does not match source"
+                    );
+                }
+                Inline::Call { args, range, .. } => {
+                    assert!(range.end <= src.len());
+                    for a in args {
+                        if let quoin_source::Arg::Content { inlines, .. } = a {
+                            check(src, name, inlines);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        let view = doc.view();
+        assert_eq!(view.len(), doc.blocks().len(), "{name}");
+        for b in &view {
+            check(&src, &name, &b.inlines);
+        }
+    }
+}
+
+#[test]
+fn table_shape_edits_apply_cleanly_in_every_file() {
+    fn calls(inlines: &[quoin_source::Inline], out: &mut Vec<std::ops::Range<usize>>) {
+        for i in inlines {
+            if let quoin_source::Inline::Call {
+                name, args, range, ..
+            } = i
+            {
+                if name == "table" || name == "grid" {
+                    out.push(range.clone());
+                }
+                for a in args {
+                    if let quoin_source::Arg::Content { inlines, .. } = a {
+                        calls(inlines, out);
+                    }
+                }
+            }
+        }
+    }
+    let mut tried = 0;
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        let mut tables = Vec::new();
+        for b in doc.view() {
+            calls(&b.inlines, &mut tables);
+        }
+        for call in tables {
+            let edits = [
+                doc.table_add_row(call.clone(), Some(0)),
+                doc.table_add_row(call.clone(), None),
+                doc.table_delete_row(call.clone(), 0),
+                doc.table_add_column(call.clone(), Some(0)),
+                doc.table_delete_column(call.clone(), 0),
+            ];
+            for patch in edits.into_iter().flatten() {
+                let mut copy = doc.clone();
+                copy.apply(&patch)
+                    .unwrap_or_else(|e| panic!("{name} table at {call:?}: {e:?} for {patch:?}"));
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried > 0, "no table edits tried");
+    println!("{tried} table edits applied");
 }

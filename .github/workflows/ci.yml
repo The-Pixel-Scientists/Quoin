@@ -4,8 +4,8 @@
 # sign-off on every commit in a pull request, then the Rust workspace's
 # format, lints and tests, which include the byte-for-byte round trip over
 # tests/corpus and the desktop shell in src-tauri, and the interface in app/:
-# types, tests (accessibility included) and its build. Licence, security and
-# installer checks join as the app grows.
+# types, tests (accessibility included) and its build. Licence and security
+# checks are in security.yml; installers in installers.yml.
 #
 # Hardening: actions are pinned by commit SHA, jobs read the repository
 # only and receive no secrets.

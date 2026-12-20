@@ -8,7 +8,11 @@
 
 use std::ops::Range;
 
-use typst_syntax::{SyntaxKind, SyntaxNode, parse};
+use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
+
+mod table;
+mod view;
+pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
 
 /// Functions the editor understands when called from markup, beyond any a
 /// template adds for its own slots and frames.
@@ -232,8 +236,9 @@ impl Coverage {
 /// An open Typst document.
 #[derive(Debug, Clone)]
 pub struct Document {
-    source: String,
-    root: SyntaxNode,
+    /// Text and syntax tree, kept together so edits can reparse only the
+    /// part that changed.
+    src: Source,
     blocks: Vec<Block>,
     config: Config,
 }
@@ -241,20 +246,22 @@ pub struct Document {
 impl Document {
     /// Parse `source` and map it into blocks.
     pub fn open(source: impl Into<String>, config: Config) -> Self {
-        let source = source.into();
-        let root = parse(&source);
+        Self::from_source(Source::detached(source.into()), config)
+    }
+
+    fn from_source(src: Source, config: Config) -> Self {
+        let root = src.root();
         let mut effective = config.clone();
         if config.infer_local {
-            for name in local_names(&root) {
+            for name in local_names(root) {
                 if !effective.template_functions.contains(&name) {
                     effective.template_functions.push(name);
                 }
             }
         }
-        let blocks = map_blocks(&root, &effective);
+        let blocks = map_blocks(root, &effective);
         Self {
-            source,
-            root,
+            src,
             blocks,
             config,
         }
@@ -262,7 +269,7 @@ impl Document {
 
     /// The current source text.
     pub fn source(&self) -> &str {
-        &self.source
+        self.src.text()
     }
 
     /// The blocks, in source order. Their ranges cover the whole source
@@ -276,13 +283,13 @@ impl Document {
     pub fn to_source(&self) -> String {
         self.blocks
             .iter()
-            .map(|b| &self.source[b.range.clone()])
+            .map(|b| &self.src.text()[b.range.clone()])
             .collect()
     }
 
     /// Number of syntax errors in the parsed source.
     pub fn error_count(&self) -> usize {
-        count_errors(&self.root)
+        count_errors(self.src.root())
     }
 
     /// Owned and locked byte counts. Inline chips count as locked.
@@ -307,9 +314,9 @@ impl Document {
         let mut out = Vec::new();
         for b in &self.blocks {
             if b.kind.is_owned() {
-                out.extend(b.locked.iter().map(|r| &self.source[r.clone()]));
+                out.extend(b.locked.iter().map(|r| &self.src.text()[r.clone()]));
             } else {
-                out.push(&self.source[b.range.clone()]);
+                out.push(&self.src.text()[b.range.clone()]);
             }
         }
         out
@@ -323,7 +330,7 @@ impl Document {
     }
 
     fn owned_block_for(&self, range: &Range<usize>) -> Result<&Block, EditError> {
-        if range.start > range.end || range.end > self.source.len() {
+        if range.start > range.end || range.end > self.src.text().len() {
             return Err(EditError::OutOfBounds);
         }
         // An insertion at the very end of a block belongs to that block.
@@ -370,11 +377,11 @@ impl Document {
         if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
             return Err(EditError::WrongKind);
         }
-        if !self.source.is_char_boundary(at) {
+        if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        let before = self.source[..at].chars().next_back();
-        let after = self.source[at..].chars().next();
+        let before = self.src.text()[..at].chars().next_back();
+        let after = self.src.text()[at..].chars().next();
         Ok(Patch {
             range: at..at,
             text: escape_text(text, before, after),
@@ -390,7 +397,7 @@ impl Document {
         if !matches!(b.kind, BlockKind::Heading(_)) {
             return Err(EditError::WrongKind);
         }
-        let marker_len = self.source[b.range.clone()]
+        let marker_len = self.src.text()[b.range.clone()]
             .bytes()
             .take_while(|&c| c == b'=')
             .count();
@@ -416,9 +423,9 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         self.owned_block_for(&range)?;
-        let inner = &self.source[range.clone()];
-        let before = self.source[..range.start].chars().next_back();
-        let after = self.source[range.end..].chars().next();
+        let inner = &self.src.text()[range.clone()];
+        let before = self.src.text()[..range.start].chars().next_back();
+        let after = self.src.text()[range.end..].chars().next();
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let text =
             if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
@@ -443,7 +450,7 @@ impl Document {
         };
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
-        let src = self.source.as_bytes();
+        let src = self.src.text().as_bytes();
         let mut start = at;
         while start > block.range.start && src[start - 1] == b' ' {
             start -= 1;
@@ -483,7 +490,7 @@ impl Document {
     /// heading of some level, or a bullet or numbered list item.
     pub fn set_block_kind(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        let text = &self.source[b.range.clone()];
+        let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
             BlockKind::Paragraph => 0,
             BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
@@ -525,6 +532,121 @@ impl Document {
         Ok(patch)
     }
 
+    /// Patch to replace the maths at `range` (a whole `$...$`) with new
+    /// maths source, as the maths editor produces it.
+    pub fn replace_math(&self, range: Range<usize>, math: &str) -> Result<Patch, EditError> {
+        self.owned_block_for(&range)?;
+        let node = find_node(self.src.root(), 0, &range).ok_or(EditError::WrongKind)?;
+        if node.kind() != SyntaxKind::Equation {
+            return Err(EditError::WrongKind);
+        }
+        if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
+            return Err(EditError::WrongKind);
+        }
+        Ok(Patch {
+            range,
+            text: math.to_string(),
+        })
+    }
+
+    /// Patch to set a named argument of the owned call at `call` (the range
+    /// of `#name(...)` as the view gives it), such as a figure's placement.
+    /// Adds the argument if it is missing. The value must be in the house
+    /// subset, so a settings panel cannot write code.
+    pub fn set_named_arg(
+        &self,
+        call: Range<usize>,
+        name: &str,
+        value: &str,
+    ) -> Result<Patch, EditError> {
+        self.owned_block_for(&call)?;
+        if !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+            || name.is_empty()
+        {
+            return Err(EditError::WrongKind);
+        }
+        let code = typst_syntax::parse_code(value);
+        let exprs: Vec<&SyntaxNode> = code.children().filter(|c| !c.kind().is_trivia()).collect();
+        let mut chips = Vec::new();
+        if exprs.len() != 1
+            || !owned_arg(exprs[0], 0, &self.config, &mut chips)
+            || !chips.is_empty()
+        {
+            return Err(EditError::Locked);
+        }
+        let expr_start = call.start + 1;
+        let node = find_node_at(self.src.root(), 0, expr_start, SyntaxKind::FuncCall)
+            .ok_or(EditError::WrongKind)?;
+        let mut o = expr_start;
+        let mut kids = node.children();
+        let callee = kids.next().ok_or(EditError::WrongKind)?;
+        o += callee.len();
+        let Some(args) = kids.next() else {
+            return Err(EditError::WrongKind);
+        };
+        {
+            let has_parens = args
+                .children()
+                .next()
+                .is_some_and(|c| c.kind() == SyntaxKind::LeftParen);
+            if !has_parens {
+                // Only trailing content blocks: add parentheses.
+                return Ok(Patch {
+                    range: o..o,
+                    text: format!("({name}: {value})"),
+                });
+            }
+            let mut ao = o;
+            let mut items = 0;
+            for a in args.children() {
+                match a.kind() {
+                    SyntaxKind::Named => {
+                        items += 1;
+                        let key = a.children().next().map(|k| k.leaf_text().to_string());
+                        if key.as_deref() == Some(name) {
+                            let mut vo = ao;
+                            let mut seen_colon = false;
+                            for c in a.children() {
+                                if seen_colon && c.kind() != SyntaxKind::Space {
+                                    return Ok(Patch {
+                                        range: vo..ao + a.len(),
+                                        text: value.to_string(),
+                                    });
+                                }
+                                seen_colon |= c.kind() == SyntaxKind::Colon;
+                                vo += c.len();
+                            }
+                            return Err(EditError::WrongKind);
+                        }
+                    }
+                    SyntaxKind::RightParen => {
+                        let text = if items > 0 {
+                            format!(", {name}: {value}")
+                        } else {
+                            format!("{name}: {value}")
+                        };
+                        // Put it before any trailing comma and space.
+                        let before = &self.src.text()[o..ao];
+                        let trimmed = before
+                            .trim_end_matches([' ', '\n', '\t'])
+                            .trim_end_matches(',');
+                        let at = o + trimmed.len();
+                        return Ok(Patch {
+                            range: at..ao,
+                            text,
+                        });
+                    }
+                    SyntaxKind::LeftParen | SyntaxKind::Comma | SyntaxKind::Space => {}
+                    _ => items += 1,
+                }
+                ao += a.len();
+            }
+        }
+        Err(EditError::WrongKind)
+    }
+
     /// Patch to delete `range`.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
         self.owned_block_for(&range)?;
@@ -538,17 +660,15 @@ impl Document {
     /// unchanged.
     /// Returns the patch that undoes it.
     pub fn apply(&mut self, patch: &Patch) -> Result<Patch, EditError> {
-        if patch.range.end > self.source.len()
-            || !self.source.is_char_boundary(patch.range.start)
-            || !self.source.is_char_boundary(patch.range.end)
+        if patch.range.end > self.src.text().len()
+            || !self.src.text().is_char_boundary(patch.range.start)
+            || !self.src.text().is_char_boundary(patch.range.end)
         {
             return Err(EditError::OutOfBounds);
         }
-        let mut next = String::with_capacity(self.source.len() + patch.text.len());
-        next.push_str(&self.source[..patch.range.start]);
-        next.push_str(&patch.text);
-        next.push_str(&self.source[patch.range.end..]);
-        let candidate = Document::open(next, self.config.clone());
+        let mut next = self.src.clone();
+        next.edit(patch.range.clone(), &patch.text);
+        let candidate = Document::from_source(next, self.config.clone());
         if candidate.error_count() > self.error_count() {
             return Err(EditError::BreaksSyntax);
         }
@@ -557,7 +677,7 @@ impl Document {
             .locked_ranges()
             .into_iter()
             .filter(|r| r.end <= patch.range.start || r.start >= patch.range.end)
-            .map(|r| &self.source[r])
+            .map(|r| &self.src.text()[r])
             .collect();
         let after = candidate.locked_texts();
         if !is_subsequence(&kept, &after) {
@@ -565,7 +685,7 @@ impl Document {
         }
         let undo = Patch {
             range: patch.range.start..patch.range.start + patch.text.len(),
-            text: self.source[patch.range.clone()].to_string(),
+            text: self.src.text()[patch.range.clone()].to_string(),
         };
         *self = candidate;
         Ok(undo)
@@ -587,7 +707,7 @@ impl Document {
     /// Used by tests to check that inserted text reads back unchanged.
     pub fn plain_text(&self, range: Range<usize>) -> String {
         let mut out = String::new();
-        collect_plain(&self.root, 0, &range, &mut out);
+        collect_plain(self.src.root(), 0, &range, &mut out);
         out
     }
 }
@@ -970,6 +1090,51 @@ fn markup_owned(
 
 fn contains_kind(node: &SyntaxNode, kind: SyntaxKind) -> bool {
     node.kind() == kind || node.children().any(|c| contains_kind(c, kind))
+}
+
+/// The node whose range is exactly `range`, searching inner nodes first.
+fn find_node<'a>(
+    node: &'a SyntaxNode,
+    offset: usize,
+    range: &Range<usize>,
+) -> Option<&'a SyntaxNode> {
+    let mut o = offset;
+    for c in node.children() {
+        let r = o..o + c.len();
+        if r.start <= range.start && range.end <= r.end {
+            if let Some(found) = find_node(c, o, range) {
+                return Some(found);
+            }
+            if r == *range {
+                return Some(c);
+            }
+        }
+        o += c.len();
+    }
+    None
+}
+
+/// The first node of `kind` that starts at `at`.
+fn find_node_at(
+    node: &SyntaxNode,
+    offset: usize,
+    at: usize,
+    kind: SyntaxKind,
+) -> Option<&SyntaxNode> {
+    let mut o = offset;
+    for c in node.children() {
+        if o == at && c.kind() == kind {
+            return Some(c);
+        }
+        if o <= at
+            && at < o + c.len()
+            && let Some(found) = find_node_at(c, o, at, kind)
+        {
+            return Some(found);
+        }
+        o += c.len();
+    }
+    None
 }
 
 fn callee_name(node: &SyntaxNode) -> Option<String> {

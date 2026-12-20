@@ -104,9 +104,30 @@ every file in `tests/corpus`.
 | Heading level | Changes the `=` marker only |
 | Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
 | Delete a range | Removes it, if that leaves no new syntax errors |
+| Edit an equation | Replaces the whole `$...$`, refused if the new maths does not parse |
+| Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
+| Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
+| Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
+
+Table edits work on `table` and `grid`. They leave headers, footers and
+lines alone, and refuse tables with merged cells or a column count Quoin
+cannot read, rather than guess at the layout.
 
 Every applied patch returns the patch that undoes it, so undo and redo are
-patches too.
+patches too. Applying a patch reparses only the part of the tree it
+touched (Typst's incremental reparser); tests check the result matches a
+fresh read of the same text.
+
+## The editor's view
+
+`Document::view()` gives the editor what to draw: one `BlockView` per block,
+each with inline runs (`Text` with strong and emphasis marks, `Call` for
+footnotes, citations, figures and the like with their arguments, `Math`,
+`Raw`, `Ref`, `Label`, `Link`, `Linebreak` and `Chip`). Every run carries its
+byte range in the source. A `Text` run marked `exact` has the same text as
+its source, so a cursor offset inside it maps straight to a source offset
+for `insert_text` and the other edits; other runs are atomic. The view
+serialises to JSON with serde for the interface.
 
 ## What the corpus shows so far
 
