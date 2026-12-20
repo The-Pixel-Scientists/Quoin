@@ -39,7 +39,22 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "colbreak",
     "h",
     "v",
+    "lorem",
+    "heading",
+    "align",
+    "outline",
+    "bibliography",
 ];
+
+/// Bare names the editor accepts as argument values: figure kinds and
+/// alignments.
+pub const HOUSE_VALUES: &[&str] = &[
+    "table", "image", "raw", "top", "bottom", "left", "right", "center", "horizon", "start", "end",
+];
+
+/// Symbol and emoji modules whose fields are owned when written in markup,
+/// such as `#sym.arrow`.
+const SYMBOL_MODULES: &[&str] = &["sym", "emoji"];
 
 /// Settings that change what the editor owns.
 #[derive(Debug, Clone, Default)]
@@ -708,6 +723,11 @@ fn callee_name(node: &SyntaxNode) -> Option<String> {
 
 /// Whether a code expression after `#` in markup is an owned call.
 fn owned_expr(node: &SyntaxNode, config: &Config) -> bool {
+    if node.kind() == SyntaxKind::FieldAccess {
+        return callee_name(node)
+            .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
+            .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
+    }
     if node.kind() != SyntaxKind::FuncCall {
         return false;
     }
@@ -738,6 +758,7 @@ fn owned_arg(node: &SyntaxNode, config: &Config) -> bool {
             kids.next().is_some_and(|k| k.kind() == Ident) && kids.all(|c| owned_arg(c, config))
         }
         Array => node.children().all(|c| owned_arg(c, config)),
+        Ident => HOUSE_VALUES.contains(&node.leaf_text().as_str()),
         _ => false,
     }
 }

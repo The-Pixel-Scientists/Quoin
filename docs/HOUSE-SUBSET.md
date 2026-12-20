@@ -20,6 +20,7 @@ is which. The code that applies it is `crates/quoin-source`.
 - Strong (`*...*`) and emphasis (`_..._`).
 - Raw text and code blocks (`` `...` `` and fenced).
 - Links, labels (`<name>`) and references (`@name`, with a supplement).
+- Symbols written as `#sym.name` or `#emoji.name`.
 - Maths (`$...$`), edited as a whole in the maths editor, as long as it holds
   no `#` code.
 
@@ -28,11 +29,13 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 (with `table.cell`, `table.header`, `table.footer`, `table.hline` and
 `table.vline`), `image`, `emph`, `strong`, `underline`, `strike`,
 `highlight`, `smallcaps`, `sub`, `super`, `quote`, `linebreak`,
-`pagebreak`, `colbreak`, `h` and `v`, plus any function the document's
+`pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
+`outline` and `bibliography`, plus any function the document's
 template declares for its slots and frames.
 
 A call is owned only when every argument is a string, number, length, label,
-`true`, `false`, `auto`, `none`, an array of those, another owned call, or a
+`true`, `false`, `auto`, `none`, a figure kind or alignment (`table`,
+`image`, `raw`, `top`, `left`, `center` and the like), an array of those, another owned call, or a
 content block (`[...]`) that is itself fully owned. Named arguments follow the
 same rule.
 
@@ -73,8 +76,7 @@ every file in `tests/corpus`.
 ## What the corpus shows so far
 
 The corpus is the starting `main.typ` of 80 templates from Typst Universe.
-On 20 December 2026 the editor owned 45% of their bytes. That is low because
+On 20 December 2026 the editor owned 47.5% of their bytes overall and 68% of their document bodies. That is low because
 starter files are mostly template set-up (`#import`, `#show`, `#set` and
 long configuration calls), which is meant to be locked. The prose those
-files hold is owned. The spike report (#9) will measure real documents
-rather than starters before the go or no-go.
+files hold is owned. See `docs/adr/0001-spike-report.md` (#9).
