@@ -13,6 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
@@ -20,10 +21,13 @@ use std::time::Instant;
 use serde::Serialize;
 use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
 use typst::foundations::{Bytes, Datetime, Duration};
+use typst::introspection::PagedPosition;
+use typst::layout::{Abs, Point};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
 use typst::{Library, LibraryExt, World, WorldExt};
+use typst_ide::{IdeWorld, Jump};
 use typst_kit::datetime::Time;
 use typst_kit::files::{FileLoader, FileStore, FsRoot};
 use typst_kit::fonts::{self, FontPath, FontStore};
@@ -152,9 +156,42 @@ pub struct Compiled {
     pub millis: f64,
 }
 
+/// Where a click on a page leads (issue #13).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Target {
+    /// A byte offset in a file of the document, relative to its folder.
+    Source { file: String, offset: usize },
+    /// A link to somewhere outside the document.
+    Url { url: String },
+    /// Another place in the document, such as a cross-reference's target.
+    Page { page: usize, x: f64, y: f64 },
+}
+
+/// A point on a page: the page from 0, and points from its top left.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PagePoint {
+    pub page: usize,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl From<PagedPosition> for PagePoint {
+    fn from(p: PagedPosition) -> Self {
+        Self {
+            page: p.page.get() - 1,
+            x: p.point.x.to_pt(),
+            y: p.point.y.to_pt(),
+        }
+    }
+}
+
 /// One open document.
 pub struct Compiler {
     world: QuoinWorld,
+    /// The last document that compiled, for jumps between page and source.
+    last: Option<PagedDocument>,
 }
 
 impl Compiler {
@@ -183,6 +220,7 @@ impl Compiler {
                 overlay: HashMap::new(),
                 time: Time::system(),
             },
+            last: None,
         })
     }
 
@@ -226,7 +264,11 @@ impl Compiler {
         let mut diagnostics: Vec<Diagnostic> =
             warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
         let pages = match warned.output {
-            Ok(document) => Some(draw(&document, known)),
+            Ok(document) => {
+                let pages = draw(&document, known);
+                self.last = Some(document);
+                Some(pages)
+            }
             Err(errors) => {
                 diagnostics.splice(0..0, errors.iter().map(|d| self.diagnostic(d)));
                 None
@@ -247,6 +289,53 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
         typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+    }
+
+    /// Where a click at (`x`, `y`) points on page `page` (from 0) of the
+    /// last good compile leads: usually the source text that drew it.
+    pub fn jump_from_click(&self, page: usize, x: f64, y: f64) -> Option<Target> {
+        let document = self.last.as_ref()?;
+        let position = PagedPosition {
+            page: NonZeroUsize::new(page + 1)?,
+            point: Point::new(Abs::pt(x), Abs::pt(y)),
+        };
+        match typst_ide::jump_from_click(&self.world, document, &position)? {
+            Jump::File(id, offset) => match id.root() {
+                VirtualRoot::Project => Some(Target::Source {
+                    file: file_name(id),
+                    offset,
+                }),
+                // Text drawn by a package's own code: nothing of the
+                // person's to show.
+                VirtualRoot::Package(_) => None,
+            },
+            Jump::Url(url) => Some(Target::Url {
+                url: url.as_str().to_string(),
+            }),
+            Jump::Position(p) => {
+                let p = PagePoint::from(p);
+                Some(Target::Page {
+                    page: p.page,
+                    x: p.x,
+                    y: p.y,
+                })
+            }
+        }
+    }
+
+    /// Where the text at byte `offset` of `file` appears on the pages of
+    /// the last good compile. Empty when it draws nothing, as in code.
+    pub fn jump_from_cursor(&self, file: &str, offset: usize) -> Vec<PagePoint> {
+        let (Some(document), Ok(id)) = (self.last.as_ref(), project_file(file)) else {
+            return vec![];
+        };
+        let Ok(source) = self.world.source(id) else {
+            return vec![];
+        };
+        typst_ide::jump_from_cursor(document, &source, offset)
+            .into_iter()
+            .map(PagePoint::from)
+            .collect()
     }
 
     fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
@@ -341,6 +430,12 @@ impl World for QuoinWorld {
 
     fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
         self.time.today(offset)
+    }
+}
+
+impl IdeWorld for QuoinWorld {
+    fn upcast(&self) -> &dyn World {
+        self
     }
 }
 

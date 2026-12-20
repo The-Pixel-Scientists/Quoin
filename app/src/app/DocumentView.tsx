@@ -5,37 +5,75 @@
 // problems Typst found. Panels keep their places (principle 2): hiding the
 // preview leaves the editor where it was.
 
-import { useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
-import { charRange, SourceEditor } from '../editor/SourceEditor.tsx';
+import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
-import type { Diagnostic } from './backend.ts';
+import type { Diagnostic, PagePoint, Target } from './backend.ts';
 
 export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { preview: boolean; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
-  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, stale, prefs, openFile, backend } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, stale, prefs, openFile, backend, say } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
+  const [carets, setCarets] = useState<PagePoint[]>([]);
+  /** Only the newest caret question counts; older answers are dropped. */
+  const asked = useRef(0);
   const expert = prefs.mode === 'expert';
+
+  /** Opens `target` in the editor and selects from `from` to `to`, both byte offsets. */
+  const select = useCallback(
+    async (target: string, from: number, to: number) => {
+      if (target !== file) await openFile(target);
+      requestAnimationFrame(() => {
+        const el = editor.current;
+        if (!el) return;
+        const [a, b] = charRange(el.value, [from, to]);
+        el.focus();
+        el.setSelectionRange(a, b);
+      });
+    },
+    [file, openFile],
+  );
+
+  const onCaret = useCallback(
+    (index: number) => {
+      if (!file) return;
+      const n = ++asked.current;
+      void backend.jumpFromCursor(file, byteOffset(text, index)).then(
+        (points) => n === asked.current && setCarets(points),
+        () => n === asked.current && setCarets([]),
+      );
+    },
+    [backend, file, text],
+  );
+
+  const follow = useCallback(
+    (target: Target | null) => {
+      if (!target) return;
+      if (target.kind === 'source') void select(target.file, target.offset, target.offset);
+      else if (target.kind === 'page') document.querySelector(`[data-page="${target.page}"]`)?.scrollIntoView({ block: 'start' });
+      else say(`That is a link to ${target.url}.`);
+    },
+    [select, say],
+  );
+
+  const onPoint = useCallback(
+    (p: PagePoint) => void backend.jumpFromClick(p.page, p.x, p.y).then(follow, () => {}),
+    [backend, follow],
+  );
+
   if (!doc || !file) return null;
 
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
-  const goTo = async (d: Diagnostic) => {
-    if (!d.file || !d.range) return;
-    if (d.file !== file) await openFile(d.file);
-    requestAnimationFrame(() => {
-      const el = editor.current;
-      if (!el) return;
-      const [from, to] = charRange(el.value, d.range!);
-      el.focus();
-      el.setSelectionRange(from, to);
-    });
+  const goTo = (d: Diagnostic) => {
+    if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);
   };
 
   return (
@@ -70,9 +108,9 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
 
       <div className={cx('grid min-h-0 flex-1', preview ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]')}>
         <div className="flex min-h-0 flex-col border-r border-divider">
-          <SourceEditor ref={editor} file={file} text={text} onChange={edit} />
+          <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
         </div>
-        {preview && <PagePreview pages={pages} zoom={zoom} stale={stale} onFit={onFit} />}
+        {preview && <PagePreview pages={pages} zoom={zoom} stale={stale} onFit={onFit} onPoint={onPoint} carets={carets} />}
       </div>
 
       <footer className="flex max-h-40 min-h-9 flex-col gap-1 overflow-y-auto border-t border-divider px-7 py-2 text-sm">
@@ -98,7 +136,7 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
                   ))}
                 </span>
                 {d.file && d.range && (
-                  <button type="button" onClick={() => void goTo(d)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                  <button type="button" onClick={() => goTo(d)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
                     {expert ? `Go to ${d.file}` : 'Show me'}
                   </button>
                 )}

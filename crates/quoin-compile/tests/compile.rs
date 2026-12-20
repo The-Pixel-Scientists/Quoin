@@ -211,3 +211,50 @@ fn thirty_pages_recompile_within_budget() {
         assert!(again.millis < 200.0, "{:.0} ms", again.millis);
     }
 }
+
+/// Issue #13: a click on a page finds the text that drew it, and the text
+/// under the cursor is found on the page.
+#[test]
+fn page_and_source_point_at_each_other() {
+    let folder = Folder::new(
+        "jump",
+        &[
+            (
+                "main.typ",
+                "#set page(width: 10cm, height: 10cm, margin: 1cm)\n#include \"chapter.typ\"",
+            ),
+            ("chapter.typ", "Hello from the chapter."),
+        ],
+    );
+    let mut compiler = open(&folder);
+    assert!(
+        compiler.jump_from_click(0, 30.0, 30.0).is_none(),
+        "nothing compiled yet"
+    );
+    compiler.compile(&HashSet::new());
+
+    let offset = "Hello from the ".len();
+    let points = compiler.jump_from_cursor("chapter.typ", offset);
+    assert_eq!(points.len(), 1, "{points:?}");
+    let at = points[0];
+    assert_eq!(at.page, 0);
+    // One centimetre margin is 28.35 pt.
+    assert!(at.x > 28.0 && at.y > 28.0, "{at:?}");
+
+    // A click a little to the right of the start of the line lands in the text.
+    match compiler.jump_from_click(0, 40.0, at.y - 2.0) {
+        Some(quoin_compile::Target::Source { file, offset }) => {
+            assert_eq!(file, "chapter.typ");
+            assert!(offset < "Hello from the chapter.".len(), "{offset}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        compiler.jump_from_click(0, 5.0, 5.0).is_none(),
+        "the margin is empty"
+    );
+    assert!(
+        compiler.jump_from_click(3, 40.0, 40.0).is_none(),
+        "there is no page 4"
+    );
+}

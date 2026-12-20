@@ -6,7 +6,7 @@
 
 import { forwardRef } from 'react';
 
-export const SourceEditor = forwardRef<HTMLTextAreaElement, { file: string; text: string; onChange: (text: string) => void }>(function SourceEditor({ file, text, onChange }, ref) {
+export const SourceEditor = forwardRef<HTMLTextAreaElement, { file: string; text: string; onChange: (text: string) => void; onCaret?: (offset: number) => void }>(function SourceEditor({ file, text, onChange, onCaret }, ref) {
   return (
     <textarea
       ref={ref}
@@ -16,6 +16,7 @@ export const SourceEditor = forwardRef<HTMLTextAreaElement, { file: string; text
       autoCapitalize="off"
       autoCorrect="off"
       onChange={(e) => onChange(e.target.value)}
+      onSelect={(e) => onCaret?.(e.currentTarget.selectionStart)}
       onKeyDown={(e) => {
         // Tab indents. To move on with the keyboard, press Escape, then Tab.
         if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.currentTarget.dataset['tabbing'] !== 'out') {
@@ -40,4 +41,9 @@ export function charRange(text: string, [from, to]: [number, number]): [number, 
   const bytes = new TextEncoder().encode(text);
   const decode = (n: number) => new TextDecoder().decode(bytes.slice(0, Math.min(n, bytes.length))).length;
   return [decode(from), decode(to)];
+}
+
+/** Turns a UTF-16 index in `text` into a UTF-8 byte offset, as Typst counts. */
+export function byteOffset(text: string, index: number): number {
+  return new TextEncoder().encode(text.slice(0, index)).length;
 }
