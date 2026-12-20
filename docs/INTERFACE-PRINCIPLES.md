@@ -37,9 +37,11 @@ lists the study behind it.
    for a pause and stay out of the way. Interrupted people catch up by
    working faster, at the cost of more stress and frustration (Mark, Gudith
    and Klocke, CHI 2008).
-9. **AI only where it is shown to help.** Any AI feature is optional, off by
-   default and measured before it ships. Experienced developers in a
-   randomised trial were 19% slower with AI tools while believing they were
+9. **No AI built in: bring your own, or none at all.** None of our products
+   embeds an AI assistant. If you want one, use your own, through open file
+   formats, the command line or an API; every product works fully without
+   one. The gains are often smaller than they feel: experienced developers in
+   a randomised trial were 19% slower with AI tools while believing they were
    faster (METR, 2025).
 
 ## Sources
