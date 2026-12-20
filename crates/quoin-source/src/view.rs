@@ -16,6 +16,8 @@ pub struct BlockView {
     pub index: usize,
     pub kind: BlockKindView,
     pub range: Range<usize>,
+    /// Nesting depth of a list, numbered list or term item; 0 otherwise.
+    pub depth: usize,
     /// Inline content. Empty for breaks; one chip for a locked block.
     pub inlines: Vec<Inline>,
 }
@@ -158,21 +160,26 @@ impl Document {
                 BlockKind::Locked => vec![w.chip(b.range.clone())],
                 _ => {
                     let mut v = Vec::new();
+                    let item = [
+                        SyntaxKind::ListItem,
+                        SyntaxKind::EnumItem,
+                        SyntaxKind::TermItem,
+                    ]
+                    .into_iter()
+                    .find_map(|k| crate::find_node_at(self.src.root(), 0, b.range.start, k));
                     let nodes: Vec<(usize, &SyntaxNode)> = tops
                         .iter()
                         .filter(|(o, n)| *o >= b.range.start && o + n.len() <= b.range.end)
                         .copied()
                         .collect();
-                    if let [(o, n)] = nodes[..]
-                        && matches!(
-                            n.kind(),
-                            SyntaxKind::Heading
-                                | SyntaxKind::ListItem
-                                | SyntaxKind::EnumItem
-                                | SyntaxKind::TermItem
-                        )
+                    if let Some(n) = item {
+                        // Nested items are blocks of their own: show only
+                        // this item's text.
+                        w.structural(n, b.range.start, b.range.end, &mut v);
+                    } else if let [(o, n)] = nodes[..]
+                        && n.kind() == SyntaxKind::Heading
                     {
-                        w.structural(n, o, &mut v);
+                        w.structural(n, o, b.range.end, &mut v);
                     } else {
                         w.sequence(&nodes, &[], &mut v);
                     }
@@ -183,6 +190,7 @@ impl Document {
                 index,
                 kind: (&b.kind).into(),
                 range: b.range.clone(),
+                depth: b.depth,
                 inlines,
             });
         }
@@ -230,11 +238,12 @@ impl Walker<'_> {
         Some(Some(self.chip(c)))
     }
 
-    fn structural(&mut self, node: &SyntaxNode, offset: usize, out: &mut Vec<Inline>) {
+    fn structural(&mut self, node: &SyntaxNode, offset: usize, end: usize, out: &mut Vec<Inline>) {
         let mut o = offset;
         for c in node.children() {
             if c.kind() == SyntaxKind::Markup {
-                let kids = children_with_offsets(c, o);
+                let mut kids = children_with_offsets(c, o);
+                kids.retain(|(ko, k)| ko + k.len() <= end);
                 self.sequence(&kids, &[], out);
             }
             o += c.len();
