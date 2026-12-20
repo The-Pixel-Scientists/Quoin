@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { App } from './App.tsx';
+import type { Backend, Compiled, DocumentInfo } from './backend.ts';
+import { sampleBackend } from './backend.ts';
+import { charRange } from '../editor/SourceEditor.tsx';
+
+/** A backend that records calls and draws one page whose hash follows the text. */
+function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagnostics'] = []) {
+  const texts = new Map(Object.entries(files));
+  const calls: { compile: string[][]; setSource: [string, string][]; write: [string, string][] } = { compile: [], setSource: [], write: [] };
+  const info = (): DocumentInfo => ({ root: '/docs/report', main: 'main.typ', name: 'report', files: [...texts.keys()].sort() });
+  const backend: Backend = {
+    kind: 'sample',
+    open: async () => info(),
+    create: async () => info(),
+    saveAs: async () => info(),
+    files: async () => info().files,
+    read: async (f) => texts.get(f) ?? '',
+    write: async (f, t) => {
+      calls.write.push([f, t]);
+      texts.set(f, t);
+    },
+    setSource: async (f, t) => {
+      calls.setSource.push([f, t]);
+      texts.set(f, t);
+    },
+    compile: async (known) => {
+      calls.compile.push(known);
+      const hash = `h${texts.get('main.typ')!.length}`;
+      return { diagnostics, millis: 3.2, pages: [{ hash, width: 420, height: 595, ...(known.includes(hash) ? {} : { svg: `<svg data-hash="${hash}"></svg>` }) }] };
+    },
+    exportPdf: async () => {},
+  };
+  return { backend, calls };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  document.documentElement.removeAttribute('data-page');
+  document.documentElement.removeAttribute('data-reading');
+});
+
+async function startIn(mode: 'Basic' | 'Expert') {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('radio', { name: new RegExp(mode) }));
+  await user.click(screen.getByRole('button', { name: `Start in ${mode}` }));
+  return user;
+}
+
+describe('first open', () => {
+  it('asks Basic or Expert once and keeps the answer', async () => {
+    const { unmount } = render(<App backend={sampleBackend()} />);
+    expect(await screen.findByRole('dialog', { name: 'Welcome to Quoin' })).toBeTruthy();
+    await startIn('Basic');
+    expect(localStorage.getItem('quoin.mode')).toBe('basic');
+    unmount();
+    render(<App backend={sampleBackend()} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(screen.queryByRole('dialog', { name: 'Welcome to Quoin' })).toBeNull();
+  });
+});
+
+describe('the document', () => {
+  it('shows the source beside its page', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={sampleBackend()} />);
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    expect(editor.value).toContain('= A short report');
+    const pages = screen.getByRole('region', { name: 'Pages' });
+    await waitFor(() => expect(within(pages).getAllByRole('listitem', { name: /^Page / })).toHaveLength(1));
+    expect(pages.querySelector('svg')).toBeTruthy();
+  });
+
+  it('sends each edit and asks only for pages it does not hold', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = fakeBackend({ 'main.typ': 'Hello' });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const editor = await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await waitFor(() => expect(calls.compile).toHaveLength(1));
+    await user.type(editor, '!');
+    await waitFor(() => expect(calls.setSource).toEqual([['main.typ', 'Hello!']]));
+    await waitFor(() => expect(calls.compile.length).toBeGreaterThan(1));
+    expect(calls.compile.at(-1)).toEqual(['h5']);
+    expect(await screen.findByText('Not saved')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-hash="h6"]')).toBeTruthy());
+  });
+
+  it('saves unsaved text with Ctrl+S', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = fakeBackend({ 'main.typ': 'Hello' });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const editor = await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.type(editor, '!');
+    await user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(calls.write).toEqual([['main.typ', 'Hello!']]));
+    await waitFor(() => expect(screen.queryByText('Not saved')).toBeNull());
+  });
+
+  it('takes the person to the text of an error', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const text = 'Café #nope';
+    const { backend } = fakeBackend({ 'main.typ': text }, [{ severity: 'error', message: 'unknown variable: nope', file: 'main.typ', range: [6, 11] }]);
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Show me' }));
+    const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    await waitFor(() => expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('#nope'));
+    expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('1 error'))).toBe(true);
+  });
+});
+
+describe('Basic and Expert', () => {
+  const controls = () =>
+    screen
+      .getAllByRole('button')
+      .map((b) => b.textContent?.trim() || b.getAttribute('aria-label') || '')
+      .filter(Boolean);
+
+  it('Expert adds to Basic without moving any Basic control (issue #46)', async () => {
+    const files = { 'main.typ': 'Hi', 'refs.bib': '', 'logo.png': '' };
+    localStorage.setItem('quoin.mode', 'basic');
+    const basic = render(<App backend={fakeBackend(files).backend} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    const inBasic = controls();
+    basic.unmount();
+
+    localStorage.setItem('quoin.mode', 'expert');
+    render(<App backend={fakeBackend(files).backend} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await screen.findByText(/Drawn in 3\.2 ms/);
+    const inExpert = controls();
+    // Every Basic control is still there, in the same order.
+    expect(inExpert.filter((c) => inBasic.includes(c))).toEqual(inBasic);
+    expect(inExpert).toContain('refs.bib');
+    expect(inBasic).not.toContain('refs.bib');
+  });
+});
+
+describe('Preferences', () => {
+  it('applies the page colour and reading font at once and keeps them (issue #48)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={sampleBackend()} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.click(screen.getByRole('button', { name: /Preferences/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+    expect(document.documentElement.dataset['page']).toBe('light');
+    await user.click(within(dialog).getByRole('radio', { name: 'Light text on a dark page' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Serif' }));
+    await user.click(within(dialog).getByRole('radio', { name: '20 px' }));
+    expect(document.documentElement.dataset['page']).toBe('dark');
+    expect(document.documentElement.dataset['reading']).toBe('serif');
+    expect(document.documentElement.style.getPropertyValue('--reading-size')).toBe('20px');
+    expect(localStorage.getItem('quoin.page')).toBe('dark');
+    expect(localStorage.getItem('quoin.reading')).toBe('serif');
+    expect(localStorage.getItem('quoin.readingSize')).toBe('20');
+  });
+});
+
+describe('accessibility', () => {
+  it.each(['light', 'dark'])('has no axe violations in the %s scheme (issue #11)', async (scheme) => {
+    localStorage.setItem('quoin.mode', 'basic');
+    document.documentElement.dataset['scheme'] = scheme;
+    const { container } = render(<App backend={sampleBackend()} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    // jsdom draws nothing, so colour contrast is checked in tokens.test.ts instead.
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+  });
+});
+
+describe('charRange', () => {
+  it('turns UTF-8 byte offsets into string indices', () => {
+    expect(charRange('Café #nope', [6, 11])).toEqual([5, 10]);
+    expect(charRange('abc', [0, 99])).toEqual([0, 3]);
+  });
+});
+

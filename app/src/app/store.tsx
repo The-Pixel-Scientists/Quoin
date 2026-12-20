@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The window's state: the open document, the file being edited, its pages
+// and problems, preferences and messages. Each edit goes to the shell at
+// once and the pages are drawn again; there is no wait timer, so the page
+// follows the typing as fast as Typst can draw it (principle 5).
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+
+import type { Backend, Diagnostic, DocumentInfo } from './backend.ts';
+import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
+import type { Prefs } from './prefs.ts';
+
+export interface Page {
+  hash: string;
+  width: number;
+  height: number;
+  svg: string;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  tone: 'neutral' | 'success' | 'danger';
+}
+
+/** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
+export const TEXT_FILE = /\.(typ|bib|ya?ml|toml|txt|md|csv|tsv|json|xml|svg)$/i;
+
+interface Store {
+  backend: Backend;
+  prefs: Prefs;
+  setPrefs: (change: Partial<Prefs>) => void;
+  doc: DocumentInfo | null;
+  loading: boolean;
+  file: string | null;
+  text: string;
+  unsaved: string[];
+  pages: Page[];
+  diagnostics: Diagnostic[];
+  millis: number | null;
+  /** True while the pages shown are older than the text, because of an error. */
+  stale: boolean;
+  openPath: (path: string) => Promise<void>;
+  createAt: (path: string) => Promise<void>;
+  saveAsAt: (path: string) => Promise<void>;
+  openFile: (file: string) => Promise<void>;
+  edit: (text: string) => void;
+  save: () => Promise<void>;
+  exportPdf: (path: string) => Promise<void>;
+  toasts: Toast[];
+  say: (text: string, tone?: Toast['tone']) => void;
+  dismiss: (id: number) => void;
+}
+
+const Context = createContext<Store | null>(null);
+
+export function useStore(): Store {
+  const store = useContext(Context);
+  if (!store) throw new Error('useStore needs a StoreProvider');
+  return store;
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function StoreProvider({ backend, children }: { backend: Backend; children: ReactNode }) {
+  const [prefs, setPrefsState] = useState<Prefs>(readPrefs);
+  const [doc, setDoc] = useState<DocumentInfo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [file, setFile] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  const [pages, setPages] = useState<Page[]>([]);
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [millis, setMillis] = useState<number | null>(null);
+  const [stale, setStale] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  /** Text of every file opened in this document, and whether it differs from disk. */
+  const texts = useRef(new Map<string, { text: string; saved: boolean }>());
+  /** Page drawings by hash, so unchanged pages never cross from the shell again. */
+  const drawn = useRef(new Map<string, string>());
+  /** Edits and compiles run one after another, in the order they were made. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const compiling = useRef(false);
+  const again = useRef(false);
+  const nextToast = useRef(1);
+
+  useEffect(() => applyPrefs(prefs), [prefs]);
+
+  const setPrefs = useCallback((change: Partial<Prefs>) => {
+    setPrefsState((old) => {
+      const next = { ...old, ...change };
+      writePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral') => {
+    const id = nextToast.current++;
+    setToasts((all) => [...all.slice(-3), { id, text: words, tone }]);
+  }, []);
+  const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
+
+  const compile = useCallback(async () => {
+    if (compiling.current) {
+      again.current = true;
+      return;
+    }
+    compiling.current = true;
+    try {
+      do {
+        again.current = false;
+        const out = await backend.compile([...drawn.current.keys()]);
+        setDiagnostics(out.diagnostics);
+        setMillis(out.millis);
+        if (out.pages) {
+          const next: Page[] = [];
+          const keep = new Map<string, string>();
+          for (const p of out.pages) {
+            const svg = p.svg ?? drawn.current.get(p.hash) ?? '';
+            keep.set(p.hash, svg);
+            next.push({ hash: p.hash, width: p.width, height: p.height, svg });
+          }
+          drawn.current = keep;
+          setPages(next);
+          setStale(false);
+        } else {
+          setStale(true);
+        }
+      } while (again.current);
+    } catch (e) {
+      say(`The pages could not be drawn: ${message(e)}`, 'danger');
+    } finally {
+      compiling.current = false;
+    }
+  }, [backend, say]);
+
+  const markUnsaved = () => setUnsaved([...texts.current].filter(([, t]) => !t.saved).map(([f]) => f));
+
+  const show = useCallback(
+    async (info: DocumentInfo) => {
+      texts.current = new Map();
+      drawn.current = new Map();
+      setDoc(info);
+      setPages([]);
+      setDiagnostics([]);
+      setUnsaved([]);
+      setStale(false);
+      const main = await backend.read(info.main);
+      texts.current.set(info.main, { text: main, saved: true });
+      setFile(info.main);
+      setText(main);
+      await compile();
+    },
+    [backend, compile],
+  );
+
+  const run = useCallback(
+    async (task: () => Promise<DocumentInfo>, failure: string) => {
+      setLoading(true);
+      try {
+        await show(await task());
+      } catch (e) {
+        say(`${failure}: ${message(e)}`, 'danger');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [show, say],
+  );
+
+  const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
+  const createAt = useCallback((path: string) => run(() => backend.create(path), 'The new document could not be made'), [backend, run]);
+
+  const saveAsAt = useCallback(
+    async (path: string) => {
+      const pending = [...texts.current].filter(([, t]) => !t.saved);
+      const current = file;
+      setLoading(true);
+      try {
+        const info = await backend.saveAs(path);
+        // The copy has what was last saved; write the unsaved text into it.
+        for (const [f, t] of pending) await backend.write(f, t.text);
+        await show(info);
+        if (current && current !== info.main) {
+          const t = await backend.read(current);
+          texts.current.set(current, { text: t, saved: true });
+          setFile(current);
+          setText(t);
+        }
+        say(`Saved a copy as ${info.name}.`, 'success');
+      } catch (e) {
+        say(`The copy could not be saved: ${message(e)}`, 'danger');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [backend, file, show, say],
+  );
+
+  const openFile = useCallback(
+    async (next: string) => {
+      try {
+        let entry = texts.current.get(next);
+        if (!entry) {
+          entry = { text: await backend.read(next), saved: true };
+          texts.current.set(next, entry);
+        }
+        setFile(next);
+        setText(entry.text);
+      } catch (e) {
+        say(`${next} could not be opened: ${message(e)}`, 'danger');
+      }
+    },
+    [backend, say],
+  );
+
+  const edit = useCallback(
+    (next: string) => {
+      if (!file) return;
+      texts.current.set(file, { text: next, saved: false });
+      setText(next);
+      markUnsaved();
+      const target = file;
+      queue.current = queue.current
+        .then(() => backend.setSource(target, next))
+        .then(compile)
+        .catch((e: unknown) => say(message(e), 'danger'));
+    },
+    [backend, file, compile, say],
+  );
+
+  const save = useCallback(async () => {
+    const pending = [...texts.current].filter(([, t]) => !t.saved);
+    if (pending.length === 0) {
+      say('Everything is saved.');
+      return;
+    }
+    try {
+      await queue.current;
+      for (const [f, t] of pending) {
+        await backend.write(f, t.text);
+        texts.current.set(f, { text: t.text, saved: true });
+      }
+      markUnsaved();
+      say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+    } catch (e) {
+      markUnsaved();
+      say(`Not saved: ${message(e)}`, 'danger');
+    }
+  }, [backend, say]);
+
+  const exportPdf = useCallback(
+    async (path: string) => {
+      try {
+        await queue.current;
+        await backend.exportPdf(path);
+        say(`Exported ${path.split(/[\\/]/).pop()}.`, 'success');
+      } catch (e) {
+        say(`No PDF was written: ${message(e)}`, 'danger');
+      }
+    },
+    [backend, say],
+  );
+
+  const value = useMemo<Store>(
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, toasts, say, dismiss],
+  );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}

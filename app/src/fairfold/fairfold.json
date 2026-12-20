@@ -1,0 +1,80 @@
+{
+  "source": "https://github.com/The-Pixel-Scientists/Fairfold",
+  "package": "packages/ui",
+  "commit": "10cf9980231f52a6764207337e8f4a82580c5d2f",
+  "licence": "AGPL-3.0-or-later; fonts/ under OFL-1.1",
+  "files": [
+    {
+      "path": "src/tokens.css",
+      "sha256": "a08b3d2568d78440d7cc2bfe10177a047ae1b798377d67c3bd5d9938aa65c1ac"
+    },
+    {
+      "path": "src/styles.css",
+      "sha256": "91053d34beb17e9a43c76954d1445db14712b10ab9c65d625a791a4cc669ae1b"
+    },
+    {
+      "path": "src/cx.ts",
+      "sha256": "12f4b983f8fa35f10169739f1a5014bdc31c1b0dffb5b882cdd69b757187e06a"
+    },
+    {
+      "path": "src/focus.ts",
+      "sha256": "e452723455928089d594b20cf54d8f5526a791a0fe50b20aaecb87e006e406b7"
+    },
+    {
+      "path": "src/Button.tsx",
+      "sha256": "c1e8f63fbf395ebc65cd2cc107333826b4e34d2f608b326ef9e1a042795c6c07"
+    },
+    {
+      "path": "src/SkipLink.tsx",
+      "sha256": "d69ea845b2af24763847157cad24b0059b71de572602cdc980201c3d5c580105"
+    },
+    {
+      "path": "src/EmptyState.tsx",
+      "sha256": "b43b0066dea70611e74cb0b71991f4e25627cc2a746d434edaec072dfde05306"
+    },
+    {
+      "path": "src/dialog/Dialog.tsx",
+      "sha256": "251e0412361b717eafbfbc0c8df34bcb5b352d85636ccb99d9ae4618842cad80"
+    },
+    {
+      "path": "src/dialog/nonce.ts",
+      "sha256": "a3533f83e3d998231d4c4e39655fc876a4b78c8d3210509d9cadc6c49076467e"
+    },
+    {
+      "path": "src/dialog/ShortcutsDialog.tsx",
+      "sha256": "1018050452a3af671b49d5466280e25da4361758dc689379850ac9201a0ff9ed"
+    },
+    {
+      "path": "src/data/Tabs.tsx",
+      "sha256": "0b814cf0f9be448f6fe2e78748096bb283123ca8230784992f5353566f531124"
+    },
+    {
+      "path": "src/layout/Notice.tsx",
+      "sha256": "80d294be36245bf0749b4396af2d43bcaec0a74fdff8eb9c3666d6adfce6ea17"
+    },
+    {
+      "path": "src/layout/Tag.tsx",
+      "sha256": "645b47374549e5eb1074a337623e0182d880db7370a334499eb8130466bac1e5"
+    },
+    {
+      "path": "src/scheme/colourScheme.ts",
+      "sha256": "db0a7c91819a45c2f12d93d098dc8ddf04866297b6a50ed2caa6ae3447c9b1e2"
+    },
+    {
+      "path": "src/scheme/ColourSchemeSwitch.tsx",
+      "sha256": "f5ffd7610223a9bd70f9663437d7c862b82531b0b63ab91d283997128fba7399"
+    },
+    {
+      "path": "src/fonts/atkinson-hyperlegible-next-latin.woff2",
+      "sha256": "18b2a1a39a2fa298b0ba5390aca68462669826c90925656f1c1f6796e0e1bbaf"
+    },
+    {
+      "path": "src/fonts/OFL.txt",
+      "sha256": "aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030"
+    },
+    {
+      "path": "src/public/scheme.js",
+      "sha256": "319fffd2fad383b7a67bac259775440e5985593796b236e311a753e84026f3dc"
+    }
+  ]
+}

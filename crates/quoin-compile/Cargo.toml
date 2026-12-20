@@ -1,0 +1,21 @@
+[package]
+name = "quoin-compile"
+version = "0.1.0"
+description = "Compiles a Quoin document folder with Typst and draws its pages"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-svg = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
+serde = { version = "1", features = ["derive"] }
+dirs = "6"
+
+[dev-dependencies]
+serde_json = "1"

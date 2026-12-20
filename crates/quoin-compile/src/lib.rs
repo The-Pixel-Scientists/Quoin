@@ -1,0 +1,416 @@
+//! Quoin's compiler: Typst built into the app.
+//!
+//! A [`Compiler`] holds one open document folder. The interface sends the
+//! text it is editing with [`Compiler::set_source`] before it is saved, and
+//! [`Compiler::compile`] draws the pages as SVG. Typst remembers what it
+//! worked out last time, so a compile after a small edit takes milliseconds.
+//! Pages the interface already holds come back as a hash without their SVG,
+//! so only changed pages cross to the web view.
+//!
+//! Nothing here touches the network. Packages are read from the folders
+//! where Typst keeps them on this computer; a package that is not there is
+//! reported as an error in the document, like any other.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+use std::time::Instant;
+
+use serde::Serialize;
+use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
+use typst::foundations::{Bytes, Datetime, Duration};
+use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
+use typst::text::{Font, FontBook, FontInfo};
+use typst::utils::LazyHash;
+use typst::{Library, LibraryExt, World, WorldExt};
+use typst_kit::datetime::Time;
+use typst_kit::files::{FileLoader, FileStore, FsRoot};
+use typst_kit::fonts::{self, FontPath, FontStore};
+use typst_layout::PagedDocument;
+
+/// The file a new document folder starts from, and the one opened when a
+/// folder is given without naming a file.
+pub const MAIN_FILE: &str = "main.typ";
+
+/// A document that could not be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// The folder does not exist or is not a folder.
+    NotAFolder(PathBuf),
+    /// The main file is missing, or lies outside the folder.
+    NoMainFile(PathBuf),
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAFolder(p) => write!(f, "{} is not a folder", p.display()),
+            Self::NoMainFile(p) => write!(f, "{} is not a Typst file in the folder", p.display()),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+/// Where a document lives: its folder, and the file Typst starts from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Location {
+    pub root: PathBuf,
+    /// The main file, relative to `root`, with forward slashes.
+    pub main: String,
+}
+
+impl Location {
+    /// Works out the folder and main file from what someone opened: a
+    /// folder (its `main.typ`) or a `.typ` file (its own folder). A file
+    /// inside a folder that has `quoin.toml` or `main.typ` further up opens
+    /// that folder instead, so opening a chapter opens the whole document.
+    pub fn find(opened: &Path) -> Result<Self, OpenError> {
+        if opened.is_dir() {
+            let main = opened.join(MAIN_FILE);
+            if !main.is_file() {
+                return Err(OpenError::NoMainFile(main));
+            }
+            return Ok(Self {
+                root: opened.to_path_buf(),
+                main: MAIN_FILE.into(),
+            });
+        }
+        if !opened.is_file() || opened.extension().is_none_or(|e| e != "typ") {
+            return Err(OpenError::NoMainFile(opened.to_path_buf()));
+        }
+        let own = opened.parent().unwrap_or(Path::new("."));
+        for dir in own.ancestors() {
+            if dir.join("quoin.toml").is_file() && dir.join(MAIN_FILE).is_file() {
+                return Ok(Self {
+                    root: dir.to_path_buf(),
+                    main: MAIN_FILE.into(),
+                });
+            }
+        }
+        let name = opened
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| MAIN_FILE.into());
+        Ok(Self {
+            root: own.to_path_buf(),
+            main: name,
+        })
+    }
+}
+
+/// One drawn page.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageOut {
+    /// Changes whenever anything on the page changes.
+    pub hash: String,
+    /// Size in points.
+    pub width: f64,
+    pub height: f64,
+    /// Left out when the caller already holds a page with this hash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
+}
+
+/// A problem Typst found.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    pub severity: Level,
+    pub message: String,
+    /// The file, relative to the document folder, or a package path such
+    /// as `@preview/name:1.0.0/lib.typ`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Byte range in that file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<(usize, usize)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hints: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Error,
+    Warning,
+}
+
+/// What one compile produced.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compiled {
+    /// Every page in order, or nothing when the document has errors; the
+    /// interface then keeps showing the last good pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Vec<PageOut>>,
+    pub diagnostics: Vec<Diagnostic>,
+    /// How long the compile and drawing took.
+    pub millis: f64,
+}
+
+/// One open document.
+pub struct Compiler {
+    world: QuoinWorld,
+}
+
+impl Compiler {
+    /// Opens a document folder. Scans fonts, so takes a moment; open once
+    /// and keep it.
+    pub fn open(location: &Location) -> Result<Self, OpenError> {
+        if !location.root.is_dir() {
+            return Err(OpenError::NotAFolder(location.root.clone()));
+        }
+        let main_path = location.root.join(&location.main);
+        let vpath = VirtualPath::new(&location.main)
+            .map_err(|_| OpenError::NoMainFile(main_path.clone()))?;
+        if !main_path.is_file() {
+            return Err(OpenError::NoMainFile(main_path));
+        }
+        let main = RootedPath::new(VirtualRoot::Project, vpath).intern();
+        Ok(Self {
+            world: QuoinWorld {
+                main,
+                library: LazyHash::new(Library::default()),
+                fonts: font_store(&location.root),
+                files: FileStore::new(FolderLoader {
+                    root: FsRoot::new(location.root.clone()),
+                    packages: package_folders(),
+                }),
+                overlay: HashMap::new(),
+                time: Time::system(),
+            },
+        })
+    }
+
+    /// Uses `text` for the file at `path` (relative to the folder) in place
+    /// of what is on disk, until [`Compiler::forget_source`] or
+    /// [`Compiler::refresh`].
+    pub fn set_source(&mut self, path: &str, text: &str) -> Result<(), FileError> {
+        let id = project_file(path)?;
+        match self.world.overlay.get_mut(&id) {
+            Some(source) => {
+                source.replace(text);
+            }
+            None => {
+                self.world
+                    .overlay
+                    .insert(id, Source::new(id, text.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Goes back to the disk copy of one file, after it is saved.
+    pub fn forget_source(&mut self, path: &str) {
+        if let Ok(id) = project_file(path) {
+            self.world.overlay.remove(&id);
+        }
+        self.world.files.reset();
+    }
+
+    /// Reads every file from disk again, after something outside Quoin
+    /// changed them. Text set with [`Compiler::set_source`] is kept.
+    pub fn refresh(&mut self) {
+        self.world.files.reset();
+    }
+
+    /// Compiles the document and draws its pages. Pages whose hash is in
+    /// `known` come back without their SVG.
+    pub fn compile(&mut self, known: &HashSet<String>) -> Compiled {
+        let started = Instant::now();
+        let warned = typst::compile::<PagedDocument>(&self.world);
+        let mut diagnostics: Vec<Diagnostic> =
+            warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
+        let pages = match warned.output {
+            Ok(document) => Some(draw(&document, known)),
+            Err(errors) => {
+                diagnostics.splice(0..0, errors.iter().map(|d| self.diagnostic(d)));
+                None
+            }
+        };
+        Compiled {
+            pages,
+            diagnostics,
+            millis: started.elapsed().as_secs_f64() * 1000.0,
+        }
+    }
+
+    /// Compiles the document to PDF.
+    pub fn pdf(&mut self) -> Result<Vec<u8>, Vec<Diagnostic>> {
+        let warned = typst::compile::<PagedDocument>(&self.world);
+        let document = warned
+            .output
+            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
+            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+    }
+
+    fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
+        let file = d.span.id().map(file_name);
+        let range = self.world.range(d.span).map(|r| (r.start, r.end));
+        Diagnostic {
+            severity: match d.severity {
+                Severity::Error => Level::Error,
+                Severity::Warning => Level::Warning,
+            },
+            message: d.message.to_string(),
+            file,
+            range,
+            hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
+        }
+    }
+}
+
+fn draw(document: &PagedDocument, known: &HashSet<String>) -> Vec<PageOut> {
+    let options = typst_svg::SvgOptions::default();
+    document
+        .pages()
+        .iter()
+        .map(|page| {
+            let hash = format!("{:032x}", typst::utils::hash128(page));
+            let size = page.frame.size();
+            let svg = (!known.contains(&hash)).then(|| typst_svg::svg(page, &options));
+            PageOut {
+                hash,
+                width: size.x.to_pt(),
+                height: size.y.to_pt(),
+                svg,
+            }
+        })
+        .collect()
+}
+
+fn project_file(path: &str) -> Result<FileId, FileError> {
+    let vpath = VirtualPath::new(path).map_err(|_| FileError::AccessDenied)?;
+    Ok(RootedPath::new(VirtualRoot::Project, vpath).intern())
+}
+
+fn file_name(id: FileId) -> String {
+    let path = id.vpath().get_without_slash().to_string();
+    match id.root() {
+        VirtualRoot::Project => path,
+        VirtualRoot::Package(spec) => format!("{spec}/{path}"),
+    }
+}
+
+struct QuoinWorld {
+    main: FileId,
+    library: LazyHash<Library>,
+    fonts: Arc<FontStore>,
+    files: FileStore<FolderLoader>,
+    /// Text being edited and not yet saved, parsed in place so Typst can
+    /// reuse what it knew about the old text.
+    overlay: HashMap<FileId, Source>,
+    time: Time,
+}
+
+impl World for QuoinWorld {
+    fn library(&self) -> &LazyHash<Library> {
+        &self.library
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        self.fonts.book()
+    }
+
+    fn main(&self) -> FileId {
+        self.main
+    }
+
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        match self.overlay.get(&id) {
+            Some(source) => Ok(source.clone()),
+            None => self.files.source(id),
+        }
+    }
+
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        match self.overlay.get(&id) {
+            Some(source) => Ok(Bytes::from_string(source.text().to_owned())),
+            None => self.files.file(id),
+        }
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        self.fonts.font(index)
+    }
+
+    fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
+        self.time.today(offset)
+    }
+}
+
+/// Reads project files from the document folder and packages from the
+/// folders Typst keeps them in.
+struct FolderLoader {
+    root: FsRoot,
+    packages: Vec<PathBuf>,
+}
+
+impl FileLoader for FolderLoader {
+    fn load(&self, id: FileId) -> FileResult<Bytes> {
+        match id.root() {
+            VirtualRoot::Project => self.root.load(id.vpath()),
+            VirtualRoot::Package(spec) => {
+                let relative = Path::new(spec.namespace.as_str())
+                    .join(spec.name.as_str())
+                    .join(spec.version.to_string());
+                let found = self
+                    .packages
+                    .iter()
+                    .map(|dir| dir.join(&relative))
+                    .find(|dir| dir.is_dir())
+                    .ok_or_else(|| FileError::Package(PackageError::NotFound(spec.clone())))?;
+                FsRoot::new(found).load(id.vpath())
+            }
+        }
+    }
+}
+
+/// Typst's own package folders on this computer, local packages first:
+/// `<data>/typst/packages` then `<cache>/typst/packages`.
+pub fn package_folders() -> Vec<PathBuf> {
+    [dirs::data_dir(), dirs::cache_dir()]
+        .into_iter()
+        .flatten()
+        .map(|d| d.join("typst").join("packages"))
+        .collect()
+}
+
+/// Fonts found on this computer, scanned once per run.
+static SYSTEM_FONTS: LazyLock<Vec<(PathBuf, u32, FontInfo)>> = LazyLock::new(|| {
+    fonts::system()
+        .map(|(p, info)| (p.path, p.index, info))
+        .collect()
+});
+
+/// The document's own `fonts/` folder first, then the computer's fonts,
+/// then the fonts built into Typst, so a document always has a text, maths
+/// and code face.
+fn font_store(root: &Path) -> Arc<FontStore> {
+    let mut store = FontStore::new();
+    let own = root.join("fonts");
+    if own.is_dir() {
+        store.extend(fonts::scan(&own));
+    }
+    store.extend(
+        SYSTEM_FONTS
+            .iter()
+            .map(|(path, index, info)| {
+                (
+                    FontPath {
+                        path: path.clone(),
+                        index: *index,
+                    },
+                    info.clone(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    store.extend(fonts::embedded());
+    Arc::new(store)
+}

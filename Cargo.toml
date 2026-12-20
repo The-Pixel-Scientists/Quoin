@@ -1,9 +1,25 @@
 [workspace]
 resolver = "2"
-members = ["crates/quoin-source"]
+members = ["crates/quoin-source", "crates/quoin-compile", "src-tauri"]
 
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/The-Pixel-Scientists/Quoin"
 rust-version = "1.85"
+
+# The desktop app's release build: small and fast.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Optimised like a release but quicker to build, for CI's speed checks.
+[profile.speed]
+inherits = "release"
+lto = false
+codegen-units = 16
+panic = "unwind"
+strip = false

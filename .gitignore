@@ -28,3 +28,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Tauri's generated schemas and the icon renderer's output
+src-tauri/gen/
+src-tauri/icons/source/build/

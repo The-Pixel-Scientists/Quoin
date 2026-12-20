@@ -1,0 +1,47 @@
+# Quoin's desktop shell
+
+Tauri 2, with the Typst compiler built in through `crates/quoin-compile`.
+One window per document; the interface in `app/` runs inside it.
+
+| File | What it does |
+| --- | --- |
+| `src/document.rs` | Open, new and Save As for document folders; reading, writing and compiling them (issues #10 and #14) |
+| `src/files.rs` | Recent documents (`recent.json` in the config folder), files the system asks Quoin to open, the save dialog |
+| `src/menu.rs` | The native menu bar, file dialogs and new windows |
+| `src/update.rs` | Signed updates and the ways to switch the check off (see `UPDATES.md`) |
+| `icons/` | App icons, made from `icons/source/` (see its README) |
+
+```sh
+cargo test -p quoin               # the shell's own tests
+cargo tauri dev                   # the app, against pnpm dev in app/
+cargo tauri build                 # installers for this system
+```
+
+On Linux the shell needs WebKitGTK 4.1 and GTK 3 development packages
+(`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`).
+
+## Opening documents
+
+A document is a folder with `main.typ`. Opening a `.typ` file opens its
+folder's document when the folder (or one above it) has `quoin.toml` and
+`main.typ`; otherwise the file is the document on its own. `.typ` files are
+associated with Quoin as an alternate editor, so Quoin appears in Open With
+without taking over a default the person already chose.
+
+A second launch (a double-clicked file, or `quoin path`) hands its documents
+to the running app, which opens the first in the front window.
+
+## Installers
+
+| System | Installer |
+| --- | --- |
+| Windows | NSIS `.exe`, per user with no admin rights, and an MSI for IT teams. The MSI's `upgradeCode` in `tauri.conf.json` must never change |
+| macOS | One `.dmg` per chip: Apple silicon and Intel |
+| Linux | AppImage, `.deb` and `.rpm` |
+
+`.github/workflows/installers.yml` builds them on every push to main and on
+pull requests labelled `installers`.
+
+Nothing in the shell uses the network except the update check. Typst
+packages are read from the folders where Typst keeps them on this computer;
+a package that is not there is reported as an error in the document.

@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { Button } from '../fairfold/Button.tsx';
+import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
+import { CommandPalette } from '../shell/CommandPalette.tsx';
+import type { Command } from '../shell/CommandPalette.tsx';
+import { inDesktop, listenToShell, newWindow, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
+import { Shell } from '../shell/Shell.tsx';
+import { shortcutGroups } from '../shell/shortcuts.ts';
+import { Toasts } from '../shell/Toasts.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { QuoinMark } from '../ui/QuoinMark.tsx';
+import { ZOOMS } from '../preview/PagePreview.tsx';
+import type { Zoom } from '../preview/PagePreview.tsx';
+import { desktopBackend, sampleBackend } from './backend.ts';
+import type { Backend } from './backend.ts';
+import { DocumentView } from './DocumentView.tsx';
+import { StoreProvider, useStore } from './store.tsx';
+
+const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
+
+function Window() {
+  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, say } = useStore();
+  const desktop = backend.kind === 'desktop';
+  const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  const [preferences, setPreferences] = useState(false);
+  const [preview, setPreview] = useState(true);
+  const [zoom, setZoom] = useState<Zoom>(null);
+  const fitted = useRef(1);
+  const onFit = useCallback((z: number) => {
+    fitted.current = z;
+  }, []);
+  const [recent, setRecent] = useState<string[]>([]);
+
+  const zoomBy = useCallback((step: number) => {
+    setZoom((current) => {
+      const z = current ?? fitted.current;
+      // The next step up or down from where the pages are now, fitted or not.
+      const next = step > 0 ? ZOOMS.find((x) => x > z + 0.001) : [...ZOOMS].reverse().find((x) => x < z - 0.001);
+      return next ?? z;
+    });
+  }, []);
+
+  const failed = useMemo(() => report(say), [say]);
+  const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
+  const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
+  const create = useCallback(() => void pickNewFolder('New document', 'Untitled').then((p) => (p ? createAt(p) : undefined), failed), [createAt, failed]);
+  const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
+  const exportAsPdf = useCallback(() => {
+    if (!doc) return;
+    void pickSavePath('Export PDF', `${doc.name}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]).then((p) => (p ? exportPdf(p) : undefined), failed);
+  }, [doc, exportPdf, failed]);
+
+  // Outside the shell the sample opens at once; inside, the recent list waits on the start page.
+  useEffect(() => {
+    if (!desktop) void openPath('sample');
+  }, [desktop, openPath]);
+  useEffect(() => {
+    if (desktop && !doc) void recentDocuments().then(setRecent, () => setRecent([]));
+  }, [desktop, doc]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let stop: (() => void) | undefined;
+    let live = true;
+    // Documents the system asked to open (a double-clicked file, a second launch) wait in the shell.
+    // A window shows one document; the first opens here and any more in new windows' own queues.
+    const openPending = () => void takePendingOpens().then((paths) => (paths[0] ? openPath(paths[0]) : undefined));
+    openPending();
+    void listenToShell({
+      open: (path) => void openPath(path),
+      create: (path) => void createAt(path),
+      saveAs: (path) => void saveAsAt(path),
+      pending: openPending,
+      menu: (action) => {
+        if (action === 'find') setPalette(true);
+        else if (action === 'shortcuts') setShortcuts(true);
+        else if (action === 'preferences') setPreferences(true);
+        else if (action === 'save') void save();
+        else if (action === 'export-pdf') exportAsPdf();
+        else if (action === 'toggle-preview') setPreview((p) => !p);
+        else if (action === 'zoom-in') zoomBy(1);
+        else if (action === 'zoom-out') zoomBy(-1);
+        else if (action === 'zoom-reset') setZoom(null);
+      },
+    }).then((s) => {
+      if (live) stop = s;
+      else s();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy]);
+
+  // In-page shortcuts. In the desktop app the menus own Save, Export,
+  // Preferences and Shortcuts, so those keys are left to them.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const take = (run: () => void) => {
+        e.preventDefault();
+        run();
+      };
+      if (key === 'k') take(() => setPalette((p) => !p));
+      else if (key === '=' || key === '+') take(() => zoomBy(1));
+      else if (key === '-') take(() => zoomBy(-1));
+      else if (key === '0') take(() => setZoom(null));
+      else if (key === '\\') take(() => setPreview((p) => !p));
+      else if (!desktop && key === 's') take(() => void save());
+      else if (!desktop && key === ',') take(() => setPreferences(true));
+      else if (!desktop && key === '/') take(() => setShortcuts(true));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [desktop, save, zoomBy]);
+
+  const actions = useMemo<Command[]>(() => {
+    const all: Command[] = [];
+    if (desktop) {
+      all.push(
+        { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
+        { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
+        { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
+        { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
+      );
+    }
+    if (doc) {
+      all.push({ id: 'save', group: 'Actions', title: 'Save', icon: 'save', run: () => void save() });
+      if (desktop) {
+        all.push(
+          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
+          { id: 'export', group: 'Actions', title: 'Export PDF…', icon: 'export', words: 'print', run: exportAsPdf },
+        );
+      }
+      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => setPreview((p) => !p) });
+    }
+    all.push(
+      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
+      { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
+    );
+    return all;
+  }, [desktop, doc, preview, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+
+  return (
+    <>
+      <Shell onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
+        {doc ? (
+          <DocumentView preview={preview} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+        ) : (
+          <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
+        )}
+      </Shell>
+      <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} />
+      <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
+      <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <FirstOpen />
+      <Toasts />
+    </>
+  );
+}
+
+/** What a window shows before a document is open. */
+function Start({ loading, recent, onNew, onOpen, onOpenFolder, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onOpen: () => void; onOpenFolder: () => void; onRecent: (path: string) => void }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
+      <div className="flex flex-col gap-2">
+        <QuoinMark className="size-10" />
+        <h1 className="text-3xl font-semibold tracking-tight">Write, and see the pages as you go</h1>
+        <p className="max-w-prose text-muted">A Quoin document is a folder of plain Typst text. Make a new one, or open a folder or a .typ file you already have.</p>
+      </div>
+      <div className="flex flex-wrap gap-2" aria-busy={loading || undefined}>
+        <Button variant="primary" onClick={onNew}>
+          <Icon name="plus" />
+          New document
+        </Button>
+        <Button onClick={onOpenFolder}>
+          <Icon name="open" />
+          Open folder
+        </Button>
+        <Button onClick={onOpen}>
+          <Icon name="text" />
+          Open a .typ file
+        </Button>
+      </div>
+      {recent.length > 0 && (
+        <section aria-labelledby="recent-heading" className="flex w-full max-w-2xl flex-col gap-2">
+          <h2 id="recent-heading" className="text-xs font-semibold tracking-wide text-muted uppercase">
+            Recent
+          </h2>
+          <ul className="flex flex-col gap-0.5">
+            {recent.map((p) => (
+              <li key={p}>
+                <button type="button" onClick={() => onRecent(p)} className="flex min-h-control w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm hover:bg-sunken">
+                  <Icon name="open" className="text-muted" />
+                  <span className="font-medium">{p.split(/[\\/]/).pop()}</span>
+                  <span className="truncate text-muted">{p}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function App({ backend }: { backend?: Backend }) {
+  const chosen = useMemo(() => backend ?? (inDesktop() ? desktopBackend : sampleBackend()), [backend]);
+  return (
+    <StoreProvider backend={chosen}>
+      <Window />
+    </StoreProvider>
+  );
+}
