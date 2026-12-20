@@ -88,7 +88,8 @@ LaTeX import.
 
 ## Out of scope on purpose
 
-- No AI features.
+- No AI built in. People can bring their own assistant through an optional
+  MCP server (#50), off by default.
 - No telemetry and no accounts.
 - No hosted service. Sharing is a file, a PDF or a git remote of your
   choice.
