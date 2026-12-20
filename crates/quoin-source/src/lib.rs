@@ -10,6 +10,9 @@ use std::ops::Range;
 
 use typst_syntax::{SyntaxKind, SyntaxNode, parse};
 
+mod view;
+pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
+
 /// Functions the editor understands when called from markup, beyond any a
 /// template adds for its own slots and frames.
 pub const HOUSE_FUNCTIONS: &[&str] = &[

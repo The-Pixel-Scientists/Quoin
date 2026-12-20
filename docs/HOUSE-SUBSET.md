@@ -108,6 +108,17 @@ every file in `tests/corpus`.
 Every applied patch returns the patch that undoes it, so undo and redo are
 patches too.
 
+## The editor's view
+
+`Document::view()` gives the editor what to draw: one `BlockView` per block,
+each with inline runs (`Text` with strong and emphasis marks, `Call` for
+footnotes, citations, figures and the like with their arguments, `Math`,
+`Raw`, `Ref`, `Label`, `Link`, `Linebreak` and `Chip`). Every run carries its
+byte range in the source. A `Text` run marked `exact` has the same text as
+its source, so a cursor offset inside it maps straight to a source offset
+for `insert_text` and the other edits; other runs are atomic. The view
+serialises to JSON with serde for the interface.
+
 ## What the corpus shows so far
 
 The corpus is the starting `main.typ` of 80 templates from Typst Universe.
