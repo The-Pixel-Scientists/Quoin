@@ -134,7 +134,8 @@ impl Document {
         let mut out = Vec::with_capacity(self.blocks().len());
         let tops: Vec<(usize, &SyntaxNode)> = {
             let mut o = 0;
-            self.root
+            self.src
+                .root()
                 .children()
                 .map(|c| {
                     let r = (o, c);

@@ -131,7 +131,7 @@ fn text_can_be_inserted_into_every_owned_block() {
                 )
             })
             .collect();
-        // Every reparse reads the whole file, so sample long documents
+        // Each check reads the whole file afresh, so sample long documents
         // evenly rather than trying every block.
         let step = owned.len().div_ceil(60).max(1);
         for b in owned.into_iter().step_by(step) {
@@ -147,6 +147,20 @@ fn text_can_be_inserted_into_every_owned_block() {
                     &src[b.range.start..b.range.end.min(b.range.start + 80)]
                 )
             });
+            // The incremental reparse must agree with reading the file afresh.
+            let fresh = Document::open(copy.source(), Config::default());
+            let shape = |d: &Document| -> Vec<_> {
+                d.blocks()
+                    .iter()
+                    .map(|b| (b.kind.clone(), b.range.clone(), b.locked.clone()))
+                    .collect()
+            };
+            assert_eq!(
+                shape(&copy),
+                shape(&fresh),
+                "{name} at {at}: reparse differs"
+            );
+            assert_eq!(copy.view(), fresh.view(), "{name} at {at}: view differs");
             tried += 1;
         }
     }
