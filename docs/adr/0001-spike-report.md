@@ -1,6 +1,6 @@
 # 1. Spike report: can a visual editor own Typst source safely?
 
-- Status: proposed (go or no-go is Aaron's call, issue #9)
+- Status: accepted. Aaron chose go, with the three conditions, on 20 December 2026 (#9)
 - Date: 20 December 2026
 
 ## Question
@@ -65,11 +65,11 @@ already allows for template slots).
 Go, with three conditions for the Foundations phase:
 
 1. Measure 20 or more real documents (theses, papers, reports) before the
-   Writer phase starts, aiming for 85% of body bytes owned.
+   Writer phase starts, aiming for 85% of body bytes owned (#55).
 2. Let templates and packages declare which of their functions the editor
-   may own, and what their arguments mean.
+   may own, and what their arguments mean (#56).
 3. Own figure and table internals (cells, captions, images) properly,
-   since they are the largest single locked item.
+   since they are the largest single locked item (#57).
 
 ## Not yet tested
 
