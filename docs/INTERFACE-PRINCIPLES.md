@@ -18,10 +18,10 @@ lists the study behind it.
    follows a slower route. Showing shortcuts and nudging people towards them
    makes them much faster to learn (Grossman, Dragicevic and Balakrishnan,
    CHI 2007).
-4. **Simple first, depth when you want it.** A Basic mode covers the common
-   path; Expert mode adds controls without moving the ones you already know.
-   Layered interfaces let newcomers start safely and experts work fully
-   (Shneiderman, 2003).
+4. **Simple first, depth when you want it.** The common path comes first;
+   expert controls arrive as a layer, such as an Expert mode, without moving
+   the ones you already know. Layered interfaces let newcomers start safely
+   and experts work fully (Shneiderman, 2003).
 5. **Fast enough not to notice.** Typing, selecting and previews respond
    straight away, with a target of 100 ms. Half a second of added delay makes
    people explore less and find less (Liu and Heer, IEEE VIS 2014).
