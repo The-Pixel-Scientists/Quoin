@@ -338,3 +338,67 @@ fn every_patch_comes_with_its_undo() {
     doc.apply(&undo).unwrap();
     assert_eq!(doc.source(), src);
 }
+
+#[test]
+fn maths_is_replaced_whole_and_checked() {
+    let mut doc = open("Area is $pi r^2$ here.\n");
+    let at = doc.source().find('$').unwrap();
+    let range = at..at + "$pi r^2$".len();
+    let patch = doc.replace_math(range.clone(), "$pi r^2 / 2$").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
+
+    let range = at..at + "$pi r^2 / 2$".len();
+    assert_eq!(
+        doc.replace_math(range.clone(), "pi").unwrap_err(),
+        EditError::WrongKind
+    );
+    // Maths that does not parse is refused when applied.
+    let bad = doc.replace_math(range.clone(), "$frac(1$").unwrap();
+    assert!(doc.apply(&bad).is_err());
+    assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
+    // Not maths at all.
+    assert!(doc.replace_math(0..4, "$x$").is_err());
+}
+
+#[test]
+fn named_arguments_are_set_added_and_kept_safe() {
+    let src = "See #figure(image(\"a.png\"), placement: top)[A cat] now.\n";
+    let mut doc = open(src);
+    let at = doc.source().find("#figure").unwrap();
+    let end = doc.source().find(" now").unwrap();
+    let patch = doc.set_named_arg(at..end, "placement", "bottom").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "See #figure(image(\"a.png\"), placement: bottom)[A cat] now.\n"
+    );
+
+    let end = doc.source().find(" now").unwrap();
+    let patch = doc.set_named_arg(at..end, "gap", "1em").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "See #figure(image(\"a.png\"), placement: bottom, gap: 1em)[A cat] now.\n"
+    );
+
+    // Code is refused as a value.
+    let end = doc.source().find(" now").unwrap();
+    assert_eq!(
+        doc.set_named_arg(at..end, "gap", "calc.pow(2, 3) * 1em")
+            .unwrap_err(),
+        EditError::Locked
+    );
+
+    // A call with only content gets parentheses.
+    let mut doc = open("#align[Middle]\n");
+    let patch = doc.set_named_arg(0..14, "alignment", "center").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "#align(alignment: center)[Middle]\n");
+
+    // Empty parentheses get no comma.
+    let mut doc = open("#outline()\n");
+    let patch = doc.set_named_arg(0..10, "depth", "2").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "#outline(depth: 2)\n");
+}
