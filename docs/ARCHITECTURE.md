@@ -26,6 +26,14 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Exporters | Typst, plus writers from the editor's document model | PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, web page, LaTeX |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
+## Interface patterns
+
+The interface follows the same patterns as The Pixel Scientists' other
+desktop apps: an app shell with workspace header, command palette,
+Preferences dialog, toasts and shortcuts, built on a pinned, unedited copy
+of Fairfold's tokens and components. Basic and Expert modes are a stored
+preference chosen on first open, not a toggle inside a workspace.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,

@@ -33,6 +33,24 @@ each cover one slice: writing only, or templates on one system.
 4. **Linked text frames.** Text that flows from one box into another. Parked
    until steps 1 to 3 have users.
 
+## How it looks and works
+
+Quoin shares one interface family with The Pixel Scientists' other desktop
+apps, so someone who knows one knows the others:
+
+- Fairfold's tokens and components: ink on paper, one accent colour (for
+  Quoin, a printer's red), light, dark and system schemes, WCAG 2.2 AA.
+- A command palette on Ctrl+K (Cmd+K on a Mac) that reaches every action.
+- Preferences on Ctrl+, for the scheme, updates, dictionaries and mode.
+- Native menus and file dialogs, toasts for results, drop a file anywhere
+  to open or insert it, and keyboard shortcuts listed in the palette.
+- **Basic and Expert modes.** Basic is the guided path: start from a
+  template, write in the Write workspace, pour content into slots, and
+  export, with no source view. Expert adds the Design and Layout
+  workspaces' fine controls, the source view and locked-block editing. The
+  person chooses on first open; the choice persists and changes in
+  Preferences.
+
 ## What v1.0 holds
 
 - Writing: styles, headings, lists, tables, figures, footnotes, captions,
