@@ -71,6 +71,13 @@ Go, with three conditions for the Foundations phase:
 3. Own figure and table internals (cells, captions, images) properly,
    since they are the largest single locked item (#57).
 
+## Follow-up: real documents
+
+The first condition was measured the same evening (#55): 25 real
+documents, 49% of body bytes owned as built and about 80% with template
+functions declared. See `docs/HOUSE-SUBSET.md`. The 85% target now rests on
+#56, #57 and #58.
+
 ## Not yet tested
 
 - Mapping blocks into the ProseMirror editor and back (#12).

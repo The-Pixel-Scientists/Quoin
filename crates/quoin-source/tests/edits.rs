@@ -137,6 +137,7 @@ fn house_calls_are_owned_and_others_are_chips() {
 fn template_functions_can_be_owned() {
     let cfg = Config {
         template_functions: vec!["slot".into()],
+        ..Config::default()
     };
     let doc = Document::open("#slot(\"abstract\")[Text here]", cfg);
     assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
@@ -151,4 +152,189 @@ fn code_lines_are_locked_blocks() {
     let kinds: Vec<_> = doc.blocks().iter().map(|b| b.kind.clone()).collect();
     assert_eq!(kinds.first(), Some(&BlockKind::Locked));
     assert_eq!(kinds.last(), Some(&BlockKind::Paragraph));
+}
+
+#[test]
+fn names_the_document_defines_are_owned() {
+    let src = "#let note(body) = block(body)\n#let pmg = [pymatgen]\n\nUse #pmg here. #note[Some *text*.]";
+    let doc = open(src);
+    let last = doc.blocks().last().unwrap();
+    assert_eq!(last.kind, BlockKind::Paragraph);
+    assert!(last.locked.is_empty(), "{:?}", last.locked);
+    let off = Config {
+        infer_local: false,
+        ..Config::default()
+    };
+    let doc = Document::open(src, off);
+    assert_eq!(doc.blocks().last().unwrap().locked.len(), 2);
+}
+
+#[test]
+fn names_imported_from_local_files_are_owned_but_not_from_packages() {
+    let local = "#import \"lib.typ\": theorem, proof as pf\n\n#theorem[A] #pf[B]";
+    let b = open(local).blocks().last().unwrap().clone();
+    assert!(b.locked.is_empty());
+    let pkg = "#import \"@preview/thm:1.0.0\": theorem\n\n#theorem[A]";
+    let doc = open(pkg);
+    assert_eq!(doc.blocks().last().unwrap().kind, BlockKind::Locked);
+}
+
+#[test]
+fn declarations_come_from_quoin_toml_or_typst_toml() {
+    let mut cfg = Config::default();
+    cfg.add_declarations("[editor]\nfunctions = [\"definition\"]\nvalues = [\"pmg\"]\n")
+        .unwrap();
+    cfg.add_declarations("[package]\nname = \"x\"\n[tool.quoin]\nfunctions = [\"theorem\"]\n")
+        .unwrap();
+    assert_eq!(cfg.template_functions, ["definition", "pmg", "theorem"]);
+    let doc = Document::open("#definition[A] #theorem[B] #pmg", cfg.clone());
+    assert!(doc.blocks()[0].locked.is_empty());
+    assert!(
+        cfg.add_declarations("[editor]\nfunctions = \"definition\"\n")
+            .is_err()
+    );
+    assert!(cfg.add_declarations("not toml [").is_err());
+}
+
+#[test]
+fn names_from_a_wildcard_import_come_from_the_module() {
+    let chapter = "#import \"../template.typ\": *\n\n#definition[A term] is defined.";
+    assert_eq!(open(chapter).blocks().last().unwrap().locked.len(), 1);
+    let mut cfg = Config::default();
+    cfg.add_module_names("#let definition(body) = block(body)\n#let theorem(body) = body");
+    let doc = Document::open(chapter, cfg);
+    let last = doc.blocks().last().unwrap();
+    assert_eq!(last.kind, BlockKind::Paragraph);
+    assert!(last.locked.is_empty());
+}
+
+#[test]
+fn a_figure_keeps_its_caption_editable_around_a_locked_drawing() {
+    let src = "#figure(rect(width: 4cm, stroke: 0.4pt + red), caption: [A *box*.]) <fig>";
+    let doc = open(src);
+    let b = &doc.blocks()[0];
+    assert_eq!(b.kind, BlockKind::Paragraph);
+    assert_eq!(b.locked.len(), 1);
+    assert_eq!(
+        &src[b.locked[0].clone()],
+        "rect(width: 4cm, stroke: 0.4pt + red)"
+    );
+    let in_caption = src.find("A *box*").unwrap() + 1;
+    let mut edited = doc.clone();
+    let p = edited.insert_text(in_caption, " red").unwrap();
+    edited.apply(&p).unwrap();
+    assert!(edited.source().contains("[A red *box*.]"));
+    let in_rect = src.find("4cm").unwrap();
+    assert_eq!(doc.insert_text(in_rect, "x"), Err(EditError::Locked));
+}
+
+#[test]
+fn table_cells_are_editable() {
+    let src =
+        "#table(columns: (1fr, 2fr), [Name], [Value], table.cell(colspan: 2)[Total #mystery()])";
+    let doc = open(src);
+    let b = &doc.blocks()[0];
+    assert_eq!(b.kind, BlockKind::Paragraph);
+    assert_eq!(b.locked.len(), 1);
+    assert_eq!(&src[b.locked[0].clone()], "#mystery()");
+    let mut d = doc.clone();
+    let p = d.insert_text(src.find("Value").unwrap(), "Net ").unwrap();
+    d.apply(&p).unwrap();
+    assert!(d.source().contains("[Net Value]"));
+}
+
+#[test]
+fn simple_layout_calls_keep_their_prose_editable() {
+    let src =
+        "#block(fill: luma(240), inset: 8pt)[Boxed *text*] #grid(columns: 2, [Left], [Right])";
+    let doc = open(src);
+    assert_eq!(doc.blocks().len(), 1);
+    assert!(
+        doc.blocks()[0].locked.is_empty(),
+        "{:?}",
+        doc.blocks()[0].locked
+    );
+}
+
+#[test]
+fn enter_splits_paragraphs_and_list_items() {
+    let mut doc = open("One two three");
+    let p = doc.split_block(4).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One\n\ntwo three");
+    let mut doc = open("- first second");
+    let p = doc.split_block(8).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "- first\n- second");
+    let kinds: Vec<_> = doc
+        .blocks()
+        .iter()
+        .map(|b| b.kind.clone())
+        .filter(|k| *k != BlockKind::Break)
+        .collect();
+    assert_eq!(kinds, [BlockKind::ListItem, BlockKind::ListItem]);
+}
+
+#[test]
+fn delete_at_the_end_joins_paragraphs() {
+    let mut doc = open("First.\n\nSecond.");
+    let p = doc.join_with_next(0).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "First. Second.");
+    let doc = open("First.\n\n= Heading");
+    assert_eq!(doc.join_with_next(0), Err(EditError::NoNeighbour));
+}
+
+#[test]
+fn block_kinds_change_by_their_markers() {
+    let mut doc = open("Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Heading(2)).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "== Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::ListItem).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "- Title");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Paragraph).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "Title");
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    let doc = open("Two\nlines");
+    assert_eq!(
+        doc.set_block_kind(0, BlockKind::Heading(1)),
+        Err(EditError::MultiLine)
+    );
+}
+
+#[test]
+fn removing_a_marker_keeps_marker_like_text_as_text() {
+    let mut doc = open("- - not a list");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Paragraph).unwrap())
+        .unwrap();
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    assert_eq!(doc.plain_text(0..doc.source().len()), "- not a list");
+}
+
+#[test]
+fn every_patch_comes_with_its_undo() {
+    let src = "Some text here\n\n== Head";
+    let mut doc = open(src);
+    let edits = [doc.insert_text(4, " more").unwrap()];
+    for p in edits {
+        let undo = doc.apply(&p).unwrap();
+        assert_ne!(doc.source(), src);
+        doc.apply(&undo).unwrap();
+        assert_eq!(doc.source(), src);
+    }
+    let undo = doc.apply(&doc.make_emph(5..9).unwrap()).unwrap();
+    assert_eq!(doc.source(), "Some _text_ here\n\n== Head");
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+    let h = doc
+        .blocks()
+        .iter()
+        .position(|b| b.kind == BlockKind::Heading(2))
+        .unwrap();
+    let undo = doc.apply(&doc.set_heading_level(h, 1).unwrap()).unwrap();
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
 }

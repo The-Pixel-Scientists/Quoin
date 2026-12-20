@@ -44,12 +44,28 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "align",
     "outline",
     "bibliography",
+    "rgb",
+    "luma",
+    "cmyk",
+    // Simple layout and styling that wraps prose (#58).
+    "block",
+    "box",
+    "grid",
+    "grid.cell",
+    "columns",
+    "place",
+    "stack",
+    "pad",
+    "text",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and
 /// alignments.
 pub const HOUSE_VALUES: &[&str] = &[
     "table", "image", "raw", "top", "bottom", "left", "right", "center", "horizon", "start", "end",
+    "black", "gray", "silver", "white", "navy", "blue", "aqua", "teal", "eastern", "purple",
+    "fuchsia", "maroon", "red", "orange", "yellow", "olive", "green", "lime", "ltr", "rtl", "ttb",
+    "btt",
 ];
 
 /// Symbol and emoji modules whose fields are owned when written in markup,
@@ -57,11 +73,70 @@ pub const HOUSE_VALUES: &[&str] = &[
 const SYMBOL_MODULES: &[&str] = &["sym", "emoji"];
 
 /// Settings that change what the editor owns.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Config {
-    /// Extra function names the editor may own, such as a template's
-    /// `slot` and `frame` functions.
+    /// Extra names the editor may own, such as a template's `slot` and
+    /// `frame` functions, or a value used as text like `#product-name`.
     pub template_functions: Vec<String>,
+    /// Also own calls to names the document defines with `#let` or imports
+    /// from a file in its own folder. On by default.
+    pub infer_local: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            template_functions: Vec::new(),
+            infer_local: true,
+        }
+    }
+}
+
+/// A declaration file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationError(pub String);
+
+impl Config {
+    /// Add the names a module defines with top-level `#let`. Call this with
+    /// each file in the document's folder that the document imports with
+    /// `*`, since those names are not visible from the document itself.
+    pub fn add_module_names(&mut self, module_source: &str) {
+        for name in local_names(&parse(module_source)) {
+            if !self.template_functions.contains(&name) {
+                self.template_functions.push(name);
+            }
+        }
+    }
+
+    /// Add the names declared in a TOML file: a document's `quoin.toml`
+    /// (an `[editor]` table) or a Typst package's `typst.toml` (a
+    /// `[tool.quoin]` table). Both take `functions` and `values`, each a
+    /// list of names. A file with neither table adds nothing.
+    pub fn add_declarations(&mut self, toml_text: &str) -> Result<(), DeclarationError> {
+        let doc: toml::Table = toml_text
+            .parse()
+            .map_err(|e: toml::de::Error| DeclarationError(e.to_string()))?;
+        let table = doc
+            .get("editor")
+            .or_else(|| doc.get("tool").and_then(|t| t.get("quoin")))
+            .and_then(|t| t.as_table());
+        let Some(table) = table else { return Ok(()) };
+        for key in ["functions", "values"] {
+            let Some(v) = table.get(key) else { continue };
+            let list = v
+                .as_array()
+                .ok_or_else(|| DeclarationError(format!("`{key}` must be a list of names")))?;
+            for item in list {
+                let name = item
+                    .as_str()
+                    .ok_or_else(|| DeclarationError(format!("`{key}` must hold only names")))?;
+                if !self.template_functions.iter().any(|f| f == name) {
+                    self.template_functions.push(name.to_string());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What a block is.
@@ -128,6 +203,11 @@ pub enum EditError {
     BreaksSyntax,
     /// The patch changed locked source.
     ChangesLocked,
+    /// The block spans more than one line, so it can't become a heading or
+    /// list item without changing its meaning.
+    MultiLine,
+    /// There is no owned block of the right kind next to this one.
+    NoNeighbour,
 }
 
 /// Byte counts for owned and locked source.
@@ -163,7 +243,15 @@ impl Document {
     pub fn open(source: impl Into<String>, config: Config) -> Self {
         let source = source.into();
         let root = parse(&source);
-        let blocks = map_blocks(&root, &config);
+        let mut effective = config.clone();
+        if config.infer_local {
+            for name in local_names(&root) {
+                if !effective.template_functions.contains(&name) {
+                    effective.template_functions.push(name);
+                }
+            }
+        }
+        let blocks = map_blocks(&root, &effective);
         Self {
             source,
             root,
@@ -315,6 +403,15 @@ impl Document {
     /// Patch to make the text in `range` strong. Uses `*...*` where that
     /// parses cleanly, otherwise `#strong[...]`.
     pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        self.wrap(range, '*', "strong")
+    }
+
+    /// Patch to emphasise the text in `range`, with `_..._` or `#emph[...]`.
+    pub fn make_emph(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        self.wrap(range, '_', "emph")
+    }
+
+    fn wrap(&self, range: Range<usize>, delim: char, func: &str) -> Result<Patch, EditError> {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
@@ -325,11 +422,107 @@ impl Document {
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let text =
             if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
-                format!("#strong[{inner}]")
+                format!("#{func}[{inner}]")
             } else {
-                format!("*{inner}*")
+                format!("{delim}{inner}{delim}")
             };
         Ok(Patch { range, text })
+    }
+
+    /// Patch to split the block at `at`, as pressing Enter does: a paragraph
+    /// becomes two, and a list item gets a new item after it.
+    pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        let text = match block.kind {
+            BlockKind::Paragraph => "\n\n".to_string(),
+            BlockKind::ListItem => "\n- ".to_string(),
+            BlockKind::EnumItem => "\n+ ".to_string(),
+            // A heading splits into the heading and a paragraph after it.
+            BlockKind::Heading(_) => "\n\n".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        // Spaces either side of the split would hang on the old line or
+        // start the new one; take them out.
+        let src = self.source.as_bytes();
+        let mut start = at;
+        while start > block.range.start && src[start - 1] == b' ' {
+            start -= 1;
+        }
+        let mut end = at;
+        while end < block.range.end && src[end] == b' ' {
+            end += 1;
+        }
+        Ok(Patch {
+            range: start..end,
+            text,
+        })
+    }
+
+    /// Patch to join the block at `block` with the next owned paragraph, as
+    /// pressing Delete at its end does.
+    pub fn join_with_next(&self, block: usize) -> Result<Patch, EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if !matches!(b.kind, BlockKind::Paragraph) {
+            return Err(EditError::WrongKind);
+        }
+        let mut i = block + 1;
+        while i < self.blocks.len() && self.blocks[i].kind == BlockKind::Break {
+            i += 1;
+        }
+        let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
+        if next.kind != BlockKind::Paragraph {
+            return Err(EditError::NoNeighbour);
+        }
+        Ok(Patch {
+            range: b.range.end..next.range.start,
+            text: " ".to_string(),
+        })
+    }
+
+    /// Patch to turn a one-line block into another kind: a paragraph, a
+    /// heading of some level, or a bullet or numbered list item.
+    pub fn set_block_kind(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        let text = &self.source[b.range.clone()];
+        let marker_len = match b.kind {
+            BlockKind::Paragraph => 0,
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
+                let m = text.find(' ').map(|i| i + 1).unwrap_or(text.len());
+                // Keep "1." style numbers out of it: only plain markers.
+                m
+            }
+            _ => return Err(EditError::WrongKind),
+        };
+        if text.trim_end().contains('\n') {
+            return Err(EditError::MultiLine);
+        }
+        let marker = match kind {
+            BlockKind::Paragraph => String::new(),
+            BlockKind::Heading(level) if (1..=6).contains(&level) => {
+                format!("{} ", "=".repeat(level as usize))
+            }
+            BlockKind::Heading(_) => return Err(EditError::BadLevel),
+            BlockKind::ListItem => "- ".to_string(),
+            BlockKind::EnumItem => "+ ".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        let mut patch = Patch {
+            range: b.range.start..b.range.start + marker_len,
+            text: marker,
+        };
+        // A paragraph that starts with a marker character would turn into
+        // something else when the marker is removed; escape it.
+        if kind == BlockKind::Paragraph {
+            let rest = &text[marker_len..];
+            if rest.starts_with(['=', '-', '+', '/'])
+                || rest
+                    .split_once('.')
+                    .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+            {
+                patch.text.push('\\');
+            }
+        }
+        Ok(patch)
     }
 
     /// Patch to delete `range`.
@@ -343,7 +536,8 @@ impl Document {
 
     /// Apply a patch, reparse and check it. On error the document is
     /// unchanged.
-    pub fn apply(&mut self, patch: &Patch) -> Result<(), EditError> {
+    /// Returns the patch that undoes it.
+    pub fn apply(&mut self, patch: &Patch) -> Result<Patch, EditError> {
         if patch.range.end > self.source.len()
             || !self.source.is_char_boundary(patch.range.start)
             || !self.source.is_char_boundary(patch.range.end)
@@ -369,8 +563,12 @@ impl Document {
         if !is_subsequence(&kept, &after) {
             return Err(EditError::ChangesLocked);
         }
+        let undo = Patch {
+            range: patch.range.start..patch.range.start + patch.text.len(),
+            text: self.source[patch.range.clone()].to_string(),
+        };
         *self = candidate;
-        Ok(())
+        Ok(undo)
     }
 
     fn locked_ranges(&self) -> Vec<Range<usize>> {
@@ -391,6 +589,71 @@ impl Document {
         let mut out = String::new();
         collect_plain(&self.root, 0, &range, &mut out);
         out
+    }
+}
+
+/// Names the document defines with a top-level `#let`, or imports by name
+/// from a file in its own folder (not from a package).
+fn local_names(root: &SyntaxNode) -> Vec<String> {
+    let mut out = Vec::new();
+    for node in root.children() {
+        match node.kind() {
+            SyntaxKind::LetBinding => {
+                // `let name = ...` or `let name(params) = ...`.
+                for c in node.children() {
+                    match c.kind() {
+                        SyntaxKind::Ident => {
+                            out.push(c.leaf_text().to_string());
+                            break;
+                        }
+                        SyntaxKind::Closure => {
+                            if let Some(id) = c.children().find(|k| k.kind() == SyntaxKind::Ident) {
+                                out.push(id.leaf_text().to_string());
+                            }
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            SyntaxKind::ModuleImport => {
+                let from_file = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::Str)
+                    .is_some_and(|s| !s.leaf_text().starts_with("\"@"));
+                if !from_file {
+                    continue;
+                }
+                if let Some(items) = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::ImportItems)
+                {
+                    collect_import_names(items, &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn collect_import_names(node: &SyntaxNode, out: &mut Vec<String>) {
+    for c in node.children() {
+        match c.kind() {
+            // `a as b` makes `b` the local name.
+            SyntaxKind::RenamedImportItem => {
+                if let Some(id) = c.children().rfind(|k| k.kind() == SyntaxKind::Ident) {
+                    out.push(id.leaf_text().to_string());
+                }
+            }
+            SyntaxKind::ImportItemPath => {
+                if let Some(id) = c.children().rfind(|k| k.kind() == SyntaxKind::Ident) {
+                    out.push(id.leaf_text().to_string());
+                }
+            }
+            SyntaxKind::Ident => out.push(c.leaf_text().to_string()),
+            _ => {}
+        }
     }
 }
 
@@ -566,7 +829,7 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
             p.range.end = end;
             let mut chips = Vec::new();
             let ok = if unit_nodes >= 2 {
-                owned_expr(children[i + 1], config)
+                owned_expr(children[i + 1], start + node.len(), config, &mut chips)
             } else {
                 inline_owned(node, start, config, &mut chips)
             };
@@ -684,7 +947,10 @@ fn markup_owned(
                 .get(i + 2)
                 .is_some_and(|n| n.kind() == SyntaxKind::Semicolon);
             let len = k.len() + kids[i + 1].len() + if semi { kids[i + 2].len() } else { 0 };
-            if !owned_expr(kids[i + 1], config) {
+            let mut inner = Vec::new();
+            if owned_expr(kids[i + 1], o + k.len(), config, &mut inner) {
+                chips.extend(inner);
+            } else {
                 chips.push(o..o + len);
             }
             o += len;
@@ -721,44 +987,111 @@ fn callee_name(node: &SyntaxNode) -> Option<String> {
     }
 }
 
-/// Whether a code expression after `#` in markup is an owned call.
-fn owned_expr(node: &SyntaxNode, config: &Config) -> bool {
-    if node.kind() == SyntaxKind::FieldAccess {
-        return callee_name(node)
-            .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
-            .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
-    }
-    if node.kind() != SyntaxKind::FuncCall {
-        return false;
+/// Whether a code expression after `#` in markup is owned. For a call to a
+/// known function, arguments outside the house subset become chips inside
+/// it (recorded at their byte offsets) rather than locking the whole call,
+/// so a figure's caption stays editable even when its body is a drawing.
+fn owned_expr(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
+    match node.kind() {
+        SyntaxKind::FieldAccess => {
+            return callee_name(node)
+                .and_then(|n| n.split_once('.').map(|(m, _)| m.to_string()))
+                .is_some_and(|m| SYMBOL_MODULES.contains(&m.as_str()));
+        }
+        SyntaxKind::Ident => {
+            return config
+                .template_functions
+                .iter()
+                .any(|f| f.as_str() == node.leaf_text().as_str());
+        }
+        SyntaxKind::FuncCall => {}
+        _ => return false,
     }
     let mut kids = node.children();
-    let Some(name) = kids.next().and_then(callee_name) else {
+    let Some(callee) = kids.next() else {
         return false;
     };
-    let known =
-        HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name);
-    known
-        && kids.all(|args| {
-            args.kind() == SyntaxKind::Args && args.children().all(|a| owned_arg(a, config))
-        })
+    let Some(name) = callee_name(callee) else {
+        return false;
+    };
+    if !(HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name)) {
+        return false;
+    }
+    let mut o = offset + callee.len();
+    for args in kids {
+        if args.kind() != SyntaxKind::Args {
+            return false;
+        }
+        let mut a_off = o;
+        for a in args.children() {
+            arg_or_chip(a, a_off, config, chips);
+            a_off += a.len();
+        }
+        o += args.len();
+    }
+    true
 }
 
-fn owned_arg(node: &SyntaxNode, config: &Config) -> bool {
+/// Own an argument, or record it as a chip. For a named argument only the
+/// value becomes a chip, so the name stays visible.
+fn arg_or_chip(node: &SyntaxNode, offset: usize, config: &Config, chips: &mut Vec<Range<usize>>) {
+    if node.kind() == SyntaxKind::Named {
+        let mut o = offset;
+        for (i, c) in node.children().enumerate() {
+            if i > 0 && !matches!(c.kind(), SyntaxKind::Colon | SyntaxKind::Space) {
+                arg_or_chip(c, o, config, chips);
+            }
+            o += c.len();
+        }
+        return;
+    }
+    let mut inner = Vec::new();
+    if owned_arg(node, offset, config, &mut inner) {
+        chips.extend(inner);
+    } else {
+        chips.push(offset..offset + node.len());
+    }
+}
+
+fn owned_arg(
+    node: &SyntaxNode,
+    offset: usize,
+    config: &Config,
+    chips: &mut Vec<Range<usize>>,
+) -> bool {
     use SyntaxKind::*;
     match node.kind() {
         LeftParen | RightParen | Comma | Space | Colon | Str | Label | Int | Float | Numeric
         | Bool | Auto | None => true,
-        ContentBlock => {
-            let mut chips = Vec::new();
-            children_owned(node, 0, config, &mut chips) && chips.is_empty()
+        ContentBlock => children_owned(node, offset, config, chips),
+        FuncCall => owned_expr(node, offset, config, chips),
+        // `-1em` and the like.
+        Unary => node
+            .children()
+            .all(|c| matches!(c.kind(), Minus | Plus | Int | Float | Numeric)),
+        Array | Parenthesized => {
+            let mut o = offset;
+            let mut inner = Vec::new();
+            for c in node.children() {
+                if !owned_arg(c, o, config, &mut inner) || !inner.is_empty() {
+                    return false;
+                }
+                o += c.len();
+            }
+            true
         }
-        FuncCall => owned_expr(node, config),
-        Named => {
-            let mut kids = node.children();
-            kids.next().is_some_and(|k| k.kind() == Ident) && kids.all(|c| owned_arg(c, config))
+        Ident => {
+            HOUSE_VALUES.contains(&node.leaf_text().as_str())
+                || config
+                    .template_functions
+                    .iter()
+                    .any(|f| f.as_str() == node.leaf_text().as_str())
         }
-        Array => node.children().all(|c| owned_arg(c, config)),
-        Ident => HOUSE_VALUES.contains(&node.leaf_text().as_str()),
         _ => false,
     }
 }

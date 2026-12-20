@@ -5,9 +5,11 @@ use std::path::PathBuf;
 use quoin_source::{BlockKind, Config, Document};
 
 fn corpus() -> Vec<(String, String)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
-    let mut files: Vec<_> = std::fs::read_dir(&dir)
-        .expect("corpus folder")
+    // Template starters in tests/corpus, real documents in its documents/.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
+    let mut files: Vec<_> = [root.clone(), root.join("documents")]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(dir).expect("corpus folder"))
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "typ"))
         .collect();
@@ -23,7 +25,10 @@ fn corpus() -> Vec<(String, String)> {
 
 #[test]
 fn corpus_is_present() {
-    assert!(corpus().len() >= 50, "expected the round-trip corpus");
+    assert!(
+        corpus().len() >= 100,
+        "expected the starters and the real documents"
+    );
 }
 
 #[test]
@@ -88,7 +93,8 @@ fn an_edit_in_every_file_touches_only_its_range() {
         let Ok(patch) = doc.insert_text(at, "Quoin ") else {
             continue;
         };
-        doc.apply(&patch)
+        let undo = doc
+            .apply(&patch)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let out = doc.source();
         assert_eq!(
@@ -101,6 +107,9 @@ fn an_edit_in_every_file_touches_only_its_range() {
             &src[at..],
             "{name}: bytes after the edit changed"
         );
+        doc.apply(&undo)
+            .unwrap_or_else(|e| panic!("{name}: undo failed: {e:?}"));
+        assert_eq!(doc.source(), src, "{name}: undo did not restore the file");
     }
 }
 
@@ -109,16 +118,23 @@ fn text_can_be_inserted_into_every_owned_block() {
     let mut tried = 0;
     for (name, src) in corpus() {
         let doc = Document::open(src.clone(), Config::default());
-        for b in doc.blocks() {
-            if !matches!(
-                b.kind,
-                BlockKind::Paragraph
-                    | BlockKind::Heading(_)
-                    | BlockKind::ListItem
-                    | BlockKind::EnumItem
-            ) {
-                continue;
-            }
+        let owned: Vec<_> = doc
+            .blocks()
+            .iter()
+            .filter(|b| {
+                matches!(
+                    b.kind,
+                    BlockKind::Paragraph
+                        | BlockKind::Heading(_)
+                        | BlockKind::ListItem
+                        | BlockKind::EnumItem
+                )
+            })
+            .collect();
+        // Every reparse reads the whole file, so sample long documents
+        // evenly rather than trying every block.
+        let step = owned.len().div_ceil(60).max(1);
+        for b in owned.into_iter().step_by(step) {
             // Insert at the end of the block, the usual place to type.
             let at = b.range.end;
             let Ok(patch) = doc.insert_text(at, " and *more* text") else {

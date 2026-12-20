@@ -30,22 +30,42 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `table.vline`), `image`, `emph`, `strong`, `underline`, `strike`,
 `highlight`, `smallcaps`, `sub`, `super`, `quote`, `linebreak`,
 `pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
-`outline` and `bibliography`, plus any function the document's
+`outline`, `bibliography`, `rgb`, `luma` and `cmyk`, and the simple
+layout calls `block`, `box`, `grid` (with `grid.cell`), `columns`, `place`,
+`stack`, `pad` and `text`, plus any function the document's
 template declares for its slots and frames.
 
-A call is owned only when every argument is a string, number, length, label,
-`true`, `false`, `auto`, `none`, a figure kind or alignment (`table`,
-`image`, `raw`, `top`, `left`, `center` and the like), an array of those, another owned call, or a
-content block (`[...]`) that is itself fully owned. Named arguments follow the
-same rule.
+**Names the document or its template declare.** Calls to a function, or
+uses of a value such as `#product-name`, are also owned when:
+
+- the document defines the name with a top-level `#let`;
+- the document imports it by name from a file in its own folder
+  (`#import "lib.typ": theorem`), not from a package;
+- a file the document imports with `*` from its own folder defines it (the
+  app reads those files and calls `Config::add_module_names`);
+- the document's `quoin.toml` lists it under `[editor]`, or the template
+  package's `typst.toml` lists it under `[tool.quoin]`:
+
+```toml
+[tool.quoin]
+functions = ["definition", "theorem", "proof"]
+values = ["product-name"]
+```
+
+Arguments of an owned call that fall outside the house subset become
+chips inside the call, so the rest stays editable: a figure whose body is a
+drawing keeps an editable caption, and a table cell holding an unknown call
+keeps its text. Owned argument values are strings, numbers, lengths
+(including `-1em`), labels, `true`, `false`, `auto`, `none`, figure kinds,
+alignments, named colours, `rgb`, `luma` and `cmyk`, arrays of those,
+declared names, other owned calls, and content blocks (`[...]`).
 
 ## Locked
 
 - `#set`, `#show`, `#let`, `#import`, `#include`, `#if`, `#for`, `#while`,
   `#{...}` and `#context`, as whole blocks.
-- Any other function call, and an owned call with an argument outside the
-  rule above. Inside a paragraph these become inline chips; the text around
-  them stays editable.
+- Any other function call. Inside a paragraph, or as an argument of an
+  owned call, it becomes a chip; the text around it stays editable.
 - Maths that holds `#` code, and anything with a syntax error.
 
 ## How edits work
@@ -73,6 +93,21 @@ A file opened and saved with no edits is byte for byte the same, because
 blocks are copied from the source, never regenerated. CI checks this on
 every file in `tests/corpus`.
 
+## Edits the mapper offers
+
+| Edit | What it writes |
+| --- | --- |
+| Type text | The text, escaped so it reads back exactly |
+| Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
+| Enter | A paragraph break, or a new `-` or `+` list item |
+| Delete at the end of a paragraph | Joins it to the next paragraph |
+| Heading level | Changes the `=` marker only |
+| Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
+| Delete a range | Removes it, if that leaves no new syntax errors |
+
+Every applied patch returns the patch that undoes it, so undo and redo are
+patches too.
+
 ## What the corpus shows so far
 
 The corpus is the starting `main.typ` of 80 templates from Typst Universe.
@@ -80,3 +115,19 @@ On 20 December 2026 the editor owned 47.5% of their bytes overall and 68% of the
 starter files are mostly template set-up (`#import`, `#show`, `#set` and
 long configuration calls), which is meant to be locked. The prose those
 files hold is owned. See `docs/adr/0001-spike-report.md` (#9).
+
+## Real documents
+
+`tests/corpus/documents` holds 25 real documents and chapters (theses,
+papers, lecture notes, manuals and a book) from public repositories under
+open licences (#55). Measured on 20 December 2026 with
+`cargo run --example stats -- tests/corpus/documents`:
+
+| | Body bytes owned |
+| --- | --- |
+| House subset only | 58% |
+| Default: names the file defines itself (#56) | 61% |
+| Every name declared, as the app will do from template files (#56) | 92% |
+
+What stays locked with every name declared is mostly `#set` and `#let`
+lines, drawings (`cetz.canvas`, diagrams) and package calls such as `mermaid`.
