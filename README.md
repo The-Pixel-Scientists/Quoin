@@ -15,7 +15,8 @@ A quoin (said "coin") is the wedge a printer uses to lock type into a page.
 
 Quoin is at the planning stage. There is nothing to install yet. The
 [plan](docs/PLAN.md) says what it will be and the [roadmap](docs/ROADMAP.md)
-says when, with v1.0 planned for 12 May 2028.
+says when, with a beta planned for 14 May 2027 and v1.0 for 10 September
+2027.
 
 ## What it will do
 
