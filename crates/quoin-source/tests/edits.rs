@@ -425,3 +425,37 @@ fn typing_and_deleting_keep_the_tree_in_step_with_the_text() {
     assert_eq!(doc.source(), start);
     assert_ne!(typed, start);
 }
+
+#[test]
+fn pasted_text_becomes_paragraphs_or_items() {
+    let mut doc = open("Start here.\n");
+    let at = doc.source().find(" here").unwrap();
+    let pasted = " and on\r\nwith *care*\r\n\r\n= not a heading\r\n\r\n1. not a number";
+    let p = doc.paste_text(at, pasted).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.error_count(), 0);
+    let paras: Vec<_> = doc
+        .blocks()
+        .iter()
+        .filter(|b| b.kind == BlockKind::Paragraph)
+        .map(|b| doc.plain_text(b.range.clone()).trim_end().to_string())
+        .collect();
+    assert_eq!(
+        paras,
+        vec![
+            "Start and on with *care*",
+            "= not a heading",
+            "1. not a number here."
+        ]
+    );
+
+    let mut doc = open("- one\n  - two\n");
+    let at = doc.source().find("two").unwrap() + 3;
+    let p = doc.paste_text(at, "\n\nthree\n\nfour").unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "- one\n  - two\n  - three\n  - four\n");
+
+    // One line is just typing.
+    let doc = open("AB");
+    assert_eq!(doc.paste_text(1, "x\ny").unwrap().text, "x y");
+}

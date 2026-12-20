@@ -98,6 +98,7 @@ every file in `tests/corpus`.
 | Edit | What it writes |
 | --- | --- |
 | Type text | The text, escaped so it reads back exactly |
+| Paste plain text | Blank lines start new paragraphs (or items, in a list); single line breaks become spaces |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |

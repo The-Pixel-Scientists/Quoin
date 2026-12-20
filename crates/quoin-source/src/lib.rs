@@ -391,6 +391,70 @@ impl Document {
         })
     }
 
+    /// Patch to paste plain text at `at`. Blank lines start new paragraphs
+    /// (or new items, in a list); single line breaks are read as soft
+    /// wrapping and become spaces, as in Typst itself.
+    pub fn paste_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let all: Vec<String> = text
+            .split("\n\n")
+            .map(|p| p.split('\n').map(str::trim).collect::<Vec<_>>().join(" "))
+            .collect();
+        // Blank paragraphs in the middle are dropped; one at either end
+        // means the paste starts or ends with a new paragraph.
+        let n = all.len();
+        let paragraphs: Vec<String> = all
+            .into_iter()
+            .enumerate()
+            .filter(|(i, p)| *i == 0 || *i == n - 1 || !p.trim().is_empty())
+            .map(|(_, p)| p)
+            .collect();
+        // Keep spaces at the very start and end, as a pasted " word" means.
+        let lead = &text[..text.len() - text.trim_start_matches(' ').len()];
+        let trail = &text[text.trim_end_matches(' ').len()..];
+        let mut paragraphs: Vec<String> = paragraphs.iter().map(|p| p.trim().to_string()).collect();
+        if let Some(first) = paragraphs.first_mut() {
+            first.insert_str(0, lead);
+        }
+        if let Some(last) = paragraphs.last_mut() {
+            last.push_str(trail);
+        }
+        if paragraphs.len() <= 1 {
+            let one = paragraphs.first().map(String::as_str).unwrap_or("");
+            return self.insert_text(at, one);
+        }
+        let block = self.owned_block_for(&(at..at))?;
+        let separator = match block.kind {
+            BlockKind::Paragraph | BlockKind::Heading(_) => "\n\n".to_string(),
+            BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
+            BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
+            _ => return Err(EditError::WrongKind),
+        };
+        if !self.src.text().is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        let before = self.src.text()[..at].chars().next_back();
+        let after = self.src.text()[at..].chars().next();
+        let last = paragraphs.len() - 1;
+        let mut out = String::new();
+        for (i, p) in paragraphs.iter().enumerate() {
+            if i > 0 {
+                out.push_str(&separator);
+            }
+            let b = if i == 0 {
+                before
+            } else {
+                separator.chars().last()
+            };
+            let a = if i == last { after } else { Some('\n') };
+            out.push_str(&escape_text(p, b, a));
+        }
+        Ok(Patch {
+            range: at..at,
+            text: out,
+        })
+    }
+
     /// Patch to set the level of the heading at `block`.
     pub fn set_heading_level(&self, block: usize, level: u8) -> Result<Patch, EditError> {
         if !(1..=6).contains(&level) {
