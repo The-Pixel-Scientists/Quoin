@@ -50,6 +50,14 @@ apps, so someone who knows one knows the others:
   workspaces' fine controls, the source view and locked-block editing. The
   person chooses on first open; the choice persists and changes in
   Preferences.
+- **Workspace presets in Expert mode.** Expert people arrange the
+  interface for the way they work: which panels show and where, the toolbar,
+  pinned palette commands, shortcuts, snippets, the default template and
+  export presets. Quoin ships presets for common ways of working (Writer,
+  Academic, Designer, Editor and Technical); each can be duplicated, edited,
+  renamed and switched from the palette. A preset is a small TOML file, so it
+  can be shared, kept in a document folder for a repeat job, or reset to the
+  shipped version. Basic mode keeps one fixed layout.
 
 ## What v1.0 holds
 
