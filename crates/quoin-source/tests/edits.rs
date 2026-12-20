@@ -402,3 +402,26 @@ fn named_arguments_are_set_added_and_kept_safe() {
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "#outline(depth: 2)\n");
 }
+
+#[test]
+fn typing_and_deleting_keep_the_tree_in_step_with_the_text() {
+    let start = "= Title\n\nA paragraph with *bold* and $x$ in it.\n\n- one\n- two\n\n#figure(image(\"a.png\"))[Cap]\n";
+    let mut doc = open(start);
+    let mut at = doc.source().find(" in it").unwrap();
+    let mut undos = Vec::new();
+    for ch in "hello *world* [x] #y $z".chars() {
+        let patch = doc.insert_text(at, &ch.to_string()).unwrap();
+        at += patch.text.len();
+        undos.push(doc.apply(&patch).unwrap());
+        let fresh = open(doc.source());
+        assert_eq!(doc.view(), fresh.view(), "after typing {ch:?}");
+    }
+    let typed = doc.source().to_string();
+    // Backspace, one typed character (with its escape) at a time.
+    while let Some(undo) = undos.pop() {
+        doc.apply(&undo).unwrap();
+        assert_eq!(doc.view(), open(doc.source()).view());
+    }
+    assert_eq!(doc.source(), start);
+    assert_ne!(typed, start);
+}
