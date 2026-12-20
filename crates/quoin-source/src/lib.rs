@@ -47,6 +47,16 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "rgb",
     "luma",
     "cmyk",
+    // Simple layout and styling that wraps prose (#58).
+    "block",
+    "box",
+    "grid",
+    "grid.cell",
+    "columns",
+    "place",
+    "stack",
+    "pad",
+    "text",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and
@@ -54,7 +64,8 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
 pub const HOUSE_VALUES: &[&str] = &[
     "table", "image", "raw", "top", "bottom", "left", "right", "center", "horizon", "start", "end",
     "black", "gray", "silver", "white", "navy", "blue", "aqua", "teal", "eastern", "purple",
-    "fuchsia", "maroon", "red", "orange", "yellow", "olive", "green", "lime",
+    "fuchsia", "maroon", "red", "orange", "yellow", "olive", "green", "lime", "ltr", "rtl", "ttb",
+    "btt",
 ];
 
 /// Symbol and emoji modules whose fields are owned when written in markup,

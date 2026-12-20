@@ -242,3 +242,16 @@ fn table_cells_are_editable() {
     d.apply(&p).unwrap();
     assert!(d.source().contains("[Net Value]"));
 }
+
+#[test]
+fn simple_layout_calls_keep_their_prose_editable() {
+    let src =
+        "#block(fill: luma(240), inset: 8pt)[Boxed *text*] #grid(columns: 2, [Left], [Right])";
+    let doc = open(src);
+    assert_eq!(doc.blocks().len(), 1);
+    assert!(
+        doc.blocks()[0].locked.is_empty(),
+        "{:?}",
+        doc.blocks()[0].locked
+    );
+}

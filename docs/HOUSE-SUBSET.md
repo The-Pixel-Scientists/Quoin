@@ -30,7 +30,9 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `table.vline`), `image`, `emph`, `strong`, `underline`, `strike`,
 `highlight`, `smallcaps`, `sub`, `super`, `quote`, `linebreak`,
 `pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
-`outline` and `bibliography`, plus any function the document's
+`outline`, `bibliography`, `rgb`, `luma` and `cmyk`, and the simple
+layout calls `block`, `box`, `grid` (with `grid.cell`), `columns`, `place`,
+`stack`, `pad` and `text`, plus any function the document's
 template declares for its slots and frames.
 
 **Names the document or its template declare.** Calls to a function, or
@@ -108,9 +110,9 @@ open licences (#55). Measured on 20 December 2026 with
 
 | | Body bytes owned |
 | --- | --- |
-| House subset only | 50% |
-| Default: names the file defines itself (#56) | 53% |
+| House subset only | 58% |
+| Default: names the file defines itself (#56) | 61% |
 | Every name declared, as the app will do from template files (#56) | 92% |
 
 What stays locked with every name declared is mostly `#set` and `#let`
-lines, drawings (`cetz.canvas`, diagrams) and a few layout calls (#58).
+lines, drawings (`cetz.canvas`, diagrams) and package calls such as `mermaid`.
