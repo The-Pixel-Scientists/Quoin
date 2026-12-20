@@ -152,3 +152,43 @@ fn text_can_be_inserted_into_every_owned_block() {
     }
     assert!(tried > 200, "only {tried} insertions tried");
 }
+
+#[test]
+fn the_view_of_every_file_maps_back_to_its_source() {
+    use quoin_source::Inline;
+    fn check(src: &str, name: &str, inlines: &[Inline]) {
+        for i in inlines {
+            match i {
+                Inline::Text {
+                    text,
+                    range,
+                    exact: true,
+                    ..
+                } => {
+                    assert_eq!(
+                        &src[range.clone()],
+                        text,
+                        "{name}: text run does not match source"
+                    );
+                }
+                Inline::Call { args, range, .. } => {
+                    assert!(range.end <= src.len());
+                    for a in args {
+                        if let quoin_source::Arg::Content { inlines, .. } = a {
+                            check(src, name, inlines);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        let view = doc.view();
+        assert_eq!(view.len(), doc.blocks().len(), "{name}");
+        for b in &view {
+            check(&src, &name, &b.inlines);
+        }
+    }
+}
