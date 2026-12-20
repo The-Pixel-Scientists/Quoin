@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Suggest a feature
+description: Ask for something new in Quoin, or a change to how something works.
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion.
+
+        You can check what is already planned in the
+        [roadmap](https://github.com/The-Pixel-Scientists/Quoin/blob/main/docs/ROADMAP.md).
+        For a layout feature, a sketch or a picture of a page that does it
+        well helps a lot.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: How you would like Quoin to help. Describe the outcome rather than a particular screen if you are not sure.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Writing and editing
+        - Maths, citations or cross-references
+        - Templates and slots
+        - Frames and page layout
+        - Live data
+        - Page preview
+        - Opening, saving or the source view
+        - Export or import
+        - Installing or updating
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do now
+      description: Any workaround you use today, or other tools you use for this.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have searched the existing issues and the roadmap, and this is not already planned.
+          required: true
+        - label: This issue holds no private document, passwords, keys or other secrets.
+          required: true
