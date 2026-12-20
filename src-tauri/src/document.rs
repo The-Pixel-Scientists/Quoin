@@ -13,14 +13,16 @@ use std::sync::{Arc, Mutex};
 
 use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE, PagePoint, Target};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+
+use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
 pub const SETTINGS_FILE: &str = "quoin.toml";
 
 /// Folders never listed or copied: version control, build output and
 /// package managers' folders.
-const SKIPPED_FOLDERS: &[&str] = &[".git", "target", "node_modules", "dist", "build"];
+pub const SKIPPED_FOLDERS: &[&str] = &[".git", "target", "node_modules", "dist", "build"];
 
 /// How many files a document's file list shows at most.
 const FILE_LIMIT: usize = 2000;
@@ -44,6 +46,19 @@ pub struct DocumentInfo {
 struct Open {
     location: Location,
     compiler: Compiler,
+    /// Files this window has just written, so the watcher skips them.
+    own: OwnWrites,
+    /// Watches the folder for changes made outside Quoin while open.
+    _watch: Option<Watch>,
+}
+
+impl Open {
+    fn note_own_write(&self, path: &Path) {
+        if let Ok(mut own) = self.own.lock() {
+            own.retain(|_, at| at.elapsed() < std::time::Duration::from_secs(10));
+            own.insert(path.to_path_buf(), std::time::Instant::now());
+        }
+    }
 }
 
 /// The open documents, by window label.
@@ -244,8 +259,29 @@ async fn open_in<R: Runtime>(
     let info = info(&location);
     let _ = window.set_title(&format!("{} - Quoin", info.name));
     crate::files::add_recent(app, recent_path(&location));
-    app.state::<Documents>()
-        .put(window.label(), Open { location, compiler });
+    let own = OwnWrites::default();
+    let label = window.label().to_string();
+    let handle = app.clone();
+    let watch = watch::start(location.root.clone(), own.clone(), move |changed| {
+        // Read the files again before the interface asks for pages.
+        if let Ok(open) = handle.state::<Documents>().get(&label)
+            && let Ok(mut open) = open.lock()
+        {
+            open.compiler.refresh();
+        }
+        let _ = handle.emit_to(label.as_str(), watch::CHANGED_EVENT, changed);
+    })
+    .map_err(|e| eprintln!("quoin: changes outside Quoin will not show until reopened: {e}"))
+    .ok();
+    app.state::<Documents>().put(
+        window.label(),
+        Open {
+            location,
+            compiler,
+            own,
+            _watch: watch,
+        },
+    );
     Ok(info)
 }
 
@@ -334,8 +370,9 @@ pub fn write_file<R: Runtime>(
 ) -> Result<(), String> {
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
-    write_atomic(&inside(&open.location.root, &path)?, text.as_bytes())
-        .map_err(|e| e.to_string())?;
+    let target = inside(&open.location.root, &path)?;
+    open.note_own_write(&target);
+    write_atomic(&target, text.as_bytes()).map_err(|e| e.to_string())?;
     open.compiler.forget_source(&path);
     Ok(())
 }

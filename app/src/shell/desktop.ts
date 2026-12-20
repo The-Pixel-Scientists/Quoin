@@ -41,6 +41,7 @@ export async function listenToShell(handlers: {
   saveAs: (path: string) => void;
   pending: () => void;
   menu: (action: MenuAction) => void;
+  changed: (files: string[]) => void;
 }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
@@ -49,6 +50,7 @@ export async function listenToShell(handlers: {
     listen<{ path: string }>('file://save-as', (e) => handlers.saveAs(e.payload.path)),
     listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
     listen('file://pending', () => handlers.pending()),
+    listen<{ files: string[] }>('document://changed', (e) => handlers.changed(e.payload.files)),
   ]);
   return () => stops.forEach((stop) => stop());
 }
