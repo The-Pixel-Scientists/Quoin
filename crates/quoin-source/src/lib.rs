@@ -485,6 +485,93 @@ impl Document {
         self.wrap(range, '_', "emph")
     }
 
+    /// Patch to turn the text in `range` into a link to `url`. Only web and
+    /// mail addresses are accepted. Text that is the address itself becomes
+    /// a bare `#link("...")`.
+    pub fn make_link(&self, range: Range<usize>, url: &str) -> Result<Patch, EditError> {
+        if range.is_empty() {
+            return Err(EditError::OutOfBounds);
+        }
+        let ok_scheme = ["https://", "http://", "mailto:"]
+            .iter()
+            .any(|s| url.starts_with(s));
+        if !ok_scheme || url.chars().any(char::is_whitespace) {
+            return Err(EditError::WrongKind);
+        }
+        self.owned_block_for(&range)?;
+        let inner = &self.src.text()[range.clone()];
+        let quoted = url.replace('\\', "\\\\").replace('"', "\\\"");
+        let text = if inner == url {
+            format!("#link(\"{quoted}\")")
+        } else {
+            format!("#link(\"{quoted}\")[{inner}]")
+        };
+        Ok(Patch { range, text })
+    }
+
+    /// Patch to add a footnote at `at` holding `text` (plain, one line).
+    pub fn insert_footnote(&self, at: usize, text: &str) -> Result<Patch, EditError> {
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        let block = self.owned_block_for(&(at..at))?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        if !self.src.text().is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        Ok(Patch {
+            range: at..at,
+            text: format!("#footnote[{}]", escape_text(text, Some('['), Some(']'))),
+        })
+    }
+
+    /// Patch to add a reference to `label` at `at`: `@label`, or
+    /// `#ref(<label>)` where text runs straight on after it.
+    pub fn insert_reference(&self, at: usize, label: &str) -> Result<Patch, EditError> {
+        let label_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
+        if label.is_empty() || !label.chars().all(label_char) || label.ends_with(['.', ':']) {
+            return Err(EditError::WrongKind);
+        }
+        let block = self.owned_block_for(&(at..at))?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        if !s.is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        let after = s[at..].chars().next();
+        let before = s[..at].chars().next_back();
+        let text = if after.is_some_and(label_char) || before.is_some_and(char::is_alphanumeric) {
+            format!("#ref(<{label}>)")
+        } else {
+            format!("@{label}")
+        };
+        Ok(Patch {
+            range: at..at,
+            text,
+        })
+    }
+
+    /// Every label the document defines, such as `<fig:cat>`, in source
+    /// order, for a reference picker.
+    pub fn labels(&self) -> Vec<String> {
+        fn walk(node: &SyntaxNode, out: &mut Vec<String>) {
+            if node.kind() == SyntaxKind::Label {
+                let t = node.leaf_text();
+                out.push(t.trim_start_matches('<').trim_end_matches('>').to_string());
+            }
+            for c in node.children() {
+                walk(c, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(self.src.root(), &mut out);
+        out
+    }
+
     fn wrap(&self, range: Range<usize>, delim: char, func: &str) -> Result<Patch, EditError> {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);

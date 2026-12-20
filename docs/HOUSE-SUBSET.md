@@ -99,6 +99,9 @@ every file in `tests/corpus`.
 | --- | --- |
 | Type text | The text, escaped so it reads back exactly |
 | Paste plain text | Blank lines start new paragraphs (or items, in a list); single line breaks become spaces |
+| Link | `#link("...")[text]` for web and mail addresses only |
+| Footnote | `#footnote[...]` with the note's text escaped |
+| Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |
