@@ -206,3 +206,49 @@ fn the_view_of_every_file_maps_back_to_its_source() {
         }
     }
 }
+
+#[test]
+fn table_shape_edits_apply_cleanly_in_every_file() {
+    fn calls(inlines: &[quoin_source::Inline], out: &mut Vec<std::ops::Range<usize>>) {
+        for i in inlines {
+            if let quoin_source::Inline::Call {
+                name, args, range, ..
+            } = i
+            {
+                if name == "table" || name == "grid" {
+                    out.push(range.clone());
+                }
+                for a in args {
+                    if let quoin_source::Arg::Content { inlines, .. } = a {
+                        calls(inlines, out);
+                    }
+                }
+            }
+        }
+    }
+    let mut tried = 0;
+    for (name, src) in corpus() {
+        let doc = Document::open(src.clone(), Config::default());
+        let mut tables = Vec::new();
+        for b in doc.view() {
+            calls(&b.inlines, &mut tables);
+        }
+        for call in tables {
+            let edits = [
+                doc.table_add_row(call.clone(), Some(0)),
+                doc.table_add_row(call.clone(), None),
+                doc.table_delete_row(call.clone(), 0),
+                doc.table_add_column(call.clone(), Some(0)),
+                doc.table_delete_column(call.clone(), 0),
+            ];
+            for patch in edits.into_iter().flatten() {
+                let mut copy = doc.clone();
+                copy.apply(&patch)
+                    .unwrap_or_else(|e| panic!("{name} table at {call:?}: {e:?} for {patch:?}"));
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried > 0, "no table edits tried");
+    println!("{tried} table edits applied");
+}
