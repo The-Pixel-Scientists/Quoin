@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, columnCount, stringValue, toPm, toSource, toSourceRange } from './model.ts';
+import { blockAt, build, columnCount, describeLocked, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -207,5 +207,16 @@ describe('the visual model', () => {
     expect(slice(r!.from, r!.to)).toBe('bold');
     // An empty selection at the same place still types before the mark.
     expect(toSourceRange(built, from, from)).toEqual({ from: 28, to: 28 });
+  });
+});
+
+describe('naming locked blocks in plain words', () => {
+  it('names settings, rules and the calls starters use', () => {
+    expect(describeLocked('#set page(paper: "a4")')).toBe('Page settings: paper: "a4"');
+    expect(describeLocked('#show heading: set text(red)')).toBe('Style rule');
+    expect(describeLocked('#outline(target: heading.where(level: 2))')).toBe('Table of contents');
+    expect(describeLocked('#bibliography("refs.bib")')).toBe('Bibliography');
+    expect(describeLocked('#pagebreak()')).toBe('Page break');
+    expect(describeLocked('#mystery(1)')).toBeUndefined();
   });
 });

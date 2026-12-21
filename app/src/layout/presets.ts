@@ -12,6 +12,7 @@
 // layout and ignores presets.
 
 import { cleanExport } from '../shell/ExportDialog.tsx';
+import { cleanTemplateId } from '../app/prefs.ts';
 import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { cleanPinned } from '../shell/pinnable.ts';
 import { cleanSnippets, cleanToolbar } from '../shell/toolbar.ts';
@@ -48,6 +49,8 @@ export interface Preset {
   pinned?: string[];
   /** What the Export dialog starts on. */
   exporting?: ExportDefault;
+  /** What New document starts from (issue #42); the person's usual choice when left out. */
+  template?: string;
   /** The Insert bar's buttons, by id; all of them when left out. */
   toolbar?: string[];
   /** Plain text to paste from the Insert bar. */
@@ -99,12 +102,13 @@ function cleanPlaces(raw: unknown): Preset['places'] {
 }
 
 /** A view's changed keys and pinned commands, carried through a layout change. */
-const keys = (view: View): Pick<View, 'shortcuts' | 'pinned' | 'exporting' | 'toolbar' | 'snippets'> => ({
+const keys = (view: View): Pick<View, 'shortcuts' | 'pinned' | 'exporting' | 'template' | 'toolbar' | 'snippets'> => ({
   ...(view.toolbar ? { toolbar: view.toolbar } : {}),
   ...(view.snippets ? { snippets: view.snippets } : {}),
   ...(view.shortcuts ? { shortcuts: view.shortcuts } : {}),
   ...(view.pinned ? { pinned: view.pinned } : {}),
   ...(view.exporting ? { exporting: view.exporting } : {}),
+  ...(view.template ? { template: view.template } : {}),
 });
 
 /** Hides a shown panel, or shows a hidden one where it last sat. */
@@ -129,6 +133,7 @@ export interface View {
   shortcuts?: ShortcutOverrides;
   pinned?: string[];
   exporting?: ExportDefault;
+  template?: string;
   toolbar?: string[];
   snippets?: Snippet[];
 }
@@ -158,7 +163,7 @@ export function loadPresets(): Kept {
     const own = Array.isArray(raw.own)
       ? raw.own
           .filter((p): p is Preset => !!p && typeof p.id === 'string' && typeof p.name === 'string' && !SHIPPED.some((s) => s.id === p.id))
-          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned), exporting: cleanExport(p.exporting), toolbar: cleanToolbar(p.toolbar), snippets: cleanSnippets(p.snippets) }))
+          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned), exporting: cleanExport(p.exporting), template: cleanTemplateId(p.template), toolbar: cleanToolbar(p.toolbar), snippets: cleanSnippets(p.snippets) }))
       : [];
     const all = [...SHIPPED, ...own];
     const current = typeof raw.current === 'string' && all.some((p) => p.id === raw.current) ? raw.current : 'writer';

@@ -8,6 +8,7 @@ import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
 import { inDesktop, listenToShell, newWindow, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
+import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -96,7 +97,42 @@ function Window() {
   const failed = useMemo(() => report(say), [say]);
   const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
-  const create = useCallback(() => void pickNewFolder('New document', 'Untitled').then((p) => (p ? createAt(p) : undefined), failed), [createAt, failed]);
+  const { starters, refresh: refreshStarters } = useStarters(backend);
+  const usualStarter = starterFor(starters, expert ? workspace.template : undefined, prefs.template);
+  const [choosingStarter, setChoosingStarter] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const createFrom = useCallback((starter: string) => void pickNewFolder('New document', 'Untitled').then((p) => (p ? createAt(p, starter) : undefined), failed), [createAt, failed]);
+  const create = useCallback(() => createFrom(usualStarter), [createFrom, usualStarter]);
+  const chooseStarter = useCallback(() => {
+    refreshStarters();
+    setChoosingStarter(true);
+  }, [refreshStarters]);
+  const saveTemplate = useCallback(
+    async (name: string, description: string, replace: boolean) => {
+      // The template is copied from disk, so unsaved typing goes there first.
+      await save();
+      await backend.saveAsTemplate!(name, description, replace);
+      setSavingTemplate(false);
+      refreshStarters();
+      say(`Saved ${name} as a template. Choose it from New from template.`, 'success');
+    },
+    [backend, save, refreshStarters, say],
+  );
+  const removeStarter = useCallback(
+    (s: { id: string; name: string }) =>
+      void backend.removeTemplate?.(s.id).then(() => {
+        refreshStarters();
+        say(`Removed the template ${s.name}.`, 'success');
+      }, failed),
+    [backend, refreshStarters, say, failed],
+  );
+  // The shell's menu listener is set up once, so it reads these through refs.
+  const usualStarterRef = useRef(usualStarter);
+  const chooseStarterRef = useRef(chooseStarter);
+  useEffect(() => {
+    usualStarterRef.current = usualStarter;
+    chooseStarterRef.current = chooseStarter;
+  }, [usualStarter, chooseStarter]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
   const exportAsPdf = useCallback(() => {
@@ -130,12 +166,13 @@ function Window() {
     openPending();
     void listenToShell({
       open: (path) => void openPath(path),
-      create: (path) => void createAt(path),
+      create: (path) => void createAt(path, usualStarterRef.current),
       saveAs: (path) => void saveAsAt(path),
       pending: openPending,
       changed: (files) => void changedOnDisk(files),
       menu: (action) => {
         if (action === 'undo' || action === 'redo') runEditCommand(action);
+        else if (action === 'new-from-template') chooseStarterRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
@@ -214,6 +251,7 @@ function Window() {
     if (desktop) {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
+        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter report article letter', run: chooseStarter },
         { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
@@ -224,6 +262,7 @@ function Window() {
       if (desktop) {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
+          { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf print png svg picture archive accessible', run: exportAsPdf },
         );
       }
@@ -267,7 +306,7 @@ function Window() {
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, preview, expert, workspace, toggle, say, focus, zoomBy, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
@@ -275,12 +314,24 @@ function Window() {
         {doc ? (
           <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
-          <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
+          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
-      <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
+      <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
+      <StarterDialog
+        open={choosingStarter}
+        starters={starters}
+        initial={usualStarter}
+        onClose={() => setChoosingStarter(false)}
+        onChoose={(id) => {
+          setChoosingStarter(false);
+          createFrom(id);
+        }}
+        onRemove={removeStarter}
+      />
+      <SaveTemplateDialog open={savingTemplate} starters={starters} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
       <FirstOpen />
       <Toasts hidden={focus} />
@@ -289,7 +340,7 @@ function Window() {
 }
 
 /** What a window shows before a document is open. */
-function Start({ loading, recent, onNew, onOpen, onOpenFolder, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onOpen: () => void; onOpenFolder: () => void; onRecent: (path: string) => void }) {
+function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onRecent: (path: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
@@ -302,6 +353,12 @@ function Start({ loading, recent, onNew, onOpen, onOpenFolder, onRecent }: { loa
           <Icon name="plus" />
           New document
         </Button>
+        {onTemplate && (
+          <Button onClick={onTemplate}>
+            <Icon name="plus" />
+            From a template
+          </Button>
+        )}
         <Button onClick={onOpenFolder}>
           <Icon name="open" />
           Open folder

@@ -3802,6 +3802,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "toml 1.2.3+spec-1.1.0",
  "winreg",
 ]
 

@@ -53,7 +53,7 @@ interface Store {
   /** True while the pages shown are older than the text, because of an error. */
   stale: boolean;
   openPath: (path: string) => Promise<void>;
-  createAt: (path: string) => Promise<void>;
+  createAt: (path: string, starter?: string) => Promise<void>;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -194,7 +194,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
-  const createAt = useCallback((path: string) => run(() => backend.create(path), 'The new document could not be made'), [backend, run]);
+  const createAt = useCallback((path: string, starter?: string) => run(() => backend.create(path, starter), 'The new document could not be made'), [backend, run]);
 
   const saveAsAt = useCallback(
     async (path: string) => {

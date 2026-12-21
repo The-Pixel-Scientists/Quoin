@@ -99,6 +99,16 @@ describe('preset files (issue #42)', () => {
     expect(odd).toMatchObject({ ok: true, preset: { exporting: { format: 'png' } }, warnings: ['Skipped ppi = 96: use 72, 150, 300, 600.'] });
   });
 
+  it('carries what New document starts from, and skips an id it cannot read (issue #42)', () => {
+    const mine = { name: 'Reports', layout: SHIPPED[0]!.layout, places: {}, shortcuts: {}, pinned: [], template: 'report' };
+    const text = presetToToml(mine);
+    expect(text).toContain('template = "report"');
+    expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
+    expect(presetFromToml('name = "X"\ntemplate = "../etc"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped template = "../etc": name a template by its id, such as "report".'] });
+    const own = presetFromToml('name = "X"\ntemplate = "own-thesis"\n');
+    expect(own.ok && own.preset.template).toBe('own-thesis');
+  });
+
   it('carries the Insert bar’s buttons and snippets, skipping what it cannot use (issue #42)', () => {
     const mine = { name: 'Lean', layout: SHIPPED[0]!.layout, places: {}, shortcuts: {}, pinned: [], toolbar: ['footnote', 'comment'], snippets: [{ name: 'Funding', text: 'Funded by "the trust".\nThanks.' }] };
     const text = presetToToml(mine);

@@ -67,6 +67,15 @@ export class ExportFailed extends Error {
   }
 }
 
+/** Something a new document can start from (issue #42). */
+export interface Starter {
+  id: string;
+  name: string;
+  description: string;
+  /** One of the person's own templates, so it can be removed. */
+  own: boolean;
+}
+
 export interface DocumentInfo {
   root: string;
   main: string;
@@ -77,7 +86,8 @@ export interface DocumentInfo {
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
-  create(path: string): Promise<DocumentInfo>;
+  /** Makes a new document at `path` from a starter (issue #42); the plain one when left out. */
+  create(path: string, starter?: string): Promise<DocumentInfo>;
   saveAs(path: string): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
@@ -111,6 +121,11 @@ export interface Backend {
   };
   /** Workspace presets the open document carries in `.quoin/presets/` (issue #42). */
   documentPresets?(): Promise<PresetFile[]>;
+  /** What a new document can start from: shipped starters, then the person's own templates. */
+  starters?(): Promise<Starter[]>;
+  /** Keeps the open document as one of the person's templates; answers its id. */
+  saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
+  removeTemplate?(id: string): Promise<void>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -128,7 +143,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 export const desktopBackend: Backend = {
   kind: 'desktop',
   open: (path) => call('open_document', { path }),
-  create: (path) => call('new_document', { path }),
+  create: (path, starter) => call('new_document', { path, starter: starter ?? null }),
   saveAs: (path) => call('save_document_as', { path }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),
@@ -143,6 +158,9 @@ export const desktopBackend: Backend = {
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   highlight: (text) => call('highlight_typst', { text }),
   documentPresets: () => call('document_presets'),
+  starters: () => call('starters'),
+  saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
+  removeTemplate: (id) => call('remove_template_command', { id }),
   bibliography: () => call('bibliography'),
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),

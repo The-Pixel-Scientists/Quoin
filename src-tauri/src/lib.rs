@@ -7,6 +7,7 @@ pub mod files;
 pub mod menu;
 pub mod presets;
 pub mod spell;
+pub mod starters;
 pub mod update;
 pub mod watch;
 
@@ -76,6 +77,9 @@ pub fn run() {
             files::take_pending_opens,
             files::pick_save_path,
             presets::load_presets,
+            starters::starters,
+            starters::save_as_template,
+            starters::remove_template_command,
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,
