@@ -629,6 +629,43 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     expect(order()).toEqual(['source', 'outline', 'preview']);
   });
 
+  it('duplicates, exports and imports presets from Preferences by keyboard alone', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const made: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => {
+      made.push(b);
+      return 'blob:preset';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    const tools = within(dialog.getByRole('group', { name: 'Writer preset' }));
+
+    tools.getByRole('button', { name: 'Duplicate' }).focus();
+    await user.keyboard('{Enter}');
+    expect(within(dialog.getByRole('list', { name: 'Your presets' })).getByRole('textbox', { name: 'Name of Writer copy' })).toBeTruthy();
+
+    within(dialog.getByRole('group', { name: 'Writer copy preset' })).getByRole('button', { name: 'Export…' }).focus();
+    await user.keyboard('{Enter}');
+    expect(clicked).toHaveBeenCalledOnce();
+    expect(clicked.mock.contexts[0]).toMatchObject({ download: 'writer-copy.toml' });
+    expect(await made[0]!.text()).toContain('name = "Writer copy"');
+
+    const file = new File(['name = "Shared"\n[panels]\noutline = "start"\npreview = "end"\nnotes = "end"\n'], 'shared.toml', { type: 'application/toml' });
+    await user.upload(screen.getByTestId('preset-picker'), file);
+    expect(await screen.findByText(/Imported Shared and switched to it\. Skipped the panel “notes”/, undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+    expect(dialog.getByRole('textbox', { name: 'Name of Shared' })).toBeTruthy();
+    expect(order()).toEqual(['outline', 'source', 'preview']);
+
+    const result = await axe.run(screen.getByRole('dialog', { name: 'Preferences' }), { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+    clicked.mockRestore();
+  });
+
   it('Basic keeps its one layout whatever preset Expert chose', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     localStorage.setItem('quoin.presets', JSON.stringify({ current: 'designer', own: [] }));

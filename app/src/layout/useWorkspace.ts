@@ -7,9 +7,18 @@
 // and back restores each exactly as it was left. In Basic the layout is
 // fixed apart from showing or hiding the preview, and presets are left
 // alone.
+//
+// In the desktop app the person's own presets are TOML files in the config
+// folder (see src-tauri/src/presets.rs), read once at start; this window's
+// storage keeps a copy so the first frame is right. In a browser only the
+// window's storage keeps them.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { inDesktop, loadPresetFiles, savePresetFiles } from '../shell/desktop.ts';
+import type { PresetFile } from '../shell/desktop.ts';
+import { presetFromToml, presetToToml } from './presetFile.ts';
+import type { ReadResult } from './presetFile.ts';
 import { BASIC_LAYOUT, SHIPPED, freeName, keepPresets, loadPresets, movePanel, togglePanel } from './presets.ts';
 import type { Layout, PanelId, Preset, View } from './presets.ts';
 
@@ -25,15 +34,76 @@ export interface Workspace {
   saveAsPreset: () => Preset;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
+  /** Copies any preset as a new one of the person's own, and uses it. */
+  duplicate: (id: string) => Preset;
+  /** Drops this session's changes to a shipped preset. */
+  reset: () => void;
+  /** A preset as a TOML file. */
+  toFile: (id: string) => { name: string; text: string };
+  /** Adds a preset from a TOML file and uses it. */
+  addFromFile: (text: string) => ReadResult;
 }
 
-export function useWorkspace(expert: boolean): Workspace {
+/** Where the person's own presets are kept besides this window's storage. */
+export interface PresetFolder {
+  load: () => Promise<PresetFile[] | null>;
+  save: (files: PresetFile[]) => Promise<void>;
+}
+
+const desktopFolder: PresetFolder = { load: loadPresetFiles, save: savePresetFiles };
+
+const newId = () => `own-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * `warn` hears about preset files in the folder that could not be read in
+ * full. `folder` defaults to the config folder in the desktop app.
+ */
+export function useWorkspace(expert: boolean, warn?: (text: string) => void, folder: PresetFolder | null = inDesktop() ? desktopFolder : null): Workspace {
   const [kept, setKept] = useState(loadPresets);
   /** This session's changes to shipped presets, by preset id. */
   const [unsaved, setUnsaved] = useState<Record<string, View>>({});
   const [basic, setBasic] = useState<View>({ layout: BASIC_LAYOUT });
+  /** The folder has been read, so saving to it cannot lose anything. */
+  const [read, setRead] = useState(false);
+  const warned = useRef(warn);
+  warned.current = warn;
 
   useEffect(() => keepPresets(kept), [kept]);
+
+  useEffect(() => {
+    if (!folder) return;
+    let live = true;
+    folder.load().then(
+      (files) => {
+        if (!live) return;
+        if (files) {
+          const own: Preset[] = [];
+          for (const f of files) {
+            const got = presetFromToml(f.text);
+            if (!got.ok) {
+              warned.current?.(`The workspace preset ${f.id}.toml was skipped. ${got.error}`);
+              continue;
+            }
+            for (const w of got.warnings) warned.current?.(`${got.preset.name}: ${w}`);
+            own.push({ id: f.id, ...got.preset });
+          }
+          setKept((k) => ({ current: k.current, own }));
+        }
+        setRead(true);
+      },
+      (e: unknown) => warned.current?.(`Your workspace presets could not be read: ${e instanceof Error ? e.message : String(e)}`),
+    );
+    return () => {
+      live = false;
+    };
+  }, [folder]);
+
+  useEffect(() => {
+    if (!folder || !read) return;
+    folder.save(kept.own.map((p) => ({ id: p.id, text: presetToToml(p) }))).catch((e: unknown) => {
+      warned.current?.(`Your workspace presets could not be saved: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }, [folder, read, kept.own]);
 
   const presets = useMemo(() => [...SHIPPED, ...kept.own], [kept.own]);
   const current = presets.find((p) => p.id === kept.current) ?? SHIPPED[0]!;
@@ -55,7 +125,7 @@ export function useWorkspace(expert: boolean): Workspace {
 
   const saveAsPreset = useCallback((): Preset => {
     const preset: Preset = {
-      id: `own-${Date.now().toString(36)}`,
+      id: newId(),
       name: freeName(`${current.name} (mine)`, presets.map((p) => p.name)),
       layout: { ...view.layout },
       places: { ...view.places },
@@ -78,5 +148,46 @@ export function useWorkspace(expert: boolean): Workspace {
     setKept((k) => ({ current: k.current === id ? 'writer' : k.current, own: k.own.filter((p) => p.id !== id) }));
   }, []);
 
-  return { presets, current, layout: view.layout, changed, choose, toggle, move, saveAsPreset, rename, remove };
+  const duplicate = useCallback(
+    (id: string): Preset => {
+      const from = presets.find((p) => p.id === id) ?? current;
+      const shown = from.id === current.id ? view : from;
+      const preset: Preset = { id: newId(), name: freeName(`${from.name} copy`, presets.map((p) => p.name)), layout: { ...shown.layout }, places: { ...shown.places } };
+      setKept((k) => ({ current: preset.id, own: [...k.own, preset] }));
+      return preset;
+    },
+    [presets, current, view],
+  );
+
+  const reset = useCallback(() => {
+    setUnsaved((u) => {
+      const rest = { ...u };
+      delete rest[current.id];
+      return rest;
+    });
+  }, [current.id]);
+
+  const toFile = useCallback(
+    (id: string) => {
+      const p = presets.find((x) => x.id === id) ?? current;
+      const shown = p.id === current.id ? view : p;
+      return { name: p.name, text: presetToToml({ name: p.name, layout: shown.layout, places: shown.places }) };
+    },
+    [presets, current, view],
+  );
+
+  const addFromFile = useCallback(
+    (text: string): ReadResult => {
+      const got = presetFromToml(text);
+      if (got.ok) {
+        const preset: Preset = { id: newId(), ...got.preset, name: freeName(got.preset.name, presets.map((p) => p.name)) };
+        setKept((k) => ({ current: preset.id, own: [...k.own, preset] }));
+        return { ...got, preset: { ...got.preset, name: preset.name } };
+      }
+      return got;
+    },
+    [presets],
+  );
+
+  return { presets, current, layout: view.layout, changed, choose, toggle, move, saveAsPreset, rename, remove, duplicate, reset, toFile, addFromFile };
 }

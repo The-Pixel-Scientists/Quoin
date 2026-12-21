@@ -31,7 +31,8 @@ const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say
 function Window() {
   const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs } = useStore();
   const expert = prefs.mode === 'expert';
-  const workspace = useWorkspace(expert);
+  const warnPresets = useCallback((text: string) => say(text, 'neutral'), [say]);
+  const workspace = useWorkspace(expert, warnPresets);
   const { toggle } = workspace;
   const preview = workspace.layout.preview !== 'hidden';
   const desktop = backend.kind === 'desktop';

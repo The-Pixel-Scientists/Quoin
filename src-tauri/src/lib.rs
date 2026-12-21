@@ -5,6 +5,7 @@ pub mod document;
 pub mod editor;
 pub mod files;
 pub mod menu;
+pub mod presets;
 pub mod update;
 pub mod watch;
 
@@ -68,6 +69,10 @@ pub fn run() {
             files::recent_files,
             files::take_pending_opens,
             files::pick_save_path,
+            presets::load_presets,
+            presets::save_presets,
+            presets::export_preset,
+            presets::import_preset,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

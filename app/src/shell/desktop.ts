@@ -32,6 +32,24 @@ export const recentDocuments = async () => (await invoke<string[] | null>('recen
 /** Paths the system asked the app to open before the page was listening. */
 export const takePendingOpens = async () => (await invoke<string[] | null>('take_pending_opens')) ?? [];
 
+/** One of the person's workspace presets as kept in the config folder. */
+export interface PresetFile {
+  id: string;
+  text: string;
+}
+
+/** The person's own presets, or null before any have been kept. */
+export const loadPresetFiles = () => invoke<PresetFile[] | null>('load_presets');
+
+/** Keeps exactly these presets in the config folder. */
+export const savePresetFiles = (files: PresetFile[]) => invoke<void>('save_presets', { files });
+
+/** Asks where to export a preset and saves it. The path, or null if cancelled. */
+export const exportPresetFile = (name: string, text: string) => invoke<string | null>('export_preset', { name, text });
+
+/** Asks for a preset file. Its text, or null if cancelled. */
+export const importPresetFile = () => invoke<string | null>('import_preset');
+
 export const newWindow = () => invoke<void>('new_window_command');
 
 /** Follows the shell's menus. Returns a function that stops listening. */

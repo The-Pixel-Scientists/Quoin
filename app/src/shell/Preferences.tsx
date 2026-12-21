@@ -5,7 +5,7 @@
 // lives here, in Preferences, with the appearance, the page colour and the
 // reading font and the shortcut tips. Every change applies at once.
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -16,6 +16,8 @@ import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
 import type { Mode, PageColour, ReadingFont } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
+import { fileNameFor } from '../layout/presetFile.ts';
+import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
 import { ModeChoice } from './ModeChoice.tsx';
 
 /** Asked once, on first open, before anything else. */
@@ -157,18 +159,76 @@ function ShortcutSettings() {
   );
 }
 
-/** Workspace presets (issue #42): choose one; rename or delete your own. */
+/** Saves a file from a browser tab, where there is no save dialog. */
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/toml' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * Workspace presets (issue #42): choose one; duplicate, export or import
+ * one; rename or delete your own. Every step is a button or a field, so
+ * the keyboard reaches all of it.
+ */
 function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
-  const { presets, current, choose, rename, remove } = workspace;
+  const { presets, current, changed, choose, rename, remove, duplicate, reset, toFile, addFromFile } = workspace;
+  const { say } = useStore();
+  const picker = useRef<HTMLInputElement>(null);
   const own = presets.filter((p) => !p.shipped);
+  const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
+
+  const exportCurrent = () => {
+    const { name, text } = toFile(current.id);
+    if (!inDesktop()) {
+      download(fileNameFor(name), text);
+      return;
+    }
+    exportPresetFile(fileNameFor(name), text).then((path) => path && say(`Exported ${name} to ${path}.`, 'success'), failed);
+  };
+
+  const take = (text: string) => {
+    const got = addFromFile(text);
+    if (!got.ok) say(`The preset could not be imported. ${got.error}`, 'danger');
+    else say([`Imported ${got.preset.name} and switched to it.`, ...got.warnings].join(' '), got.warnings.length ? 'neutral' : 'success');
+  };
+
+  const importOne = () => {
+    if (!inDesktop()) picker.current?.click();
+    else importPresetFile().then((text) => text !== null && take(text), failed);
+  };
+
   return (
     <section aria-labelledby="pref-workspace" className="flex flex-col gap-4">
       <h3 id="pref-workspace" className="font-semibold">
         Workspace
       </h3>
       <Choices<string> label="Preset" value={current.id} options={presets.map((p) => ({ id: p.id, label: p.name }))} onChange={choose} />
+      <div role="group" aria-label={`${current.name} preset`} className="-mt-1 flex flex-wrap gap-2">
+        <Button onClick={() => say(`Made ${duplicate(current.id).name}. Rename it below.`, 'success')}>Duplicate</Button>
+        <Button onClick={exportCurrent}>Export…</Button>
+        <Button onClick={importOne}>Import…</Button>
+        {current.shipped && changed && <Button onClick={reset}>Reset to shipped</Button>}
+        <input
+          ref={picker}
+          type="file"
+          accept=".toml,application/toml"
+          hidden
+          aria-hidden
+          tabIndex={-1}
+          data-testid="preset-picker"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) file.text().then(take, failed);
+          }}
+        />
+      </div>
       {own.length === 0 ? (
-        <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Arrange the panels, then use “Save this layout as a workspace preset” in Find anything to keep your own.</p>
+        <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Duplicate one, or arrange the panels and use “Save this layout as a workspace preset” in Find anything, to keep your own.</p>
       ) : (
         <ul aria-label="Your presets" className="flex flex-col gap-2">
           {own.map((p) => (

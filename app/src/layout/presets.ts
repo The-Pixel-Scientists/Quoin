@@ -8,7 +8,7 @@
 // used, and a new panel takes a new place without shifting the old ones.
 //
 // Shipped presets are read only. The person saves a layout as their own
-// preset, which is kept in this window's storage. Basic mode has one fixed
+// preset, kept as a TOML file (presetFile.ts, useWorkspace.ts). Basic mode has one fixed
 // layout and ignores presets.
 
 export type PanelId = 'outline' | 'preview';
