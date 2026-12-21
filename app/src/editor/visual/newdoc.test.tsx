@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The keys a person tries first, on a brand new document (as the shell's
+// starter makes it), at the end of its "Untitled" heading.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { VisualEditor } from './VisualEditor.tsx';
+import type { VisualEditorHandle } from './VisualEditor.tsx';
+import type { Edit, EditorView } from './model.ts';
+import enter from './enter-view.json';
+import fresh from './new-view.json';
+
+const view = fresh as EditorView;
+const end = view.source.lastIndexOf('Untitled') + 'Untitled'.length;
+
+function setup() {
+  const edits: Edit[] = [];
+  const send = vi.fn(async (edit: Edit) => {
+    edits.push(edit);
+    return view;
+  });
+  const onRefused = vi.fn();
+  const ref = createRef<VisualEditorHandle>();
+  render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={onRefused} onCaret={() => {}} onPlace={() => {}} />);
+  const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+  act(() => ref.current!.reveal(end));
+  return { box, edits, onRefused };
+}
+
+describe('a new document', () => {
+  it('names its settings in plain words, not "set"', () => {
+    setup();
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    expect([...box.querySelectorAll('.q-fixed')].map((c) => c.textContent)).toEqual([
+      'Document settings: title: "Untitled"',
+      'Page settings: paper: "a4"',
+      'Text settings: lang: "en", region: "gb"',
+    ]);
+  });
+
+  it.each([
+    ['Enter', { key: 'Enter' }, { op: 'splitBlock', at: end }],
+    ['Backspace', { key: 'Backspace' }, { op: 'deleteRange', from: end - 1, to: end }],
+    ['Ctrl+Z', { key: 'z', ctrlKey: true }, { op: 'undo' }],
+    ['Ctrl+Y', { key: 'y', ctrlKey: true }, { op: 'redo' }],
+  ])('sends %s to the shell at the end of the heading', async (_name, key, edit) => {
+    const { box, edits, onRefused } = setup();
+    fireEvent.keyDown(box, key);
+    await waitFor(() => expect(edits).toEqual([edit]));
+    expect(onRefused).not.toHaveBeenCalled();
+  });
+});
+
+describe('Enter at the end of a block (Aaron, Windows test)', () => {
+  const after = enter as EditorView;
+  const caret = end + 2;
+
+  it('shows the blank line Enter leaves as an empty paragraph with the cursor in it', async () => {
+    const onCaret = vi.fn();
+    const send = vi.fn(async () => ({ ...after, caret }));
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={() => {}} onCaret={onCaret} onPlace={() => {}} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => ref.current!.reveal(end));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(box.querySelectorAll('p')).toHaveLength(1));
+    expect(box.querySelector('p')?.textContent).toBe('');
+    expect(onCaret).toHaveBeenLastCalledWith(caret);
+  });
+
+  it('types into the empty paragraph and deletes it whole with Backspace', async () => {
+    const edits: Edit[] = [];
+    const send = vi.fn(async (edit: Edit) => {
+      edits.push(edit);
+      return after;
+    });
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={after} send={send} onView={() => {}} onRefused={() => {}} onCaret={() => {}} onPlace={() => {}} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => ref.current!.reveal(caret));
+    expect(ref.current!.selection()?.from).toBe(caret);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'deleteRange', from: caret, to: after.source.length }]));
+  });
+});

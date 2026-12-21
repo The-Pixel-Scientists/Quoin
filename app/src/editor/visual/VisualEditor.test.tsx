@@ -37,7 +37,7 @@ describe('the visual editor', () => {
     expect(box.querySelector('h1')?.textContent).toBe('Café notes intro');
     expect(box.querySelector('strong')?.textContent).toBe('bold');
     expect(box.querySelector('em')?.textContent).toBe('soft');
-    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['intro', 'Café notes', '$x^2$', '1', 'set', 'mystery']);
+    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['intro', 'Café notes', '$x^2$', '1', 'Page settings: margin: 1cm', 'mystery']);
     expect(box.querySelector('figcaption')?.textContent).toBe('A small dot');
     expect(box.querySelectorAll('.q-cell')).toHaveLength(6);
     expect(box.querySelectorAll('.q-bullet')).toHaveLength(2);

@@ -34,6 +34,8 @@ pub const SAVE_AS_EVENT: &str = "file://save-as";
 
 /// The menu items the interface handles, as the `action` it receives.
 pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
+    ("undo", "Undo"),
+    ("redo", "Redo"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
@@ -142,9 +144,16 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&PredefinedMenuItem::quit(app, Some("Quit Quoin"))?);
 
+    // Undo and Redo are Quoin's own items, not the system's: the visual
+    // editor keeps its undo in the shell, and on Windows the system items
+    // took Ctrl+Z before the page saw it, so it did nothing.
+    #[cfg(target_os = "macos")]
+    const REDO_KEY: &str = "CmdOrCtrl+Shift+Z";
+    #[cfg(not(target_os = "macos"))]
+    const REDO_KEY: &str = "CmdOrCtrl+Y";
     let edit = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
+        .item(&item("undo", "Undo", Some("CmdOrCtrl+Z"))?)
+        .item(&item("redo", "Redo", Some(REDO_KEY))?)
         .separator()
         .cut()
         .copy()

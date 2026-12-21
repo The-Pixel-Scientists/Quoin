@@ -416,7 +416,10 @@ impl Document {
             return Err(EditError::LineBreak);
         }
         let block = self.owned_block_for(&(at..at))?;
-        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+        if block.kind == BlockKind::Break {
+            return self.insert_in_blank(block.range.clone(), at, text);
+        }
+        if block.kind == BlockKind::Comment {
             return Err(EditError::WrongKind);
         }
         if !self.src.text().is_char_boundary(at) {
@@ -427,6 +430,35 @@ impl Document {
         Ok(Patch {
             range: at..at,
             text: escape_text(text, before, after),
+        })
+    }
+
+    /// Typing into an empty paragraph: Enter at the end of a block leaves
+    /// a blank line Typst reads as nothing, and the editor shows it as an
+    /// empty paragraph after the second line break. Text typed there
+    /// becomes a paragraph of its own, with a blank line after it too when
+    /// something follows.
+    fn insert_in_blank(
+        &self,
+        blank: Range<usize>,
+        at: usize,
+        text: &str,
+    ) -> Result<Patch, EditError> {
+        let s = self.src.text();
+        let before = s[blank.start..at].matches('\n').count();
+        let after = s[at..blank.end].matches('\n').count();
+        if before < 2 || !s[blank.clone()].trim_matches([' ', '\t', '\n']).is_empty() {
+            return Err(EditError::WrongKind);
+        }
+        let mut written = escape_text(text, Some('\n'), Some('\n'));
+        if blank.end < s.len() {
+            for _ in after..2 {
+                written.push('\n');
+            }
+        }
+        Ok(Patch {
+            range: at..at,
+            text: written,
         })
     }
 

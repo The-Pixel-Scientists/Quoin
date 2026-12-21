@@ -6,9 +6,10 @@
  * focus rings. Quoin adds three things: the mark's printer's red, the page
  * the preview draws on, and the editing view's reading font.
  *
- * The page stays dark ink on light paper in both schemes (principle 6 in
- * docs/INTERFACE-PRINCIPLES.md), unless the person asks for a dark page in
- * Preferences, which sets data-page='dark' on the root.
+ * The page, and the text you write in, stay dark ink on light paper in
+ * both schemes (principle 6 in docs/INTERFACE-PRINCIPLES.md), unless the
+ * person asks for a dark page in Preferences, which sets data-page='dark'
+ * on the root.
  */
 
 @theme static {

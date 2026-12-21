@@ -26,6 +26,7 @@ import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
 import type { PanelId, Preset } from '../layout/presets.ts';
 import { useWorkspace } from '../layout/useWorkspace.ts';
+import { runEditCommand } from '../shell/editCommands.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
@@ -134,7 +135,8 @@ function Window() {
       pending: openPending,
       changed: (files) => void changedOnDisk(files),
       menu: (action) => {
-        if (action === 'find') setPalette(true);
+        if (action === 'undo' || action === 'redo') runEditCommand(action);
+        else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
