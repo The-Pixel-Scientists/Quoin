@@ -231,6 +231,34 @@ describe('quiet while typing (issue #49)', () => {
     expect(screen.getByText('Saved main.typ.')).toBeTruthy();
   });
 
+  it('shows a failure at once, even mid-sentence and in focus view', () => {
+    vi.useFakeTimers();
+    let store!: ReturnType<typeof useStore>;
+    function Probe() {
+      store = useStore();
+      return <textarea aria-label="Writing" />;
+    }
+    const { rerender } = render(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts />
+      </StoreProvider>,
+    );
+    fireEvent.input(screen.getByRole('textbox', { name: 'Writing' }), { target: { value: 'a' } });
+    act(() => store.say('Not saved: the disk is full', 'danger'));
+    expect(screen.getByText('Not saved: the disk is full')).toBeTruthy();
+    rerender(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts hidden />
+      </StoreProvider>,
+    );
+    act(() => store.say('main.typ changed outside Quoin.', 'neutral', true));
+    act(() => store.say('Saved a copy.', 'success'));
+    expect(screen.getByText('main.typ changed outside Quoin.')).toBeTruthy();
+    expect(screen.queryByText('Saved a copy.')).toBeNull();
+  });
+
   it('shows a message at once when nobody is typing', () => {
     let store!: ReturnType<typeof useStore>;
     function Probe() {

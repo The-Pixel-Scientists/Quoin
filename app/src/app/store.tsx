@@ -23,6 +23,13 @@ export interface Toast {
   id: number;
   text: string;
   tone: 'neutral' | 'success' | 'danger';
+  /**
+   * Shown at once, even mid-sentence or in focus view, because work is at
+   * risk or something the person asked for failed: every failure, and a
+   * file changed on disk while it has unsaved edits. Typst's own errors
+   * are in the status line, not here, so what typing causes never jumps in.
+   */
+  urgent: boolean;
 }
 
 /** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
@@ -54,7 +61,7 @@ interface Store {
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
   toasts: Toast[];
-  say: (text: string, tone?: Toast['tone']) => void;
+  say: (text: string, tone?: Toast['tone'], urgent?: boolean) => void;
   dismiss: (id: number) => void;
 }
 
@@ -104,9 +111,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     });
   }, []);
 
-  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral') => {
+  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger') => {
     const id = nextToast.current++;
-    setToasts((all) => [...all.slice(-3), { id, text: words, tone }]);
+    setToasts((all) => [...all.slice(-3), { id, text: words, tone, urgent }]);
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 
@@ -302,7 +309,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         }
         const files = await backend.files();
         setDoc((d) => (d ? { ...d, files } : d));
-        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`);
+        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`, 'neutral', true);
         await compile();
       } catch (e) {
         say(`Changes made outside Quoin could not be loaded: ${message(e)}`, 'danger');
