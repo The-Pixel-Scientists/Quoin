@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The open document's comments (issue #28): read from the sidecar when the
+// document opens or its files change on disk, written back after each
+// change, with every thread in the file being edited moved to where its
+// text is now.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import type { Backend } from '../app/backend.ts';
+import { COMMENTS_FILE, anchor, newThreadId, readComments, reanchor, selectorFor, writeComments } from './comments.ts';
+import type { CommentThread } from './comments.ts';
+
+/** A thread in the file being edited, with where its text is now (UTF-16), or null when that text has gone. */
+export interface PlacedThread {
+  thread: CommentThread;
+  at: { from: number; to: number } | null;
+}
+
+export interface Comments {
+  /** The threads in `file`, in the order their text comes; detached ones last. */
+  placed: PlacedThread[];
+  add: (from: number, to: number, text: string) => void;
+  reply: (id: string, text: string) => void;
+  setResolved: (id: string, resolved: boolean) => void;
+  remove: (id: string) => void;
+}
+
+export function useComments({
+  backend,
+  root,
+  file,
+  text,
+  diskChanges,
+  author,
+  warn,
+}: {
+  backend: Backend;
+  /** Changes when another document opens. */
+  root: string | null;
+  file: string | null;
+  text: string;
+  diskChanges: number;
+  author: string;
+  warn: (message: string) => void;
+}): Comments {
+  const [threads, setThreadsState] = useState<CommentThread[]>([]);
+  const current = useRef(threads);
+  const setThreads = useCallback((next: CommentThread[]) => {
+    current.current = next;
+    setThreadsState(next);
+  }, []);
+  const warned = useRef(warn);
+  warned.current = warn;
+  /** The text as of the last change, for writing the anchors. */
+  const latest = useRef({ file, text });
+  latest.current = { file, text };
+
+  useEffect(() => {
+    if (root === null) return;
+    let live = true;
+    backend.read(COMMENTS_FILE).then(
+      (json) => {
+        if (!live) return;
+        const got = readComments(json);
+        for (const w of got.warnings) warned.current(w);
+        setThreads(got.threads);
+      },
+      // No sidecar yet: no comments.
+      () => live && setThreads([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, root, diskChanges, setThreads]);
+
+  const change = useCallback(
+    (how: (all: CommentThread[]) => CommentThread[]) => {
+      const t = latest.current;
+      const next = t.file ? reanchor(how(current.current), t.file, t.text) : how(current.current);
+      setThreads(next);
+      backend.write(COMMENTS_FILE, writeComments(next)).catch((e: unknown) => warned.current(`The comments could not be saved: ${e instanceof Error ? e.message : String(e)}`));
+    },
+    [backend, setThreads],
+  );
+
+  const message = useCallback((body: string) => ({ author: author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
+
+  const add = useCallback(
+    (from: number, to: number, body: string) => {
+      const t = latest.current;
+      if (!body.trim() || to <= from || !t.file) return;
+      const at = t.file;
+      change((all) => [...all, { id: newThreadId(), file: at, ...selectorFor(t.text, from, to), messages: [message(body)] }]);
+    },
+    [change, message],
+  );
+  const reply = useCallback((id: string, body: string) => {
+    if (body.trim()) change((all) => all.map((t) => (t.id === id ? { ...t, messages: [...t.messages, message(body)] } : t)));
+  }, [change, message]);
+  const setResolved = useCallback(
+    (id: string, resolved: boolean) =>
+      change((all) =>
+        all.map((t) => {
+          if (t.id !== id) return t;
+          const { resolved: _old, ...rest } = t;
+          return resolved ? { ...rest, resolved: true } : rest;
+        }),
+      ),
+    [change],
+  );
+  const remove = useCallback((id: string) => change((all) => all.filter((t) => t.id !== id)), [change]);
+
+  const placed = useMemo(() => {
+    const mine = threads.filter((t) => t.file === file).map((thread) => ({ thread, at: anchor(text, thread) }));
+    return mine.sort((a, b) => (a.at?.from ?? Infinity) - (b.at?.from ?? Infinity));
+  }, [threads, file, text]);
+
+  return { placed, add, reply, setResolved, remove };
+}

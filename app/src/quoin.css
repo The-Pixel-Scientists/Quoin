@@ -388,3 +388,9 @@
   width: 100%;
   min-height: 2.5rem;
 }
+
+/* Text with a comment on it (issue #28). */
+.q-commented {
+  background: color-mix(in oklab, var(--color-warning) 18%, transparent);
+  border-bottom: 2px solid color-mix(in oklab, var(--color-warning) 60%, transparent);
+}

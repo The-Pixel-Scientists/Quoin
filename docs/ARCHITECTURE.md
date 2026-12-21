@@ -56,6 +56,17 @@ it may name are listed in `app/src/shell/pinnable.ts`. An `[export]` table,
 such as `format = "a-2b"` (and `ppi` for PNG), sets what the Export dialog
 starts on with that preset, in place of the last choice used.
 
+## Comments
+
+Comments live in `.quoin/comments.json` beside the source, never in the
+Typst, so the document compiles the same with or without them and git can
+merge them like any other text. Each thread is anchored by the words it is
+on plus up to 32 characters either side (the web annotation "text quote"
+idea) and a hint of where it last was. Edits around the words, in Quoin or
+in any other editor, leave them to be found again; if the words themselves
+go, the thread stays and is shown as detached until someone deletes it.
+The name on each message is the person's own, set in Preferences.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,

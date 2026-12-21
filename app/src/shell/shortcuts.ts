@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -48,6 +48,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   link: { chord: 'Mod+Alt+L', does: 'Make the selection a link', inEditor: true },
   math: { chord: 'Mod+Alt+M', does: 'Add an equation', inEditor: true },
   spelling: { chord: 'F7', does: 'Spellings for the word at the cursor', inEditor: true },
+  comment: { chord: 'Mod+Alt+K', does: 'Comment on the selection', inEditor: true },
 };
 
 export const COMMANDS = Object.keys(SHORTCUTS) as ShortcutCommand[];
@@ -60,7 +61,7 @@ const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'M
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'save', 'focus', 'preferences', 'shortcuts'] },
-  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'citation', 'link', 'math', 'spelling'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 

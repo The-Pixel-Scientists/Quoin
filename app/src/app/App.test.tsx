@@ -325,6 +325,47 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('shows, marks, answers and resolves comments kept beside the document (issue #28)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'editor', own: [] }));
+    localStorage.setItem('quoin.author', 'Bea');
+    const { backend, calls } = visualBackend();
+    const at = sample.source.indexOf('Café notes');
+    const sidecar = { format: 1, threads: [{ id: 'c-1', file: 'main.typ', quote: 'Café notes', prefix: sample.source.slice(0, at), suffix: '', near: at, messages: [{ author: 'Ann', at: '2026-12-21T19:00:00.000Z', text: 'A better title?' }] }] };
+    const read = backend.read;
+    backend.read = async (f) => (f === '.quoin/comments.json' ? JSON.stringify(sidecar) : read(f));
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const panel = within(await screen.findByRole('region', { name: 'Comments' }));
+    const thread = within(await panel.findByRole('listitem', { name: 'Comment on “Café notes”' }));
+    expect(thread.getByText('A better title?')).toBeTruthy();
+    await waitFor(() => expect([...box.querySelectorAll('.q-commented')].map((e) => e.textContent).join('')).toBe('Café notes'));
+
+    await user.type(thread.getByRole('textbox', { name: 'Reply to comment on “Café notes”' }), 'Agreed');
+    await user.click(thread.getByRole('button', { name: 'Reply' }));
+    expect(thread.getByText('Agreed')).toBeTruthy();
+    const written = () => JSON.parse(calls.write.filter(([f]) => f === '.quoin/comments.json').at(-1)![1]) as typeof sidecar & { threads: { resolved?: boolean }[] };
+    expect(written().threads[0]!.messages.map((m) => [m.author, m.text])).toEqual([
+      ['Ann', 'A better title?'],
+      ['Bea', 'Agreed'],
+    ]);
+
+    await user.click(thread.getByRole('button', { name: 'Resolve' }));
+    expect(written().threads[0]!.resolved).toBe(true);
+    expect(panel.queryByRole('list', { name: 'Resolved comments' })).toBeNull();
+    await waitFor(() => expect(box.querySelectorAll('.q-commented')).toHaveLength(0));
+    await user.click(panel.getByRole('button', { name: 'Show 1 resolved comment' }));
+    expect(within(panel.getByRole('list', { name: 'Resolved comments' })).getByText('Agreed')).toBeTruthy();
+
+    // With nothing selected, asking for a comment says what to do.
+    fireEvent.keyDown(box, { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
+    expect(await screen.findByText('Select the words to comment on first.', undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+
+    const result = await axe.run(screen.getByRole('region', { name: 'Comments' }), { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
   it('has no axe violations in the visual editor with the cross-reference dialog open', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();
@@ -414,7 +455,7 @@ describe('changes made outside Quoin (issue #14)', () => {
   function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
     const store = useStore();
     onReady(store);
-    return <DocumentView layout={{ outline: 'hidden', preview: 'end' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    return <DocumentView layout={{ outline: 'hidden', preview: 'end', comments: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
   }
 
   it('loads new text for a saved file and keeps unsaved edits', async () => {

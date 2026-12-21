@@ -17,7 +17,7 @@ import { cleanPinned } from '../shell/pinnable.ts';
 import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 
-export type PanelId = 'outline' | 'preview';
+export type PanelId = 'outline' | 'preview' | 'comments';
 export type Dock = 'start' | 'end' | 'hidden';
 export type Side = Exclude<Dock, 'hidden'>;
 
@@ -25,6 +25,7 @@ export type Side = Exclude<Dock, 'hidden'>;
 export const PANELS: readonly { id: PanelId; title: string; docks: readonly Side[] }[] = [
   { id: 'outline', title: 'Outline', docks: ['start', 'end'] },
   { id: 'preview', title: 'Page preview', docks: ['end', 'start'] },
+  { id: 'comments', title: 'Comments', docks: ['end', 'start'] },
 ];
 
 export type Layout = Record<PanelId, Dock>;
@@ -48,15 +49,15 @@ export interface Preset {
 }
 
 export const SHIPPED: readonly Preset[] = [
-  { id: 'writer', name: 'Writer', shipped: true, layout: { outline: 'hidden', preview: 'end' } },
-  { id: 'academic', name: 'Academic', shipped: true, layout: { outline: 'start', preview: 'end' } },
-  { id: 'designer', name: 'Designer', shipped: true, layout: { outline: 'hidden', preview: 'start' } },
-  { id: 'editor', name: 'Editor', shipped: true, layout: { outline: 'start', preview: 'hidden' } },
-  { id: 'technical', name: 'Technical', shipped: true, layout: { outline: 'end', preview: 'end' } },
+  { id: 'writer', name: 'Writer', shipped: true, layout: { outline: 'hidden', preview: 'end', comments: 'hidden' } },
+  { id: 'academic', name: 'Academic', shipped: true, layout: { outline: 'start', preview: 'end', comments: 'hidden' } },
+  { id: 'designer', name: 'Designer', shipped: true, layout: { outline: 'hidden', preview: 'start', comments: 'hidden' } },
+  { id: 'editor', name: 'Editor', shipped: true, layout: { outline: 'start', preview: 'hidden', comments: 'end' } },
+  { id: 'technical', name: 'Technical', shipped: true, layout: { outline: 'end', preview: 'end', comments: 'hidden' } },
 ];
 
 /** Basic mode's one layout. */
-export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'end' };
+export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'end', comments: 'hidden' };
 
 /** The panels on one side, always in their registered order. */
 export function panelsAt(layout: Layout, dock: Side): PanelId[] {

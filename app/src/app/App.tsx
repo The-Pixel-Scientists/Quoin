@@ -24,7 +24,7 @@ import type { Backend } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
 import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
-import type { Preset } from '../layout/presets.ts';
+import type { PanelId, Preset } from '../layout/presets.ts';
 import { useWorkspace } from '../layout/useWorkspace.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
@@ -168,6 +168,14 @@ function Window() {
     };
   }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk, toggle]);
 
+  /** Shows a panel where it last sat, if it is hidden. */
+  const showPanel = useCallback(
+    (panel: PanelId) => {
+      if (workspace.layout[panel] === 'hidden') workspace.toggle(panel);
+    },
+    [workspace],
+  );
+
   // Shortcut tips and anything else outside React follow the preset's keys.
   useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
 
@@ -263,7 +271,7 @@ function Window() {
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+          <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}

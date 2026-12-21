@@ -66,13 +66,15 @@ interface Props {
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
   /** The person pressed the keys for a footnote, cross-reference, citation or link. */
-  onAsk?: (what: 'footnote' | 'reference' | 'citation' | 'link' | 'math') => void;
+  onAsk?: (what: (typeof ASKS)[number]) => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
   /** Words to underline as misspelt (issue #22). */
   misspelt?: ReadonlySet<string>;
   /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
   onMath?: (math: { range: SourceRange; source: string }) => void;
+  /** Source byte ranges with a comment on them, to mark (issue #28). */
+  commented?: readonly { from: number; to: number }[];
   /** Every command's keys, from the workspace preset. Quoin's own when left out. */
   shortcuts?: Record<ShortcutCommand, string>;
   /** The person asked about a word's spelling (F7, or a right-click on an underlined word); its range is in source bytes. */
@@ -93,6 +95,18 @@ function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>): DecorationSe
 }
 
 const NO_WORDS: ReadonlySet<string> = new Set();
+const NO_RANGES: readonly { from: number; to: number }[] = [];
+
+/** A soft highlight under text that has a comment on it. */
+function commentMarks(doc: PMNode, built: Built, ranges: readonly { from: number; to: number }[]): Decoration[] {
+  const out: Decoration[] = [];
+  for (const r of ranges) {
+    const from = toPm(built, r.from);
+    const to = toPm(built, r.to);
+    if (to > from && to <= doc.content.size) out.push(Decoration.inline(from, to, { class: 'q-commented' }));
+  }
+  return out;
+}
 
 /** What one key or input asks for, worked out against the newest answer. */
 type Intent = (built: Built, state: EditorState) => Edit[];
@@ -104,7 +118,7 @@ const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
 /** The commands whose keys ask for a dialog. */
-const ASKS = ['footnote', 'reference', 'citation', 'link', 'math'] as const;
+const ASKS = ['footnote', 'reference', 'citation', 'link', 'math', 'comment'] as const;
 
 const DEFAULT_KEYS = resolveShortcuts();
 
@@ -114,7 +128,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, shortcuts = DEFAULT_KEYS }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -136,8 +150,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     return true;
   }, []);
   latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts };
-  const spelling = useRef({ misspelt, doc: null as PMNode | null, set: DecorationSet.empty });
+  const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
+  spelling.current.commented = commented;
   /** Asks about the word at a ProseMirror position, if it has one. */
   const askSpelling = useCallback((doc: PMNode, pos: number, onlyMisspelt: boolean) => {
     const w = wordAt(doc, pos);
@@ -239,7 +254,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          sp.set = spellingMarks(state.doc, sp.misspelt);
+          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented)];
+          sp.set = DecorationSet.create(state.doc, marks);
         }
         return sp.set;
       },
@@ -451,7 +467,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (!v) return;
     spelling.current.doc = null;
     v.updateState(v.state);
-  }, [misspelt]);
+  }, [misspelt, commented]);
 
   // New bibliography entries change how citations read; the cursor stays.
   const drawnCites = useRef(citations);
