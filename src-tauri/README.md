@@ -22,9 +22,13 @@ On Linux the shell needs WebKitGTK 4.1 and GTK 3 development packages
 
 ## Opening documents
 
-A document is a folder with `main.typ`. Opening a `.typ` file opens its
-folder's document when the folder (or one above it) has `quoin.toml` and
-`main.typ`; otherwise the file is the document on its own. `.typ` files are
+A document is a folder with a main file, `main.typ` unless the folder's
+`quoin.toml` names another (`main = "thesis.typ"`). `quoin.toml` can also
+list folders of fonts that travel with the document (`fonts = ["fonts"]`,
+the default); paths must stay inside the folder. Opening a `.typ` file
+opens the whole document when its folder, or one above it, has
+`quoin.toml`; otherwise the file is the document on its own. A
+`quoin.toml` that cannot be read is reported, not ignored. `.typ` files are
 associated with Quoin as an alternate editor, so Quoin appears in Open With
 without taking over a default the person already chose.
 

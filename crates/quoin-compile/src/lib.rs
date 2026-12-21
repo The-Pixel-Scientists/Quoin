@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::introspection::PagedPosition;
@@ -44,6 +44,8 @@ pub enum OpenError {
     NotAFolder(PathBuf),
     /// The main file is missing, or lies outside the folder.
     NoMainFile(PathBuf),
+    /// `quoin.toml` could not be read: its path and what is wrong.
+    Settings(PathBuf, String),
 }
 
 impl fmt::Display for OpenError {
@@ -51,11 +53,71 @@ impl fmt::Display for OpenError {
         match self {
             Self::NotAFolder(p) => write!(f, "{} is not a folder", p.display()),
             Self::NoMainFile(p) => write!(f, "{} is not a Typst file in the folder", p.display()),
+            Self::Settings(p, why) => write!(f, "{} could not be read: {why}", p.display()),
         }
     }
 }
 
 impl std::error::Error for OpenError {}
+
+/// The settings file at the top of a document folder.
+pub const SETTINGS_FILE: &str = "quoin.toml";
+
+/// What `quoin.toml` says about the document. Every key is optional, and
+/// tables other tools use (such as `[editor]`) are left to them.
+///
+/// ```toml
+/// main = "thesis.typ"            # the file Typst starts from
+/// fonts = ["fonts", "brand/type"] # folders of fonts, inside the document
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Settings {
+    pub main: Option<String>,
+    pub fonts: Option<Vec<String>>,
+}
+
+impl Settings {
+    /// Reads the folder's `quoin.toml`; a folder without one has defaults.
+    pub fn read(root: &Path) -> Result<Self, OpenError> {
+        let path = root.join(SETTINGS_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(Self::default());
+        };
+        let settings: Self = toml::from_str(&text)
+            .map_err(|e| OpenError::Settings(path.clone(), e.message().to_string()))?;
+        for named in settings.main.iter().chain(settings.fonts.iter().flatten()) {
+            if !inside_folder(named) {
+                return Err(OpenError::Settings(
+                    path,
+                    format!("`{named}` must be a path inside the document's folder"),
+                ));
+            }
+        }
+        Ok(settings)
+    }
+
+    /// The main file, relative to the folder.
+    pub fn main_file(&self) -> &str {
+        self.main.as_deref().unwrap_or(MAIN_FILE)
+    }
+
+    /// Font folders, relative to the folder.
+    pub fn font_folders(&self) -> Vec<String> {
+        self.fonts.clone().unwrap_or_else(|| vec!["fonts".into()])
+    }
+}
+
+/// A relative path that stays inside the folder: no root, drive or `..`.
+fn inside_folder(path: &str) -> bool {
+    let p = Path::new(path);
+    !path.is_empty()
+        && p.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
 
 /// Where a document lives: its folder, and the file Typst starts from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,18 +130,19 @@ pub struct Location {
 
 impl Location {
     /// Works out the folder and main file from what someone opened: a
-    /// folder (its `main.typ`) or a `.typ` file (its own folder). A file
-    /// inside a folder that has `quoin.toml` or `main.typ` further up opens
-    /// that folder instead, so opening a chapter opens the whole document.
+    /// folder (the main file its `quoin.toml` names, or `main.typ`) or a
+    /// `.typ` file (its own folder). A file inside a folder that has
+    /// `quoin.toml` further up opens that folder instead, so opening a
+    /// chapter opens the whole document.
     pub fn find(opened: &Path) -> Result<Self, OpenError> {
         if opened.is_dir() {
-            let main = opened.join(MAIN_FILE);
-            if !main.is_file() {
-                return Err(OpenError::NoMainFile(main));
+            let main = Settings::read(opened)?.main_file().to_string();
+            if !opened.join(&main).is_file() {
+                return Err(OpenError::NoMainFile(opened.join(main)));
             }
             return Ok(Self {
                 root: opened.to_path_buf(),
-                main: MAIN_FILE.into(),
+                main,
             });
         }
         if !opened.is_file() || opened.extension().is_none_or(|e| e != "typ") {
@@ -87,11 +150,14 @@ impl Location {
         }
         let own = opened.parent().unwrap_or(Path::new("."));
         for dir in own.ancestors() {
-            if dir.join("quoin.toml").is_file() && dir.join(MAIN_FILE).is_file() {
-                return Ok(Self {
-                    root: dir.to_path_buf(),
-                    main: MAIN_FILE.into(),
-                });
+            if dir.join(SETTINGS_FILE).is_file() {
+                let main = Settings::read(dir)?.main_file().to_string();
+                if dir.join(&main).is_file() {
+                    return Ok(Self {
+                        root: dir.to_path_buf(),
+                        main,
+                    });
+                }
             }
         }
         let name = opened
@@ -207,12 +273,13 @@ impl Compiler {
         if !main_path.is_file() {
             return Err(OpenError::NoMainFile(main_path));
         }
+        let settings = Settings::read(&location.root)?;
         let main = RootedPath::new(VirtualRoot::Project, vpath).intern();
         Ok(Self {
             world: QuoinWorld {
                 main,
                 library: LazyHash::new(Library::default()),
-                fonts: font_store(&location.root),
+                fonts: font_store(&location.root, &settings.font_folders()),
                 files: FileStore::new(FolderLoader {
                     root: FsRoot::new(location.root.clone()),
                     packages: package_folders(),
@@ -483,14 +550,16 @@ static SYSTEM_FONTS: LazyLock<Vec<(PathBuf, u32, FontInfo)>> = LazyLock::new(|| 
         .collect()
 });
 
-/// The document's own `fonts/` folder first, then the computer's fonts,
-/// then the fonts built into Typst, so a document always has a text, maths
-/// and code face.
-fn font_store(root: &Path) -> Arc<FontStore> {
+/// The document's own font folders first (`fonts/` unless `quoin.toml`
+/// names others), then the computer's fonts, then the fonts built into
+/// Typst, so a document always has a text, maths and code face.
+fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
     let mut store = FontStore::new();
-    let own = root.join("fonts");
-    if own.is_dir() {
-        store.extend(fonts::scan(&own));
+    for folder in folders {
+        let own = root.join(folder);
+        if own.is_dir() {
+            store.extend(fonts::scan(&own));
+        }
     }
     store.extend(
         SYSTEM_FONTS
