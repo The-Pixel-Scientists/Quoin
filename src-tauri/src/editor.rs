@@ -128,6 +128,17 @@ pub enum Edit {
         to: usize,
         text: String,
     },
+    /// Replaces the maths at exactly `from..to` (a whole `$...$`).
+    ReplaceMath {
+        from: usize,
+        to: usize,
+        math: String,
+    },
+    /// Adds maths, a whole `$...$`, at `at`.
+    InsertMath {
+        at: usize,
+        math: String,
+    },
     /// Adds a footnote holding `text` at `at`.
     InsertFootnote {
         at: usize,
@@ -301,6 +312,8 @@ impl EditorDoc {
             Edit::IndentItem { block } => d.indent_item(*block),
             Edit::OutdentItem { block } => d.outdent_item(*block),
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
+            Edit::ReplaceMath { from, to, math } => d.replace_math(range(*from, *to), math),
+            Edit::InsertMath { at, math } => d.insert_math(*at, math),
             Edit::InsertReference { at, label } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
@@ -351,6 +364,7 @@ impl EditorDoc {
             | Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
+            | Edit::InsertMath { .. }
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),

@@ -49,6 +49,12 @@ src-tauri/dictionaries/
   used unchanged. Copyright Kevin Atkinson and others. MIT AND BSD-style
   licence; the full text is in en-GB.LICENSE and en-US.LICENSE beside them.
 
+mathlive/fonts/ (in the built interface)
+  The KaTeX fonts (https://github.com/KaTeX/KaTeX) that MathLive draws
+  equations with, copied unchanged from the mathlive package at build time.
+  Copyright (c) 2013-2020 Khan Academy and other contributors. MIT licence.
+  MathLive itself is Copyright (c) 2017 - present Arno Gourdol, MIT licence.
+
 Rust crates
   typst, typst-syntax, typst-layout, typst-svg, typst-pdf and typst-kit,
   Apache-2.0, Copyright the Typst project developers. typst-assets carries

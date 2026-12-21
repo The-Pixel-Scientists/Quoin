@@ -584,3 +584,15 @@ fn a_word_is_replaced_in_one_edit() {
     let patch = doc.replace_text(at..at + 4, "#word").unwrap();
     assert_eq!(patch.text, "\\#word");
 }
+
+#[test]
+fn maths_is_inserted_whole_and_must_parse() {
+    let mut doc = open("Area is .\n");
+    let at = doc.source().find('.').unwrap();
+    let patch = doc.insert_math(at, "$pi r^2$").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "Area is $pi r^2$.\n");
+    assert_eq!(doc.insert_math(at, "pi"), Err(EditError::WrongKind));
+    let broken = doc.insert_math(0, "$frac($").unwrap();
+    assert_eq!(doc.apply(&broken), Err(EditError::BreaksSyntax));
+}

@@ -132,6 +132,8 @@ export type Edit =
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'insertFootnote'; at: number; text: string }
+  | { op: 'replaceMath'; from: number; to: number; math: string }
+  | { op: 'insertMath'; at: number; math: string }
   | { op: 'insertReference'; at: number; label: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'addLabel'; block: number; name: string }

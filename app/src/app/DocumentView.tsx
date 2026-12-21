@@ -21,6 +21,8 @@ import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
+import { MathDialog } from '../editor/visual/MathDialog.tsx';
+import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
@@ -111,6 +113,12 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /** The equation open in the maths editor (issue #20). */
+  const [mathAt, setMathAt] = useState<MathTarget | null>(null);
+  const doneMath = useCallback(() => {
+    setMathAt(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
   /** Words to underline, and the one being asked about (issue #22). */
   const [misspelt, setMisspelt] = useState<ReadonlySet<string>>(NO_WORDS);
   const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
@@ -168,6 +176,10 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
       const sel = pane.current?.selection();
       if (!sel || !shown) return;
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
+      if (what === 'math') {
+        setMathAt({ at: sel.to });
+        return;
+      }
       // A reference manager may have written the file a moment ago.
       if (what === 'citation') readBibliography();
       setAsking(what);
@@ -369,6 +381,9 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C">
             Citation
           </Button>
+          <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M">
+            Equation
+          </Button>
           <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
             Link
           </Button>
@@ -391,6 +406,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           )}
         </div>
       )}
+      <MathDialog target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
       <SpellingDialog
         word={spellingAt}
         known={spellingAt !== null && !misspelt.has(spellingAt.word)}
@@ -441,7 +457,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

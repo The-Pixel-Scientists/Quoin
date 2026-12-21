@@ -381,3 +381,10 @@
     text-decoration-color: CanvasText;
   }
 }
+
+/* The drawn maths field (issue #20) fills its box. */
+.q-mathfield {
+  display: block;
+  width: 100%;
+  min-height: 2.5rem;
+}

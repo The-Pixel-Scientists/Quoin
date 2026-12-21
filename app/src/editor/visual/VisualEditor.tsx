@@ -64,11 +64,13 @@ interface Props {
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
   /** The person pressed the keys for a footnote, cross-reference, citation or link. */
-  onAsk?: (what: 'footnote' | 'reference' | 'citation' | 'link') => void;
+  onAsk?: (what: 'footnote' | 'reference' | 'citation' | 'link' | 'math') => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
   /** Words to underline as misspelt (issue #22). */
   misspelt?: ReadonlySet<string>;
+  /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
+  onMath?: (math: { range: SourceRange; source: string }) => void;
   /** The person asked about a word's spelling (F7, or a right-click on an underlined word); its range is in source bytes. */
   onSpelling?: (word: { word: string; from: number; to: number }) => void;
 }
@@ -98,7 +100,7 @@ const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
 /** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
-const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'citation' | 'link'> = { f: 'footnote', r: 'reference', c: 'citation', l: 'link' };
+const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'citation' | 'link' | 'math'> = { f: 'footnote', r: 'reference', c: 'citation', l: 'link', m: 'math' };
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
@@ -106,7 +108,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -118,8 +120,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling });
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling };
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath });
+  /** Opens an equation chip in the maths editor. */
+  const openMath = useCallback((node: PMNode) => {
+    if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
+    const range = { start: node.attrs['from'] as number, end: node.attrs['to'] as number };
+    const source = new TextDecoder().decode(new TextEncoder().encode(shownView.current.source).slice(range.start, range.end));
+    latest.current.onMath({ range, source });
+    return true;
+  }, []);
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath };
   const spelling = useRef({ misspelt, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   /** Asks about the word at a ProseMirror position, if it has one. */
@@ -248,6 +258,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       handleDrop: () => true,
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
+        if (openMath(node)) return true;
         const locked = lockedOf(node);
         if (!locked) return false;
         latest.current.onLocked?.(locked);
@@ -332,6 +343,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
+          if (sel instanceof NodeSelection && openMath(sel.node)) return true;
           if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
