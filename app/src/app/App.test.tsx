@@ -302,6 +302,15 @@ describe('Basic and Expert', () => {
     expect(inExpert).toContain('refs.bib');
     expect(inBasic).not.toContain('refs.bib');
   });
+
+  it('Expert shows how long typing takes to reach the page (issue #47)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    const editor = await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(screen.queryByText(/Typing to page/)).toBeNull();
+    await userEvent.setup().type(editor, '!');
+    expect(await screen.findByText(/^Typing to page [\d.]+ ms$/)).toBeTruthy();
+  });
 });
 
 describe('Preferences', () => {

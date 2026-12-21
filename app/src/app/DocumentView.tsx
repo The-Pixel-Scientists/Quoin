@@ -17,8 +17,11 @@ import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
 import type { Diagnostic, PagePoint, Target } from './backend.ts';
 
+/** A time for the status line: tenths below 10 ms, whole numbers above. */
+const ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`;
+
 export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { preview: boolean; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
-  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, stale, prefs, openFile, backend, say } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Only the newest caret question counts; older answers are dropped. */
@@ -119,7 +122,8 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
             {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
-          {expert && millis !== null && <span>Drawn in {millis < 10 ? millis.toFixed(1) : Math.round(millis)} ms</span>}
+          {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
+          {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
         </p>
         {diagnostics.length > 0 && (
           <ul aria-label="Problems" className="flex flex-col gap-0.5">

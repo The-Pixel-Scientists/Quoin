@@ -40,6 +40,8 @@ interface Store {
   pages: Page[];
   diagnostics: Diagnostic[];
   millis: number | null;
+  /** From the oldest keystroke not yet on the page to its pages arriving, in ms (issue #47). */
+  latency: number | null;
   /** True while the pages shown are older than the text, because of an error. */
   stale: boolean;
   openPath: (path: string) => Promise<void>;
@@ -76,6 +78,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [pages, setPages] = useState<Page[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
+  const [latency, setLatency] = useState<number | null>(null);
+  /** When the oldest edit not yet drawn was made. */
+  const typedAt = useRef<number | null>(null);
   const [stale, setStale] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -114,7 +119,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     try {
       do {
         again.current = false;
+        // Only edits made before this compile starts are on its pages.
+        const since = typedAt.current;
+        typedAt.current = null;
         const out = await backend.compile([...drawn.current.keys()]);
+        if (since !== null) setLatency(performance.now() - since);
         setDiagnostics(out.diagnostics);
         setMillis(out.millis);
         if (out.pages) {
@@ -223,6 +232,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     (next: string) => {
       if (!file) return;
       texts.current.set(file, { text: next, saved: false });
+      typedAt.current ??= performance.now();
       setText(next);
       markUnsaved();
       const target = file;
@@ -302,8 +312,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

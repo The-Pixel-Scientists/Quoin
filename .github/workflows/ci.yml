@@ -96,6 +96,9 @@ jobs:
       - name: The compiler meets its speed budget in an optimised build
         if: runner.os == 'Linux'
         run: cargo test --profile speed --locked -p quoin-compile thirty_pages
+      - name: Typing into every real document meets the latency budget (issue 47)
+        if: runner.os == 'Linux'
+        run: cargo test --profile speed --locked -p quoin-compile --test latency -- --nocapture
 
   interface:
     name: Interface types, tests and build
