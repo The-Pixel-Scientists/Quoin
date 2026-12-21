@@ -8,7 +8,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { Backend, Diagnostic, DocumentInfo } from './backend.ts';
+import { ExportFailed } from './backend.ts';
+import type { Backend, Diagnostic, DocumentInfo, ExportFormat } from './backend.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
@@ -58,7 +59,7 @@ interface Store {
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
   save: () => Promise<void>;
-  exportPdf: (path: string) => Promise<void>;
+  exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
   toasts: Toast[];
@@ -272,14 +273,18 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     }
   }, [backend, say]);
 
-  const exportPdf = useCallback(
-    async (path: string) => {
+  const exportAs = useCallback(
+    async (path: string, format: ExportFormat) => {
       try {
         await queue.current;
-        await backend.exportPdf(path);
-        say(`Exported ${path.split(/[\\/]/).pop()}.`, 'success');
+        const written = await backend.exportDocument(path, format);
+        const name = (p: string) => p.split(/[\\/]/).pop();
+        say(written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success');
       } catch (e) {
-        say(`No PDF was written: ${message(e)}`, 'danger');
+        // Say what Typst found, which for a standard is what to change.
+        const first = e instanceof ExportFailed ? e.diagnostics.find((d) => d.severity === 'error') : undefined;
+        const detail = first ? ` ${first.message}${first.hints?.length ? ` (${first.hints.join('; ')})` : ''}.` : '';
+        say(`Nothing was written: ${message(e)}${detail}`, 'danger', true);
       }
     },
     [backend, say],
@@ -320,8 +325,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

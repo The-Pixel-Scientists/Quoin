@@ -186,6 +186,49 @@ pub struct PageOut {
 }
 
 /// A problem Typst found.
+/// What to export as.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ExportFormat {
+    /// A PDF, tagged for accessibility, perhaps to a standard.
+    Pdf {
+        #[serde(default)]
+        standard: Option<PdfKind>,
+    },
+    /// One PNG picture per page, at `ppi` pixels per inch.
+    Png { ppi: u32 },
+    /// One SVG picture per page.
+    Svg,
+}
+
+/// The PDF standards Quoin offers.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+pub enum PdfKind {
+    /// PDF/A-2b, for keeping.
+    #[serde(rename = "a-2b")]
+    A2b,
+    /// PDF/A-3b, for keeping with files attached.
+    #[serde(rename = "a-3b")]
+    A3b,
+    /// PDF/A-4, the newest archive standard.
+    #[serde(rename = "a-4")]
+    A4,
+    /// PDF/UA-1, for readers who use assistive technology.
+    #[serde(rename = "ua-1")]
+    Ua1,
+}
+
+impl PdfKind {
+    fn typst(self) -> typst_pdf::PdfStandard {
+        match self {
+            Self::A2b => typst_pdf::PdfStandard::A_2b,
+            Self::A3b => typst_pdf::PdfStandard::A_3b,
+            Self::A4 => typst_pdf::PdfStandard::A_4,
+            Self::Ua1 => typst_pdf::PdfStandard::Ua_1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
@@ -348,14 +391,10 @@ impl Compiler {
         }
     }
 
-    /// Compiles the document to PDF.
+    /// Compiles the document to a tagged PDF.
     pub fn pdf(&mut self) -> Result<Vec<u8>, Vec<Diagnostic>> {
-        let warned = typst::compile::<PagedDocument>(&self.world);
-        let document = warned
-            .output
-            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
-        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+        self.export(&ExportFormat::Pdf { standard: None })
+            .map(|mut files| files.remove(0))
     }
 
     /// The words on page `page` (from 0) of the last good compile, in the
@@ -380,6 +419,74 @@ impl Compiler {
         let mut out = String::new();
         walk(&page.frame, &mut out);
         Some(out)
+    }
+
+    /// Compiles the document and writes it as `format`: one file for a
+    /// PDF, one per page for pictures. A PDF standard Typst cannot meet
+    /// comes back as diagnostics that say why.
+    pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        let warned = typst::compile::<PagedDocument>(&self.world);
+        let document = warned
+            .output
+            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+        match format {
+            ExportFormat::Pdf { standard } => {
+                let list: Vec<typst_pdf::PdfStandard> =
+                    standard.iter().map(|s| s.typst()).collect();
+                let standards = typst_pdf::PdfStandards::new(&list).map_err(|e| {
+                    vec![Diagnostic {
+                        severity: Level::Error,
+                        message: e.message().to_string(),
+                        file: None,
+                        range: None,
+                        hints: e.hints().iter().map(|h| h.to_string()).collect(),
+                    }]
+                })?;
+                let options = typst_pdf::PdfOptions {
+                    standards,
+                    // The archive standards need a date; this is used only
+                    // when the document does not set its own.
+                    timestamp: now_utc().map(typst_pdf::Timestamp::new_utc),
+                    ..Default::default()
+                };
+                typst_pdf::pdf(&document, &options)
+                    .map(|bytes| vec![bytes])
+                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+            }
+            ExportFormat::Png { ppi } => {
+                let options = typst_render::RenderOptions {
+                    pixel_per_pt: typst::utils::Scalar::new(f64::from(*ppi) / 72.0),
+                    render_bleed: false,
+                };
+                document
+                    .pages()
+                    .iter()
+                    .map(|page| {
+                        typst_render::render(page, &options)
+                            .encode_png()
+                            .map_err(|e| {
+                                vec![Diagnostic {
+                                    severity: Level::Error,
+                                    message: format!("The picture could not be written: {e}"),
+                                    file: None,
+                                    range: None,
+                                    hints: vec![],
+                                }]
+                            })
+                    })
+                    .collect()
+            }
+            ExportFormat::Svg => {
+                // The same writer and options as the preview, so a page
+                // exported is the page shown.
+                let options = typst_svg::SvgOptions::default();
+                Ok(document
+                    .pages()
+                    .iter()
+                    .map(|page| typst_svg::svg(page, &options).into_bytes())
+                    .collect())
+            }
+        }
     }
 
     /// Where a click at (`x`, `y`) points on page `page` (from 0) of the
@@ -443,6 +550,38 @@ impl Compiler {
             hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
         }
     }
+}
+
+/// The time now, in UTC.
+fn now_utc() -> Option<Datetime> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    utc_from_secs(secs)
+}
+
+/// The UTC date and time `secs` seconds after 1970.
+fn utc_from_secs(secs: i64) -> Option<Datetime> {
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Days since 1970 to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
+    let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
+    Datetime::from_ymd_hms(
+        year,
+        month,
+        day,
+        (rest / 3600) as u8,
+        (rest % 3600 / 60) as u8,
+        (rest % 60) as u8,
+    )
 }
 
 fn draw(document: &PagedDocument, known: &HashSet<String>) -> Vec<PageOut> {
@@ -601,4 +740,20 @@ fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
     );
     store.extend(fonts::embedded());
     Arc::new(store)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seconds_since_1970_become_a_utc_date() {
+        let at = |s| utc_from_secs(s).unwrap();
+        assert_eq!(at(0), Datetime::from_ymd_hms(1970, 1, 1, 0, 0, 0).unwrap());
+        // 29 February 2028, 13:14:15.
+        assert_eq!(
+            at(1_835_442_855),
+            Datetime::from_ymd_hms(2028, 2, 29, 13, 14, 15).unwrap()
+        );
+    }
 }

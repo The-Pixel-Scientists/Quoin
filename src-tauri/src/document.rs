@@ -11,7 +11,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE, PagePoint, Target};
+use quoin_compile::{
+    Compiled, Compiler, Diagnostic, ExportFormat, Location, MAIN_FILE, PagePoint, Target,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
@@ -459,7 +461,7 @@ pub fn jump_from_cursor<R: Runtime>(
     Ok(open.compiler.jump_from_cursor(&path, offset))
 }
 
-/// Why a PDF could not be written.
+/// Why an export could not be written.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportError {
@@ -467,45 +469,80 @@ pub struct ExportError {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Writes the open document as PDF to `path`, a path the person chose.
+/// Where each page of an export goes: `path` itself for one file, or
+/// `name-1.png`, `name-2.png` and so on beside it for pictures of several
+/// pages.
+pub fn page_paths(path: &Path, count: usize) -> Vec<PathBuf> {
+    if count <= 1 {
+        return vec![path.to_path_buf()];
+    }
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (1..=count)
+        .map(|n| path.with_file_name(format!("{stem}-{n}{ext}")))
+        .collect()
+}
+
+/// Writes the open document to `path`, a path the person chose, as
+/// `format`. Answers the files written: one for a PDF, one per page for
+/// pictures.
 #[tauri::command]
-pub async fn export_pdf<R: Runtime>(
+pub async fn export_document<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     path: PathBuf,
-) -> Result<(), ExportError> {
-    let open = documents
-        .get(window.label())
-        .map_err(|message| ExportError {
-            message,
-            diagnostics: vec![],
-        })?;
+    format: ExportFormat,
+) -> Result<Vec<PathBuf>, ExportError> {
+    let failed = |message: String| ExportError {
+        message,
+        diagnostics: vec![],
+    };
+    let open = documents.get(window.label()).map_err(failed)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = {
-            let mut open = open.lock().map_err(|e| ExportError {
-                message: e.to_string(),
-                diagnostics: vec![],
-            })?;
-            open.compiler.pdf().map_err(|diagnostics| ExportError {
-                message: "The document has errors, so no PDF was written.".into(),
-                diagnostics,
-            })?
+        let files = {
+            let mut open = open.lock().map_err(|e| failed(e.to_string()))?;
+            open.compiler
+                .export(&format)
+                .map_err(|diagnostics| ExportError {
+                    message: match format {
+                        ExportFormat::Pdf { standard: Some(_) } => {
+                            "The document does not meet that standard yet, so nothing was written."
+                        }
+                        _ => "The document has errors, so nothing was written.",
+                    }
+                    .into(),
+                    diagnostics,
+                })?
         };
-        write_atomic(&path, &bytes).map_err(|e| ExportError {
-            message: e.to_string(),
-            diagnostics: vec![],
-        })
+        let paths = page_paths(&path, files.len());
+        for (p, bytes) in paths.iter().zip(&files) {
+            write_atomic(p, bytes).map_err(|e| failed(e.to_string()))?;
+        }
+        Ok(paths)
     })
     .await
-    .map_err(|e| ExportError {
-        message: e.to_string(),
-        diagnostics: vec![],
-    })?
+    .map_err(|e| failed(e.to_string()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_of_several_pages_are_numbered_beside_the_chosen_name() {
+        let chosen = Path::new("out").join("Notes.png");
+        assert_eq!(page_paths(&chosen, 1), std::slice::from_ref(&chosen));
+        assert_eq!(
+            page_paths(&chosen, 3),
+            ["Notes-1.png", "Notes-2.png", "Notes-3.png"].map(|n| Path::new("out").join(n))
+        );
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("quoin-doc-{name}-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)

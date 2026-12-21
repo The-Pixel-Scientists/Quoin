@@ -52,6 +52,19 @@ export interface PagePoint {
 /** Where a click on a page leads. */
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
+/** What to export as, as the shell's `ExportFormat` takes it. */
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' };
+
+/** An export the shell refused, with what Typst said. */
+export class ExportFailed extends Error {
+  constructor(
+    message: string,
+    readonly diagnostics: Diagnostic[],
+  ) {
+    super(message);
+  }
+}
+
 export interface DocumentInfo {
   root: string;
   main: string;
@@ -70,7 +83,8 @@ export interface Backend {
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
-  exportPdf(path: string): Promise<void>;
+  /** Writes the document as `format` to `path`; answers the files written. */
+  exportDocument(path: string, format: ExportFormat): Promise<string[]>;
   /** Where a click at a point on a page (in points) leads. */
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
@@ -90,8 +104,9 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   try {
     return await invoke<T>(command, args);
   } catch (e) {
-    // The shell answers errors as strings, or as { message } for exports.
+    // The shell answers errors as strings, or as { message, diagnostics } for exports.
     const message = typeof e === 'string' ? e : e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
+    if (e && typeof e === 'object' && 'diagnostics' in e && Array.isArray(e.diagnostics)) throw new ExportFailed(message, e.diagnostics as Diagnostic[]);
     throw new Error(message);
   }
 }
@@ -106,7 +121,7 @@ export const desktopBackend: Backend = {
   write: (file, text) => call('write_file', { path: file, text }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
-  exportPdf: (path) => call('export_pdf', { path }),
+  exportDocument: (path, format) => call('export_document', { path, format }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
   visual: true,
@@ -140,7 +155,7 @@ export function sampleBackend(): Backend {
       millis: 0,
       pages: recorded.pages?.map((p) => (known.includes(p.hash) ? { hash: p.hash, width: p.width, height: p.height } : p)),
     }),
-    exportPdf: async () => {
+    exportDocument: async () => {
       throw new Error('Exporting needs the desktop app.');
     },
     // The recorded page has no compiler behind it to ask.

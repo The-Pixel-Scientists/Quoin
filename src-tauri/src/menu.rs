@@ -37,7 +37,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
-    ("export-pdf", "Export PDF…"),
+    ("export-pdf", "Export…"),
     ("preferences", "Preferences…"),
     ("toggle-preview", "Page Preview"),
     ("focus", "Focus View"),
@@ -131,7 +131,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
         .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
-        .item(&item("export-pdf", "Export PDF…", Some("CmdOrCtrl+E"))?)
+        .item(&item("export-pdf", "Export…", Some("CmdOrCtrl+E"))?)
         .separator()
         .item(&PredefinedMenuItem::close_window(
             app,

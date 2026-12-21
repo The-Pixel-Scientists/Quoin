@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Choosing what to export as (issue #23): a PDF, perhaps to an archive or
+// accessibility standard, or a picture of each page. Typst's own writers do
+// the work, and the SVG is the same one the preview draws.
+
+import { useEffect, useState } from 'react';
+
+import { Button } from '../fairfold/Button.tsx';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import type { ExportFormat } from '../app/backend.ts';
+
+export interface ExportChoice {
+  id: string;
+  label: string;
+  about: string;
+  format: ExportFormat;
+  ext: 'pdf' | 'png' | 'svg';
+}
+
+export const EXPORT_CHOICES: ExportChoice[] = [
+  { id: 'pdf', label: 'PDF', about: 'For reading, sharing and printing. Tagged, so screen readers can follow it.', format: { kind: 'pdf' }, ext: 'pdf' },
+  { id: 'ua-1', label: 'PDF/UA-1', about: 'Checked for people who use assistive technology. Needs a title, set with #set document(title: …).', format: { kind: 'pdf', standard: 'ua-1' }, ext: 'pdf' },
+  { id: 'a-2b', label: 'PDF/A-2b', about: 'For keeping: archives and repositories ask for this one.', format: { kind: 'pdf', standard: 'a-2b' }, ext: 'pdf' },
+  { id: 'a-3b', label: 'PDF/A-3b', about: 'For keeping, with other files attached.', format: { kind: 'pdf', standard: 'a-3b' }, ext: 'pdf' },
+  { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
+  { id: 'png', label: 'PNG pictures', about: 'One picture for each page, for slides and the web.', format: { kind: 'png', ppi: 150 }, ext: 'png' },
+  { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
+];
+
+const PPI = [72, 150, 300, 600];
+
+/** The last choice, kept for next time. */
+const KEY = 'quoin.export';
+
+export function readExportChoice(): { id: string; ppi: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? '') as { id?: unknown; ppi?: unknown };
+    const id = EXPORT_CHOICES.some((c) => c.id === v.id) ? (v.id as string) : 'pdf';
+    const ppi = PPI.includes(v.ppi as number) ? (v.ppi as number) : 150;
+    return { id, ppi };
+  } catch {
+    return { id: 'pdf', ppi: 150 };
+  }
+}
+
+export function ExportDialog({ open, onClose, onChoose }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void }) {
+  const [id, setId] = useState('pdf');
+  const [ppi, setPpi] = useState(150);
+  useEffect(() => {
+    if (!open) return;
+    const last = readExportChoice();
+    setId(last.id);
+    setPpi(last.ppi);
+  }, [open]);
+  const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
+  const go = () => {
+    localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
+    onChoose(choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : choice);
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title="Export"
+      description="Choose what to make. You pick where it goes next."
+      wide
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={go}>
+            Choose where to save
+          </Button>
+        </>
+      }
+    >
+      <fieldset className="flex flex-col gap-1">
+        <legend className="sr-only">Export as</legend>
+        {EXPORT_CHOICES.map((c) => (
+          <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
+            <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
+            <span className="flex flex-col">
+              <span className="font-semibold">{c.label}</span>
+              <span className="text-sm text-muted">{c.about}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {id === 'png' && (
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+          Resolution
+          <select value={ppi} onChange={(e) => setPpi(Number(e.target.value))} className="rounded-md border border-divider bg-surface px-2 py-1 font-normal">
+            {PPI.map((p) => (
+              <option key={p} value={p}>
+                {p} pixels per inch{p === 150 ? ', for screens' : p === 300 ? ', for print' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </Dialog>
+  );
+}

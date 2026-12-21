@@ -7,6 +7,8 @@ import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
 import { inDesktop, listenToShell, newWindow, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { ExportDialog } from '../shell/ExportDialog.tsx';
+import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { keysFor, shortcutGroups } from '../shell/shortcuts.ts';
@@ -27,7 +29,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, changedOnDisk, say, prefs } = useStore();
+  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const workspace = useWorkspace(expert);
   const { toggle } = workspace;
@@ -58,10 +60,19 @@ function Window() {
   const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const create = useCallback(() => void pickNewFolder('New document', 'Untitled').then((p) => (p ? createAt(p) : undefined), failed), [createAt, failed]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
+  const [exporting, setExporting] = useState(false);
   const exportAsPdf = useCallback(() => {
-    if (!doc) return;
-    void pickSavePath('Export PDF', `${doc.name}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]).then((p) => (p ? exportPdf(p) : undefined), failed);
-  }, [doc, exportPdf, failed]);
+    if (doc) setExporting(true);
+  }, [doc]);
+  const exportChosen = useCallback(
+    (choice: ExportChoice) => {
+      setExporting(false);
+      if (!doc) return;
+      const kind = choice.ext.toUpperCase();
+      void pickSavePath(`Export ${choice.label}`, `${doc.name}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
+    },
+    [doc, exportAs, failed],
+  );
 
   // Outside the shell the sample opens at once; inside, the recent list waits on the start page.
   useEffect(() => {
@@ -160,7 +171,7 @@ function Window() {
       if (desktop) {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
-          { id: 'export', group: 'Actions', title: 'Export PDF…', icon: 'export', words: 'print', run: exportAsPdf },
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf print png svg picture archive accessible', run: exportAsPdf },
         );
       }
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => toggle('preview') });
@@ -217,6 +228,7 @@ function Window() {
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

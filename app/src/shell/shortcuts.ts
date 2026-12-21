@@ -24,7 +24,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { keys: string[]; does: string; 
   'open-folder': { keys: [mod, 'Shift', 'O'], does: 'Open a document folder', desktopOnly: true },
   window: { keys: [mod, 'Shift', 'N'], does: 'Open a new window', desktopOnly: true },
   'save-as': { keys: [mod, 'Shift', 'S'], does: 'Save a copy of the document', desktopOnly: true },
-  export: { keys: [mod, 'E'], does: 'Export a PDF', desktopOnly: true },
+  export: { keys: [mod, 'E'], does: 'Export as PDF or pictures', desktopOnly: true },
   save: { keys: [mod, 'S'], does: 'Save' },
   focus: { keys: [mod, 'Shift', 'F'], does: 'Enter or leave focus view' },
   preferences: { keys: [mod, ','], does: 'Open Preferences' },

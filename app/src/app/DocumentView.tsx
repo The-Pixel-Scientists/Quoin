@@ -296,7 +296,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
               aria-keyshortcuts="Control+E Meta+E"
             >
               <Icon name="export" />
-              Export PDF
+              Export
             </Button>
           )}
         </div>
