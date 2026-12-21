@@ -1,0 +1,364 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 21,
+                    "start": 18
+                  },
+                  "source": "230",
+                  "type": "value"
+                }
+              ],
+              "callee": "luma",
+              "name": "fill",
+              "range": {
+                "end": 22,
+                "start": 13
+              },
+              "type": "call"
+            },
+            {
+              "name": "inset",
+              "range": {
+                "end": 34,
+                "start": 31
+              },
+              "source": "8pt",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 42,
+                    "start": 36
+                  },
+                  "text": "Hello ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 48,
+                    "start": 43
+                  },
+                  "text": "world",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 51,
+                    "start": 49
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 62,
+                    "start": 51
+                  },
+                  "text": "Second part",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 63,
+                "start": 35
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "block",
+          "range": {
+            "end": 63,
+            "start": 0
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 63,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 65,
+        "start": 63
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 81,
+                "start": 80
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "name": "gutter",
+              "range": {
+                "end": 94,
+                "start": 91
+              },
+              "source": "1em",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 101,
+                    "start": 97
+                  },
+                  "text": "Left",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 102,
+                "start": 96
+              },
+              "type": "content"
+            },
+            {
+              "args": [
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 119,
+                        "start": 114
+                      },
+                      "text": "Right",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 120,
+                    "start": 113
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "grid.cell",
+              "name": null,
+              "range": {
+                "end": 120,
+                "start": 104
+              },
+              "type": "call"
+            }
+          ],
+          "marks": [],
+          "name": "grid",
+          "range": {
+            "end": 121,
+            "start": 65
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 121,
+        "start": 65
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 123,
+        "start": 121
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 141,
+                "start": 130
+              },
+              "source": "top + right",
+              "type": "value"
+            },
+            {
+              "name": "dx",
+              "range": {
+                "end": 150,
+                "start": 147
+              },
+              "source": "1cm",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 156,
+                    "start": 152
+                  },
+                  "text": "Note",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 157,
+                "start": 151
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "place",
+          "range": {
+            "end": 157,
+            "start": 123
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 157,
+        "start": 123
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 159,
+        "start": 157
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "baseline",
+              "range": {
+                "end": 183,
+                "start": 174
+              },
+              "type": "chip"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 188,
+                    "start": 185
+                  },
+                  "text": "Odd",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 189,
+                "start": 184
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "box",
+          "range": {
+            "end": 189,
+            "start": 159
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 190,
+            "start": 189
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 190,
+        "start": 159
+      }
+    }
+  ],
+  "source": "#block(fill: luma(230), inset: 8pt)[Hello *world*\n\nSecond part]\n\n#grid(columns: 2, gutter: 1em, [Left], grid.cell[Right])\n\n#place(top + right, dx: 1cm)[Note]\n\n#box(baseline: mystery())[Odd]\n",
+  "targets": []
+}

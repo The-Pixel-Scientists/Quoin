@@ -548,28 +548,35 @@ mod tests {
         assert!(s.contains("[c d], [])"), "{s}");
     }
 
-    /// The interface's tests draw from what the mapper answers for a short
-    /// document (app/src/editor/visual/sample-view.json). This fails when
-    /// that answer changes; run it with QUOIN_WRITE_SAMPLE=1 to write it again.
+    /// The interface's tests draw from what the mapper answers for short
+    /// documents (app/src/editor/visual/*-view.json). This fails when an
+    /// answer changes; run it with QUOIN_WRITE_SAMPLE=1 to write them again.
     #[test]
-    fn the_interface_sample_view_is_current() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../app/src/editor/visual/sample-view.json"
-        );
-        let stored: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let source = stored["source"].as_str().unwrap();
-        let now = serde_json::to_value(EditorDoc::open(source, None).view(None)).unwrap();
-        if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
-            let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
-            std::fs::write(path, text).unwrap();
-        } else {
-            assert!(
-                stored == now,
-                "sample-view.json is out of date: run QUOIN_WRITE_SAMPLE=1 cargo test -p quoin sample_view"
-            );
+    fn the_interface_sample_views_are_current() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/editor/visual");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with("-view.json") {
+                continue;
+            }
+            seen += 1;
+            let stored: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let source = stored["source"].as_str().unwrap();
+            let now = serde_json::to_value(EditorDoc::open(source, None).view(None)).unwrap();
+            if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+                let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
+                std::fs::write(&path, text).unwrap();
+            } else {
+                assert!(
+                    stored == now,
+                    "{name} is out of date: run QUOIN_WRITE_SAMPLE=1 cargo test -p quoin sample_views"
+                );
+            }
         }
+        assert!(seen >= 2, "found only {seen} sample views");
     }
 
     #[test]

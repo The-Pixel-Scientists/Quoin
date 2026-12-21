@@ -44,7 +44,7 @@ export interface VisualEditorHandle {
 }
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell'>;
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame'>;
 
 interface Props {
   file: string;
@@ -72,7 +72,7 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame } : null);
 
 /** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
 const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'link'> = { f: 'footnote', r: 'reference', l: 'link' };
@@ -287,8 +287,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             latest.current.onLocked?.(locked);
             return true;
           }
-          // A caption or a cell is one line of text.
+          // A caption, a cell or a part of a frame is one paragraph of text.
           const here = blockAt(built.current, sel.head);
+          if (here?.role === 'part') latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
           if (here && here.role !== 'block') return true;
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);

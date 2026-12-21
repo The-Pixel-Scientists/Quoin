@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { CellPlace, Edit, Picture } from './model.ts';
+import type { CellPlace, Edit, FramePlace, Picture } from './model.ts';
 
 /** Asks for a picture's alt text. Saving empty text is refused: say what the picture shows. */
 export function AltTextDialog({ picture, onSave, onClose }: { picture: Picture | null; onSave: (edit: Edit) => void; onClose: () => void }) {
@@ -148,6 +148,100 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
               </select>
             </label>
           ))}
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+/** Settings each layout call commonly takes, with what to call them (issue #58). */
+const FRAME_SETTINGS: Record<string, { name: string; label: string; hint: string }[]> = {
+  block: [
+    { name: 'fill', label: 'Background', hint: 'A colour, such as luma(230) or blue' },
+    { name: 'inset', label: 'Space inside', hint: 'A length, such as 8pt or 1em' },
+    { name: 'stroke', label: 'Border', hint: 'Such as 1pt or 0.5pt + gray' },
+    { name: 'radius', label: 'Rounded corners', hint: 'A length, such as 4pt' },
+    { name: 'width', label: 'Width', hint: 'A length or share, such as 100% or 8cm' },
+  ],
+  box: [
+    { name: 'fill', label: 'Background', hint: 'A colour, such as luma(230)' },
+    { name: 'inset', label: 'Space inside', hint: 'A length, such as 2pt' },
+    { name: 'stroke', label: 'Border', hint: 'Such as 1pt' },
+  ],
+  grid: [
+    { name: 'columns', label: 'Columns', hint: 'A count, such as 2, or widths, such as (1fr, 2fr)' },
+    { name: 'gutter', label: 'Gap', hint: 'A length, such as 1em' },
+  ],
+  columns: [{ name: 'gutter', label: 'Gap', hint: 'A length, such as 4%' }],
+  place: [{ name: 'dx', label: 'Move across', hint: 'A length, such as 1cm' }, { name: 'dy', label: 'Move down', hint: 'A length, such as 1cm' }],
+  stack: [{ name: 'spacing', label: 'Spacing', hint: 'A length, such as 1em' }],
+  pad: [
+    { name: 'x', label: 'Left and right', hint: 'A length, such as 1em' },
+    { name: 'y', label: 'Top and bottom', hint: 'A length, such as 1em' },
+  ],
+  align: [],
+};
+
+/** The frame's settings, as a dialog: each sends one edit, and the shell checks it. */
+export function FrameTools({ frame, apply }: { frame: FramePlace; apply: (edit: Edit) => Promise<string | null> }) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [refused, setRefused] = useState<string | null>(null);
+  const known = FRAME_SETTINGS[frame.callee] ?? [];
+  const rows = [...known.map((k) => ({ ...k, setting: frame.settings.find((s) => s.name === k.name) })), ...frame.settings.filter((s) => !known.some((k) => k.name === s.name)).map((s) => ({ name: s.name, label: s.name, hint: '', setting: s }))];
+  const start = () => {
+    setValues(Object.fromEntries(rows.map((r) => [r.name, r.setting?.source ?? ''])));
+    setRefused(null);
+    setOpen(true);
+  };
+  const save = async () => {
+    for (const r of rows) {
+      const now = values[r.name]?.trim() ?? '';
+      if (r.setting?.source === null || now === (r.setting?.source ?? '') || now === '') continue;
+      const why = await apply({ op: 'setArg', from: frame.call.start, to: frame.call.end, name: r.name, value: now });
+      if (why) {
+        setRefused(`${r.label}: ${why}`);
+        return;
+      }
+    }
+    setOpen(false);
+  };
+  return (
+    <div role="group" aria-label="Frame" className="flex flex-wrap items-center gap-1.5">
+      <Button onClick={start}>Frame settings</Button>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => !o && setOpen(false)}
+        title="Frame settings"
+        description="Values are written as Typst. Leave one empty to keep it as it is."
+        actions={
+          <>
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={() => void save()}>
+              Save settings
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {rows.map((r) => (
+            <label key={r.name} className="flex flex-col gap-1 text-sm font-semibold">
+              {r.label}
+              <input
+                value={r.setting?.source === null ? 'Typst the editor leaves alone' : (values[r.name] ?? '')}
+                disabled={r.setting?.source === null}
+                placeholder={r.hint || undefined}
+                onChange={(e) => setValues({ ...values, [r.name]: e.target.value })}
+                className="rounded-md border border-divider bg-surface px-2.5 py-1.5 font-mono font-normal disabled:opacity-60"
+              />
+            </label>
+          ))}
+          {rows.length === 0 && <p className="text-sm text-muted">This frame has no settings to change here.</p>}
+          {refused && (
+            <p role="alert" className="text-sm text-danger">
+              {refused}
+            </p>
+          )}
         </div>
       </Dialog>
     </div>

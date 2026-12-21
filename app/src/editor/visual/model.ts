@@ -136,6 +136,28 @@ export interface CellPlace {
   merged: boolean;
 }
 
+/** One setting of a layout call, such as a block's `fill`. */
+export interface FrameSetting {
+  name: string;
+  /** The value as written, or null when it is Typst the editor leaves alone. */
+  source: string | null;
+  range: SourceRange;
+}
+
+/** The layout call the cursor is in, for the frame controls (issue #58). */
+export interface FramePlace {
+  /** The call, `#` included. */
+  call: SourceRange;
+  callee: string;
+  settings: FrameSetting[];
+}
+
+/** What a frame's tag calls each layout call. */
+const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned' };
+
+/** Layout calls drawn as a frame whose content is edited in place (issue #58). */
+export const FRAME_CALLS = ['block', 'box', 'grid', 'columns', 'place', 'stack', 'pad', 'align'];
+
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
 
 export const schema = new Schema({
@@ -210,6 +232,24 @@ export const schema = new Schema({
       attrs: { from: { default: 0 }, to: { default: 0 } },
       toDOM: () => ['figcaption', { class: 'q-caption' }, 0],
     },
+    // A layout call such as a block or a grid (issue #58): a frame naming
+    // the call, around each piece of content it holds.
+    frame: {
+      group: 'block',
+      content: 'part+',
+      attrs: { ...blockAttrs, callee: { default: 'block' }, columns: { default: 1 } },
+      toDOM: (n) => [
+        'div',
+        { class: `q-block q-frame q-frame-${n.attrs['callee'] as string}` },
+        ['div', { class: 'q-frame-tag', contenteditable: 'false' }, FRAME_WORDS[n.attrs['callee'] as string] ?? (n.attrs['callee'] as string)],
+        ['div', { class: 'q-frame-parts', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(0, 1fr))` }, 0],
+      ],
+    },
+    part: {
+      content: 'inline*',
+      attrs: { from: { default: 0 }, to: { default: 0 } },
+      toDOM: () => ['div', { class: 'q-part' }, 0],
+    },
     text: { group: 'inline' },
     chip: {
       group: 'inline',
@@ -243,7 +283,7 @@ export interface BlockMap {
   /** The block's index in the shell's view, for block edits. */
   index: number;
   kind: BlockKind;
-  role: 'block' | 'caption' | 'cell';
+  role: 'block' | 'caption' | 'cell' | 'part';
   /** ProseMirror positions of the content. */
   pmFrom: number;
   pmTo: number;
@@ -253,6 +293,7 @@ export interface BlockMap {
   runs: Run[];
   editable: boolean;
   cell?: CellPlace;
+  frame?: FramePlace;
 }
 
 export interface Built {
@@ -263,6 +304,7 @@ export interface Built {
 }
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 const bytes = (s: string) => encoder.encode(s).length;
 
 /** What the chips need to know about the whole file. */
@@ -376,12 +418,39 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
   return null;
 }
 
+/** A block that is one layout call holding content, with perhaps a label after it. */
+function frameOf(b: BlockView, source: Uint8Array): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number } | null {
+  if (b.kind.type !== 'paragraph') return null;
+  const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+  const [first, second, ...rest] = parts;
+  if (!first || first.type !== 'call' || rest.length > 0 || (second && second.type !== 'label')) return null;
+  if (!FRAME_CALLS.includes(first.name)) return null;
+  const args = first.args ?? [];
+  const contents: (Arg & { type: 'content' })[] = [];
+  for (const a of positional(args)) {
+    if (a.type === 'content') contents.push(a);
+    else if (a.type === 'call' && a.callee === 'grid.cell') {
+      const body = positional(a.args).find((x) => x.type === 'content');
+      if (body?.type === 'content') contents.push(body);
+    }
+  }
+  if (contents.length === 0) return null;
+  const settings: FrameSetting[] = args
+    .filter((a) => a.name !== null && a.type !== 'content')
+    .map((a) => ({ name: a.name!, source: a.type === 'value' ? a.source : a.type === 'call' ? decoder.decode(source.slice(a.range.start, a.range.end)) : null, range: a.range }));
+  const cols = first.name === 'grid' || first.name === 'columns' ? named(args, 'columns') : undefined;
+  const fromPositional = first.name === 'columns' ? positional(args).find((a) => a.type === 'value') : undefined;
+  const count = cols?.type === 'value' ? columnCount(cols.source) : fromPositional?.type === 'value' ? columnCount(fromPositional.source) : 1;
+  return { call: first, parts: contents, frame: { call: first.range, callee: first.name, settings }, columns: first.name === 'grid' ? count : 1 };
+}
+
 /** Builds the ProseMirror document and the position map from the shell's view. */
 export function build(view: EditorView): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
+  const sourceBytes = encoder.encode(view.source);
   const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), footnotes: 0 };
 
   /** Inline content for runs starting at ProseMirror position `at`. */
@@ -389,8 +458,15 @@ export function build(view: EditorView): Built {
     const content: PMNode[] = [];
     const runs: Run[] = [];
     for (const i of inlines) {
-      // Spacing that is not plain text (a line end after a call) has nothing to show.
-      if (i.type === 'text' && !i.exact && i.text.trim() === '') continue;
+      // A paragraph break inside a frame shows as a mark; other spacing that
+      // is not plain text (a line end after a call) has nothing to show.
+      if (i.type === 'text' && !i.exact && i.text.trim() === '') {
+        if (!/\n[ \t]*\n/.test(i.text)) continue;
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label: '¶', kind: 'parbreak', title: 'A new paragraph. Add more in the Typst view.' }));
+        runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
+        at += 1;
+        continue;
+      }
       if (i.type === 'text' && i.exact && i.text.length > 0) {
         content.push(schema.text(i.text, i.marks.map((m) => schema.marks[m]!.create())));
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
@@ -486,6 +562,22 @@ export function build(view: EditorView): Built {
         at = end + 1;
       }
       nodes.push(schema.nodes['figure']!.create({ ...attrs, label: fig.label }, children));
+      pos = at + 1;
+      continue;
+    }
+
+    const frame = frameOf(b, sourceBytes);
+    if (frame) {
+      // <frame> opens at pos; each part opens one further in.
+      let at = pos + 1;
+      const parts: PMNode[] = [];
+      for (const part of frame.parts) {
+        const { content, runs, end } = inline(part.inlines, at + 1);
+        blocks.push({ index: b.index, kind: b.kind, role: 'part', pmFrom: at + 1, pmTo: end, src: part.range, empty: part.range.start + 1, runs, editable: true, frame: frame.frame });
+        parts.push(schema.nodes['part']!.create({ from: part.range.start, to: part.range.end }, content));
+        at = end + 1;
+      }
+      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.call.name, columns: frame.columns }, parts));
       pos = at + 1;
       continue;
     }

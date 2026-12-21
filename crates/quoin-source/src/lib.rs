@@ -1710,6 +1710,12 @@ fn owned_arg(
         // table cell `$x$` rather than `[$x$]`.
         Equation | Raw => inline_owned(node, offset, config, chips),
         FuncCall => owned_expr(node, offset, config, chips),
+        // Alignments added together, such as `top + right`.
+        Binary => node.children().all(|c| match c.kind() {
+            Plus | Space => true,
+            Ident => HOUSE_VALUES.contains(&c.leaf_text().as_str()),
+            _ => false,
+        }),
         // `-1em` and the like.
         Unary => node
             .children()

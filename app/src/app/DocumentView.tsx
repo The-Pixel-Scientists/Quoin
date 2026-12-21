@@ -14,7 +14,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
-import { AltTextDialog, TableTools } from '../editor/visual/FigureTools.tsx';
+import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
@@ -319,6 +319,11 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
         </div>
       )}
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
+      {visual && place?.role === 'part' && place.frame && (
+        <div className="border-b border-divider px-7 py-2">
+          <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        </div>
+      )}
       {visual && place?.role === 'cell' && place.cell && (
         <div className="border-b border-divider px-7 py-2">
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
