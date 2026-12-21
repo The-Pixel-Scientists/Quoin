@@ -16,6 +16,8 @@ mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
+mod styles;
+pub use styles::{Style, Styles};
 mod table;
 mod view;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
@@ -91,6 +93,12 @@ pub struct Config {
     /// Also own calls to names the document defines with `#let` or imports
     /// from a file in its own folder. On by default.
     pub infer_local: bool,
+    /// The template's paragraph styles: functions that take one content
+    /// block and style a whole paragraph, such as `#note[...]` (#17).
+    pub paragraph_styles: Vec<String>,
+    /// The template's character styles: functions that style a run of
+    /// text inside a paragraph, such as `#term[...]`.
+    pub character_styles: Vec<String>,
 }
 
 impl Default for Config {
@@ -98,6 +106,8 @@ impl Default for Config {
         Self {
             template_functions: Vec::new(),
             infer_local: true,
+            paragraph_styles: Vec::new(),
+            character_styles: Vec::new(),
         }
     }
 }
@@ -122,6 +132,9 @@ impl Config {
     /// (an `[editor]` table) or a Typst package's `typst.toml` (a
     /// `[tool.quoin]` table). Both take `functions` and `values`, each a
     /// list of names. A file with neither table adds nothing.
+    ///
+    /// `paragraph-styles` and `character-styles` name the template's styles
+    /// (#17). A style is a function too, so it is also owned.
     pub fn add_declarations(&mut self, toml_text: &str) -> Result<(), DeclarationError> {
         let doc: toml::Table = toml_text
             .parse()
@@ -131,7 +144,12 @@ impl Config {
             .or_else(|| doc.get("tool").and_then(|t| t.get("quoin")))
             .and_then(|t| t.as_table());
         let Some(table) = table else { return Ok(()) };
-        for key in ["functions", "values"] {
+        for key in [
+            "functions",
+            "values",
+            "paragraph-styles",
+            "character-styles",
+        ] {
             let Some(v) = table.get(key) else { continue };
             let list = v
                 .as_array()
@@ -142,6 +160,14 @@ impl Config {
                     .ok_or_else(|| DeclarationError(format!("`{key}` must hold only names")))?;
                 if !self.template_functions.iter().any(|f| f == name) {
                     self.template_functions.push(name.to_string());
+                }
+                let styles = match key {
+                    "paragraph-styles" => &mut self.paragraph_styles,
+                    "character-styles" => &mut self.character_styles,
+                    _ => continue,
+                };
+                if !styles.iter().any(|f| f == name) {
+                    styles.push(name.to_string());
                 }
             }
         }
@@ -226,6 +252,8 @@ pub enum EditError {
     BadName,
     /// Another label has that name, or the block has a name already.
     NameTaken,
+    /// The template declares no style of that name and kind.
+    UnknownStyle,
 }
 
 /// Byte counts for owned and locked source.

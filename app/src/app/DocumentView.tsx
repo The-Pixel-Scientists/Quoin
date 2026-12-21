@@ -17,6 +17,7 @@ import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.ts
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
+import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { build, wordsOf } from '../editor/visual/model.ts';
 import type { BlockKind, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
@@ -316,6 +317,20 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
             Name it
           </Button>
+          {shown.view.styles && (shown.view.styles.paragraph.length > 0 || shown.view.styles.character.length > 0) && (
+            <>
+              <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
+              <StyleTools
+                styles={shown.view.styles}
+                place={place}
+                selection={() => pane.current?.selection() ?? null}
+                apply={(e) => {
+                  void pane.current?.apply(e);
+                  requestAnimationFrame(() => pane.current?.focus());
+                }}
+              />
+            </>
+          )}
         </div>
       )}
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />

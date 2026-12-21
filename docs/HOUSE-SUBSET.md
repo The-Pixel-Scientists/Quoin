@@ -52,6 +52,22 @@ functions = ["definition", "theorem", "proof"]
 values = ["product-name"]
 ```
 
+**Styles.** The same tables may name the template's styles (#17). Each is
+a function that takes one content block:
+
+```toml
+[editor]
+paragraph-styles = ["note", "key-point"]
+character-styles = ["term"]
+```
+
+A paragraph that is one call to a paragraph style, `#note[...]`, shows its
+text with the style's name beside it. A character style's call,
+`#term[...]`, shows its words marked in the run. Choosing a style changes
+one call: the editor wraps the paragraph or the selected words, renames the
+call, or takes it away. A style is an owned function too, so it needs no
+entry under `functions`.
+
 Arguments of an owned call that fall outside the house subset become
 chips inside the call, so the rest stays editable: a figure whose body is a
 drawing keeps an editable caption, and a table cell holding an unknown call
@@ -114,6 +130,8 @@ every file in `tests/corpus`.
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
+| Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
+| Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 
 Table edits work on `table` and `grid`. They leave headers, footers and
 lines alone, and refuse tables with merged cells or a column count Quoin

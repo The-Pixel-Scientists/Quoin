@@ -31,7 +31,7 @@ pub const SKIPPED_FOLDERS: &[&str] = &[".git", "target", "node_modules", "dist",
 const FILE_LIMIT: usize = 2000;
 
 const STARTER_MAIN: &str = "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\nStart writing here.\n";
-const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n";
+const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n\n# Styles the visual editor offers: functions main.typ defines that\n# take one content block, such as #let note(body) = block(body).\n# [editor]\n# paragraph-styles = [\"note\"]\n# character-styles = [\"term\"]\n";
 
 /// What the interface needs to show a document.
 #[derive(Debug, Clone, Serialize)]
