@@ -1,6 +1,6 @@
 //! The editor's view of a document.
 
-use quoin_source::{Arg, BlockKindView, Config, Document, Inline, Mark};
+use quoin_source::{Arg, BlockKind, BlockKindView, Config, Document, Inline, Mark};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -121,4 +121,24 @@ fn escapes_and_shorthands_are_atomic() {
         })
         .collect();
     assert_eq!(atomic, ["*", "–"]);
+}
+
+#[test]
+fn maths_and_raw_written_straight_in_as_cells_are_owned() {
+    let src = "#table(columns: 2, $x^2$, `code`)\n";
+    let doc = Document::open(src, Config::default());
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    assert!(doc.blocks()[0].locked.is_empty());
+    let view = doc.view();
+    let Inline::Call { args, .. } = &view[0].inlines[0] else {
+        panic!("{view:?}");
+    };
+    assert!(matches!(
+        &args[1],
+        Arg::Content { inlines, .. } if matches!(inlines[..], [Inline::Math { .. }])
+    ));
+    assert!(matches!(
+        &args[2],
+        Arg::Content { inlines, .. } if matches!(inlines[..], [Inline::Raw { .. }])
+    ));
 }
