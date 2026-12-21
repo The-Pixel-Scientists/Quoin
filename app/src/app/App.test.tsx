@@ -248,6 +248,27 @@ describe('the visual editor (issue #12)', () => {
     expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('disabled', true);
   });
 
+  it('a click on a page puts the visual cursor at the text that drew it (issue #13)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const page = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="0"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    await user.click(page);
+    await waitFor(() => expect(calls.clicks).toHaveLength(1));
+    // The fake answers byte 6, the middle of the two-byte é in "= Café
+    // notes", so the cursor lands just after the é (byte 7), never inside it.
+    await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 7]));
+    const sel = document.getSelection();
+    expect(sel?.anchorNode?.textContent).toBe('Café notes');
+    expect(sel?.anchorOffset).toBe(4);
+  });
+
   it('has no switch in the browser sample, which has no mapper', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={sampleBackend()} />);

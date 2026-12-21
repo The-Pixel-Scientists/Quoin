@@ -259,6 +259,66 @@ fn page_and_source_point_at_each_other() {
     );
 }
 
+/// Issue #13: a click on a figure's picture, its caption or a table cell
+/// leads to the source that drew it.
+#[test]
+fn clicks_on_figures_and_tables_lead_to_their_source() {
+    let main = concat!(
+        "#set page(width: 10cm, height: 10cm, margin: 1cm)\n",
+        "#figure(image(\"dot.svg\", width: 2cm), caption: [A small dot])\n\n",
+        "#table(columns: 2, [alpha], [beta])\n",
+    );
+    let folder = Folder::new(
+        "figures",
+        &[
+            ("main.typ", main),
+            (
+                "dot.svg",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"5\"/></svg>",
+            ),
+        ],
+    );
+    let mut compiler = open(&folder);
+    let compiled = compiler.compile(&HashSet::new());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+
+    let source_at = |x: f64, y: f64| match compiler.jump_from_click(0, x, y) {
+        Some(quoin_compile::Target::Source { file, offset }) => {
+            assert_eq!(file, "main.typ");
+            offset
+        }
+        other => panic!("a click at ({x}, {y}) led to {other:?}"),
+    };
+    let within = |offset: usize, piece: &str| {
+        let start = main.find(piece).unwrap();
+        assert!(
+            (start..=start + piece.len()).contains(&offset),
+            "{offset} is not in {piece:?} at {start}"
+        );
+    };
+
+    // Each piece is found by asking where its text is drawn, then clicked
+    // a little inside that point.
+    for piece in ["A small dot", "alpha", "beta"] {
+        let offset = main.find(piece).unwrap() + 2;
+        let points = compiler.jump_from_cursor("main.typ", offset);
+        assert_eq!(points.len(), 1, "{piece}: {points:?}");
+        let at = points[0];
+        within(source_at(at.x + 2.0, at.y - 2.0), piece);
+    }
+
+    // The picture is 2 cm wide, centred under the 1 cm top margin.
+    let centre = 5.0 * 28.3465;
+    within(
+        source_at(centre, 28.3465 + 20.0),
+        "image(\"dot.svg\", width: 2cm)",
+    );
+}
+
 /// Issue #14: `quoin.toml` names the main file and the font folders.
 #[test]
 fn settings_name_the_main_file() {
