@@ -15,6 +15,7 @@ import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
 import type { Mode, PageColour, ReadingFont } from '../app/prefs.ts';
+import type { Workspace } from '../layout/useWorkspace.ts';
 import { ModeChoice } from './ModeChoice.tsx';
 
 /** Asked once, on first open, before anything else. */
@@ -64,7 +65,7 @@ function Choices<T extends string | number>({ label, value, options, onChange }:
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace }) {
   const { prefs, setPrefs, say } = useStore();
   return (
     <Dialog
@@ -130,6 +131,7 @@ export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpe
             onChange={(readingSize) => setPrefs({ readingSize })}
           />
         </section>
+        {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} />}
         <ShortcutSettings />
       </div>
     </Dialog>
@@ -151,6 +153,38 @@ function ShortcutSettings() {
           <span className="text-xs text-muted">After you click something that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.</span>
         </span>
       </label>
+    </section>
+  );
+}
+
+/** Workspace presets (issue #42): choose one; rename or delete your own. */
+function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
+  const { presets, current, choose, rename, remove } = workspace;
+  const own = presets.filter((p) => !p.shipped);
+  return (
+    <section aria-labelledby="pref-workspace" className="flex flex-col gap-4">
+      <h3 id="pref-workspace" className="font-semibold">
+        Workspace
+      </h3>
+      <Choices<string> label="Preset" value={current.id} options={presets.map((p) => ({ id: p.id, label: p.name }))} onChange={choose} />
+      {own.length === 0 ? (
+        <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Arrange the panels, then use “Save this layout as a workspace preset” in Find anything to keep your own.</p>
+      ) : (
+        <ul aria-label="Your presets" className="flex flex-col gap-2">
+          {own.map((p) => (
+            <li key={p.id} className="flex items-center gap-2">
+              <input
+                aria-label={`Name of ${p.name}`}
+                defaultValue={p.name}
+                onBlur={(e) => rename(p.id, e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && rename(p.id, e.currentTarget.value)}
+                className="min-h-control flex-1 rounded-md border border-divider bg-surface px-2.5 text-sm"
+              />
+              <Button onClick={() => remove(p.id)}>Delete {p.name}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

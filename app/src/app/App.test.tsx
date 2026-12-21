@@ -167,7 +167,7 @@ describe('changes made outside Quoin (issue #14)', () => {
   function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
     const store = useStore();
     onReady(store);
-    return <DocumentView preview zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    return <DocumentView layout={{ outline: 'hidden', preview: 'end' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
   }
 
   it('loads new text for a saved file and keeps unsaved edits', async () => {
@@ -311,6 +311,59 @@ describe('every command from the keyboard (issue #44)', () => {
   });
 });
 
+describe('workspace presets and fixed panel places (issues #42 and #45)', () => {
+  const order = () => [...document.querySelectorAll('[data-panel]')].map((el) => el.getAttribute('data-panel'));
+
+  async function pick(user: ReturnType<typeof userEvent.setup>, title: string) {
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(screen.getByRole('combobox'), title);
+    await user.click(screen.getByRole('option', { name: new RegExp(`^${title}`) }));
+  }
+
+  it('switches presets, restores each exactly, and keeps a saved one', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { unmount } = render(<App backend={fakeBackend({ 'main.typ': '= One\n\nText\n\n== Two' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(order()).toEqual(['source', 'preview']);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'Designer');
+    expect(order()).toEqual(['preview', 'source']);
+    // Hiding and showing the preview brings it back to the same side.
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(order()).toEqual(['source']);
+    expect(screen.getByRole('option', { name: 'Designer (changed)' })).toBeTruthy();
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(order()).toEqual(['preview', 'source']);
+
+    await pick(user, 'Use the Academic workspace');
+    expect(order()).toEqual(['outline', 'source', 'preview']);
+    const outline = within(screen.getByRole('region', { name: 'Outline' }));
+    expect(outline.getAllByRole('button').map((b) => b.textContent)).toEqual(['One', 'Two']);
+    // Moving the outline across leaves the preview's place alone.
+    await pick(user, 'Move the outline to the right');
+    expect(order()).toEqual(['source', 'outline', 'preview']);
+    await pick(user, 'Save this layout as a workspace preset');
+    // (The palette search counts as typing, so the message waits for the pause.)
+    expect(await screen.findByText(/Saved as Academic \(mine\)/, undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+    unmount();
+
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect((screen.getByRole('combobox', { name: 'Workspace' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Academic (mine)');
+    expect(order()).toEqual(['source', 'outline', 'preview']);
+  });
+
+  it('Basic keeps its one layout whatever preset Expert chose', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'designer', own: [] }));
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(order()).toEqual(['source', 'preview']);
+    expect(screen.queryByRole('combobox', { name: 'Workspace' })).toBeNull();
+  });
+});
+
 describe('Basic and Expert', () => {
   const controls = () =>
     screen
@@ -375,6 +428,14 @@ describe('accessibility', () => {
     const { container } = render(<App backend={sampleBackend()} />);
     await screen.findByRole('textbox', { name: 'Text of main.typ' });
     // jsdom draws nothing, so colour contrast is checked in tokens.test.ts instead.
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+  });
+  it('has no axe violations in Expert with every panel shown', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'academic', own: [] }));
+    const { container } = render(<App backend={fakeBackend({ 'main.typ': '= One\n\n== Two' }).backend} />);
+    await screen.findByRole('region', { name: 'Outline' });
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   });

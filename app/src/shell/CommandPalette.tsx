@@ -75,6 +75,9 @@ export function CommandPalette({ open, onOpenChange, actions }: { open: boolean;
 
   const choose = (c: Command | undefined) => {
     if (!c) return;
+    // Closing from here bypasses the dialog's own handler, so start afresh too.
+    setQuery('');
+    setActive(0);
     onOpenChange(false);
     c.run();
   };
