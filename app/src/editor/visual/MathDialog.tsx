@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The maths editor (issue #20): a drawn field (MathLive) and the Typst it
+// writes, side by side, kept in step. Either can be typed in. What is saved
+// is the Typst box, through the mapper, which refuses maths that does not
+// parse. MathLive loads the first time the dialog opens, so it costs
+// nothing for documents with no maths.
+
+import { useEffect, useRef, useState } from 'react';
+
+import { Button } from '../../fairfold/Button.tsx';
+import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
+import { toTex, toTypst, unwrapMath, wrapMath } from './mathConvert.ts';
+import type { Edit, SourceRange } from './model.ts';
+
+/** The maths being edited: an equation's whole `$...$`, or a place to add one. */
+export type MathTarget = { range: SourceRange; source: string } | { at: number };
+
+/** What the dialog needs of MathLive: the custom element defined, and its settings. */
+type Loader = () => Promise<unknown>;
+
+const loadMathLive: Loader = async () => {
+  const ml = await import('mathlive');
+  ml.MathfieldElement.fontsDirectory = '/mathlive/fonts';
+  ml.MathfieldElement.soundsDirectory = null;
+};
+
+interface FieldElement extends HTMLElement {
+  value: string;
+}
+
+interface Props {
+  target: MathTarget | null;
+  /** Sends the edit; answers why it was refused, or null. */
+  apply: (edit: Edit) => Promise<string | null>;
+  onClose: () => void;
+  /** Loads the drawn field; tests pass their own. */
+  load?: Loader;
+}
+
+const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-mono text-sm font-normal';
+
+export function MathDialog({ target, apply, onClose, load = loadMathLive }: Props) {
+  const [typst, setTypst] = useState('');
+  const [block, setBlock] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const host = useRef<HTMLDivElement>(null);
+  const mf = useRef<FieldElement | null>(null);
+  /** The field is being typed in, so its own input is not written back to it. */
+  const fromField = useRef(false);
+
+  const open = target !== null;
+  useEffect(() => {
+    if (!target) return;
+    const { body, block: b } = 'range' in target ? unwrapMath(target.source) : { body: '', block: false };
+    setTypst(body);
+    setBlock(b);
+    setRefused(null);
+  }, [target]);
+
+  // Make the drawn field once the dialog is open and its host is there.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setDrawn('loading');
+    load().then(
+      () => {
+        if (!live || !host.current) return;
+        const el = document.createElement('math-field') as FieldElement;
+        el.setAttribute('aria-label', 'Equation, drawn');
+        el.className = 'q-mathfield';
+        el.addEventListener('input', () => {
+          const t = toTypst(el.value);
+          if (t === null) return;
+          fromField.current = true;
+          setTypst(t);
+        });
+        host.current.replaceChildren(el);
+        mf.current = el;
+        setDrawn('ready');
+      },
+      () => live && setDrawn('failed'),
+    );
+    return () => {
+      live = false;
+      mf.current = null;
+    };
+  }, [open, load]);
+
+  // Typing in the Typst box redraws the field.
+  useEffect(() => {
+    const el = mf.current;
+    if (!el || drawn !== 'ready') return;
+    if (fromField.current) {
+      fromField.current = false;
+      return;
+    }
+    const tex = toTex(typst);
+    if (tex !== null) el.value = tex;
+  }, [typst, drawn]);
+
+  const save = async () => {
+    if (!target || !typst.trim()) return;
+    const math = wrapMath(typst, block);
+    const why = await apply('range' in target ? { op: 'replaceMath', from: target.range.start, to: target.range.end, math } : { op: 'insertMath', at: target.at, math });
+    if (why) setRefused(why === 'That edit would break the Typst around it.' ? 'Typst cannot read that maths. Check the Typst box.' : why);
+    else onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={target && 'range' in target ? 'Edit equation' : 'Add an equation'}
+      description="Write in the drawn field or in Typst; each follows the other. The Typst is what is saved."
+      wide
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => void save()} disabled={!typst.trim()}>
+            {target && 'range' in target ? 'Save equation' : 'Add equation'}
+          </Button>
+        </>
+      }
+    >
+      <div ref={host} className="min-h-12 rounded-md border border-divider bg-surface px-2 py-1 text-lg" />
+      {drawn === 'loading' && <p className="text-sm text-muted">Loading the drawn editor…</p>}
+      {drawn === 'failed' && <p className="text-sm text-muted">The drawn editor could not load. The Typst box still works.</p>}
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Typst
+        <textarea
+          data-autofocus
+          rows={3}
+          value={typst}
+          onChange={(e) => {
+            fromField.current = false;
+            setTypst(e.target.value);
+          }}
+          spellCheck={false}
+          className={field}
+        />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="size-4 accent-(--color-accent)" />
+        On its own line
+      </label>
+      {refused && (
+        <p role="alert" className="text-sm text-danger">
+          {refused}
+        </p>
+      )}
+    </Dialog>
+  );
+}

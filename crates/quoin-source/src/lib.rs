@@ -876,6 +876,26 @@ impl Document {
         })
     }
 
+    /// Patch to insert maths at `at`: `$...$` as the maths editor writes it
+    /// (#20). Inline maths needs no spaces inside the dollars; maths on its
+    /// own line has them, `$ x $`.
+    pub fn insert_math(&self, at: usize, math: &str) -> Result<Patch, EditError> {
+        if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
+            return Err(EditError::WrongKind);
+        }
+        let block = self.owned_block_for(&(at..at))?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        if !self.src.text().is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        Ok(Patch {
+            range: at..at,
+            text: math.to_string(),
+        })
+    }
+
     /// Patch to set a named argument of the owned call at `call` (the range
     /// of `#name(...)` as the view gives it), such as a figure's placement.
     /// Adds the argument if it is missing. The value must be in the house

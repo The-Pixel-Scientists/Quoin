@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Visual maths (issue #20): the dialog with the drawn field, and opening an
+// equation from the visual editor.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { MathDialog } from './MathDialog.tsx';
+import type { EditorView } from './model.ts';
+import sample from './sample-view.json';
+import { VisualEditor } from './VisualEditor.tsx';
+import type { VisualEditorHandle } from './VisualEditor.tsx';
+
+const view = sample as unknown as EditorView;
+const at = (piece: string) => new TextEncoder().encode(view.source.slice(0, view.source.indexOf(piece))).length;
+
+/** A stand-in for MathLive's element: holds a value and nothing else. */
+class FakeField extends HTMLElement {
+  value = '';
+}
+const load = async () => {
+  if (!customElements.get('math-field')) customElements.define('math-field', FakeField);
+};
+const drawn = () => screen.findByLabelText('Equation, drawn') as Promise<FakeField>;
+
+describe('the maths dialog', () => {
+  it('shows an equation in both boxes and saves the Typst whole', async () => {
+    const apply = vi.fn(async () => null);
+    const onClose = vi.fn();
+    render(<MathDialog target={{ range: { start: 67, end: 72 }, source: '$x^2$' }} apply={apply} onClose={onClose} load={load} />);
+    const field = await drawn();
+    const typst = screen.getByRole('textbox', { name: 'Typst' }) as HTMLTextAreaElement;
+    expect(typst.value).toBe('x^2');
+    await waitFor(() => expect(field.value).toBe('x^2'));
+    expect((screen.getByRole('checkbox', { name: 'On its own line' }) as HTMLInputElement).checked).toBe(false);
+
+    const result = await axe.run(screen.getByRole('dialog'));
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+
+    // Typing in the drawn field writes Typst.
+    field.value = '\\frac{a}{b}';
+    fireEvent(field, new Event('input'));
+    await waitFor(() => expect(typst.value).toBe('frac(a, b)'));
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: 'On its own line' }));
+    await user.click(screen.getByRole('button', { name: 'Save equation' }));
+    expect(apply).toHaveBeenCalledWith({ op: 'replaceMath', from: 67, to: 72, math: '$ frac(a, b) $' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a new equation where asked, and says when Typst cannot read it', async () => {
+    const apply = vi.fn(async () => 'That edit would break the Typst around it.');
+    const onClose = vi.fn();
+    render(<MathDialog target={{ at: 12 }} apply={apply} onClose={onClose} load={load} />);
+    await drawn();
+    const user = userEvent.setup();
+    const add = screen.getByRole('button', { name: 'Add equation' });
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    await user.type(screen.getByRole('textbox', { name: 'Typst' }), 'sqrt(');
+    await user.click(add);
+    expect(apply).toHaveBeenCalledWith({ op: 'insertMath', at: 12, math: '$sqrt($' });
+    expect((await screen.findByRole('alert')).textContent).toBe('Typst cannot read that maths. Check the Typst box.');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Typst box working when the drawn field cannot load', async () => {
+    render(<MathDialog target={{ at: 0 }} apply={async () => null} onClose={() => {}} load={() => Promise.reject(new Error('offline'))} />);
+    expect(await screen.findByText('The drawn editor could not load. The Typst box still works.')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Typst' })).toBeTruthy();
+  });
+});
+
+describe('equations in the visual editor', () => {
+  // jsdom has no layout, so a click cannot be placed; the click handler shares openMath with Enter.
+  it('opens an equation with Enter once selected', () => {
+    const onMath = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onMath={onMath} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    const want = { range: { start: at('$x^2$'), end: at('$x^2$') + 5 }, source: '$x^2$' };
+
+    act(() => ref.current!.reveal(at('$x^2$')));
+    fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onMath).toHaveBeenLastCalledWith(want);
+
+  });
+
+  it('asks for a new equation with Ctrl+Alt+M', () => {
+    const onAsk = vi.fn();
+    render(<VisualEditor file="m.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onAsk={onAsk} />);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Visual editor for m.typ' }), { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true });
+    expect(onAsk).toHaveBeenCalledWith('math');
+  });
+});

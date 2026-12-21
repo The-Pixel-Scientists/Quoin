@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
+    "mathlive": "0.111.4",
     "prosemirror-keymap": "1.2.3",
     "prosemirror-model": "1.25.13",
     "prosemirror-state": "1.4.4",
@@ -26,7 +27,8 @@
     "radix-ui": "1.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "smol-toml": "1.9.1"
+    "smol-toml": "1.9.1",
+    "tex2typst": "0.6.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
