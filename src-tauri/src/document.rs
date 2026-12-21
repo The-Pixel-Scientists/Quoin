@@ -348,6 +348,65 @@ pub fn document_files<R: Runtime>(
     Ok(list_files(&root))
 }
 
+/// The largest bibliography file Quoin reads for the citation picker.
+const MAX_BIBLIOGRAPHY_BYTES: u64 = 16 * 1024 * 1024;
+
+/// What the citation picker lists (#21).
+#[derive(Debug, Serialize)]
+pub struct Bibliography {
+    pub entries: Vec<quoin_compile::bibliography::BibEntry>,
+    pub styles: Vec<quoin_compile::bibliography::CitationStyle>,
+    /// Files that could not be read, and why.
+    pub problems: Vec<String>,
+}
+
+/// Reads every `.bib`, `.yml` and `.yaml` file in `root`. A file that is
+/// not a bibliography (a YAML file for something else) is a problem only
+/// when it is `.bib`, so data files do not nag.
+pub fn read_bibliography(root: &Path) -> Bibliography {
+    let mut entries = Vec::new();
+    let mut problems = Vec::new();
+    for file in list_files(root)
+        .into_iter()
+        .filter(|f| quoin_compile::bibliography::is_bibliography(f))
+    {
+        let path = root.join(&file);
+        if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_BIBLIOGRAPHY_BYTES {
+            problems.push(format!("{file} is too big to list."));
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        match quoin_compile::bibliography::read_entries(&file, &text) {
+            Ok(found) => entries.extend(found),
+            Err(e) if file.to_ascii_lowercase().ends_with(".bib") => problems.push(e),
+            Err(_) => {}
+        }
+    }
+    Bibliography {
+        entries,
+        styles: quoin_compile::bibliography::citation_styles(),
+        problems,
+    }
+}
+
+/// The open document's bibliography entries and Typst's citation styles.
+#[tauri::command]
+pub fn bibliography<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<Bibliography, String> {
+    let open = documents.get(window.label())?;
+    let root = open
+        .lock()
+        .map_err(|e| e.to_string())?
+        .location
+        .root
+        .clone();
+    Ok(read_bibliography(&root))
+}
+
 /// Where a document keeps the workspace presets it suggests (#42).
 pub const DOCUMENT_PRESETS: &str = ".quoin/presets";
 
@@ -553,6 +612,28 @@ pub async fn export_document<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_citation_picker_reads_every_bibliography_in_the_folder() {
+        let dir = temp("bib");
+        fs::create_dir_all(dir.join("refs")).unwrap();
+        fs::write(dir.join("main.typ"), "Hi").unwrap();
+        fs::write(
+            dir.join("refs/zotero.bib"),
+            "@book{knuth, author = {Knuth, Donald}, title = {TAOCP}, year = {1968}}",
+        )
+        .unwrap();
+        fs::write(dir.join("broken.bib"), "@book{oops, title = {open").unwrap();
+        fs::write(dir.join("data.yml"), "- just: a list").unwrap();
+        let bib = read_bibliography(&dir);
+        assert_eq!(bib.entries.len(), 1);
+        assert_eq!(bib.entries[0].key, "knuth");
+        assert_eq!(bib.entries[0].file, "refs/zotero.bib");
+        assert_eq!(bib.problems.len(), 1, "{:?}", bib.problems);
+        assert!(bib.problems[0].starts_with("broken.bib"));
+        assert!(bib.styles.iter().any(|s| s.name == "apa"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn pictures_of_several_pages_are_numbered_beside_the_chosen_name() {

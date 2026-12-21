@@ -62,6 +62,8 @@ interface Store {
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
+  /** Counts changes made outside Quoin, so views of other files can read them again. */
+  diskChanges: number;
   toasts: Toast[];
   say: (text: string, tone?: Toast['tone'], urgent?: boolean) => void;
   dismiss: (id: number) => void;
@@ -290,6 +292,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, say],
   );
 
+  const [diskChanges, setDiskChanges] = useState(0);
   const changedOnDisk = useCallback(
     async (changed: string[]) => {
       if (!doc) return;
@@ -315,6 +318,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         }
         const files = await backend.files();
         setDoc((d) => (d ? { ...d, files } : d));
+        setDiskChanges((n) => n + 1);
         if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`, 'neutral', true);
         await compile();
       } catch (e) {
@@ -325,8 +329,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

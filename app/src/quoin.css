@@ -187,6 +187,18 @@
 .q-visual .q-chip-ref::before {
   content: '→ ';
 }
+/* A citation reads as its authors and year in brackets (issue #21). */
+.q-visual .q-chip-cite {
+  font-family: inherit;
+  color: var(--color-accent);
+  border-style: dashed;
+}
+.q-visual .q-chip-cite::before {
+  content: '(';
+}
+.q-visual .q-chip-cite::after {
+  content: ')';
+}
 .q-visual .q-chip-label {
   font-size: 0.6em;
   vertical-align: middle;

@@ -1,0 +1,139 @@
+//! Bibliography files and citation styles for the citation picker (#21).
+//! Typst reads the same files with the same library (hayagriva), so what
+//! the picker lists is what a citation can find.
+
+use serde::Serialize;
+
+/// One entry a citation can point at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BibEntry {
+    /// The key a citation uses: `@key`.
+    pub key: String,
+    /// The title, or empty when the entry has none.
+    pub title: String,
+    /// Authors' family names, short: "Ada", "Ada and Byron", "Ada et al.".
+    pub authors: String,
+    pub year: Option<i32>,
+    /// The file it came from, relative to the document folder.
+    pub file: String,
+}
+
+/// A citation style Typst knows by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CitationStyle {
+    /// The name a `style:` argument takes, such as `"apa"`.
+    pub name: String,
+    /// The style's full name.
+    pub label: String,
+}
+
+/// Whether a file is one Typst reads as a bibliography.
+pub fn is_bibliography(file: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    lower.ends_with(".bib") || lower.ends_with(".yml") || lower.ends_with(".yaml")
+}
+
+fn short_authors(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [first, ..] => format!("{first} et al."),
+    }
+}
+
+/// Reads the entries of a BibLaTeX (`.bib`) or Hayagriva (`.yml`) file.
+pub fn read_entries(file: &str, text: &str) -> Result<Vec<BibEntry>, String> {
+    let library = if file.to_ascii_lowercase().ends_with(".bib") {
+        hayagriva::io::from_biblatex_str(text).map_err(|errors| {
+            let first = errors.first().map(|e| e.to_string()).unwrap_or_default();
+            format!("{file} is not BibLaTeX Quoin can read: {first}")
+        })?
+    } else {
+        hayagriva::io::from_yaml_str(text)
+            .map_err(|e| format!("{file} is not a Hayagriva file Quoin can read: {e}"))?
+    };
+    Ok(library
+        .iter()
+        .map(|entry| {
+            let names: Vec<String> = entry
+                .authors()
+                .unwrap_or_default()
+                .iter()
+                .map(|p| p.name.clone())
+                .collect();
+            BibEntry {
+                key: entry.key().to_string(),
+                title: entry.title().map(|t| t.to_string()).unwrap_or_default(),
+                authors: short_authors(&names),
+                year: entry.date_any().map(|d| d.year),
+                file: file.to_string(),
+            }
+        })
+        .collect())
+}
+
+/// Every citation style Typst has built in, by its shortest name (`apa`
+/// rather than `american-psychological-association`), sorted by full name.
+pub fn citation_styles() -> Vec<CitationStyle> {
+    let mut out: Vec<CitationStyle> = hayagriva::archive::ArchivedStyle::all()
+        .iter()
+        .filter_map(|s| {
+            Some(CitationStyle {
+                name: (*s.names().iter().min_by_key(|n| n.len())?).to_string(),
+                label: s.display_name().to_string(),
+            })
+        })
+        .collect();
+    out.sort_by_key(|s| s.label.to_lowercase());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_biblatex_and_hayagriva() {
+        let bib = "@article{ada1843,\n  author = {Lovelace, Ada and Babbage, Charles and Menabrea, Luigi},\n  title = {Sketch of the Analytical Engine},\n  year = {1843},\n}\n@book{solo, author = {Turing, Alan}, title = {On Computable Numbers}, date = {1936}}\n";
+        let got = read_entries("refs.bib", bib).unwrap();
+        assert_eq!(
+            got[0],
+            BibEntry {
+                key: "ada1843".into(),
+                title: "Sketch of the Analytical Engine".into(),
+                authors: "Lovelace et al.".into(),
+                year: Some(1843),
+                file: "refs.bib".into(),
+            }
+        );
+        assert_eq!(got[1].authors, "Turing");
+
+        let yml = "knuth:\n  type: book\n  title: The Art of Computer Programming\n  author: Knuth, Donald\n  date: 1968\n";
+        let got = read_entries("works.yml", yml).unwrap();
+        assert_eq!(got[0].key, "knuth");
+        assert_eq!(got[0].authors, "Knuth");
+        assert_eq!(got[0].year, Some(1968));
+    }
+
+    #[test]
+    fn says_which_file_it_could_not_read() {
+        let e = read_entries("refs.bib", "@article{oops, title = {unclosed").unwrap_err();
+        assert!(e.starts_with("refs.bib is not BibLaTeX"), "{e}");
+        let e = read_entries("refs.yml", "- [").unwrap_err();
+        assert!(e.starts_with("refs.yml is not a Hayagriva file"), "{e}");
+    }
+
+    #[test]
+    fn lists_typst_styles() {
+        let styles = citation_styles();
+        assert!(styles.iter().any(|s| s.name == "apa"));
+        assert!(styles.iter().any(|s| s.name == "ieee"));
+        assert!(styles.len() > 50, "{}", styles.len());
+        assert!(
+            is_bibliography("Refs.BIB")
+                && is_bibliography("a.yaml")
+                && !is_bibliography("main.typ")
+        );
+    }
+}
