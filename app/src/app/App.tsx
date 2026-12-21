@@ -268,7 +268,7 @@ function Window() {
           <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}
       </Shell>
-      <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} />
+      <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} />

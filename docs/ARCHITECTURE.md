@@ -50,6 +50,10 @@ Save and the like) and the editor's own (undo, copy, paste) stay put. A
 chord that clashes with another command is dropped, from both sides, and
 each command keeps its own keys.
 
+A top-level `pinned` list, such as `pinned = ["export", "preview"]`, names
+the commands Find anything shows first, before anything is typed. The ids
+it may name are listed in `app/src/shell/pinnable.ts`.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,

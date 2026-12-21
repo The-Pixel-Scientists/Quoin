@@ -11,6 +11,7 @@
 // preset, kept as a TOML file (presetFile.ts, useWorkspace.ts). Basic mode has one fixed
 // layout and ignores presets.
 
+import { cleanPinned } from '../shell/pinnable.ts';
 import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 
@@ -38,6 +39,8 @@ export interface Preset {
   places?: Partial<Record<PanelId, Side>>;
   /** Keys changed from Quoin's own, by command. */
   shortcuts?: ShortcutOverrides;
+  /** Palette commands shown first in Find anything. */
+  pinned?: string[];
 }
 
 export const SHIPPED: readonly Preset[] = [
@@ -84,8 +87,8 @@ function cleanPlaces(raw: unknown): Preset['places'] {
   return out;
 }
 
-/** A view's changed keys, carried through a layout change. */
-const keys = (view: View): Pick<View, 'shortcuts'> => (view.shortcuts ? { shortcuts: view.shortcuts } : {});
+/** A view's changed keys and pinned commands, carried through a layout change. */
+const keys = (view: View): Pick<View, 'shortcuts' | 'pinned'> => ({ ...(view.shortcuts ? { shortcuts: view.shortcuts } : {}), ...(view.pinned ? { pinned: view.pinned } : {}) });
 
 /** Hides a shown panel, or shows a hidden one where it last sat. */
 export function togglePanel(view: View, panel: PanelId): View {
@@ -107,6 +110,7 @@ export interface View {
   layout: Layout;
   places?: Preset['places'];
   shortcuts?: ShortcutOverrides;
+  pinned?: string[];
 }
 
 /** Keeps the overrides Quoin can use: known, changeable commands with a readable chord. */
@@ -134,7 +138,7 @@ export function loadPresets(): Kept {
     const own = Array.isArray(raw.own)
       ? raw.own
           .filter((p): p is Preset => !!p && typeof p.id === 'string' && typeof p.name === 'string' && !SHIPPED.some((s) => s.id === p.id))
-          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts) }))
+          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned) }))
       : [];
     const all = [...SHIPPED, ...own];
     const current = typeof raw.current === 'string' && all.some((p) => p.id === raw.current) ? raw.current : 'writer';
