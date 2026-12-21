@@ -4,7 +4,8 @@
 # sign-off on every commit in a pull request, then the Rust workspace's
 # format, lints and tests, which include the byte-for-byte round trip over
 # tests/corpus and the desktop shell in src-tauri, and the interface in app/:
-# types, tests (accessibility included) and its build. Licence and security
+# types, tests (accessibility included) and its build; and veraPDF over
+# the corpus exported as PDF/A-2b and PDF/UA-1. Licence and security
 # checks are in security.yml; installers in installers.yml.
 #
 # Hardening: actions are pinned by commit SHA, jobs read the repository
@@ -99,6 +100,63 @@ jobs:
       - name: Typing into every real document meets the latency budget (issue 47)
         if: runner.os == 'Linux'
         run: cargo test --profile speed --locked -p quoin-compile --test latency -- --nocapture
+
+  export-standards:
+    name: Exports pass veraPDF (PDF/A-2b, PDF/UA-1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERAPDF_VERSION: '1.30.4'
+      # SHA-256 of installer-<version>-installer.zip on Maven Central.
+      VERAPDF_SHA256: 3365a20890e042ec1b89553e9685b68e1707fcde3f3aa520a581a698f4a6980e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      # PDF/A needs every glyph from a font. Some corpus documents are in
+      # Chinese, and the runner has no CJK font; writers' machines do.
+      - name: Install a CJK font
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+      - name: Install veraPDF from Maven Central, checked against its hash
+        run: |
+          base="https://repo1.maven.org/maven2/org/verapdf/apps/installer/$VERAPDF_VERSION"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/verapdf.zip" "$base/installer-$VERAPDF_VERSION-installer.zip"
+          echo "$VERAPDF_SHA256  $RUNNER_TEMP/verapdf.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP/verapdf-setup"
+          echo "INSTALL_PATH=$RUNNER_TEMP/verapdf" > "$RUNNER_TEMP/verapdf.properties"
+          "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP"/verapdf-setup/*/verapdf-izpack-installer-*.jar -options "$RUNNER_TEMP/verapdf.properties"
+          JAVA_HOME="$JAVA_HOME_17_X64" "$RUNNER_TEMP/verapdf/verapdf" --version
+      - name: Export the corpus as PDF/A-2b and PDF/UA-1
+        env:
+          QUOIN_EXPORT_DIR: ${{ runner.temp }}/exports
+        run: |
+          cargo test --profile speed --locked -p quoin-compile --test export_corpus -- --ignored --nocapture
+          echo "### PDF/UA-1 refused by Typst" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/- /' "$QUOIN_EXPORT_DIR/refused.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Every PDF written passes veraPDF
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+          LC_ALL: C.UTF-8
+          OUT: ${{ runner.temp }}/exports
+        run: |
+          fail=0
+          for flavour in 2b ua1; do
+            folder="$OUT/$([ "$flavour" = 2b ] && echo a-2b || echo ua-1)"
+            report="$("$RUNNER_TEMP/verapdf/verapdf" --format text --flavour "$flavour" --recurse "$folder")"
+            echo "$report"
+            passed="$(grep -c '^PASS' <<< "$report" || true)"
+            files="$(find "$folder" -name '*.pdf' | wc -l)"
+            echo "$flavour: $passed of $files passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$passed" -eq "$files" ] && [ "$files" -gt 0 ] || fail=1
+          done
+          exit $fail
 
   interface:
     name: Interface types, tests and build

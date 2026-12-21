@@ -58,7 +58,7 @@ pub fn run() {
             editor::highlight_typst,
             document::refresh_document,
             document::compile,
-            document::export_pdf,
+            document::export_document,
             document::jump_from_click,
             document::jump_from_cursor,
             menu::pick_document_command,

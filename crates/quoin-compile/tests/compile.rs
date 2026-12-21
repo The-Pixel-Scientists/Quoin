@@ -396,3 +396,72 @@ fn references_and_footnotes_renumber_when_the_text_changes() {
     assert!(first < second, "{text}");
     assert!(text[..second].trim_end().ends_with('2'), "{text}");
 }
+
+mod export {
+    use super::*;
+    use quoin_compile::{ExportFormat, PdfKind};
+
+    const TEXT: &str = "#set document(title: [Notes])\n#set page(width: 4in, height: 3in)\n#set text(lang: \"en\")\n= Notes\nOne\n#pagebreak()\nTwo";
+
+    #[test]
+    fn pictures_come_one_to_a_page_and_match_the_preview() {
+        let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);
+        let mut compiler = open(&folder);
+        let shown = compiler.compile(&HashSet::new()).pages.unwrap();
+
+        let svgs = compiler.export(&ExportFormat::Svg).unwrap();
+        assert_eq!(svgs.len(), 2);
+        for (svg, page) in svgs.iter().zip(&shown) {
+            assert_eq!(
+                std::str::from_utf8(svg).unwrap(),
+                page.svg.as_deref().unwrap()
+            );
+        }
+
+        let pngs = compiler.export(&ExportFormat::Png { ppi: 150 }).unwrap();
+        assert_eq!(pngs.len(), 2);
+        let png = &pngs[0];
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!((width, height), (600, 450));
+    }
+
+    #[test]
+    fn archive_and_accessible_pdfs_say_what_they_meet() {
+        let folder = Folder::new("export-pdf", &[("main.typ", TEXT)]);
+        let mut compiler = open(&folder);
+        for (kind, mark) in [
+            (PdfKind::A2b, "pdfaid:part>2<"),
+            (PdfKind::A3b, "pdfaid:part>3<"),
+            (PdfKind::A4, "pdfaid:part>4<"),
+            (PdfKind::Ua1, "pdfuaid:part>1<"),
+        ] {
+            let out = compiler
+                .export(&ExportFormat::Pdf {
+                    standard: Some(kind),
+                })
+                .unwrap_or_else(|d| panic!("{kind:?}: {d:?}"));
+            let pdf = String::from_utf8_lossy(&out[0]);
+            assert!(pdf.starts_with("%PDF-"), "{kind:?}");
+            assert!(pdf.contains(mark), "{kind:?} has no {mark}");
+        }
+    }
+
+    #[test]
+    fn an_accessible_pdf_without_a_title_says_why() {
+        let folder = Folder::new("export-ua", &[("main.typ", "= Notes\nOne")]);
+        let mut compiler = open(&folder);
+        let errors = compiler
+            .export(&ExportFormat::Pdf {
+                standard: Some(PdfKind::Ua1),
+            })
+            .unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|d| d.message.to_lowercase().contains("title")),
+            "{errors:?}"
+        );
+    }
+}

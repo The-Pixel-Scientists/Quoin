@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
 import { StoreProvider, useStore } from './store.tsx';
 import { DocumentView } from './DocumentView.tsx';
-import type { Backend, Compiled, DocumentInfo } from './backend.ts';
-import { sampleBackend } from './backend.ts';
+import type { Backend, Compiled, DocumentInfo, ExportFormat } from './backend.ts';
+import { ExportFailed, sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
 import { reloadHints } from './hints.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
@@ -42,7 +42,7 @@ function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagn
       const hash = `h${texts.get('main.typ')!.length}`;
       return { diagnostics, millis: 3.2, pages: [{ hash, width: 420, height: 595, ...(known.includes(hash) ? {} : { svg: `<svg data-hash="${hash}"></svg>` }) }] };
     },
-    exportPdf: async () => {},
+    exportDocument: async () => [],
     visual: false,
     editorView: async () => {
       throw new Error('no mapper here');
@@ -374,6 +374,39 @@ describe('page and source (issue #13)', () => {
     editor.dispatchEvent(new Event('select', { bubbles: true }));
     await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 9]));
     await waitFor(() => expect(document.querySelector('[data-caret]')).toBeTruthy());
+  });
+});
+
+describe('exports (issue #23)', () => {
+  function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
+    const store = useStore();
+    onReady(store);
+    return <Toasts />;
+  }
+
+  async function exportWith(answer: Backend['exportDocument'], format: ExportFormat) {
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    backend.exportDocument = answer;
+    let store!: ReturnType<typeof useStore>;
+    render(
+      <StoreProvider backend={backend}>
+        <Probe onReady={(s) => (store = s)} />
+      </StoreProvider>,
+    );
+    await waitFor(() => expect(store).toBeTruthy());
+    await act(async () => store.exportAs('/out/Notes.png', format));
+  }
+
+  it('says how many pictures it wrote', async () => {
+    await exportWith(async () => ['/out/Notes-1.png', '/out/Notes-2.png', '/out/Notes-3.png'], { kind: 'png', ppi: 150 });
+    expect(await screen.findByText('Exported 3 pictures, Notes-1.png to Notes-3.png.')).toBeTruthy();
+  });
+
+  it('says what a standard needs when Typst refuses it', async () => {
+    await exportWith(async () => {
+      throw new ExportFailed('The document does not meet that standard yet, so nothing was written.', [{ severity: 'error', message: 'PDF/UA-1 error: missing document title', hints: ['set the title of the document'] }]);
+    }, { kind: 'pdf', standard: 'ua-1' });
+    expect(await screen.findByText('Nothing was written: The document does not meet that standard yet, so nothing was written. PDF/UA-1 error: missing document title (set the title of the document).')).toBeTruthy();
   });
 });
 

@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ExportDialog, readExportChoice } from './ExportDialog.tsx';
+
+describe('the export dialog (issue #23)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('offers PDF standards and pictures, PDF first', () => {
+    render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PNG pictures', 'SVG pictures']);
+    expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
+  });
+
+  it('asks for a resolution for pictures and remembers the choice', async () => {
+    const onChoose = vi.fn();
+    const { unmount } = render(<ExportDialog open onClose={() => {}} onChoose={onChoose} />);
+    const user = userEvent.setup();
+    expect(screen.queryByRole('combobox', { name: 'Resolution' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /^PNG pictures/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Resolution' }), '300');
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ ext: 'png', format: { kind: 'png', ppi: 300 } }));
+    expect(readExportChoice()).toEqual({ id: 'png', ppi: 300 });
+    unmount();
+    render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
+    expect(screen.getByRole('radio', { name: /^PNG pictures/ })).toHaveProperty('checked', true);
+  });
+
+  it('sends a standard with the PDF', async () => {
+    const onChoose = vi.fn();
+    render(<ExportDialog open onClose={() => {}} onChoose={onChoose} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('radio', { name: /^PDF\/A-2b/ }));
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ ext: 'pdf', format: { kind: 'pdf', standard: 'a-2b' } }));
+  });
+
+  it('has no axe violations', async () => {
+    render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+});
