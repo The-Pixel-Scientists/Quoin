@@ -14,7 +14,7 @@ import { charRange } from '../editor/SourceEditor.tsx';
 import { reloadHints } from './hints.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 import sample from '../editor/visual/sample-view.json';
-import { SHORTCUTS } from '../shell/shortcuts.ts';
+import { SHORTCUTS, chordKeys } from '../shell/shortcuts.ts';
 import { Toasts, TYPING_PAUSE_MS } from '../shell/Toasts.tsx';
 
 /** A backend that records calls and draws one page whose hash follows the text. */
@@ -567,8 +567,8 @@ describe('every command from the keyboard (issue #44)', () => {
     expect(within(save).getByLabelText(/^Shortcut Ctrl S$/)).toBeTruthy();
     // In a browser the desktop-only commands are absent; every other
     // shortcut also has a palette entry, for anyone who forgets the keys.
-    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && !x.inEditor && x.keys.join(' ') !== 'Ctrl K')) {
-      expect(options.queryAllByLabelText(`Shortcut ${s.keys.join(' ')}`), s.does).toHaveLength(1);
+    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && !x.inEditor && x.chord !== 'Mod+K')) {
+      expect(options.queryAllByLabelText(`Shortcut ${chordKeys(s.chord).join(' ')}`), s.does).toHaveLength(1);
     }
   });
 
@@ -664,6 +664,35 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     const result = await axe.run(screen.getByRole('dialog', { name: 'Preferences' }), { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
     clicked.mockRestore();
+  });
+
+  it('changes a preset’s keys from Preferences, by keyboard, and keeps them (issue #42)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    within(dialog.getByRole('group', { name: 'Writer preset' })).getByRole('button', { name: 'Duplicate' }).focus();
+    await user.keyboard('{Enter}');
+    expect(dialog.getByRole('heading', { name: 'Keys in Writer copy' })).toBeTruthy();
+
+    // Taken keys are refused and the old ones stay.
+    dialog.getByRole('button', { name: 'Change the keys for: Find a file or an action' }).focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Control>}{Shift>}f{/Shift}{/Control}');
+    expect(dialog.getByRole('alert').textContent).toBe('Ctrl+Shift+F already does: enter or leave focus view.');
+    await user.keyboard('{Control>}j{/Control}');
+    const row = dialog.getByRole('row', { name: /Find a file or an action/ });
+    expect(within(row).getByText('Ctrl+J')).toBeTruthy();
+    expect(dialog.queryByRole('alert')).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('listbox', { name: 'Matches' })).toBeNull();
+    await user.keyboard('{Control>}j{/Control}');
+    expect(screen.getByRole('listbox', { name: 'Matches' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('quoin.presets')!).own[0].shortcuts).toEqual({ find: 'Mod+J' });
   });
 
   it('offers the presets a document carries, read only, and says so', async () => {

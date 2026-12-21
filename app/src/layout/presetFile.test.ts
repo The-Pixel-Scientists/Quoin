@@ -9,9 +9,9 @@ describe('preset files (issue #42)', () => {
   it('round-trips every shipped preset, and a hidden panel’s way back', () => {
     for (const p of SHIPPED) {
       const got = presetFromToml(presetToToml(p));
-      expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {} }, warnings: [] });
+      expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {}, shortcuts: {} }, warnings: [] });
     }
-    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden' }, places: { preview: 'start' } } as const;
+    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden' }, places: { preview: 'start' }, shortcuts: {} } as const;
     const text = presetToToml(mine);
     expect(text).toContain('[returns]');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
@@ -59,5 +59,22 @@ describe('preset files (issue #42)', () => {
   it('names files plainly', () => {
     expect(fileNameFor('Thèse: chapter 2')).toBe('these-chapter-2.toml');
     expect(fileNameFor('???')).toBe('preset.toml');
+  });
+
+  it('carries changed keys, and skips ones it cannot use (issue #42)', () => {
+    const mine = { name: 'Keys', layout: SHIPPED[0]!.layout, places: {}, shortcuts: { math: 'Mod+Shift+E', find: 'Mod+Shift+F', focus: 'Mod+K' } } as const;
+    const text = presetToToml(mine);
+    expect(text).toContain('[shortcuts]\nfind = "Mod+Shift+F"\nfocus = "Mod+K"\nmath = "Mod+Shift+E"');
+    expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
+
+    const odd = presetFromToml(['name = "Odd"', '[shortcuts]', 'math = "mod+alt+q"', 'save = "Mod+P"', 'teleport = "Mod+T"', 'bold = "B"', 'italic = "Mod+Z"', 'link = "Mod+K"'].join('\n'));
+    expect(odd.ok && odd.preset.shortcuts).toEqual({ math: 'Mod+Alt+Q' });
+    expect(odd.ok && odd.warnings).toEqual([
+      'Skipped the shortcut for “save”: its keys belong to the menus and cannot change.',
+      'Skipped the shortcut for “teleport”, a command this version of Quoin does not have.',
+      'Skipped the shortcut for “bold”: “B” is not keys Quoin can use.',
+      'Skipped the shortcut for “italic”: Mod+Z is kept for editing or used by another command.',
+      'Skipped the shortcut for “link”: Mod+K is kept for editing or used by another command.',
+    ]);
   });
 });

@@ -11,6 +11,9 @@
 // preset, kept as a TOML file (presetFile.ts, useWorkspace.ts). Basic mode has one fixed
 // layout and ignores presets.
 
+import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
+import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
+
 export type PanelId = 'outline' | 'preview';
 export type Dock = 'start' | 'end' | 'hidden';
 export type Side = Exclude<Dock, 'hidden'>;
@@ -33,6 +36,8 @@ export interface Preset {
   layout: Layout;
   /** Where each hidden panel sat before it was hidden, so it comes back there. */
   places?: Partial<Record<PanelId, Side>>;
+  /** Keys changed from Quoin's own, by command. */
+  shortcuts?: ShortcutOverrides;
 }
 
 export const SHIPPED: readonly Preset[] = [
@@ -79,11 +84,14 @@ function cleanPlaces(raw: unknown): Preset['places'] {
   return out;
 }
 
+/** A view's changed keys, carried through a layout change. */
+const keys = (view: View): Pick<View, 'shortcuts'> => (view.shortcuts ? { shortcuts: view.shortcuts } : {});
+
 /** Hides a shown panel, or shows a hidden one where it last sat. */
 export function togglePanel(view: View, panel: PanelId): View {
   const at = view.layout[panel];
-  if (at === 'hidden') return { layout: { ...view.layout, [panel]: view.places?.[panel] ?? homeOf(panel) }, places: view.places ?? {} };
-  return { layout: { ...view.layout, [panel]: 'hidden' }, places: { ...view.places, [panel]: at } };
+  if (at === 'hidden') return { ...keys(view), layout: { ...view.layout, [panel]: view.places?.[panel] ?? homeOf(panel) }, places: view.places ?? {} };
+  return { ...keys(view), layout: { ...view.layout, [panel]: 'hidden' }, places: { ...view.places, [panel]: at } };
 }
 
 /** Moves a shown panel to its other side. Its place on that side is fixed. */
@@ -92,12 +100,25 @@ export function movePanel(view: View, panel: PanelId): View {
   const docks = PANELS.find((p) => p.id === panel)!.docks;
   if (at === 'hidden' || docks.length < 2) return view;
   const to = docks.find((d) => d !== at)!;
-  return { layout: { ...view.layout, [panel]: to }, places: view.places ?? {} };
+  return { ...keys(view), layout: { ...view.layout, [panel]: to }, places: view.places ?? {} };
 }
 
 export interface View {
   layout: Layout;
   places?: Preset['places'];
+  shortcuts?: ShortcutOverrides;
+}
+
+/** Keeps the overrides Quoin can use: known, changeable commands with a readable chord. */
+export function cleanShortcuts(raw: unknown): ShortcutOverrides {
+  const out: ShortcutOverrides = {};
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const chord = typeof v === 'string' ? normalChord(v) : null;
+      if (chord && CUSTOMISABLE.includes(k as ShortcutCommand)) out[k as ShortcutCommand] = chord;
+    }
+  }
+  return out;
 }
 
 const KEY = 'quoin.presets';
@@ -113,7 +134,7 @@ export function loadPresets(): Kept {
     const own = Array.isArray(raw.own)
       ? raw.own
           .filter((p): p is Preset => !!p && typeof p.id === 'string' && typeof p.name === 'string' && !SHIPPED.some((s) => s.id === p.id))
-          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places) }))
+          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts) }))
       : [];
     const all = [...SHIPPED, ...own];
     const current = typeof raw.current === 'string' && all.some((p) => p.id === raw.current) ? raw.current : 'writer';

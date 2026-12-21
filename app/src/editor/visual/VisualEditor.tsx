@@ -14,6 +14,8 @@ import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-vie
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
+import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
+import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Picture, SourceRange } from './model.ts';
 
@@ -71,6 +73,8 @@ interface Props {
   misspelt?: ReadonlySet<string>;
   /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
   onMath?: (math: { range: SourceRange; source: string }) => void;
+  /** Every command's keys, from the workspace preset. Quoin's own when left out. */
+  shortcuts?: Record<ShortcutCommand, string>;
   /** The person asked about a word's spelling (F7, or a right-click on an underlined word); its range is in source bytes. */
   onSpelling?: (word: { word: string; from: number; to: number }) => void;
 }
@@ -99,8 +103,10 @@ const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
-/** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
-const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'citation' | 'link' | 'math'> = { f: 'footnote', r: 'reference', c: 'citation', l: 'link', m: 'math' };
+/** The commands whose keys ask for a dialog. */
+const ASKS = ['footnote', 'reference', 'citation', 'link', 'math'] as const;
+
+const DEFAULT_KEYS = resolveShortcuts();
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
@@ -108,7 +114,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, shortcuts = DEFAULT_KEYS }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -120,7 +126,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -129,7 +135,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onMath({ range, source });
     return true;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts };
   const spelling = useRef({ misspelt, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   /** Asks about the word at a ProseMirror position, if it has one. */
@@ -336,7 +342,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // Enter picks a word, Backspace edits the preview.
         if (e.isComposing || e.keyCode === 229 || view.composing || composing.current) return false;
         const key = e.key;
-        if (key === 'F7' && !isMod(e)) {
+        const keys = latest.current.shortcuts;
+        if (matches(e, keys.spelling)) {
           askSpelling(view.state.doc, view.state.selection.head, false);
           return true;
         }
@@ -393,22 +400,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
-        if (isMod(e) && e.altKey && !e.shiftKey && !e.getModifierState('AltGraph')) {
-          // e.code, since Alt changes e.key on a Mac.
-          const ask = ASK_KEYS[e.code.replace(/^Key/, '').toLowerCase()] ?? ASK_KEYS[key.toLowerCase()];
-          if (ask && latest.current.onAsk) {
-            latest.current.onAsk(ask);
-            return true;
-          }
+        // AltGr types, so matches() never counts it.
+        const ask = ASKS.find((a) => matches(e, keys[a]));
+        if (ask && latest.current.onAsk) {
+          latest.current.onAsk(ask);
+          return true;
         }
+        const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
+          const r = toSourceRange(bb, state.selection.from, state.selection.to);
+          return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
+        };
+        if (matches(e, keys.bold)) return run(marked('makeStrong')), true;
+        if (matches(e, keys.italic)) return run(marked('makeEmph')), true;
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
-          const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
-            const r = toSourceRange(bb, state.selection.from, state.selection.to);
-            return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
-          };
-          if (k === 'b') return run(marked('makeStrong')), true;
-          if (k === 'i') return run(marked('makeEmph')), true;
           if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
           if ((k === 'z' && e.shiftKey) || k === 'y') return run(() => [{ op: 'redo' }]), true;
         }

@@ -57,7 +57,7 @@ describe('one list of shortcuts', () => {
   });
 
   it('gives no two commands the same keys', () => {
-    const keys = (Object.keys(SHORTCUTS) as ShortcutCommand[]).map((c) => SHORTCUTS[c].keys.join('+'));
+    const keys = (Object.keys(SHORTCUTS) as ShortcutCommand[]).map((c) => SHORTCUTS[c].chord);
     expect(new Set(keys).size).toBe(keys.length);
   });
 });

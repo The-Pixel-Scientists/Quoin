@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import type { MouseEvent } from 'react';
 
-import { SHORTCUTS } from '../shell/shortcuts.ts';
+import { SHORTCUTS, keysOf } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 
 /** How often each command may hint: then the person has seen it enough. */
@@ -74,7 +74,8 @@ export function hintAfterClick(command: ShortcutCommand, event?: Pick<MouseEvent
   lastShown.set(command, now);
   kept = { ...kept, shown: { ...kept.shown, [command]: shown + 1 } };
   keep();
-  const { keys, does } = SHORTCUTS[command];
+  const { does } = SHORTCUTS[command];
+  const keys = keysOf(command);
   current = { command, keys, does: does.charAt(0).toLowerCase() + does.slice(1), at: now };
   clearTimeout(fade);
   fade = setTimeout(dismissHint, HINT_MS);

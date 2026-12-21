@@ -6,6 +6,7 @@
 // reading font and the shortcut tips. Every change applies at once.
 
 import { useId, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -18,6 +19,8 @@ import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
+import { CUSTOMISABLE, SHORTCUTS, checkShortcut, chordKeys, chordOf } from './shortcuts.ts';
+import type { ShortcutCommand } from './shortcuts.ts';
 import { ModeChoice } from './ModeChoice.tsx';
 
 /** Asked once, on first open, before anything else. */
@@ -150,14 +153,17 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
           />
         </section>
         {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} />}
-        <ShortcutSettings />
+        <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
       </div>
     </Dialog>
   );
 }
 
-/** Tips that name a shortcut after a click (docs/INTERFACE-PRINCIPLES.md, principle 3). */
-function ShortcutSettings() {
+/**
+ * Tips that name a shortcut after a click (docs/INTERFACE-PRINCIPLES.md,
+ * principle 3), and in Expert the preset's own keys (issue #42).
+ */
+function ShortcutSettings({ workspace }: { workspace?: Workspace }) {
   const on = useHintsOn();
   return (
     <section aria-labelledby="pref-keys" className="flex flex-col gap-3">
@@ -171,7 +177,89 @@ function ShortcutSettings() {
           <span className="text-xs text-muted">After you click something that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.</span>
         </span>
       </label>
+      {workspace && <KeySettings workspace={workspace} />}
     </section>
+  );
+}
+
+/**
+ * The keys of the commands the page owns, kept in the workspace preset.
+ * "Change" listens for the next key press; moving away keeps the old keys.
+ */
+function KeySettings({ workspace }: { workspace: Workspace }) {
+  const { current, shortcuts, overrides, setShortcut } = workspace;
+  const [listening, setListening] = useState<ShortcutCommand | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const readOnly = current.shipped || current.document;
+
+  const heard = (command: ShortcutCommand, e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'Tab') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const chord = chordOf(e.nativeEvent);
+    if (!chord) {
+      if (!['Control', 'Meta', 'Alt', 'Shift', 'AltGraph'].includes(e.key)) setProblem('Use Ctrl (or ⌘) with a letter, digit or symbol, or a function key such as F7.');
+      return;
+    }
+    const ok = checkShortcut(command, chord, shortcuts);
+    if (!ok.ok) {
+      setProblem(ok.why);
+      return;
+    }
+    setShortcut(command, ok.chord === SHORTCUTS[command].chord ? null : ok.chord);
+    setProblem(null);
+    setListening(null);
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="text-sm font-semibold">Keys in {current.name}</h4>
+      {readOnly && <p className="-mt-1 text-xs text-muted">Changes here last this session. Duplicate the preset to keep them.</p>}
+      <table className="text-sm">
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Command</th>
+            <th scope="col">Keys</th>
+            <th scope="col">Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {CUSTOMISABLE.map((c) => (
+            <tr key={c} className="border-t border-divider">
+              <th scope="row" className="py-1.5 pr-2 text-left font-normal">
+                {SHORTCUTS[c].does}
+              </th>
+              <td className="py-1.5 pr-2 whitespace-nowrap">
+                <span className={cx(overrides[c] && 'font-semibold')}>{chordKeys(shortcuts[c]).join('+')}</span>
+              </td>
+              <td className="flex justify-end gap-1.5 py-1">
+                <Button
+                  aria-label={listening === c ? `Press the new keys for: ${SHORTCUTS[c].does}` : `Change the keys for: ${SHORTCUTS[c].does}`}
+                  onClick={() => {
+                    setProblem(null);
+                    setListening(listening === c ? null : c);
+                  }}
+                  onKeyDown={listening === c ? (e) => heard(c, e) : undefined}
+                  onBlur={() => listening === c && setListening(null)}
+                >
+                  {listening === c ? 'Press keys…' : 'Change'}
+                </Button>
+                {overrides[c] && (
+                  <Button aria-label={`Use Quoin’s keys for: ${SHORTCUTS[c].does}`} onClick={() => setShortcut(c, null)}>
+                    Reset
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {problem && (
+        <p role="alert" className="text-sm text-danger">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 
