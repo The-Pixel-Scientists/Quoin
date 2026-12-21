@@ -258,3 +258,46 @@ fn page_and_source_point_at_each_other() {
         "there is no page 4"
     );
 }
+
+/// Issue #14: `quoin.toml` names the main file and the font folders.
+#[test]
+fn settings_name_the_main_file() {
+    let folder = Folder::new(
+        "settings",
+        &[
+            (
+                "quoin.toml",
+                "main = \"thesis.typ\"\nfonts = [\"type\"]\n\n[editor]\nfunctions = [\"note\"]\n",
+            ),
+            ("thesis.typ", "= Thesis\n#include \"chapters/one.typ\""),
+            ("chapters/one.typ", "Chapter one."),
+        ],
+    );
+    let whole = Location::find(folder.path()).unwrap();
+    assert_eq!(whole.main, "thesis.typ");
+    // Opening a chapter opens the whole document at its main file.
+    let from_chapter = Location::find(&folder.path().join("chapters/one.typ")).unwrap();
+    assert_eq!(from_chapter, whole);
+    let mut compiler = Compiler::open(&whole).unwrap();
+    assert_eq!(compiler.compile(&HashSet::new()).pages.unwrap().len(), 1);
+}
+
+#[test]
+fn bad_settings_are_named_not_ignored() {
+    for (text, says) in [
+        ("main = ", "quoin.toml could not be read"),
+        (
+            "main = \"../elsewhere.typ\"",
+            "inside the document's folder",
+        ),
+        (
+            "fonts = [\"/usr/share/fonts\"]",
+            "inside the document's folder",
+        ),
+        ("main = 3", "quoin.toml could not be read"),
+    ] {
+        let folder = Folder::new("bad-settings", &[("quoin.toml", text), ("main.typ", "Hi")]);
+        let err = Location::find(folder.path()).unwrap_err().to_string();
+        assert!(err.contains(says), "{text:?} gave {err}");
+    }
+}

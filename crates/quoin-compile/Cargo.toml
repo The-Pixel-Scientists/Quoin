@@ -16,6 +16,7 @@ typst-pdf = "=0.15.1"
 typst-ide = "=0.15.1"
 typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }
 serde = { version = "1", features = ["derive"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 dirs = "6"
 
 [dev-dependencies]
