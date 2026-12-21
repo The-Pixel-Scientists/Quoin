@@ -8,11 +8,16 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 const mod = isMac ? '⌘' : 'Ctrl';
+const alt = isMac ? '⌥' : 'Alt';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'link';
 
-export const SHORTCUTS: Record<ShortcutCommand, { keys: string[]; does: string; desktopOnly?: true }> = {
+/**
+ * `inEditor` keys work only while typing in the visual editor, so the
+ * palette leaves them out; its Insert bar has buttons for the dialogs.
+ */
+export const SHORTCUTS: Record<ShortcutCommand, { keys: string[]; does: string; desktopOnly?: true; inEditor?: true }> = {
   find: { keys: [mod, 'K'], does: 'Find a file or an action' },
   new: { keys: [mod, 'N'], does: 'Make a new document', desktopOnly: true },
   open: { keys: [mod, 'O'], does: 'Open a Typst file', desktopOnly: true },
@@ -28,10 +33,16 @@ export const SHORTCUTS: Record<ShortcutCommand, { keys: string[]; does: string; 
   'zoom-out': { keys: [mod, '-'], does: 'Zoom out' },
   'zoom-reset': { keys: [mod, '0'], does: 'Fit the page to the pane' },
   preview: { keys: [mod, '\\'], does: 'Show or hide the preview' },
+  bold: { keys: [mod, 'B'], does: 'Make the selection bold', inEditor: true },
+  italic: { keys: [mod, 'I'], does: 'Make the selection italic', inEditor: true },
+  footnote: { keys: [mod, alt, 'F'], does: 'Add a footnote', inEditor: true },
+  reference: { keys: [mod, alt, 'R'], does: 'Add a cross-reference', inEditor: true },
+  link: { keys: [mod, alt, 'L'], does: 'Make the selection a link', inEditor: true },
 };
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'save', 'focus', 'preferences', 'shortcuts'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'link'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 

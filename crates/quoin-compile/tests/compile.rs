@@ -361,3 +361,38 @@ fn bad_settings_are_named_not_ignored() {
         assert!(err.contains(says), "{text:?} gave {err}");
     }
 }
+
+#[test]
+fn references_and_footnotes_renumber_when_the_text_changes() {
+    let before =
+        "#set heading(numbering: \"1.\")\n= One\n= Two <two>\nSee @two.#footnote[First.]\n";
+    let folder = Folder::new("refs", &[("main.typ", before)]);
+    let mut compiler = open(&folder);
+    let compiled = compiler.compile(&HashSet::new());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let text = compiler.page_text(0).unwrap().replace('\u{a0}', " ");
+    assert!(text.contains("Section 2"), "{text}");
+
+    let after = before
+        .replace("= One\n", "= One\n= Inserted\n")
+        .replace("See @two.", "Earlier.#footnote[New.] See @two.");
+    compiler.set_source("main.typ", &after).unwrap();
+    let compiled = compiler.compile(&HashSet::new());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let text = compiler.page_text(0).unwrap().replace('\u{a0}', " ");
+    assert!(text.contains("Section 3"), "{text}");
+    assert!(!text.contains("Section 2"), "{text}");
+    // The footnote that was first is now second.
+    let first = text.find("New.").unwrap();
+    let second = text.find("First.").unwrap();
+    assert!(first < second, "{text}");
+    assert!(text[..second].trim_end().ends_with('2'), "{text}");
+}

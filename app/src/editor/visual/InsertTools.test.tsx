@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { InsertDialogs, nameOk, suggestName } from './InsertTools.tsx';
+import type { Asking, At } from './InsertTools.tsx';
+import type { Edit, RefTarget } from './model.ts';
+
+const targets: RefTarget[] = [
+  { name: 'intro', kind: 'heading', text: 'Café notes', range: { start: 14, end: 21 } },
+  { name: 'fig:dot', kind: 'figure', text: 'A small dot', range: { start: 175, end: 184 } },
+];
+
+function setup(asking: Asking, at: At, refuse: string | null = null) {
+  const edits: Edit[] = [];
+  const apply = vi.fn(async (e: Edit) => {
+    edits.push(e);
+    return refuse;
+  });
+  const onClose = vi.fn();
+  render(<InsertDialogs asking={asking} at={at} targets={targets} apply={apply} onClose={onClose} />);
+  return { edits, onClose, user: userEvent.setup() };
+}
+
+describe('names', () => {
+  it('are made from the words, with a prefix for what they name', () => {
+    expect(suggestName('heading', 'Getting started, quickly', [])).toBe('getting-started-quickly');
+    expect(suggestName('figure', 'Café au lait', [])).toBe('fig:cafe-au-lait');
+    expect(suggestName('heading', '2024 results', [])).toBe('n2024-results');
+    expect(suggestName('table', '', ['tab:table'])).toBe('tab:table-2');
+  });
+
+  it('follow the shell’s rules', () => {
+    expect(nameOk('sec:método')).toBe(true);
+    expect(nameOk('1st')).toBe(false);
+    expect(nameOk('ends:')).toBe(false);
+    expect(nameOk('has space')).toBe(false);
+  });
+});
+
+describe('the insert dialogs (issue #19)', () => {
+  it('adds a footnote where the cursor was', async () => {
+    const { edits, onClose, user } = setup('footnote', { from: 30, to: 30, block: 2 });
+    await user.type(screen.getByRole('textbox', { name: 'Footnote' }), 'See the appendix.{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertFootnote', at: 30, text: 'See the appendix.' }]));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('finds a target by its words and points at it', async () => {
+    const { edits, user } = setup('reference', { from: 40, to: 40, block: 2 });
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    await user.type(screen.getByRole('searchbox', { name: 'Find' }), 'dot');
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'fig:dot' }]));
+  });
+
+  it('keeps the dialog open and says why when the shell refuses', async () => {
+    const { onClose, user } = setup('reference', { from: 0, to: 0, block: 0 }, 'That part is outside the file.');
+    await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'That part is outside the file.');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('links the selected words, and asks for a selection first', async () => {
+    const { edits, user } = setup('link', { from: 10, to: 15, block: 2 });
+    await user.type(screen.getByRole('textbox', { name: 'Web or email address' }), 'example.org{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'makeLink', from: 10, to: 15, url: 'https://example.org' }]));
+  });
+
+  it('asks for a selection before making a link', () => {
+    setup('link', { from: 10, to: 10, block: 2 });
+    expect(screen.getByText('Select the words to link first, then ask again.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Make link' })).toBeNull();
+  });
+
+  it('names a heading, refusing a name that is taken', async () => {
+    const { edits, user } = setup('name', { from: 2, to: 2, block: 0, naming: { kind: 'heading', text: 'Method and data' } });
+    const box = screen.getByRole('textbox', { name: 'Name' });
+    expect((box as HTMLInputElement).value).toBe('method-and-data');
+    await user.clear(box);
+    await user.type(box, 'intro');
+    expect(screen.getByText('Something else already has that name.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save name' })).toHaveProperty('disabled', true);
+    await user.type(box, '-2{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'addLabel', block: 0, name: 'intro-2' }]));
+  });
+});

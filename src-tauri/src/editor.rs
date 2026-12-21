@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch};
+use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch, Target};
 use serde::{Deserialize, Serialize};
 
 /// One edit the person made, at byte offsets in the file's source.
@@ -121,6 +121,27 @@ pub enum Edit {
         to: usize,
         text: String,
     },
+    /// Adds a footnote holding `text` at `at`.
+    InsertFootnote {
+        at: usize,
+        text: String,
+    },
+    /// Adds a cross-reference to `label` at `at`.
+    InsertReference {
+        at: usize,
+        label: String,
+    },
+    /// Turns the text at `from..to` into a link to `url`.
+    MakeLink {
+        from: usize,
+        to: usize,
+        url: String,
+    },
+    /// Names block `block`, so that cross-references can point at it.
+    AddLabel {
+        block: usize,
+        name: String,
+    },
     Undo,
     Redo,
 }
@@ -156,6 +177,8 @@ impl From<Kind> for BlockKind {
 pub struct View {
     pub source: String,
     pub blocks: Vec<BlockView>,
+    /// Every label and what it names, for the cross-reference picker.
+    pub targets: Vec<Target>,
     /// Where the cursor goes after an edit, as a byte offset, when the
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -202,6 +225,7 @@ impl EditorDoc {
         View {
             source: self.doc.source().to_string(),
             blocks: self.doc.view(),
+            targets: self.doc.targets(),
             caret,
         }
     }
@@ -249,6 +273,10 @@ impl EditorDoc {
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
             Edit::IndentItem { block } => d.indent_item(*block),
             Edit::OutdentItem { block } => d.outdent_item(*block),
+            Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
+            Edit::InsertReference { at, label } => d.insert_reference(*at, label),
+            Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
+            Edit::AddLabel { block, name } => d.add_label(*block, name),
             Edit::SetText {
                 from,
                 to,
@@ -284,9 +312,12 @@ impl EditorDoc {
         }
         .map_err(describe)?;
         let caret = match edit {
-            Edit::InsertText { .. } | Edit::PasteText { .. } | Edit::SplitBlock { .. } => {
-                Some(patch.range.start + patch.text.len())
-            }
+            Edit::InsertText { .. }
+            | Edit::PasteText { .. }
+            | Edit::SplitBlock { .. }
+            | Edit::InsertFootnote { .. }
+            | Edit::InsertReference { .. }
+            | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
             _ => None,
         };
@@ -333,6 +364,10 @@ fn describe(e: EditError) -> String {
         EditError::LineBreak => "Line breaks start a new block instead.".into(),
         EditError::WrongKind => "That does not apply to this kind of block.".into(),
         EditError::OutOfBounds => "That place is outside the file.".into(),
+        EditError::BadName => {
+            "A name may use letters, digits and - _ : . but not start with a digit.".into()
+        }
+        EditError::NameTaken => "That name is taken, or this already has one.".into(),
     }
 }
 
@@ -511,6 +546,101 @@ mod tests {
             serde_json::json!({"op": "splitCell", "from": 0, "to": to, "row": 0, "column": 0}),
         );
         assert!(s.contains("[c d], [])"), "{s}");
+    }
+
+    /// The interface's tests draw from what the mapper answers for a short
+    /// document (app/src/editor/visual/sample-view.json). This fails when
+    /// that answer changes; run it with QUOIN_WRITE_SAMPLE=1 to write it again.
+    #[test]
+    fn the_interface_sample_view_is_current() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../app/src/editor/visual/sample-view.json"
+        );
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let source = stored["source"].as_str().unwrap();
+        let now = serde_json::to_value(EditorDoc::open(source, None).view(None)).unwrap();
+        if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+            let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
+            std::fs::write(path, text).unwrap();
+        } else {
+            assert!(
+                stored == now,
+                "sample-view.json is out of date: run QUOIN_WRITE_SAMPLE=1 cargo test -p quoin sample_view"
+            );
+        }
+    }
+
+    #[test]
+    fn footnotes_references_links_and_names_go_through_the_mapper() {
+        let mut doc = EditorDoc::open("= Method\n\nSee here.\n", None);
+        let v = edit(
+            &mut doc,
+            Edit::AddLabel {
+                block: 0,
+                name: "method".into(),
+            },
+        );
+        assert_eq!(v.targets.len(), 1);
+        assert_eq!(v.targets[0].text, "Method");
+
+        let at = v.source.find("here").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::InsertReference {
+                at,
+                label: "method".into(),
+            },
+        );
+        assert!(
+            v.source.contains("See #ref(<method>)here."),
+            "{:?}",
+            v.source
+        );
+        assert_eq!(v.caret, Some(at + "#ref(<method>)".len()));
+
+        let end = v.source.find("here.").unwrap() + 4;
+        let v = edit(
+            &mut doc,
+            Edit::InsertFootnote {
+                at: end,
+                text: "A [note].".into(),
+            },
+        );
+        assert!(
+            v.source.contains("here#footnote[A \\[note\\].]."),
+            "{:?}",
+            v.source
+        );
+
+        let at = v.source.find("See").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::MakeLink {
+                from: at,
+                to: at + 3,
+                url: "https://example.org".into(),
+            },
+        );
+        assert!(
+            v.source.contains("#link(\"https://example.org\")[See]"),
+            "{:?}",
+            v.source
+        );
+
+        let taken = doc.edit(&Edit::AddLabel {
+            block: 0,
+            name: "other".into(),
+        });
+        assert_eq!(
+            taken.unwrap_err(),
+            "That name is taken, or this already has one."
+        );
+        for _ in 0..4 {
+            edit(&mut doc, Edit::Undo);
+        }
+        assert_eq!(doc.source(), "= Method\n\nSee here.\n");
     }
 
     #[test]

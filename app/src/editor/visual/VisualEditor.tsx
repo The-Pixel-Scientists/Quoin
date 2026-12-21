@@ -39,10 +39,12 @@ export interface VisualEditorHandle {
    * only answered, not also said.
    */
   apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
+  /** The selection in source bytes, and the block it is in. */
+  selection: () => { from: number; to: number; place: Place | null } | null;
 }
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'kind' | 'role' | 'cell'>;
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell'>;
 
 interface Props {
   file: string;
@@ -61,6 +63,8 @@ interface Props {
   onAlt?: (picture: Picture) => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
+  /** The person pressed the keys for a footnote, cross-reference or link. */
+  onAsk?: (what: 'footnote' | 'reference' | 'link') => void;
 }
 
 /** What one key or input asks for, worked out against the newest answer. */
@@ -68,28 +72,33 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell } : null);
+
+/** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
+const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'link'> = { f: 'footnote', r: 'reference', l: 'link' };
+
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
   const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const built = useRef<Built>(build(view));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from. */
   const shownSource = useRef(view.source);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked });
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked };
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk });
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk };
 
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
     const at = toSource(b, state.selection.head);
     if (at !== undefined) latest.current.onCaret?.(at);
     const block = blockAt(b, state.selection.head);
-    latest.current.onPlace?.(block ? { kind: block.kind, role: block.role, cell: block.cell } : null);
+    latest.current.onPlace?.(placeOf(block));
   }, []);
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
@@ -262,6 +271,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
+        if (isMod(e) && e.altKey && !e.shiftKey && !e.getModifierState('AltGraph')) {
+          // e.code, since Alt changes e.key on a Mac.
+          const ask = ASK_KEYS[e.code.replace(/^Key/, '').toLowerCase()] ?? ASK_KEYS[key.toLowerCase()];
+          if (ask && latest.current.onAsk) {
+            latest.current.onAsk(ask);
+            return true;
+          }
+        }
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
           const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
@@ -326,6 +343,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       focus: () => pm.current?.focus(),
       apply: (edit, quiet) => run(() => [edit], quiet),
+      selection: () => {
+        const v = pm.current;
+        if (!v) return null;
+        const b = built.current;
+        const from = toSource(b, v.state.selection.from);
+        const to = toSource(b, v.state.selection.to);
+        if (from === undefined || to === undefined) return null;
+        return { from, to, place: placeOf(blockAt(b, v.state.selection.head)) };
+      },
     }),
     [run],
   );

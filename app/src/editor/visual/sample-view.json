@@ -1,662 +1,721 @@
 {
- "source": "= Caf\u00e9 notes\n\nSome *bold* and _soft_ text, see @intro and $x^2$.\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n\n#set page(margin: 1cm)\n\nSee #mystery(1) here.\n",
- "blocks": [
-  {
-   "index": 0,
-   "kind": {
-    "type": "heading",
-    "level": 1
-   },
-   "range": {
-    "start": 0,
-    "end": 13
-   },
-   "depth": 0,
-   "inlines": [
+  "blocks": [
     {
-     "type": "text",
-     "text": "Caf\u00e9 notes",
-     "range": {
-      "start": 2,
-      "end": 13
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 1,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 13,
-    "end": 15
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 2,
-   "kind": {
-    "type": "paragraph"
-   },
-   "range": {
-    "start": 15,
-    "end": 65
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "Some ",
-     "range": {
-      "start": 15,
-      "end": 20
-     },
-     "exact": true,
-     "marks": []
-    },
-    {
-     "type": "text",
-     "text": "bold",
-     "range": {
-      "start": 21,
-      "end": 25
-     },
-     "exact": true,
-     "marks": [
-      "strong"
-     ]
-    },
-    {
-     "type": "text",
-     "text": " and ",
-     "range": {
-      "start": 26,
-      "end": 31
-     },
-     "exact": true,
-     "marks": []
-    },
-    {
-     "type": "text",
-     "text": "soft",
-     "range": {
-      "start": 32,
-      "end": 36
-     },
-     "exact": true,
-     "marks": [
-      "emph"
-     ]
-    },
-    {
-     "type": "text",
-     "text": " text, see ",
-     "range": {
-      "start": 37,
-      "end": 48
-     },
-     "exact": true,
-     "marks": []
-    },
-    {
-     "type": "ref",
-     "target": "intro",
-     "range": {
-      "start": 48,
-      "end": 54
-     }
-    },
-    {
-     "type": "text",
-     "text": " and ",
-     "range": {
-      "start": 54,
-      "end": 59
-     },
-     "exact": true,
-     "marks": []
-    },
-    {
-     "type": "math",
-     "source": "$x^2$",
-     "block": false,
-     "range": {
-      "start": 59,
-      "end": 64
-     }
-    },
-    {
-     "type": "text",
-     "text": ".",
-     "range": {
-      "start": 64,
-      "end": 65
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 3,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 65,
-    "end": 67
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 4,
-   "kind": {
-    "type": "list_item"
-   },
-   "range": {
-    "start": 67,
-    "end": 72
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "one",
-     "range": {
-      "start": 69,
-      "end": 72
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 5,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 72,
-    "end": 75
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 6,
-   "kind": {
-    "type": "list_item"
-   },
-   "range": {
-    "start": 75,
-    "end": 80
-   },
-   "depth": 1,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "two",
-     "range": {
-      "start": 77,
-      "end": 80
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 7,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 80,
-    "end": 81
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 8,
-   "kind": {
-    "type": "enum_item"
-   },
-   "range": {
-    "start": 81,
-    "end": 88
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "first",
-     "range": {
-      "start": 83,
-      "end": 88
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 9,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 88,
-    "end": 89
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 10,
-   "kind": {
-    "type": "enum_item"
-   },
-   "range": {
-    "start": 89,
-    "end": 97
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "second",
-     "range": {
-      "start": 91,
-      "end": 97
-     },
-     "exact": true,
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 11,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 97,
-    "end": 99
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 12,
-   "kind": {
-    "type": "paragraph"
-   },
-   "range": {
-    "start": 99,
-    "end": 154
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "call",
-     "name": "figure",
-     "args": [
-      {
-       "type": "call",
-       "name": null,
-       "callee": "image",
-       "args": [
+      "depth": 0,
+      "index": 0,
+      "inlines": [
         {
-         "type": "value",
-         "name": null,
-         "source": "\"a.png\"",
-         "range": {
-          "start": 113,
-          "end": 120
-         }
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 14,
+            "start": 2
+          },
+          "text": "Café notes ",
+          "type": "text"
+        },
+        {
+          "name": "intro",
+          "range": {
+            "end": 21,
+            "start": 14
+          },
+          "type": "label"
         }
-       ],
-       "range": {
-        "start": 107,
-        "end": 121
-       }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
       },
-      {
-       "type": "content",
-       "name": "caption",
-       "inlines": [
-        {
-         "type": "text",
-         "text": "A ",
-         "range": {
-          "start": 133,
-          "end": 135
-         },
-         "exact": true,
-         "marks": []
-        },
-        {
-         "type": "text",
-         "text": "small",
-         "range": {
-          "start": 136,
-          "end": 141
-         },
-         "exact": true,
-         "marks": [
-          "strong"
-         ]
-        },
-        {
-         "type": "text",
-         "text": " dot",
-         "range": {
-          "start": 142,
-          "end": 146
-         },
-         "exact": true,
-         "marks": []
-        }
-       ],
-       "range": {
-        "start": 132,
-        "end": 147
-       }
+      "range": {
+        "end": 21,
+        "start": 0
       }
-     ],
-     "range": {
-      "start": 99,
-      "end": 148
-     },
-     "marks": []
     },
     {
-     "type": "text",
-     "text": " ",
-     "range": {
-      "start": 148,
-      "end": 149
-     },
-     "exact": true,
-     "marks": []
-    },
-    {
-     "type": "label",
-     "name": "dot",
-     "range": {
-      "start": 149,
-      "end": 154
-     }
-    }
-   ]
-  },
-  {
-   "index": 13,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 154,
-    "end": 156
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 14,
-   "kind": {
-    "type": "paragraph"
-   },
-   "range": {
-    "start": 156,
-    "end": 231
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "call",
-     "name": "table",
-     "args": [
-      {
-       "type": "value",
-       "name": "columns",
-       "source": "(1fr, 2fr)",
-       "range": {
-        "start": 172,
-        "end": 182
-       }
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
       },
-      {
-       "type": "call",
-       "name": null,
-       "callee": "table.header",
-       "args": [
+      "range": {
+        "end": 23,
+        "start": 21
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
         {
-         "type": "content",
-         "name": null,
-         "inlines": [
-          {
-           "type": "text",
-           "text": "Name",
-           "range": {
-            "start": 197,
-            "end": 201
-           },
-           "exact": true,
-           "marks": []
-          }
-         ],
-         "range": {
-          "start": 196,
-          "end": 202
-         }
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 28,
+            "start": 23
+          },
+          "text": "Some ",
+          "type": "text"
         },
         {
-         "type": "content",
-         "name": null,
-         "inlines": [
-          {
-           "type": "text",
-           "text": "Age",
-           "range": {
-            "start": 203,
-            "end": 206
-           },
-           "exact": true,
-           "marks": []
-          }
-         ],
-         "range": {
-          "start": 202,
-          "end": 207
-         }
-        }
-       ],
-       "range": {
-        "start": 184,
-        "end": 207
-       }
-      },
-      {
-       "type": "content",
-       "name": null,
-       "inlines": [
+          "exact": true,
+          "marks": [
+            "strong"
+          ],
+          "range": {
+            "end": 33,
+            "start": 29
+          },
+          "text": "bold",
+          "type": "text"
+        },
         {
-         "type": "text",
-         "text": "Ann",
-         "range": {
-          "start": 210,
-          "end": 213
-         },
-         "exact": true,
-         "marks": []
-        }
-       ],
-       "range": {
-        "start": 209,
-        "end": 214
-       }
-      },
-      {
-       "type": "content",
-       "name": null,
-       "inlines": [
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 39,
+            "start": 34
+          },
+          "text": " and ",
+          "type": "text"
+        },
         {
-         "type": "text",
-         "text": "30",
-         "range": {
-          "start": 217,
-          "end": 219
-         },
-         "exact": true,
-         "marks": []
-        }
-       ],
-       "range": {
-        "start": 216,
-        "end": 220
-       }
-      },
-      {
-       "type": "content",
-       "name": null,
-       "inlines": [],
-       "range": {
-        "start": 222,
-        "end": 224
-       }
-      },
-      {
-       "type": "content",
-       "name": null,
-       "inlines": [
+          "exact": true,
+          "marks": [
+            "emph"
+          ],
+          "range": {
+            "end": 44,
+            "start": 40
+          },
+          "text": "soft",
+          "type": "text"
+        },
         {
-         "type": "text",
-         "text": "Bo",
-         "range": {
-          "start": 227,
-          "end": 229
-         },
-         "exact": true,
-         "marks": []
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 56,
+            "start": 45
+          },
+          "text": " text, see ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 62,
+            "start": 56
+          },
+          "target": "intro",
+          "type": "ref"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 67,
+            "start": 62
+          },
+          "text": " and ",
+          "type": "text"
+        },
+        {
+          "block": false,
+          "range": {
+            "end": 72,
+            "start": 67
+          },
+          "source": "$x^2$",
+          "type": "math"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 73,
+            "start": 72
+          },
+          "text": ".",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 90,
+                    "start": 83
+                  },
+                  "text": "A note.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 91,
+                "start": 82
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "footnote",
+          "range": {
+            "end": 91,
+            "start": 73
+          },
+          "type": "call"
         }
-       ],
-       "range": {
-        "start": 226,
-        "end": 230
-       }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 91,
+        "start": 23
       }
-     ],
-     "range": {
-      "start": 156,
-      "end": 231
-     },
-     "marks": []
-    }
-   ]
-  },
-  {
-   "index": 15,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 231,
-    "end": 233
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 16,
-   "kind": {
-    "type": "locked"
-   },
-   "range": {
-    "start": 233,
-    "end": 255
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "chip",
-     "label": "set",
-     "range": {
-      "start": 233,
-      "end": 255
-     }
-    }
-   ]
-  },
-  {
-   "index": 17,
-   "kind": {
-    "type": "break"
-   },
-   "range": {
-    "start": 255,
-    "end": 257
-   },
-   "depth": 0,
-   "inlines": []
-  },
-  {
-   "index": 18,
-   "kind": {
-    "type": "paragraph"
-   },
-   "range": {
-    "start": 257,
-    "end": 279
-   },
-   "depth": 0,
-   "inlines": [
-    {
-     "type": "text",
-     "text": "See ",
-     "range": {
-      "start": 257,
-      "end": 261
-     },
-     "exact": true,
-     "marks": []
     },
     {
-     "type": "chip",
-     "label": "mystery",
-     "range": {
-      "start": 261,
-      "end": 272
-     }
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 93,
+        "start": 91
+      }
     },
     {
-     "type": "text",
-     "text": " here.",
-     "range": {
-      "start": 272,
-      "end": 278
-     },
-     "exact": true,
-     "marks": []
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 98,
+            "start": 95
+          },
+          "text": "one",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "list_item"
+      },
+      "range": {
+        "end": 98,
+        "start": 93
+      }
     },
     {
-     "type": "text",
-     "text": " ",
-     "range": {
-      "start": 278,
-      "end": 279
-     },
-     "exact": false,
-     "marks": []
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 101,
+        "start": 98
+      }
+    },
+    {
+      "depth": 1,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 106,
+            "start": 103
+          },
+          "text": "two",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "list_item"
+      },
+      "range": {
+        "end": 106,
+        "start": 101
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 107,
+        "start": 106
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 114,
+            "start": 109
+          },
+          "text": "first",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 114,
+        "start": 107
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 115,
+        "start": 114
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 123,
+            "start": 117
+          },
+          "text": "second",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "enum_item"
+      },
+      "range": {
+        "end": 123,
+        "start": 115
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 125,
+        "start": 123
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 146,
+                    "start": 139
+                  },
+                  "source": "\"a.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 147,
+                "start": 133
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 161,
+                    "start": 159
+                  },
+                  "text": "A ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 167,
+                    "start": 162
+                  },
+                  "text": "small",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 172,
+                    "start": 168
+                  },
+                  "text": " dot",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 173,
+                "start": 158
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 174,
+            "start": 125
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 175,
+            "start": 174
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "name": "dot",
+          "range": {
+            "end": 180,
+            "start": 175
+          },
+          "type": "label"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 180,
+        "start": 125
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 182,
+        "start": 180
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 208,
+                "start": 198
+              },
+              "source": "(1fr, 2fr)",
+              "type": "value"
+            },
+            {
+              "args": [
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 227,
+                        "start": 223
+                      },
+                      "text": "Name",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 228,
+                    "start": 222
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 232,
+                        "start": 229
+                      },
+                      "text": "Age",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 233,
+                    "start": 228
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "table.header",
+              "name": null,
+              "range": {
+                "end": 233,
+                "start": 210
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 239,
+                    "start": 236
+                  },
+                  "text": "Ann",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 240,
+                "start": 235
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 245,
+                    "start": 243
+                  },
+                  "text": "30",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 246,
+                "start": 242
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 250,
+                "start": 248
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 255,
+                    "start": 253
+                  },
+                  "text": "Bo",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 256,
+                "start": 252
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 257,
+            "start": 182
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 257,
+        "start": 182
+      }
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 259,
+        "start": 257
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 281,
+            "start": 259
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 281,
+        "start": 259
+      }
+    },
+    {
+      "depth": 0,
+      "index": 17,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 283,
+        "start": 281
+      }
+    },
+    {
+      "depth": 0,
+      "index": 18,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 287,
+            "start": 283
+          },
+          "text": "See ",
+          "type": "text"
+        },
+        {
+          "label": "mystery",
+          "range": {
+            "end": 298,
+            "start": 287
+          },
+          "type": "chip"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 304,
+            "start": 298
+          },
+          "text": " here.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 305,
+            "start": 304
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 305,
+        "start": 283
+      }
     }
-   ]
-  }
- ]
+  ],
+  "source": "= Café notes <intro>\n\nSome *bold* and _soft_ text, see @intro and $x^2$.#footnote[A note.]\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n\n#set page(margin: 1cm)\n\nSee #mystery(1) here.\n",
+  "targets": [
+    {
+      "kind": "heading",
+      "name": "intro",
+      "range": {
+        "end": 21,
+        "start": 14
+      },
+      "text": "Café notes"
+    },
+    {
+      "kind": "figure",
+      "name": "dot",
+      "range": {
+        "end": 180,
+        "start": 175
+      },
+      "text": "A small dot"
+    }
+  ]
 }

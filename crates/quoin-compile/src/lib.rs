@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::introspection::PagedPosition;
-use typst::layout::{Abs, Point};
+use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
@@ -356,6 +356,30 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
         typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+    }
+
+    /// The words on page `page` (from 0) of the last good compile, in the
+    /// order they were laid out, one space between runs.
+    pub fn page_text(&self, page: usize) -> Option<String> {
+        fn walk(frame: &Frame, out: &mut String) {
+            for (_, item) in frame.items() {
+                match item {
+                    FrameItem::Group(group) => walk(&group.frame, out),
+                    FrameItem::Text(text) => {
+                        if !out.is_empty() {
+                            out.push(' ');
+                        }
+                        out.push_str(&text.text);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let document = self.last.as_ref()?;
+        let page = document.pages().get(page)?;
+        let mut out = String::new();
+        walk(&page.frame, &mut out);
+        Some(out)
     }
 
     /// Where a click at (`x`, `y`) points on page `page` (from 0) of the

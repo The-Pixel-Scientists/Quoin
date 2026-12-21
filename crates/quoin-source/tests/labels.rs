@@ -1,0 +1,90 @@
+//! Labels: what each names, and giving a block a name.
+
+use quoin_source::{Config, Document, EditError};
+
+fn open(s: &str) -> Document {
+    Document::open(s, Config::default())
+}
+
+fn block_of(doc: &Document, needle: &str) -> usize {
+    let at = doc.source().find(needle).unwrap();
+    doc.blocks()
+        .iter()
+        .position(|b| b.range.start <= at && at < b.range.end)
+        .unwrap()
+}
+
+#[test]
+fn targets_say_what_each_label_names() {
+    let doc = open(
+        "= Getting *started* <intro>\n\n\
+         #figure(image(\"cat.png\"), caption: [A cat, asleep]) <fig:cat>\n\n\
+         #figure(table(columns: 2)[a][b], caption: [Sums]) <tab:sums>\n\n\
+         $ x^2 $ <eq:square>\n\n\
+         See @intro.\n",
+    );
+    let t: Vec<_> = doc
+        .targets()
+        .into_iter()
+        .map(|t| (t.name, t.kind, t.text))
+        .collect();
+    assert_eq!(
+        t,
+        [
+            ("intro".into(), "heading", "Getting started".into()),
+            ("fig:cat".into(), "figure", "A cat, asleep".into()),
+            ("tab:sums".into(), "table", "Sums".into()),
+            ("eq:square".into(), "equation", "$ x^2 $".into()),
+        ]
+    );
+}
+
+#[test]
+fn headings_figures_and_equations_take_a_name() {
+    let cases = [
+        ("= Method\n", "Method", "= Method <method>\n"),
+        (
+            "#figure(image(\"a.png\"))\n",
+            "figure",
+            "#figure(image(\"a.png\")) <method>\n",
+        ),
+        ("$ a + b $\n", "a + b", "$ a + b $ <method>\n"),
+    ];
+    for (source, needle, want) in cases {
+        let mut doc = open(source);
+        let block = block_of(&doc, needle);
+        let patch = doc.add_label(block, "method").unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), want);
+        assert_eq!(doc.targets().len(), 1);
+    }
+}
+
+#[test]
+fn names_are_checked() {
+    let doc = open("= One <one>\n\n= Two\n\nJust words.\n");
+    let two = block_of(&doc, "Two");
+    assert_eq!(doc.add_label(two, "one"), Err(EditError::NameTaken));
+    assert_eq!(doc.add_label(two, "has space"), Err(EditError::BadName));
+    assert_eq!(doc.add_label(two, "1st"), Err(EditError::BadName));
+    assert_eq!(doc.add_label(two, "sec:"), Err(EditError::BadName));
+    let one = block_of(&doc, "One");
+    assert_eq!(doc.add_label(one, "first"), Err(EditError::NameTaken));
+    let words = block_of(&doc, "Just");
+    assert_eq!(doc.add_label(words, "words"), Err(EditError::WrongKind));
+    assert!(doc.add_label(two, "sec:two").is_ok());
+}
+
+#[test]
+fn a_heading_keeps_its_label_in_its_block() {
+    let mut doc = open("= Method <method>\n\nText.\n");
+    let first = &doc.blocks()[0];
+    assert_eq!(first.range, 0.."= Method <method>".len());
+    // Typing at the end of the heading's words keeps the label after them.
+    let at = "= Method".len();
+    let patch = doc.insert_text(at, " used").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "= Method used <method>\n\nText.\n");
+    assert_eq!(doc.targets()[0].text, "Method used");
+    assert_eq!(doc.blocks().len(), 3);
+}
