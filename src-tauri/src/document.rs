@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Open documents, one per window (issues #10 and #14).
+//!
+//! A document is a folder of Typst source. The shell reads and writes its
+//! files and keeps a compiler for it; the interface sends the text it is
+//! editing and asks for pages. Every path the interface names is relative
+//! to the document folder and may not leave it.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+
+/// The settings file every new document gets.
+pub const SETTINGS_FILE: &str = "quoin.toml";
+
+/// Folders never listed or copied: version control, build output and
+/// package managers' folders.
+const SKIPPED_FOLDERS: &[&str] = &[".git", "target", "node_modules", "dist", "build"];
+
+/// How many files a document's file list shows at most.
+const FILE_LIMIT: usize = 2000;
+
+const STARTER_MAIN: &str = "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\nStart writing here.\n";
+const STARTER_SETTINGS: &str =
+    "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n";
+
+/// What the interface needs to show a document.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentInfo {
+    pub root: PathBuf,
+    pub main: String,
+    /// The folder's name, for the window title.
+    pub name: String,
+    /// Files in the folder, relative, with forward slashes, sorted.
+    pub files: Vec<String>,
+}
+
+struct Open {
+    location: Location,
+    compiler: Compiler,
+}
+
+/// The open documents, by window label.
+#[derive(Default)]
+pub struct Documents {
+    open: Mutex<HashMap<String, Arc<Mutex<Open>>>>,
+}
+
+impl Documents {
+    fn get(&self, label: &str) -> Result<Arc<Mutex<Open>>, String> {
+        self.open
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(label)
+            .cloned()
+            .ok_or_else(|| "No document is open in this window.".into())
+    }
+
+    fn put(&self, label: &str, open: Open) {
+        self.open
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(label.to_string(), Arc::new(Mutex::new(open)));
+    }
+
+    /// Forgets a closed window's document.
+    pub fn close(&self, label: &str) {
+        self.open
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(label);
+    }
+}
+
+/// The path to show and reopen a document by: its folder, or its main file
+/// when that is not `main.typ`.
+pub fn recent_path(location: &Location) -> PathBuf {
+    if location.main == MAIN_FILE {
+        location.root.clone()
+    } else {
+        location.root.join(&location.main)
+    }
+}
+
+/// Joins a relative path the interface sent to the document folder,
+/// refusing absolute paths and any `..`.
+pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let path = Path::new(relative);
+    let plain = !relative.is_empty()
+        && path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !plain {
+        return Err(format!("{relative} is not a path inside the document."));
+    }
+    Ok(root.join(path))
+}
+
+/// Lists the files in a document folder, skipping hidden files and the
+/// folders in [`SKIPPED_FOLDERS`].
+pub fn list_files(root: &Path) -> Vec<String> {
+    fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= FILE_LIMIT {
+                return;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if depth < 8 && !SKIPPED_FOLDERS.contains(&name.as_str()) {
+                    walk(root, &path, depth + 1, out);
+                }
+            } else if kind.is_file()
+                && let Ok(rel) = path.strip_prefix(root)
+            {
+                let parts: Vec<_> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect();
+                out.push(parts.join("/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, 0, &mut out);
+    out.sort();
+    out
+}
+
+/// Writes a file whole or not at all: to a temporary file beside it, then
+/// renamed over it.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".quoin-tmp");
+    let tmp = PathBuf::from(tmp);
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Makes a new document folder with a starter `main.typ` and
+/// `quoin.toml`. The folder may exist only if it is empty.
+pub fn create(folder: &Path) -> Result<Location, String> {
+    if folder.exists() {
+        let empty = fs::read_dir(folder)
+            .map(|mut d| d.next().is_none())
+            .unwrap_or(false);
+        if !empty {
+            return Err(format!(
+                "{} already exists and is not empty.",
+                folder.display()
+            ));
+        }
+    }
+    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    write_atomic(&folder.join(MAIN_FILE), STARTER_MAIN.as_bytes()).map_err(|e| e.to_string())?;
+    write_atomic(&folder.join(SETTINGS_FILE), STARTER_SETTINGS.as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(Location {
+        root: folder.to_path_buf(),
+        main: MAIN_FILE.into(),
+    })
+}
+
+/// Copies a document folder for Save As. The target may exist only if it
+/// is empty, and may not lie inside the source.
+pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
+    let from_full = fs::canonicalize(from).map_err(|e| e.to_string())?;
+    if let Some(parent) = to.parent()
+        && let Ok(parent) = fs::canonicalize(parent)
+        && parent.starts_with(&from_full)
+    {
+        return Err("A document cannot be saved inside its own folder.".into());
+    }
+    if to.exists()
+        && fs::read_dir(to)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(true)
+    {
+        return Err(format!("{} already exists and is not empty.", to.display()));
+    }
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                // Build output is left behind; git history goes with the copy.
+                if !SKIPPED_FOLDERS.contains(&name.to_string_lossy().as_ref()) || name == ".git" {
+                    copy(&entry.path(), &to.join(&name))?;
+                }
+            } else if kind.is_file() {
+                fs::copy(entry.path(), to.join(&name))?;
+            }
+        }
+        Ok(())
+    }
+    copy(from, to).map_err(|e| e.to_string())
+}
+
+fn info(location: &Location) -> DocumentInfo {
+    DocumentInfo {
+        root: location.root.clone(),
+        main: location.main.clone(),
+        name: location
+            .root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| location.main.clone()),
+        files: list_files(&location.root),
+    }
+}
+
+/// Opens `location` in `window`: starts its compiler, titles the window and
+/// records it as recent.
+async fn open_in<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    location: Location,
+) -> Result<DocumentInfo, String> {
+    let for_compiler = location.clone();
+    let compiler = tauri::async_runtime::spawn_blocking(move || Compiler::open(&for_compiler))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let info = info(&location);
+    let _ = window.set_title(&format!("{} - Quoin", info.name));
+    crate::files::add_recent(app, recent_path(&location));
+    app.state::<Documents>()
+        .put(window.label(), Open { location, compiler });
+    Ok(info)
+}
+
+/// Opens a document folder, or the document a `.typ` file belongs to.
+#[tauri::command]
+pub async fn open_document<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    path: PathBuf,
+) -> Result<DocumentInfo, String> {
+    let location = Location::find(&path).map_err(|e| e.to_string())?;
+    open_in(&app, &window, location).await
+}
+
+/// Makes a new document folder at `path` and opens it.
+#[tauri::command]
+pub async fn new_document<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    path: PathBuf,
+) -> Result<DocumentInfo, String> {
+    let location = create(&path)?;
+    open_in(&app, &window, location).await
+}
+
+/// Copies the open document to a new folder and opens the copy. The
+/// interface then writes its unsaved text into the copy, so the original
+/// keeps what was last saved.
+#[tauri::command]
+pub async fn save_document_as<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: PathBuf,
+) -> Result<DocumentInfo, String> {
+    let open = documents.get(window.label())?;
+    let from = open.lock().map_err(|e| e.to_string())?.location.clone();
+    copy_folder(&from.root, &path)?;
+    let location = Location {
+        root: path,
+        main: from.main,
+    };
+    open_in(&app, &window, location).await
+}
+
+/// The files in the open document.
+#[tauri::command]
+pub fn document_files<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<Vec<String>, String> {
+    let open = documents.get(window.label())?;
+    let root = open
+        .lock()
+        .map_err(|e| e.to_string())?
+        .location
+        .root
+        .clone();
+    Ok(list_files(&root))
+}
+
+/// Reads one text file of the open document.
+#[tauri::command]
+pub fn read_file<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+) -> Result<String, String> {
+    let open = documents.get(window.label())?;
+    let root = open
+        .lock()
+        .map_err(|e| e.to_string())?
+        .location
+        .root
+        .clone();
+    fs::read_to_string(inside(&root, &path)?).map_err(|e| e.to_string())
+}
+
+/// Saves one text file of the open document, then compiles from disk.
+#[tauri::command]
+pub fn write_file<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    text: String,
+) -> Result<(), String> {
+    let open = documents.get(window.label())?;
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    write_atomic(&inside(&open.location.root, &path)?, text.as_bytes())
+        .map_err(|e| e.to_string())?;
+    open.compiler.forget_source(&path);
+    Ok(())
+}
+
+/// Text being edited and not yet saved, for the next compile.
+#[tauri::command]
+pub fn set_source<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    text: String,
+) -> Result<(), String> {
+    let open = documents.get(window.label())?;
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    inside(&open.location.root, &path)?;
+    open.compiler
+        .set_source(&path, &text)
+        .map_err(|e| e.to_string())
+}
+
+/// Reads every file from disk again, after changes made outside Quoin.
+#[tauri::command]
+pub fn refresh_document<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<(), String> {
+    let open = documents.get(window.label())?;
+    open.lock().map_err(|e| e.to_string())?.compiler.refresh();
+    Ok(())
+}
+
+/// Compiles the open document. Pages whose hash is in `known` come back
+/// without their SVG.
+#[tauri::command]
+pub async fn compile<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    known: Vec<String>,
+) -> Result<Compiled, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let known: HashSet<String> = known.into_iter().collect();
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        Ok(open.compiler.compile(&known))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Why a PDF could not be written.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportError {
+    pub message: String,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Writes the open document as PDF to `path`, a path the person chose.
+#[tauri::command]
+pub async fn export_pdf<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: PathBuf,
+) -> Result<(), ExportError> {
+    let open = documents
+        .get(window.label())
+        .map_err(|message| ExportError {
+            message,
+            diagnostics: vec![],
+        })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = {
+            let mut open = open.lock().map_err(|e| ExportError {
+                message: e.to_string(),
+                diagnostics: vec![],
+            })?;
+            open.compiler.pdf().map_err(|diagnostics| ExportError {
+                message: "The document has errors, so no PDF was written.".into(),
+                diagnostics,
+            })?
+        };
+        write_atomic(&path, &bytes).map_err(|e| ExportError {
+            message: e.to_string(),
+            diagnostics: vec![],
+        })
+    })
+    .await
+    .map_err(|e| ExportError {
+        message: e.to_string(),
+        diagnostics: vec![],
+    })?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("quoin-doc-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn paths_must_stay_inside_the_document() {
+        let root = Path::new("/docs/thesis");
+        assert_eq!(
+            inside(root, "chapters/one.typ").unwrap(),
+            root.join("chapters/one.typ")
+        );
+        for bad in ["../escape.typ", "chapters/../../x", "/etc/passwd", ""] {
+            assert!(inside(root, bad).is_err(), "{bad} was allowed");
+        }
+    }
+
+    #[test]
+    fn a_new_document_compiles_and_refuses_a_full_folder() {
+        let dir = temp("new");
+        let location = create(&dir).unwrap();
+        assert_eq!(list_files(&dir), vec!["main.typ", "quoin.toml"]);
+        let mut compiler = Compiler::open(&location).unwrap();
+        let compiled = compiler.compile(&HashSet::new());
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        assert!(create(&dir).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn save_as_copies_the_folder_but_not_into_itself() {
+        let dir = temp("copy");
+        create(&dir).unwrap();
+        fs::create_dir_all(dir.join("chapters")).unwrap();
+        fs::write(dir.join("chapters/one.typ"), "One").unwrap();
+        fs::create_dir_all(dir.join("target")).unwrap();
+        fs::write(dir.join("target/junk"), "x").unwrap();
+
+        let copy = temp("copy-to");
+        copy_folder(&dir, &copy).unwrap();
+        assert_eq!(
+            list_files(&copy),
+            vec!["chapters/one.typ", "main.typ", "quoin.toml"]
+        );
+        assert!(
+            copy_folder(&dir, &copy).is_err(),
+            "copied over a full folder"
+        );
+        assert!(copy_folder(&dir, &dir.join("inner")).is_err());
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(copy);
+    }
+
+    #[test]
+    fn recent_entries_are_folders_unless_the_main_file_differs() {
+        let folder = Location {
+            root: "/docs/thesis".into(),
+            main: "main.typ".into(),
+        };
+        assert_eq!(recent_path(&folder), PathBuf::from("/docs/thesis"));
+        let file = Location {
+            root: "/docs".into(),
+            main: "notes.typ".into(),
+        };
+        assert_eq!(recent_path(&file), PathBuf::from("/docs/notes.typ"));
+    }
+}

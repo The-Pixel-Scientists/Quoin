@@ -28,6 +28,23 @@ Real-document corpus (tests/corpus/documents)
   tests/corpus/documents/licences/ and each file's repository, path and
   commit are listed in tests/corpus/documents/SOURCES.md.
 
+app/src/fairfold/
+  Design tokens, base styles and components copied unchanged from Fairfold
+  (https://github.com/The-Pixel-Scientists/Fairfold, packages/ui), at the
+  commit named in app/src/fairfold/fairfold.json.
+  Copyright 2026 the PixelGrant contributors.
+  GNU Affero General Public License, version 3 or later.
+
+app/src/fairfold/fonts/atkinson-hyperlegible-next-latin.woff2
+  Atkinson Hyperlegible Next
+  (https://github.com/googlefonts/atkinson-hyperlegible-next), by the Braille
+  Institute, as subset by Fairfold.
+  Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.
+  SIL Open Font License, Version 1.1 (see fonts/OFL.txt beside the file).
+
 Rust crates
-  typst-syntax, Apache-2.0, Copyright the Typst project developers.
+  typst, typst-syntax, typst-layout, typst-svg, typst-pdf and typst-kit,
+  Apache-2.0, Copyright the Typst project developers. typst-assets carries
+  the fonts Typst builds in (Libertinus Serif, New Computer Modern, DejaVu
+  Sans Mono), each under its own open font licence.
   Other crates are listed in Cargo.lock with their own licences.

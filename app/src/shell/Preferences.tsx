@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// How the person likes to work. The first time Quoin opens it asks one
+// question, Basic or Expert, and keeps the answer; after that the choice
+// lives here, in Preferences, with the appearance, the page colour and the
+// reading font. Every change applies at once.
+
+import { useId, useState } from 'react';
+
+import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
+import { useStore } from '../app/store.tsx';
+import { READING_SIZES } from '../app/prefs.ts';
+import type { Mode, PageColour, ReadingFont } from '../app/prefs.ts';
+import { ModeChoice } from './ModeChoice.tsx';
+
+/** Asked once, on first open, before anything else. */
+export function FirstOpen() {
+  const { prefs, setPrefs } = useStore();
+  const [picked, setPicked] = useState<Mode | null>(null);
+  return (
+    <Dialog
+      open={prefs.mode === null}
+      // The question needs an answer: Escape and a click outside leave it open.
+      onOpenChange={() => {}}
+      title="Welcome to Quoin"
+      description="How much would you like in view while you write? You can change this at any time in Preferences."
+      actions={
+        <Button variant="primary" aria-disabled={picked === null || undefined} onClick={() => picked && setPrefs({ mode: picked })}>
+          {picked === null ? 'Choose one to start' : `Start in ${picked === 'basic' ? 'Basic' : 'Expert'}`}
+        </Button>
+      }
+      wide
+    >
+      <ModeChoice value={picked} onChange={setPicked} label="How much to show" />
+    </Dialog>
+  );
+}
+
+/** A row of choices that behaves as one radio group. */
+function Choices<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (v: T) => void }) {
+  const name = useId();
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <label
+            key={o.id}
+            className={cx(
+              'inline-flex min-h-control cursor-pointer items-center gap-2 rounded-md border px-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus',
+              o.id === value ? 'border-accent bg-accent-soft font-semibold' : 'border-divider hover:border-edge',
+            )}
+          >
+            <input type="radio" name={name} className="sr-only" checked={o.id === value} onChange={() => onChange(o.id)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { prefs, setPrefs, say } = useStore();
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Preferences"
+      actions={
+        <Button variant="primary" data-autofocus onClick={() => onOpenChange(false)}>
+          Done
+        </Button>
+      }
+      wide
+    >
+      <div className="flex flex-col gap-6">
+        <section aria-labelledby="pref-mode" className="flex flex-col gap-3">
+          <h3 id="pref-mode" className="font-semibold">
+            How much to show
+          </h3>
+          <ModeChoice
+            value={prefs.mode}
+            onChange={(next) => {
+              if (next === prefs.mode) return;
+              setPrefs({ mode: next });
+              say(next === 'basic' ? 'Basic: the writing tools most documents need.' : 'Expert: every file, the Typst behind each change and drawing times.', 'success');
+            }}
+            label="How much to show"
+          />
+        </section>
+        <section aria-labelledby="pref-look" className="flex flex-col gap-4">
+          <h3 id="pref-look" className="font-semibold">
+            Appearance
+          </h3>
+          <ColourSchemeSwitch className="[&_legend]:sr-only" />
+          <Choices<PageColour>
+            label="Pages in the preview"
+            value={prefs.page}
+            options={[
+              { id: 'light', label: 'Dark text on a light page' },
+              { id: 'dark', label: 'Light text on a dark page' },
+            ]}
+            onChange={(page) => setPrefs({ page })}
+          />
+        </section>
+        <section aria-labelledby="pref-reading" className="flex flex-col gap-4">
+          <h3 id="pref-reading" className="font-semibold">
+            Reading font for editing
+          </h3>
+          <p className="-mt-2 text-sm text-muted">Only changes how text looks while you edit. The pages keep the document’s own fonts.</p>
+          <Choices<ReadingFont>
+            label="Font"
+            value={prefs.reading}
+            options={[
+              { id: 'sans', label: 'Sans serif' },
+              { id: 'serif', label: 'Serif' },
+              { id: 'mono', label: 'Monospace' },
+            ]}
+            onChange={(reading) => setPrefs({ reading })}
+          />
+          <Choices<number>
+            label="Size"
+            value={prefs.readingSize}
+            options={READING_SIZES.map((s) => ({ id: s, label: `${s} px` }))}
+            onChange={(readingSize) => setPrefs({ readingSize })}
+          />
+        </section>
+      </div>
+    </Dialog>
+  );
+}

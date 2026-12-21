@@ -1,0 +1,213 @@
+//! Compiling document folders: pages, unsaved text, errors and speed.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use quoin_compile::{Compiler, Level, Location};
+
+/// A throwaway document folder, removed when dropped.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("quoin-compile-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for (path, text) in files {
+            let file = dir.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open(folder: &Folder) -> Compiler {
+    Compiler::open(&Location::find(folder.path()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_folder_compiles_to_one_svg_per_page() {
+    let folder = Folder::new(
+        "pages",
+        &[
+            (
+                "main.typ",
+                "#set page(width: 10cm, height: 10cm)\n= Hello\n#include \"chapter.typ\"\n#pagebreak()\nTwo",
+            ),
+            ("chapter.typ", "From the chapter."),
+        ],
+    );
+    let compiled = open(&folder).compile(&HashSet::new());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let pages = compiled.pages.unwrap();
+    assert_eq!(pages.len(), 2);
+    let first = pages[0].svg.as_deref().unwrap();
+    assert!(first.starts_with("<svg"));
+    assert!((pages[0].width - 283.46).abs() < 0.1, "{}", pages[0].width);
+}
+
+#[test]
+fn pages_the_caller_holds_come_back_without_svg() {
+    let folder = Folder::new(
+        "known",
+        &[("main.typ", "#set page(height: 6cm)\nOne\n#pagebreak()\nTwo")],
+    );
+    let mut compiler = open(&folder);
+    let first = compiler.compile(&HashSet::new()).pages.unwrap();
+    let known: HashSet<String> = first.iter().map(|p| p.hash.clone()).collect();
+
+    compiler
+        .set_source(
+            "main.typ",
+            "#set page(height: 6cm)\nOne\n#pagebreak()\nTwo, changed",
+        )
+        .unwrap();
+    let second = compiler.compile(&known).pages.unwrap();
+    assert_eq!(second[0].hash, first[0].hash);
+    assert!(second[0].svg.is_none(), "unchanged page was sent again");
+    assert_ne!(second[1].hash, first[1].hash);
+    assert!(second[1].svg.is_some(), "changed page was not sent");
+}
+
+#[test]
+fn unsaved_text_wins_until_it_is_forgotten() {
+    let folder = Folder::new("overlay", &[("main.typ", "Saved")]);
+    let mut compiler = open(&folder);
+    let saved = compiler.compile(&HashSet::new()).pages.unwrap()[0]
+        .hash
+        .clone();
+    compiler.set_source("main.typ", "Not yet saved").unwrap();
+    let edited = compiler.compile(&HashSet::new()).pages.unwrap()[0]
+        .hash
+        .clone();
+    assert_ne!(saved, edited);
+    compiler.forget_source("main.typ");
+    let back = compiler.compile(&HashSet::new()).pages.unwrap()[0]
+        .hash
+        .clone();
+    assert_eq!(saved, back);
+}
+
+#[test]
+fn errors_name_the_file_and_the_bytes() {
+    let folder = Folder::new(
+        "errors",
+        &[
+            ("main.typ", "#include \"chapter.typ\""),
+            ("chapter.typ", "Fine #nope"),
+        ],
+    );
+    let compiled = open(&folder).compile(&HashSet::new());
+    assert!(compiled.pages.is_none());
+    let error = &compiled.diagnostics[0];
+    assert_eq!(error.severity, Level::Error);
+    assert_eq!(error.file.as_deref(), Some("chapter.typ"));
+    assert_eq!(error.range, Some((6, 10)));
+    assert!(error.message.contains("nope"), "{}", error.message);
+}
+
+#[test]
+fn a_missing_package_is_an_error_not_a_download() {
+    let folder = Folder::new(
+        "package",
+        &[(
+            "main.typ",
+            "#import \"@preview/surely-not-installed-quoin:9.9.9\": *",
+        )],
+    );
+    let compiled = open(&folder).compile(&HashSet::new());
+    assert!(compiled.pages.is_none());
+    assert!(
+        compiled.diagnostics[0]
+            .message
+            .contains("package not found"),
+        "{}",
+        compiled.diagnostics[0].message
+    );
+}
+
+#[test]
+fn a_chapter_opens_its_whole_document() {
+    let folder = Folder::new(
+        "find",
+        &[
+            ("quoin.toml", ""),
+            ("main.typ", "#include \"chapters/one.typ\""),
+            ("chapters/one.typ", "One"),
+        ],
+    );
+    let found = Location::find(&folder.path().join("chapters/one.typ")).unwrap();
+    assert_eq!(found.root, folder.path());
+    assert_eq!(found.main, "main.typ");
+
+    let loose = Folder::new("loose", &[("notes.typ", "Notes")]);
+    let found = Location::find(&loose.path().join("notes.typ")).unwrap();
+    assert_eq!(found.root, loose.path());
+    assert_eq!(found.main, "notes.typ");
+    assert!(
+        Location::find(loose.path()).is_err(),
+        "a folder needs main.typ"
+    );
+}
+
+#[test]
+fn pdf_export_works() {
+    let folder = Folder::new("pdf", &[("main.typ", "= Title\nText")]);
+    let pdf = open(&folder).pdf().unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+}
+
+/// Issue #10: a 30-page document recompiles in under 200 ms after the first
+/// compile. Debug builds are several times slower than the app, so the
+/// budget is only checked in release (`cargo test --release`).
+#[test]
+fn thirty_pages_recompile_within_budget() {
+    let mut text = String::from("#set page(paper: \"a4\")\n#set par(justify: true)\n");
+    for chapter in 1..=30 {
+        text.push_str(&format!("= Chapter {chapter}\n"));
+        for _ in 0..6 {
+            text.push_str(&"Typst lays out this paragraph again only when it changes. ".repeat(8));
+            text.push_str("\n\n");
+        }
+        text.push_str("#pagebreak()\n");
+    }
+    let folder = Folder::new("speed", &[("main.typ", &text)]);
+    let mut compiler = open(&folder);
+    let first = compiler.compile(&HashSet::new());
+    let pages = first.pages.unwrap();
+    assert!(pages.len() >= 30, "{} pages", pages.len());
+    let known: HashSet<String> = pages.iter().map(|p| p.hash.clone()).collect();
+
+    let edited = text.replacen("Chapter 15", "Chapter fifteen", 1);
+    compiler.set_source("main.typ", &edited).unwrap();
+    let again = compiler.compile(&known);
+    let sent = again
+        .pages
+        .unwrap()
+        .iter()
+        .filter(|p| p.svg.is_some())
+        .count();
+    assert!(sent <= 2, "{sent} pages redrawn for a one-word edit");
+    eprintln!(
+        "first {:.0} ms, after an edit {:.0} ms",
+        first.millis, again.millis
+    );
+    if !cfg!(debug_assertions) {
+        assert!(again.millis < 200.0, "{:.0} ms", again.millis);
+    }
+}

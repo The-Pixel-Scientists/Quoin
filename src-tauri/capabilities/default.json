@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What Quoin's windows may do. Quoin's own document commands are allowed for every window by default.",
+  "windows": ["main", "main-*"],
+  "permissions": ["core:default"]
+}

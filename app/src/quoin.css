@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+ * Quoin's additions to Fairfold's tokens, shared in shape with our other
+ * desktop apps: the same window, side column and sheet, the same type and
+ * focus rings. Quoin adds three things: the mark's printer's red, the page
+ * the preview draws on, and the editing view's reading font.
+ *
+ * The page stays dark ink on light paper in both schemes (principle 6 in
+ * docs/INTERFACE-PRINCIPLES.md), unless the person asks for a dark page in
+ * Preferences, which sets data-page='dark' on the root.
+ */
+
+@theme static {
+  --color-quoin-red: #d6452b;
+  --color-desk: #e9e9e5;
+  --color-page-shadow: rgb(10 11 13 / 0.18);
+
+  /* The editing view's reading font, separate from the document's own. */
+  --font-reading: var(--font-sans);
+  --reading-size: 1rem;
+}
+
+@layer theme {
+  :root[data-scheme='dark'] {
+    --color-quoin-red: #ec6a4c;
+    --color-desk: #0f1012;
+    --color-page-shadow: rgb(0 0 0 / 0.55);
+  }
+
+  :root[data-reading='serif'] {
+    --font-reading: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  }
+
+  :root[data-reading='mono'] {
+    --font-reading: var(--font-mono);
+  }
+}
+
+/* A desktop app: the window holds the layout, and panels scroll inside it. */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    /* clip, not hidden: nothing, not even scrollIntoView, may scroll the window itself. */
+    overflow: clip;
+  }
+}
+
+/* A drawn page: Typst's SVG at the page's own size, on white paper. */
+.quoin-page {
+  background: #ffffff;
+  box-shadow: 0 1px 3px var(--color-page-shadow), 0 0 0 1px rgb(0 0 0 / 0.06);
+}
+
+.quoin-page > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A dark page, only when the person chooses it: the drawing is inverted
+   with hue kept, so pictures and colours stay recognisable. */
+:root[data-page='dark'] .quoin-page {
+  background: #ffffff;
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+/* The source editor: the person's reading font and size. */
+.quoin-source {
+  font-family: var(--font-reading);
+  font-size: var(--reading-size);
+  line-height: 1.6;
+  tab-size: 2;
+}

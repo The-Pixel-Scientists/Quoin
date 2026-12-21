@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What the interface asks of the shell: open, read, write and compile a
+// document folder (src-tauri/src/document.rs). In a plain browser there is
+// no shell and no compiler, so a sample document answers instead, with its
+// page as recorded when the app was built.
+
+import sampleMain from '../sample/main.typ?raw';
+import samplePages from '../sample/pages.json';
+
+export interface PageOut {
+  /** Changes whenever anything on the page changes. */
+  hash: string;
+  /** Size in points. */
+  width: number;
+  height: number;
+  /** Left out when the interface already holds this page. */
+  svg?: string;
+}
+
+export interface Diagnostic {
+  severity: 'error' | 'warning';
+  message: string;
+  /** Relative to the document folder. */
+  file?: string;
+  /** Byte range in that file. */
+  range?: [number, number];
+  hints?: string[];
+}
+
+export interface Compiled {
+  /** Missing when the document has errors: keep showing the last good pages. */
+  pages?: PageOut[];
+  diagnostics: Diagnostic[];
+  millis: number;
+}
+
+export interface DocumentInfo {
+  root: string;
+  main: string;
+  name: string;
+  files: string[];
+}
+
+export interface Backend {
+  kind: 'desktop' | 'sample';
+  open(path: string): Promise<DocumentInfo>;
+  create(path: string): Promise<DocumentInfo>;
+  saveAs(path: string): Promise<DocumentInfo>;
+  files(): Promise<string[]>;
+  read(file: string): Promise<string>;
+  write(file: string, text: string): Promise<void>;
+  /** Text being edited, for the next compile, before it is saved. */
+  setSource(file: string, text: string): Promise<void>;
+  compile(known: string[]): Promise<Compiled>;
+  exportPdf(path: string): Promise<void>;
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return await invoke<T>(command, args);
+  } catch (e) {
+    // The shell answers errors as strings, or as { message } for exports.
+    const message = typeof e === 'string' ? e : e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
+    throw new Error(message);
+  }
+}
+
+export const desktopBackend: Backend = {
+  kind: 'desktop',
+  open: (path) => call('open_document', { path }),
+  create: (path) => call('new_document', { path }),
+  saveAs: (path) => call('save_document_as', { path }),
+  files: () => call('document_files'),
+  read: (file) => call('read_file', { path: file }),
+  write: (file, text) => call('write_file', { path: file, text }),
+  setSource: (file, text) => call('set_source', { path: file, text }),
+  compile: (known) => call('compile', { known }),
+  exportPdf: (path) => call('export_pdf', { path }),
+};
+
+/** The sample document, kept in memory. Saving keeps text for this visit only. */
+export function sampleBackend(): Backend {
+  const texts = new Map<string, string>([['main.typ', sampleMain]]);
+  const info = (): DocumentInfo => ({ root: 'sample', main: 'main.typ', name: 'Sample document', files: [...texts.keys()].sort() });
+  const recorded = samplePages as Compiled;
+  return {
+    kind: 'sample',
+    open: async () => info(),
+    create: async () => info(),
+    saveAs: async () => info(),
+    files: async () => info().files,
+    read: async (file) => {
+      const text = texts.get(file);
+      if (text === undefined) throw new Error(`${file} is not in the sample.`);
+      return text;
+    },
+    write: async (file, text) => {
+      texts.set(file, text);
+    },
+    setSource: async () => {},
+    compile: async (known) => ({
+      diagnostics: [],
+      millis: 0,
+      pages: recorded.pages?.map((p) => (known.includes(p.hash) ? { hash: p.hash, width: p.width, height: p.height } : p)),
+    }),
+    exportPdf: async () => {
+      throw new Error('Exporting needs the desktop app.');
+    },
+  };
+}

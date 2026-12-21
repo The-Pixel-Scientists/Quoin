@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+ * Quoin's stylesheet: Fairfold's, then Quoin's own additions. Fairfold's
+ * files under fairfold/ are copies; change them in Fairfold (app/README.md).
+ */
+
+@import './fairfold/styles.css';
+@import './quoin.css';
+
+@source '.';
+@source not './**/*.test.{ts,tsx}';

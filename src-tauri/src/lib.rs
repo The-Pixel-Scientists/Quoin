@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The Quoin shell: windows, menus, files and the Typst compiler built in.
+
+pub mod document;
+pub mod files;
+pub mod menu;
+pub mod update;
+
+use std::path::Path;
+
+use tauri::{Manager, WindowEvent};
+
+pub fn run() {
+    #[cfg(target_os = "linux")]
+    nvidia_workaround();
+
+    let app = tauri::Builder::default()
+        // A second launch, such as a double-clicked .typ file, hands its
+        // documents to the running app instead of starting another.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            files::open_from_system(app, files::paths_from_args(args, Path::new(&cwd)));
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window.state::<document::Documents>().close(window.label());
+            }
+        })
+        .setup(|app| {
+            app.manage(files::Files::load(app.handle()));
+            app.manage(document::Documents::default());
+            app.manage(update::Updates::load(app.handle()));
+            if let Some(updater) = update::plugin() {
+                app.handle().plugin(updater)?;
+            }
+            update::check_after_launch(app.handle());
+            app.set_menu(menu::build(app.handle())?)?;
+            let cwd = std::env::current_dir().unwrap_or_default();
+            files::open_from_system(
+                app.handle(),
+                files::paths_from_args(std::env::args_os(), &cwd),
+            );
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            document::open_document,
+            document::new_document,
+            document::save_document_as,
+            document::document_files,
+            document::read_file,
+            document::write_file,
+            document::set_source,
+            document::refresh_document,
+            document::compile,
+            document::export_pdf,
+            menu::pick_document_command,
+            menu::pick_folder_command,
+            menu::pick_new_folder_command,
+            menu::new_window_command,
+            files::recent_files,
+            files::take_pending_opens,
+            files::pick_save_path,
+            update::update_status,
+            update::set_update_checks,
+            update::check_for_updates,
+            update::install_update
+        ])
+        .build(tauri::generate_context!())
+        .expect("Quoin could not start");
+
+    app.run(|_app, _event| {
+        // macOS hands a double-clicked file over as an event, not an argument.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let tauri::RunEvent::Opened { urls } = _event {
+            let paths = urls
+                .into_iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .collect();
+            files::open_from_system(_app, paths);
+        }
+    });
+}
+
+/// WebKitGTK's DMA-BUF renderer draws a blank or flickering window with
+/// some NVIDIA drivers. Turn it off when NVIDIA's own driver is loaded.
+/// Setting `WEBKIT_DISABLE_DMABUF_RENDERER` yourself, to anything, wins.
+#[cfg(target_os = "linux")]
+fn nvidia_workaround() {
+    const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os(VAR).is_none() && Path::new("/proc/driver/nvidia/version").exists() {
+        // SAFETY: runs before Tauri starts any thread, so nothing reads the
+        // environment while it changes.
+        unsafe { std::env::set_var(VAR, "1") };
+    }
+}

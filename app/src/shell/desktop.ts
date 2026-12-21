@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What the Tauri shell offers the page besides documents: native dialogs,
+// menu actions, recent documents and files the system asks Quoin to open.
+// In a plain browser none of it is there.
+
+export type MenuAction = 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'toggle-preview' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+
+export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
+
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const core = await import('@tauri-apps/api/core');
+  return core.invoke<T>(command, args);
+}
+
+/** A `.typ` file, or null when the person cancels. */
+export const pickDocument = () => invoke<string | null>('pick_document_command');
+
+/** A document folder, or null when the person cancels. */
+export const pickFolder = () => invoke<string | null>('pick_folder_command');
+
+/** Where to make a new document folder, named by the person. */
+export const pickNewFolder = (title?: string, name?: string) => invoke<string | null>('pick_new_folder_command', { title, name });
+
+/** Where to save an export. */
+export const pickSavePath = (title: string, name: string, filters: { name: string; extensions: string[] }[]) =>
+  invoke<string | null>('pick_save_path', { title, name, filters });
+
+/** Recent documents, newest first. */
+export const recentDocuments = async () => (await invoke<string[] | null>('recent_files')) ?? [];
+
+/** Paths the system asked the app to open before the page was listening. */
+export const takePendingOpens = async () => (await invoke<string[] | null>('take_pending_opens')) ?? [];
+
+export const newWindow = () => invoke<void>('new_window_command');
+
+/** Follows the shell's menus. Returns a function that stops listening. */
+export async function listenToShell(handlers: {
+  open: (path: string) => void;
+  create: (path: string) => void;
+  saveAs: (path: string) => void;
+  pending: () => void;
+  menu: (action: MenuAction) => void;
+}): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  const stops = await Promise.all([
+    listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
+    listen<{ path: string }>('file://new', (e) => handlers.create(e.payload.path)),
+    listen<{ path: string }>('file://save-as', (e) => handlers.saveAs(e.payload.path)),
+    listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
+    listen('file://pending', () => handlers.pending()),
+  ]);
+  return () => stops.forEach((stop) => stop());
+}

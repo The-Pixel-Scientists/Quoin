@@ -1,0 +1,77 @@
+# Advisories OSV-Scanner may pass over, each with its reason and a date
+# after which it fails again so it is looked at afresh. Every one comes in
+# through a dependency Quoin cannot change on its own; the way out for each
+# is named. Tracked in issue #68.
+
+# quick-xml 0.38: denial of service on hostile XML (quadratic attribute
+# check; unbounded namespace declarations). Reached only through Typst's
+# bibliography code (typst-library -> hayagriva -> citationberg), which
+# parses CSL styles and locales. A hostile style in a document the person
+# opens could hang or exhaust memory in their own app; nothing is exposed
+# to a network. Fixed in quick-xml 0.41, which needs a Typst release that
+# moves citationberg on. Short date: look again by then.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+ignoreUntil = 2027-02-28
+reason = "quick-xml 0.38 via typst-library/hayagriva/citationberg (CSL parsing of the person's own files); fixed in 0.41, needs a Typst release"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+ignoreUntil = 2027-02-28
+reason = "quick-xml 0.38 via typst-library/hayagriva/citationberg (CSL parsing of the person's own files); fixed in 0.41, needs a Typst release"
+
+# Unmaintained notices, not vulnerabilities, all inside Typst 0.15.1's own
+# dependencies. They go when Typst replaces them.
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for bincode, via typst-library's syntect"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for chrono, via typst-kit's datetime and typst-library"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for paste (a build-time macro), via hayagriva and biblatex"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for rustybuzz, via typst-layout and typst-pdf"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for ttf-parser, via fontdb, typst-kit and typst-pdf"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for unsafe-libyaml, via serde_yaml in typst-library and hayagriva"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0320"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for yaml-rust, via typst-library's syntect"
+
+# zvariant, zbus_names and zvariant_derive are marked unmaintained (not
+# vulnerable): zbus 6 absorbed them. The shell gets them through
+# tauri-plugin-single-instance, which still uses zbus 5 on Linux. Drop these
+# once the plugin moves to zbus 6.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zvariant, via tauri-plugin-single-instance's zbus 5"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zbus_names, via tauri-plugin-single-instance's zbus 5"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zvariant_derive, via tauri-plugin-single-instance's zbus 5"
