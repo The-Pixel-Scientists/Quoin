@@ -134,3 +134,76 @@ fn a_table_with_no_body_rows_gets_its_first() {
         "#table(columns: 2, table.header[A][B], [], [])\n"
     );
 }
+
+/// Issue #18: the first row becomes the header row and back.
+#[test]
+fn header_rows_turn_on_and_off() {
+    let plain = "#table(columns: 2, [Name], [Age], [Ann], [32])\n";
+    let src = format!("Intro.\n\n{plain}");
+    let call = |d: &Document| {
+        let s = d.source();
+        let start = s.find("#table").unwrap();
+        start..s.trim_end().len()
+    };
+    let on = edit(&src, |d| d.table_set_header(call(d), true));
+    assert!(
+        on.ends_with("#table(columns: 2, table.header([Name], [Age]), [Ann], [32])\n"),
+        "{on}"
+    );
+    let off = edit(&on, |d| d.table_set_header(call(d), false));
+    assert_eq!(off, src);
+    // The layout in TABLE writes the header with trailing blocks.
+    let off = edit(TABLE, |d| d.table_set_header(call(d), false));
+    assert!(off.contains("  [Name], [Age],\n  [Ann], [32],"), "{off}");
+    // A second header is refused, and so is unwrapping one with settings.
+    let doc = open(TABLE);
+    assert_eq!(
+        doc.table_set_header(call(&doc), true),
+        Err(EditError::WrongKind)
+    );
+    let doc = open("#table(columns: 1, table.header(repeat: false)[A], [b])\n");
+    let c = 0..doc.source().trim_end().len();
+    assert_eq!(doc.table_set_header(c, false), Err(EditError::Locked));
+}
+
+/// Issue #18: cells merge to the right and split back.
+#[test]
+fn cells_merge_and_split() {
+    let src = "#table(columns: 3, [a], [b], [c], [d], [], [f])\n";
+    let call = |d: &Document| 0..d.source().trim_end().len();
+    let merged = edit(src, |d| d.table_merge_right(call(d), 0, 0));
+    assert_eq!(
+        merged,
+        "#table(columns: 3, table.cell(colspan: 2)[a b], [c], [d], [], [f])\n"
+    );
+    // A merged cell merges again, and an empty neighbour adds no space.
+    let wider = edit(&merged, |d| d.table_merge_right(call(d), 0, 0));
+    assert!(
+        wider.contains("table.cell(colspan: 3)[a b c], [d]"),
+        "{wider}"
+    );
+    let second_row = edit(&merged, |d| d.table_merge_right(call(d), 1, 0));
+    assert!(
+        second_row.contains("[c], table.cell(colspan: 2)[d], [f]"),
+        "{second_row}"
+    );
+    // Nothing to the right of the last column.
+    let doc = open(&merged);
+    assert_eq!(
+        doc.table_merge_right(call(&doc), 0, 2),
+        Err(EditError::NoNeighbour)
+    );
+    // Rows and columns refuse a table with merged cells.
+    assert_eq!(
+        doc.table_add_row(call(&doc), Some(0)),
+        Err(EditError::Locked)
+    );
+    // Split puts the text in the first cell and empties the rest.
+    let split = edit(&merged, |d| d.table_split_cell(call(d), 0, 0));
+    assert_eq!(split, "#table(columns: 3, [a b], [], [c], [d], [], [f])\n");
+    let doc = open(src);
+    assert_eq!(
+        doc.table_split_cell(call(&doc), 0, 0),
+        Err(EditError::WrongKind)
+    );
+}

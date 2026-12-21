@@ -36,11 +36,49 @@ struct Shape {
     cells: Vec<Range<usize>>,
     /// Where a new first cell would go when there are none.
     close_paren: usize,
+    /// How many columns each cell spans, in the order of `cells`.
+    spans: Vec<usize>,
+    /// The `table.header(...)` call and its cells, when there is one.
+    header: Option<Header>,
+}
+
+/// A table's header row.
+struct Header {
+    range: Range<usize>,
+    cells: Vec<Range<usize>>,
+    /// False when the header has arguments other than cells, such as
+    /// `repeat: false`, so it cannot be unwrapped without losing them.
+    plain: bool,
 }
 
 impl Shape {
     fn rows(&self) -> usize {
-        self.cells.len() / self.columns
+        self.spans.iter().sum::<usize>() / self.columns
+    }
+
+    /// Row and column edits count one cell per slot, so they refuse a table
+    /// with merged cells rather than guess.
+    fn unmerged(&self) -> Result<(), EditError> {
+        if self.spans.iter().any(|&s| s > 1) {
+            return Err(EditError::Locked);
+        }
+        Ok(())
+    }
+
+    /// The cell that starts at body row `row`, column `col`.
+    fn cell_at(&self, row: usize, col: usize) -> Option<usize> {
+        let want = row * self.columns + col;
+        let mut slot = 0;
+        for (i, span) in self.spans.iter().enumerate() {
+            if slot == want {
+                return Some(i);
+            }
+            slot += span;
+            if slot > want {
+                return None;
+            }
+        }
+        None
     }
 }
 
@@ -64,6 +102,8 @@ impl Document {
         let mut columns = None;
         let mut cells = Vec::new();
         let mut close_paren = None;
+        let mut spans = Vec::new();
+        let mut header = None;
         for args in kids {
             let mut ao = o;
             for a in args.children() {
@@ -91,28 +131,39 @@ impl Document {
                     SyntaxKind::FuncCall => {
                         let inner = a.children().next().and_then(callee_name);
                         match inner.as_deref() {
-                            Some(n) if NOT_CELLS.contains(&n) => {}
-                            Some("table.cell" | "grid.cell") => {
-                                if self.source()[r.clone()].contains("span") {
+                            Some("table.header" | "grid.header") => {
+                                if header.is_some() {
                                     return Err(EditError::Locked);
                                 }
+                                header = Some(read_header(a, r.start));
+                            }
+                            Some(n) if NOT_CELLS.contains(&n) => {}
+                            Some("table.cell" | "grid.cell") => {
+                                spans.push(colspan(a)?);
                                 cells.push(r);
                             }
-                            _ => cells.push(r),
+                            _ => {
+                                spans.push(1);
+                                cells.push(r);
+                            }
                         }
                     }
                     SyntaxKind::RightParen => close_paren = Some(ao),
                     SyntaxKind::LeftParen | SyntaxKind::Comma => {}
                     k if k.is_trivia() => {}
                     SyntaxKind::Spread => return Err(EditError::Locked),
-                    _ => cells.push(r),
+                    _ => {
+                        spans.push(1);
+                        cells.push(r);
+                    }
                 }
                 ao += a.len();
             }
             o += args.len();
         }
         let columns = columns.unwrap_or(1);
-        if columns == 0 || cells.len() % columns != 0 {
+        let slots: usize = spans.iter().sum();
+        if columns == 0 || slots % columns != 0 || spans.iter().any(|&s| s == 0 || s > columns) {
             return Err(EditError::Locked);
         }
         Ok(Shape {
@@ -121,6 +172,8 @@ impl Document {
             columns,
             cells,
             close_paren: close_paren.ok_or(EditError::WrongKind)?,
+            spans,
+            header,
         })
     }
 
@@ -132,6 +185,7 @@ impl Document {
         after: Option<usize>,
     ) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
+        shape.unmerged()?;
         let empty = vec!["[]"; shape.columns].join(", ");
         let Some(after) = after else {
             return Ok(match shape.cells.first() {
@@ -152,6 +206,7 @@ impl Document {
     /// Patch to delete body row `row`.
     pub fn table_delete_row(&self, call: Range<usize>, row: usize) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
+        shape.unmerged()?;
         if row >= shape.rows() {
             return Err(EditError::OutOfBounds);
         }
@@ -184,6 +239,7 @@ impl Document {
         after: Option<usize>,
     ) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
+        shape.unmerged()?;
         if after.is_some_and(|a| a >= shape.columns) {
             return Err(EditError::OutOfBounds);
         }
@@ -211,6 +267,7 @@ impl Document {
     /// Patch to delete column `col`. A table keeps at least one column.
     pub fn table_delete_column(&self, call: Range<usize>, col: usize) -> Result<Patch, EditError> {
         let shape = self.table_shape(&call)?;
+        shape.unmerged()?;
         if col >= shape.columns {
             return Err(EditError::OutOfBounds);
         }
@@ -230,6 +287,150 @@ impl Document {
             edits.push((range, String::new()));
         }
         Ok(self.combine(edits))
+    }
+
+    /// Patch to make the first body row the table's header row, or, with
+    /// `on` false, to turn the header row back into an ordinary first row.
+    pub fn table_set_header(&self, call: Range<usize>, on: bool) -> Result<Patch, EditError> {
+        let shape = self.table_shape(&call)?;
+        let s = self.source();
+        if on {
+            if shape.header.is_some() {
+                return Err(EditError::WrongKind);
+            }
+            if shape.rows() == 0 {
+                return Err(EditError::NoNeighbour);
+            }
+            let first_row = shape
+                .cell_at(1, 0)
+                .unwrap_or(shape.cells.len())
+                .min(shape.cells.len());
+            if first_row == 0 || shape.spans[..first_row].iter().sum::<usize>() != shape.columns {
+                return Err(EditError::Locked);
+            }
+            let cells: Vec<&str> = shape.cells[..first_row]
+                .iter()
+                .map(|r| &s[r.clone()])
+                .collect();
+            let range = shape.cells[0].start..shape.cells[first_row - 1].end;
+            let name = if self.callee_at(&call).as_deref() == Some("grid") {
+                "grid.header"
+            } else {
+                "table.header"
+            };
+            return Ok(Patch {
+                range,
+                text: format!("{name}({})", cells.join(", ")),
+            });
+        }
+        let header = shape.header.ok_or(EditError::WrongKind)?;
+        if !header.plain || header.cells.is_empty() {
+            return Err(EditError::Locked);
+        }
+        let cells: Vec<&str> = header.cells.iter().map(|r| &s[r.clone()]).collect();
+        Ok(Patch {
+            range: header.range,
+            text: cells.join(", "),
+        })
+    }
+
+    /// Patch to merge the cell starting at body row `row`, column `col`
+    /// with the cell to its right, joining their text with a space.
+    pub fn table_merge_right(
+        &self,
+        call: Range<usize>,
+        row: usize,
+        col: usize,
+    ) -> Result<Patch, EditError> {
+        let shape = self.table_shape(&call)?;
+        let i = shape.cell_at(row, col).ok_or(EditError::OutOfBounds)?;
+        let next = i + 1;
+        if next >= shape.cells.len() || col + shape.spans[i] >= shape.columns {
+            return Err(EditError::NoNeighbour);
+        }
+        let left = self.cell_text(&shape.cells[i])?;
+        let right = self.cell_text(&shape.cells[next])?;
+        let text = match (left.trim().is_empty(), right.trim().is_empty()) {
+            (_, true) => left.to_string(),
+            (true, false) => right.to_string(),
+            (false, false) => format!("{} {}", left.trim_end(), right.trim_start()),
+        };
+        let span = shape.spans[i] + shape.spans[next];
+        let name = if self.callee_at(&call).as_deref() == Some("grid") {
+            "grid.cell"
+        } else {
+            "table.cell"
+        };
+        Ok(Patch {
+            range: shape.cells[i].start..shape.cells[next].end,
+            text: format!("{name}(colspan: {span})[{text}]"),
+        })
+    }
+
+    /// Patch to split a merged cell starting at body row `row`, column
+    /// `col` back into single cells; its text stays in the first.
+    pub fn table_split_cell(
+        &self,
+        call: Range<usize>,
+        row: usize,
+        col: usize,
+    ) -> Result<Patch, EditError> {
+        let shape = self.table_shape(&call)?;
+        let i = shape.cell_at(row, col).ok_or(EditError::OutOfBounds)?;
+        let span = shape.spans[i];
+        if span < 2 {
+            return Err(EditError::WrongKind);
+        }
+        let text = self.cell_text(&shape.cells[i])?;
+        let mut out = format!("[{text}]");
+        for _ in 1..span {
+            out.push_str(", []");
+        }
+        Ok(Patch {
+            range: shape.cells[i].clone(),
+            text: out,
+        })
+    }
+
+    /// The markup inside a cell: `x` from `[x]` or `table.cell(...)[x]`.
+    /// A cell written any other way is refused.
+    fn cell_text(&self, cell: &Range<usize>) -> Result<&str, EditError> {
+        let s = &self.source()[cell.clone()];
+        if let Some(inner) = s.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+            return Ok(inner);
+        }
+        let node = find_node_at(self.src.root(), 0, cell.start, SyntaxKind::FuncCall)
+            .ok_or(EditError::Locked)?;
+        let mut o = cell.start;
+        let mut kids = node.children();
+        o += kids.next().map_or(0, |c| c.len());
+        let mut found = None;
+        for args in kids {
+            let mut ao = o;
+            for a in args.children() {
+                match a.kind() {
+                    SyntaxKind::ContentBlock => found = Some(ao + 1..ao + a.len() - 1),
+                    SyntaxKind::Named
+                    | SyntaxKind::LeftParen
+                    | SyntaxKind::RightParen
+                    | SyntaxKind::Comma => {}
+                    k if k.is_trivia() => {}
+                    _ => return Err(EditError::Locked),
+                }
+                ao += a.len();
+            }
+            o += args.len();
+        }
+        found.map(|r| &self.source()[r]).ok_or(EditError::Locked)
+    }
+
+    /// The name of the call at `call`, such as `table`.
+    fn callee_at(&self, call: &Range<usize>) -> Option<String> {
+        let root = self.src.root();
+        let node = [call.start, call.start + 1]
+            .into_iter()
+            .find_map(|at| find_node_at(root, 0, at, SyntaxKind::FuncCall))?;
+        node.children().next().and_then(callee_name)
     }
 
     /// The edit to the `columns:` value, applying `change` to its widths.
@@ -327,6 +528,65 @@ impl Document {
         } else {
             format!(", {row}")
         }
+    }
+}
+
+/// The columns a `table.cell(...)` spans. Rows spans are refused: the
+/// editor draws one row at a time.
+fn colspan(cell: &SyntaxNode) -> Result<usize, EditError> {
+    let mut span = 1;
+    for args in cell.children().skip(1) {
+        for a in args.children() {
+            if a.kind() != SyntaxKind::Named {
+                continue;
+            }
+            let mut parts = a.children().filter(|c| !c.kind().is_trivia());
+            let key = parts.next().map(|k| k.leaf_text().to_string());
+            let value = parts.find(|c| c.kind() != SyntaxKind::Colon);
+            match (key.as_deref(), value) {
+                (Some("colspan"), Some(v)) if v.kind() == SyntaxKind::Int => {
+                    span = v.leaf_text().parse().map_err(|_| EditError::Locked)?;
+                }
+                (Some("colspan" | "rowspan"), _) => return Err(EditError::Locked),
+                _ => {}
+            }
+        }
+    }
+    Ok(span)
+}
+
+/// A header call's cells, read from `table.header[a][b]` or
+/// `table.header([a], [b])`.
+fn read_header(node: &SyntaxNode, start: usize) -> Header {
+    let mut cells = Vec::new();
+    let mut plain = true;
+    let mut o = start;
+    let mut kids = node.children();
+    if let Some(callee) = kids.next() {
+        o += callee.len();
+    }
+    for args in kids {
+        let mut ao = o;
+        for a in args.children() {
+            match a.kind() {
+                SyntaxKind::ContentBlock => cells.push(ao..ao + a.len()),
+                SyntaxKind::FuncCall => {
+                    // A spanning cell in the header cannot be counted simply.
+                    plain = false;
+                    cells.push(ao..ao + a.len());
+                }
+                SyntaxKind::LeftParen | SyntaxKind::RightParen | SyntaxKind::Comma => {}
+                k if k.is_trivia() => {}
+                _ => plain = false,
+            }
+            ao += a.len();
+        }
+        o += args.len();
+    }
+    Header {
+        range: start..o,
+        cells,
+        plain,
     }
 }
 

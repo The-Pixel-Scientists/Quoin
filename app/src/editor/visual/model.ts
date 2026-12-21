@@ -88,6 +88,9 @@ export type Edit =
   | { op: 'deleteRow'; from: number; to: number; row: number }
   | { op: 'addColumn'; from: number; to: number; after: number | null }
   | { op: 'deleteColumn'; from: number; to: number; column: number }
+  | { op: 'setHeader'; from: number; to: number; on: boolean }
+  | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
+  | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -110,6 +113,12 @@ export interface CellPlace {
   columns: number;
   /** The `columns:` value as written. */
   widths: string | null;
+  /** How many columns this cell spans. */
+  span: number;
+  /** Whether the table has a header row. */
+  hasHeader: boolean;
+  /** Whether any cell spans columns: rows and columns then stay as they are. */
+  merged: boolean;
 }
 
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
@@ -382,6 +391,13 @@ export function build(view: EditorView): Built {
         const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
         const columns = columnCount(widths);
         const cells: PMNode[] = [];
+        const spanOf = (a: Arg) => {
+          if (a.type !== 'call' || a.callee !== 'table.cell') return 1;
+          const v = named(a.args, 'colspan');
+          return Number(v?.type === 'value' ? v.source : 1) || 1;
+        };
+        const hasHeader = table.args.some((a) => a.type === 'call' && a.callee === 'table.header');
+        const merged = positional(table.args).some((a) => spanOf(a) > 1);
         let cellAt = at + 1;
         let slot = 0;
         let headerSlot = 0;
@@ -399,7 +415,7 @@ export function build(view: EditorView): Built {
             empty: content.range.start + 1,
             runs,
             editable: true,
-            cell: { table: table.range, row, column: (header ? headerSlot : slot) % columns, columns, widths },
+            cell: { table: table.range, row, column: (header ? headerSlot : slot) % columns, columns, widths, span, hasHeader, merged },
           });
           cells.push(schema.nodes['cell']!.create({ from: whole.start, to: whole.end, header, span }, kids));
           cellAt = end + 1;
@@ -409,7 +425,7 @@ export function build(view: EditorView): Built {
         for (const a of positional(table.args)) {
           if (a.type === 'content') addCell(a, false, 1, a.range);
           else if (a.type === 'call' && a.callee === 'table.cell') {
-            const span = Number(named(a.args, 'colspan')?.type === 'value' ? (named(a.args, 'colspan') as { source: string }).source : 1) || 1;
+            const span = spanOf(a);
             const body = positional(a.args).find((x) => x.type === 'content');
             if (body) addCell(body, false, span, a.range);
           } else if (a.type === 'call' && a.callee === 'table.header') {

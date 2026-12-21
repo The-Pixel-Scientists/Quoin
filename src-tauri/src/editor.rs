@@ -94,6 +94,26 @@ pub enum Edit {
         to: usize,
         column: usize,
     },
+    /// Makes the first row the header row, or turns it back.
+    SetHeader {
+        from: usize,
+        to: usize,
+        on: bool,
+    },
+    /// Merges the cell at body `row`, `column` with the one to its right.
+    MergeRight {
+        from: usize,
+        to: usize,
+        row: usize,
+        column: usize,
+    },
+    /// Splits a merged cell back into single cells.
+    SplitCell {
+        from: usize,
+        to: usize,
+        row: usize,
+        column: usize,
+    },
     Undo,
     Redo,
 }
@@ -218,6 +238,19 @@ impl EditorDoc {
             Edit::DeleteColumn { from, to, column } => {
                 d.table_delete_column(range(*from, *to), *column)
             }
+            Edit::SetHeader { from, to, on } => d.table_set_header(range(*from, *to), *on),
+            Edit::MergeRight {
+                from,
+                to,
+                row,
+                column,
+            } => d.table_merge_right(range(*from, *to), *row, *column),
+            Edit::SplitCell {
+                from,
+                to,
+                row,
+                column,
+            } => d.table_split_cell(range(*from, *to), *row, *column),
         }
         .map_err(describe)?;
         let caret = match edit {
@@ -404,5 +437,34 @@ mod tests {
             doc.edit(&Edit::Undo).unwrap();
         }
         assert_eq!(doc.source(), src);
+    }
+
+    #[test]
+    fn header_rows_and_merged_cells_arrive_as_json() {
+        let src = "#table(columns: 2, [a], [b], [c], [d])\n";
+        let mut doc = EditorDoc::open(src, None);
+        let to = src.trim_end().len();
+        let run = |doc: &mut EditorDoc, v: serde_json::Value| {
+            doc.edit(&serde_json::from_value(v).unwrap())
+                .unwrap()
+                .source
+        };
+        let s = run(
+            &mut doc,
+            serde_json::json!({"op": "setHeader", "from": 0, "to": to, "on": true}),
+        );
+        assert!(s.contains("table.header([a], [b]), [c], [d]"), "{s}");
+        let to = s.trim_end().len();
+        let s = run(
+            &mut doc,
+            serde_json::json!({"op": "mergeRight", "from": 0, "to": to, "row": 0, "column": 0}),
+        );
+        assert!(s.contains("table.cell(colspan: 2)[c d])"), "{s}");
+        let to = s.trim_end().len();
+        let s = run(
+            &mut doc,
+            serde_json::json!({"op": "splitCell", "from": 0, "to": to, "row": 0, "column": 0}),
+        );
+        assert!(s.contains("[c d], [])"), "{s}");
     }
 }

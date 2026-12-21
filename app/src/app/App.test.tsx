@@ -245,6 +245,12 @@ describe('the visual editor (issue #12)', () => {
     const tools = await screen.findByRole('toolbar', { name: 'Table' });
     await user.click(within(tools).getByRole('button', { name: 'Add row below' }));
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'addRow', after: 0 }));
+    expect(within(tools).getByRole('button', { name: 'Header row' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(within(tools).getByRole('button', { name: 'Header row' }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setHeader', on: false }));
+    await user.click(within(tools).getByRole('button', { name: 'Merge with next cell' }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'mergeRight', row: 0, column: 0 }));
+    expect(within(tools).queryByRole('button', { name: 'Split cell' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('disabled', true);
   });
 
