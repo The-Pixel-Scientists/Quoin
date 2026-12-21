@@ -259,7 +259,7 @@ impl Document {
     }
 
     /// One patch from several non-overlapping edits.
-    fn combine(&self, mut edits: Vec<(Range<usize>, String)>) -> Patch {
+    pub(crate) fn combine(&self, mut edits: Vec<(Range<usize>, String)>) -> Patch {
         edits.sort_by_key(|(r, _)| r.start);
         let start = edits[0].0.start;
         let end = edits.iter().map(|(r, _)| r.end).max().unwrap_or(start);
