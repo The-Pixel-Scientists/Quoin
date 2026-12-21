@@ -5,6 +5,7 @@ pub mod document;
 pub mod files;
 pub mod menu;
 pub mod update;
+pub mod watch;
 
 use std::path::Path;
 

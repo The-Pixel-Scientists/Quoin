@@ -23,7 +23,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, say } = useStore();
+  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, changedOnDisk, say } = useStore();
   const desktop = backend.kind === 'desktop';
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
@@ -76,6 +76,7 @@ function Window() {
       create: (path) => void createAt(path),
       saveAs: (path) => void saveAsAt(path),
       pending: openPending,
+      changed: (files) => void changedOnDisk(files),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
@@ -95,7 +96,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy]);
+  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk]);
 
   // In-page shortcuts. In the desktop app the menus own Save, Export,
   // Preferences and Shortcuts, so those keys are left to them.

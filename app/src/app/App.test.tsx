@@ -6,6 +6,8 @@ import axe from 'axe-core';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { App } from './App.tsx';
+import { StoreProvider, useStore } from './store.tsx';
+import { DocumentView } from './DocumentView.tsx';
 import type { Backend, Compiled, DocumentInfo } from './backend.ts';
 import { sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
@@ -154,6 +156,42 @@ describe('page and source (issue #13)', () => {
     editor.dispatchEvent(new Event('select', { bubbles: true }));
     await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 9]));
     await waitFor(() => expect(document.querySelector('[data-caret]')).toBeTruthy());
+  });
+});
+
+describe('changes made outside Quoin (issue #14)', () => {
+  function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
+    const store = useStore();
+    onReady(store);
+    return <DocumentView preview zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+  }
+
+  it('loads new text for a saved file and keeps unsaved edits', async () => {
+    const { backend, calls } = fakeBackend({ 'main.typ': 'One', 'notes.typ': 'Notes' });
+    let store!: ReturnType<typeof useStore>;
+    render(
+      <StoreProvider backend={backend}>
+        <Probe onReady={(s) => (store = s)} />
+      </StoreProvider>,
+    );
+    await waitFor(() => expect(store).toBeTruthy());
+    await store.openPath('/docs/report');
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+
+    // Saved: the new text replaces it.
+    await backend.write('main.typ', 'One, edited elsewhere');
+    const compiles = calls.compile.length;
+    await store.changedOnDisk(['main.typ']);
+    await waitFor(() => expect(editor.value).toBe('One, edited elsewhere'));
+    expect(calls.compile.length).toBeGreaterThan(compiles);
+
+    // Unsaved: the person's text stays and they are told.
+    const user = userEvent.setup();
+    await user.type(editor, '!');
+    await backend.write('main.typ', 'Changed again elsewhere');
+    await store.changedOnDisk(['main.typ']);
+    expect(editor.value).toBe('One, edited elsewhere!');
+    await waitFor(() => expect(store.toasts.map((t) => t.text).join(' ')).toMatch(/main\.typ changed outside Quoin/));
   });
 });
 

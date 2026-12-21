@@ -49,6 +49,8 @@ interface Store {
   edit: (text: string) => void;
   save: () => Promise<void>;
   exportPdf: (path: string) => Promise<void>;
+  /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
+  changedOnDisk: (files: string[]) => Promise<void>;
   toasts: Toast[];
   say: (text: string, tone?: Toast['tone']) => void;
   dismiss: (id: number) => void;
@@ -265,9 +267,43 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, say],
   );
 
+  const changedOnDisk = useCallback(
+    async (changed: string[]) => {
+      if (!doc) return;
+      try {
+        const kept: string[] = [];
+        for (const f of changed) {
+          const entry = texts.current.get(f);
+          if (!entry) continue;
+          if (!entry.saved) {
+            kept.push(f);
+            continue;
+          }
+          let fresh: string;
+          try {
+            fresh = await backend.read(f);
+          } catch {
+            // Deleted or renamed: drop it; the file list below says so.
+            texts.current.delete(f);
+            continue;
+          }
+          texts.current.set(f, { text: fresh, saved: true });
+          if (f === file) setText(fresh);
+        }
+        const files = await backend.files();
+        setDoc((d) => (d ? { ...d, files } : d));
+        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`);
+        await compile();
+      } catch (e) {
+        say(`Changes made outside Quoin could not be loaded: ${message(e)}`, 'danger');
+      }
+    },
+    [backend, doc, file, compile, say],
+  );
+
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportPdf, changedOnDisk, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
