@@ -695,6 +695,25 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     expect(JSON.parse(localStorage.getItem('quoin.presets')!).own[0].shortcuts).toEqual({ find: 'Mod+J' });
   });
 
+  it('pins commands to the top of Find anything from Preferences (issue #42)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    const pins = within(dialog.getByRole('group', { name: 'Pinned in Find anything' }));
+    expect(pins.queryByRole('checkbox', { name: 'Export as PDF or pictures' })).toBeNull(); // desktop only
+    await user.click(pins.getByRole('checkbox', { name: 'Zoom in' }));
+    await user.click(pins.getByRole('checkbox', { name: 'Save' }));
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Control>}k{/Control}');
+    const options = within(screen.getByRole('listbox', { name: 'Matches' })).getAllByRole('option');
+    expect(options.slice(0, 2).map((o) => o.textContent?.replace(/Ctrl.*/, ''))).toEqual(['Zoom in', 'Save']);
+    expect(screen.getByText('Pinned')).toBeTruthy();
+    expect(options.filter((o) => o.textContent?.startsWith('Zoom in'))).toHaveLength(1);
+  });
+
   it('offers the presets a document carries, read only, and says so', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend } = fakeBackend({ 'main.typ': '= One\n\nText' });

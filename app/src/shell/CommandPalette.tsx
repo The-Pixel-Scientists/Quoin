@@ -44,7 +44,10 @@ export function score(text: string, query: string): number {
   return total;
 }
 
-export function CommandPalette({ open, onOpenChange, actions }: { open: boolean; onOpenChange: (open: boolean) => void; actions: Command[] }) {
+const NONE: readonly string[] = [];
+
+/** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
+export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: { open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
   const { doc, openFile } = useStore();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -64,14 +67,17 @@ export function CommandPalette({ open, onOpenChange, actions }: { open: boolean;
   }, [actions, doc, openFile]);
 
   const shown = useMemo(() => {
-    if (!query.trim()) return commands.slice(0, 16);
+    if (!query.trim()) {
+      const top = pinned.flatMap((id) => commands.filter((c) => c.id === id)).map((c) => ({ ...c, group: 'Pinned' }));
+      return [...top, ...commands.filter((c) => !pinned.includes(c.id)).slice(0, 16)];
+    }
     return commands
       .map((c) => ({ c, s: score(c.title, query) * 3 + score(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
       .slice(0, 30)
       .map((x) => x.c);
-  }, [commands, query]);
+  }, [commands, query, pinned]);
 
   const choose = (c: Command | undefined) => {
     if (!c) return;

@@ -20,9 +20,14 @@
 //   # Keys changed from Quoin's own. "Mod" is Ctrl, or ⌘ on a Mac.
 //   [shortcuts]
 //   math = "Mod+Shift+E"
+//
+// and, above the tables, the commands pinned to the top of Find anything:
+//
+//   pinned = ["export", "preview"]
 
 import { TomlError, parse, stringify } from 'smol-toml';
 
+import { isPinnable } from '../shell/pinnable.ts';
 import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 import { BASIC_LAYOUT, PANELS } from './presets.ts';
@@ -36,11 +41,12 @@ export interface ReadPreset {
   layout: Layout;
   places: Partial<Record<PanelId, Side>>;
   shortcuts: ShortcutOverrides;
+  pinned: string[];
 }
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts'>): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts'> & { pinned?: readonly string[] }): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
@@ -56,6 +62,7 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
   const body = stringify({
     name: preset.name,
     format: FORMAT,
+    ...(preset.pinned?.length ? { pinned: preset.pinned } : {}),
     panels,
     ...(Object.keys(returns).length ? { returns } : {}),
     ...(Object.keys(shortcuts).length ? { shortcuts } : {}),
@@ -63,7 +70,7 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
   return `# A Quoin workspace preset. Panels are "start", "end" or "hidden".\n${body.trimEnd()}\n`;
 }
 
-const KNOWN_KEYS = new Set(['name', 'format', 'panels', 'returns', 'shortcuts']);
+const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'panels', 'returns', 'shortcuts']);
 
 function table(raw: unknown): Record<string, unknown> | undefined {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date) ? (raw as Record<string, unknown>) : undefined;
@@ -133,7 +140,16 @@ export function presetFromToml(text: string): ReadResult {
     warnings.push(`Skipped the shortcut for “${c}”: ${shortcuts[c]} is kept for editing or used by another command.`);
     delete shortcuts[c];
   }
-  return { ok: true, preset: { name, layout, places, shortcuts }, warnings };
+  const pinned: string[] = [];
+  if (data.pinned !== undefined) {
+    if (!Array.isArray(data.pinned)) warnings.push('Skipped “pinned”, which should be a list such as ["export"].');
+    for (const id of Array.isArray(data.pinned) ? (data.pinned as unknown[]) : []) {
+      if (typeof id === 'string' && isPinnable(id)) {
+        if (!pinned.includes(id)) pinned.push(id);
+      } else warnings.push(`Skipped the pinned command “${String(id)}”, which this version of Quoin does not have.`);
+    }
+  }
+  return { ok: true, preset: { name, layout, places, shortcuts, pinned }, warnings };
 }
 
 /** A file name for a preset: lower case letters, digits and dashes. */

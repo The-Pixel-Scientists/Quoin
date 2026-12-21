@@ -9,9 +9,9 @@ describe('preset files (issue #42)', () => {
   it('round-trips every shipped preset, and a hidden panel’s way back', () => {
     for (const p of SHIPPED) {
       const got = presetFromToml(presetToToml(p));
-      expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {}, shortcuts: {} }, warnings: [] });
+      expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {}, shortcuts: {}, pinned: [] }, warnings: [] });
     }
-    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden' }, places: { preview: 'start' }, shortcuts: {} } as const;
+    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden' }, places: { preview: 'start' }, shortcuts: {}, pinned: [] } as const;
     const text = presetToToml(mine);
     expect(text).toContain('[returns]');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
@@ -62,7 +62,7 @@ describe('preset files (issue #42)', () => {
   });
 
   it('carries changed keys, and skips ones it cannot use (issue #42)', () => {
-    const mine = { name: 'Keys', layout: SHIPPED[0]!.layout, places: {}, shortcuts: { math: 'Mod+Shift+E', find: 'Mod+Shift+F', focus: 'Mod+K' } } as const;
+    const mine = { name: 'Keys', layout: SHIPPED[0]!.layout, places: {}, shortcuts: { math: 'Mod+Shift+E', find: 'Mod+Shift+F', focus: 'Mod+K' }, pinned: [] } as const;
     const text = presetToToml(mine);
     expect(text).toContain('[shortcuts]\nfind = "Mod+Shift+F"\nfocus = "Mod+K"\nmath = "Mod+Shift+E"');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
@@ -76,5 +76,16 @@ describe('preset files (issue #42)', () => {
       'Skipped the shortcut for “italic”: Mod+Z is kept for editing or used by another command.',
       'Skipped the shortcut for “link”: Mod+K is kept for editing or used by another command.',
     ]);
+  });
+
+  it('pins palette commands by id, skipping ones it does not know (issue #42)', () => {
+    const mine = { name: 'Pins', layout: SHIPPED[0]!.layout, places: {}, shortcuts: {}, pinned: ['export', 'zoom-in'] };
+    const text = presetToToml(mine);
+    expect(text).toContain('pinned = [ "export", "zoom-in" ]');
+    expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
+    const odd = presetFromToml('name = "Odd"\npinned = ["preview", "launch-rockets", "preview", 3]\n');
+    expect(odd.ok && odd.preset.pinned).toEqual(['preview']);
+    expect(odd.ok && odd.warnings).toEqual(['Skipped the pinned command “launch-rockets”, which this version of Quoin does not have.', 'Skipped the pinned command “3”, which this version of Quoin does not have.']);
+    expect(presetFromToml('name = "Odd"\npinned = "export"\n')).toMatchObject({ ok: true, warnings: ['Skipped “pinned”, which should be a list such as ["export"].'] });
   });
 });

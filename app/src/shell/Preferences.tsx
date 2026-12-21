@@ -19,6 +19,7 @@ import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
+import { PINNABLE } from './pinnable.ts';
 import { CUSTOMISABLE, SHORTCUTS, checkShortcut, chordKeys, chordOf } from './shortcuts.ts';
 import type { ShortcutCommand } from './shortcuts.ts';
 import { ModeChoice } from './ModeChoice.tsx';
@@ -332,6 +333,7 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
           }}
         />
       </div>
+      <PinnedSettings workspace={workspace} />
       {own.length === 0 ? (
         <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Duplicate one, or arrange the panels and use “Save this layout as a workspace preset” in Find anything, to keep your own.</p>
       ) : (
@@ -351,5 +353,28 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** Commands pinned to the top of Find anything, in the order they were pinned. */
+function PinnedSettings({ workspace }: { workspace: Workspace }) {
+  const { current, pinned, setPinned } = workspace;
+  const desktop = inDesktop();
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1 text-sm font-semibold">Pinned in Find anything</legend>
+      <p className="-mt-0.5 mb-1 text-xs text-muted">
+        These come first when Find anything opens, before you type.
+        {(current.shipped || current.document) && ' Changes last this session. Duplicate the preset to keep them.'}
+      </p>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-1">
+        {PINNABLE.filter((c) => desktop || !c.desktopOnly).map((c) => (
+          <label key={c.id} className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-(--color-accent)" checked={pinned.includes(c.id)} onChange={(e) => setPinned(c.id, e.target.checked)} />
+            {c.title}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
