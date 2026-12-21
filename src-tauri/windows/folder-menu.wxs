@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  "Open with Quoin" on a folder's context menu in File Explorer (#89),
+  for the MSI. The NSIS installer writes the same keys from
+  folder-menu.nsh. Neither makes Quoin the default for folders: these
+  are extra verbs, and Explorer keeps its own "open".
+  [INSTALLDIR]quoin.exe is the installed app, named as cargo builds it
+  (the bundler keeps that name). A [#Path] or [!Path] reference to the
+  bundler's own file fails ICE69, as that file sits in another feature.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="QuoinFolderMenu" Guid="9431A07D-8CAB-4F96-868B-2771C4A9C2C6">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Directory\shell\Quoin">
+          <RegistryValue Type="string" Value="Open with Quoin" KeyPath="yes" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]quoin.exe&quot;,0" />
+          <RegistryKey Key="command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]quoin.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Directory\Background\shell\Quoin">
+          <RegistryValue Type="string" Value="Open with Quoin" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]quoin.exe&quot;,0" />
+          <RegistryKey Key="command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLDIR]quoin.exe&quot; &quot;%V&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

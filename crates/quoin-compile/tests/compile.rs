@@ -159,10 +159,24 @@ fn a_chapter_opens_its_whole_document() {
     let found = Location::find(&loose.path().join("notes.typ")).unwrap();
     assert_eq!(found.root, loose.path());
     assert_eq!(found.main, "notes.typ");
-    assert!(
-        Location::find(loose.path()).is_err(),
-        "a folder needs main.typ"
+    // A folder opened from the file manager (#89) with one Typst file and
+    // no main.typ starts from that file.
+    let found = Location::find(loose.path()).unwrap();
+    assert_eq!(found.main, "notes.typ");
+
+    let several = Folder::new("several", &[("a.typ", "A"), ("b.typ", "B")]);
+    let why = Location::find(several.path()).unwrap_err().to_string();
+    assert!(why.contains("several Typst files"), "{why}");
+    let empty = Folder::new("no-typst", &[("notes.txt", "Hi")]);
+    let why = Location::find(empty.path()).unwrap_err().to_string();
+    assert!(why.contains("has no Typst files"), "{why}");
+    // quoin.toml naming a missing file is still a plain error.
+    let named = Folder::new(
+        "named",
+        &[("quoin.toml", "main = \"book.typ\"\n"), ("a.typ", "A")],
     );
+    let why = Location::find(named.path()).unwrap_err().to_string();
+    assert!(why.contains("book.typ"), "{why}");
 }
 
 #[test]
