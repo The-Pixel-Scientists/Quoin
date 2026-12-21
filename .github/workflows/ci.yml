@@ -117,6 +117,13 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
+      # PDF/A needs every glyph from a font. Some corpus documents are in
+      # Chinese, and the runner has no CJK font; writers' machines do.
+      - name: Install a CJK font
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
       - name: Install veraPDF from Maven Central, checked against its hash
         run: |
           base="https://repo1.maven.org/maven2/org/verapdf/apps/installer/$VERAPDF_VERSION"
