@@ -83,16 +83,32 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
   const header = cell.row === null;
+  // Rows and columns are counted one cell to a slot, so the mapper leaves
+  // them alone while any cell spans columns; say so rather than fail.
+  const fixed = cell.merged ? 'Split the merged cells first: rows and columns move one cell at a time.' : undefined;
+  const place = header ? null : { ...t, row: cell.row!, column: cell.column };
+  const lastInRow = cell.column + cell.span >= cell.columns;
   return (
     <div role="toolbar" aria-label="Table" className="flex flex-wrap items-center gap-1.5">
-      <Button onClick={() => apply({ op: 'addRow', ...t, after: header ? null : cell.row })}>Add row below</Button>
-      <Button onClick={() => !header && apply({ op: 'deleteRow', ...t, row: cell.row! })} disabled={header}>
+      <Button onClick={() => apply({ op: 'addRow', ...t, after: header ? null : cell.row })} disabled={cell.merged} title={fixed}>
+        Add row below
+      </Button>
+      <Button onClick={() => !header && apply({ op: 'deleteRow', ...t, row: cell.row! })} disabled={header || cell.merged} title={fixed}>
         Delete row
       </Button>
-      <Button onClick={() => apply({ op: 'addColumn', ...t, after: cell.column })}>Add column after</Button>
-      <Button onClick={() => apply({ op: 'deleteColumn', ...t, column: cell.column })} disabled={cell.columns < 2}>
+      <Button onClick={() => apply({ op: 'addColumn', ...t, after: cell.column })} disabled={cell.merged} title={fixed}>
+        Add column after
+      </Button>
+      <Button onClick={() => apply({ op: 'deleteColumn', ...t, column: cell.column })} disabled={cell.columns < 2 || cell.merged} title={fixed}>
         Delete column
       </Button>
+      <Button aria-pressed={cell.hasHeader} onClick={() => apply({ op: 'setHeader', ...t, on: !cell.hasHeader })}>
+        Header row
+      </Button>
+      <Button onClick={() => place && apply({ op: 'mergeRight', ...place })} disabled={!place || lastInRow}>
+        Merge with next cell
+      </Button>
+      {cell.span > 1 && place && <Button onClick={() => apply({ op: 'splitCell', ...place })}>Split cell</Button>}
       <Button onClick={() => setWidths(widthsOf(cell))}>Column widths</Button>
       <Dialog
         open={widths !== null}

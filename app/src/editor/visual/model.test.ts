@@ -120,6 +120,54 @@ describe('the visual model', () => {
     const into = toSource(built, empty.pmFrom)!;
     expect(slice(into - 1, into + 1)).toBe('[]');
     expect(empty.cell!.widths).toBe('(1fr, 2fr)');
+    expect(empty.cell).toMatchObject({ span: 1, hasHeader: true, merged: false });
+  });
+
+  it('places cells after a merged one by the columns it spans', () => {
+    const merged: EditorView = {
+      source: '#table(columns: 3, table.cell(colspan: 2)[ab], [c], [d], [e], [f])',
+      blocks: [
+        {
+          index: 0,
+          kind: { type: 'paragraph' },
+          range: { start: 0, end: 66 },
+          depth: 0,
+          inlines: [
+            {
+              type: 'call',
+              name: 'table',
+              marks: [],
+              range: { start: 0, end: 66 },
+              args: [
+                { type: 'value', name: 'columns', source: '3', range: { start: 16, end: 17 } },
+                {
+                  type: 'call',
+                  name: null,
+                  callee: 'table.cell',
+                  range: { start: 19, end: 46 },
+                  args: [
+                    { type: 'value', name: 'colspan', source: '2', range: { start: 39, end: 40 } },
+                    { type: 'content', name: null, range: { start: 41, end: 45 }, inlines: [{ type: 'text', text: 'ab', exact: true, marks: [], range: { start: 42, end: 44 } }] },
+                  ],
+                },
+                ...['c', 'd', 'e', 'f'].map((_, i) => ({ type: 'content' as const, name: null, range: { start: 48 + i * 5, end: 51 + i * 5 }, inlines: [] })),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const b = build(merged);
+    const places = b.blocks.map((x) => [x.cell!.row, x.cell!.column, x.cell!.span]);
+    expect(places).toEqual([
+      [0, 0, 2],
+      [0, 2, 1],
+      [1, 0, 1],
+      [1, 1, 1],
+      [1, 2, 1],
+    ]);
+    expect(b.blocks[0]!.cell!.merged).toBe(true);
+    expect(b.doc.child(0).child(0).child(0).attrs['span']).toBe(2);
   });
 
   it('reads string values and column counts', () => {
