@@ -41,7 +41,7 @@ pub fn run() {
             let cwd = std::env::current_dir().unwrap_or_default();
             files::open_from_system(
                 app.handle(),
-                files::paths_from_args(std::env::args_os(), &cwd),
+                files::paths_from_args(std::env::args_os(), &cwd), // nosemgrep: rust.lang.security.args-os.args-os (files to open; never used as the program path)
             );
             Ok(())
         })
@@ -98,6 +98,6 @@ fn nvidia_workaround() {
     if std::env::var_os(VAR).is_none() && Path::new("/proc/driver/nvidia/version").exists() {
         // SAFETY: runs before Tauri starts any thread, so nothing reads the
         // environment while it changes.
-        unsafe { std::env::set_var(VAR, "1") };
+        unsafe { std::env::set_var(VAR, "1") }; // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage (see SAFETY above)
     }
 }

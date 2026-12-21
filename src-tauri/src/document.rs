@@ -508,7 +508,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("quoin-doc-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-doc-{name}-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = fs::remove_dir_all(&dir);
         dir
     }

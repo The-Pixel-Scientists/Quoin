@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn recent_list_survives_a_round_trip_and_a_bad_file() {
-        let dir = std::env::temp_dir().join(format!("quoin-recent-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-recent-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let file = dir.join("recent.json");
         let mut recent = Recent::default();
         recent.add(PathBuf::from("/docs/thesis"));
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn command_line_yields_typst_files_and_folders() {
-        let dir = std::env::temp_dir().join(format!("quoin-args-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-args-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         fs::create_dir_all(dir.join("thesis")).unwrap();
         fs::write(dir.join("notes.typ"), b"").unwrap();
         fs::write(dir.join("data.csv"), b"").unwrap();

@@ -7,12 +7,19 @@
 # - cargo-deny checks every Rust dependency's licence against deny.toml,
 #   and refuses crates from anywhere but crates.io;
 # - gitleaks scans the whole history for secrets;
-# - OSV-Scanner checks Cargo.lock (and the interface's lockfile, once it
-#   exists) against the OSV vulnerability database.
+# - OSV-Scanner checks Cargo.lock and the interface's lockfile against the
+#   OSV vulnerability database;
+# - scripts/check_licences.py checks every interface package's licence
+#   against licence-policy.json, and which of them ship;
+# - Semgrep looks for unsafe patterns in the Rust, TypeScript and workflow
+#   code, with the registry's rule packs;
+# - Trivy scans the checkout for vulnerable dependencies and for
+#   misconfiguration, as a second opinion beside OSV-Scanner.
 #
 # Hardening: actions are pinned by commit SHA; downloaded tools are checked
-# against .github/tool-checksums.sha256, crates.io's checksums or the Go
-# checksum database; jobs read the repository only and receive no secrets.
+# against .github/tool-checksums.sha256, crates.io's checksums, the Go
+# checksum database or the hashes in .github/requirements/; jobs read the
+# repository only and receive no secrets.
 
 name: Security
 
@@ -40,6 +47,10 @@ env:
   CARGO_DENY_VERSION: 0.22.3
   GITLEAKS_VERSION: 8.30.1
   OSV_SCANNER_VERSION: 2.8.0
+  # Semgrep's version is pinned with every dependency's hash in
+  # .github/requirements/semgrep.txt (made with `uv pip compile
+  # --generate-hashes`); change both together.
+  TRIVY_VERSION: v0.70.0
 
 jobs:
   licences:
@@ -104,3 +115,65 @@ jobs:
             [ -f "$file" ] && lockfiles+=(--lockfile "$file")
           done
           "$RUNNER_TEMP/tools/osv-scanner" scan source "${lockfiles[@]}"
+
+  interface-licences:
+    name: Interface licences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Enable pnpm through Corepack
+        run: |
+          npm install --global --ignore-scripts --force corepack@0.36.0
+          corepack enable
+      - name: Install the interface's packages
+        run: cd app && pnpm install --frozen-lockfile
+      - name: Test the licence check itself
+        run: python3 -m unittest discover -s scripts/tests
+      - name: Check every interface package's licence
+        run: python3 scripts/check_licences.py --require js --summary "$RUNNER_TEMP/licences.json"
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Semgrep and its dependencies, each checked by hash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --require-hashes --no-deps -r .github/requirements/semgrep.txt
+      - name: Scan the code
+        run: >-
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics off --error
+          --config p/default --config p/rust --config p/typescript --config p/react
+          --config p/github-actions
+          --exclude tests/corpus --exclude app/src/fairfold
+
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the checkout
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-dirs: tests/corpus
+          version: ${{ env.TRIVY_VERSION }}

@@ -72,7 +72,7 @@ beforeEach(() => {
 
 async function startIn(mode: 'Basic' | 'Expert') {
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('radio', { name: new RegExp(mode) }));
+  await user.click(await screen.findByRole('radio', { name: new RegExp(mode) })); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp (test names from a fixed list)
   await user.click(screen.getByRole('button', { name: `Start in ${mode}` }));
   return user;
 }
@@ -526,7 +526,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
   async function pick(user: ReturnType<typeof userEvent.setup>, title: string) {
     await user.keyboard('{Control>}k{/Control}');
     await user.type(screen.getByRole('combobox'), title);
-    await user.click(screen.getByRole('option', { name: new RegExp(`^${title}`) }));
+    await user.click(screen.getByRole('option', { name: new RegExp(`^${title}`) })); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp (test names from a fixed list)
   }
 
   it('switches presets, restores each exactly, and keeps a saved one', async () => {
