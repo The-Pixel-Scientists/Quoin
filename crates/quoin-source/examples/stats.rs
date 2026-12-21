@@ -114,7 +114,7 @@ fn measure(dir: &str, mode: Mode) -> (usize, Totals) {
 }
 
 fn main() {
-    let dir = std::env::args().nth(1).expect("a folder of .typ files");
+    let dir = std::env::args().nth(1).expect("a folder of .typ files"); // nosemgrep: rust.lang.security.args.args (developer example, the folder to read)
     for (mode, title) in [
         (Mode::Plain, "house subset only"),
         (Mode::Inferred, "with the document's own names (default)"),

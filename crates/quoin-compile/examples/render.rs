@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use quoin_compile::{Compiler, Location};
 
 fn main() {
-    let folder: PathBuf = std::env::args_os()
+    let folder: PathBuf = std::env::args_os() // nosemgrep: rust.lang.security.args-os.args-os (developer example, the folder to render)
         .nth(1)
         .expect("give a document folder")
         .into();

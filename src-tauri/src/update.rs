@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_default_to_unset() {
-        let dir = std::env::temp_dir().join(format!("quoin-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-settings-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let file = dir.join("settings.json");
         assert_eq!(Settings::load(&file), Settings::default());
         let s = Settings {
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn linux_policy_file() {
-        let dir = std::env::temp_dir().join(format!("quoin-policy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-policy-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("policy.json");
         assert!(!linux_policy_disables(&file));

@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_change_on_disk_is_reported_once_quiet() {
-        let dir = std::env::temp_dir().join(format!("quoin-watch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("quoin-watch-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = std::fs::canonicalize(&dir).unwrap();
