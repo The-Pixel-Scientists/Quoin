@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE};
+use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE, PagePoint, Target};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
@@ -383,6 +383,36 @@ pub async fn compile<R: Runtime>(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Where a click on a page leads: usually the source text that drew it
+/// (issue #13). `page` counts from 0; `x` and `y` are points from the
+/// page's top left.
+#[tauri::command]
+pub fn jump_from_click<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    page: usize,
+    x: f64,
+    y: f64,
+) -> Result<Option<Target>, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    Ok(open.compiler.jump_from_click(page, x, y))
+}
+
+/// Where the text at byte `offset` of `path` appears on the pages.
+#[tauri::command]
+pub fn jump_from_cursor<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    offset: usize,
+) -> Result<Vec<PagePoint>, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    inside(&open.location.root, &path)?;
+    Ok(open.compiler.jump_from_cursor(&path, offset))
 }
 
 /// Why a PDF could not be written.

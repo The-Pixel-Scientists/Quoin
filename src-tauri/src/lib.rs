@@ -54,6 +54,8 @@ pub fn run() {
             document::refresh_document,
             document::compile,
             document::export_pdf,
+            document::jump_from_click,
+            document::jump_from_cursor,
             menu::pick_document_command,
             menu::pick_folder_command,
             menu::pick_new_folder_command,

@@ -35,6 +35,16 @@ export interface Compiled {
   millis: number;
 }
 
+/** A point on a page: the page from 0, and points from its top left. */
+export interface PagePoint {
+  page: number;
+  x: number;
+  y: number;
+}
+
+/** Where a click on a page leads. */
+export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
+
 export interface DocumentInfo {
   root: string;
   main: string;
@@ -54,6 +64,10 @@ export interface Backend {
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
   exportPdf(path: string): Promise<void>;
+  /** Where a click at a point on a page (in points) leads. */
+  jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
+  /** Where the text at a byte offset of a file appears on the pages. */
+  jumpFromCursor(file: string, offset: number): Promise<PagePoint[]>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -78,6 +92,8 @@ export const desktopBackend: Backend = {
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
   exportPdf: (path) => call('export_pdf', { path }),
+  jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
+  jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
 };
 
 /** The sample document, kept in memory. Saving keeps text for this visit only. */
@@ -108,5 +124,8 @@ export function sampleBackend(): Backend {
     exportPdf: async () => {
       throw new Error('Exporting needs the desktop app.');
     },
+    // The recorded page has no compiler behind it to ask.
+    jumpFromClick: async () => null,
+    jumpFromCursor: async () => [],
   };
 }

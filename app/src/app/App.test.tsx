@@ -13,7 +13,7 @@ import { charRange } from '../editor/SourceEditor.tsx';
 /** A backend that records calls and draws one page whose hash follows the text. */
 function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagnostics'] = []) {
   const texts = new Map(Object.entries(files));
-  const calls: { compile: string[][]; setSource: [string, string][]; write: [string, string][] } = { compile: [], setSource: [], write: [] };
+  const calls: { compile: string[][]; setSource: [string, string][]; write: [string, string][]; clicks: [number, number, number][]; carets: [string, number][] } = { compile: [], setSource: [], write: [], clicks: [], carets: [] };
   const info = (): DocumentInfo => ({ root: '/docs/report', main: 'main.typ', name: 'report', files: [...texts.keys()].sort() });
   const backend: Backend = {
     kind: 'sample',
@@ -36,6 +36,14 @@ function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagn
       return { diagnostics, millis: 3.2, pages: [{ hash, width: 420, height: 595, ...(known.includes(hash) ? {} : { svg: `<svg data-hash="${hash}"></svg>` }) }] };
     },
     exportPdf: async () => {},
+    jumpFromClick: async (page, x, y) => {
+      calls.clicks.push([page, x, y]);
+      return { kind: 'source', file: 'main.typ', offset: 6 };
+    },
+    jumpFromCursor: async (file, offset) => {
+      calls.carets.push([file, offset]);
+      return [{ page: 0, x: 72, y: 72 }];
+    },
   };
   return { backend, calls };
 }
@@ -114,6 +122,38 @@ describe('the document', () => {
     const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('#nope'));
     expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('1 error'))).toBe(true);
+  });
+});
+
+describe('page and source (issue #13)', () => {
+  it('a click on a page selects the text that drew it', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    const page = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="0"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    await user.click(page);
+    await waitFor(() => expect(calls.clicks).toHaveLength(1));
+    // Byte 6 is after "Café " (é is two bytes), so index 5 in the text.
+    await waitFor(() => expect(editor.selectionStart).toBe(5));
+  });
+
+  it('marks where the caret is on the page, counting bytes as Typst does', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
+    render(<App backend={backend} />);
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    await waitFor(() => expect(document.querySelector('[data-page="0"]')).toBeTruthy());
+    editor.focus();
+    editor.setSelectionRange(8, 8);
+    editor.dispatchEvent(new Event('select', { bubbles: true }));
+    await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 9]));
+    await waitFor(() => expect(document.querySelector('[data-caret]')).toBeTruthy());
   });
 });
 

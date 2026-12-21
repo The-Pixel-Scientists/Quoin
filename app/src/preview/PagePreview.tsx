@@ -3,29 +3,44 @@
 // The pages as Typst draws them, one under another on the desk, at a zoom
 // the person sets. Each page is Typst's own SVG at the page's size. When
 // the document has an error the last good pages stay, dimmed, so the
-// layout never jumps while the person is mid-sentence.
+// layout never jumps while the person is mid-sentence. A click on a page
+// finds the text that drew it, and a mark shows where the editor's caret
+// is on the page (issue #13).
 
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Page } from '../app/store.tsx';
+import type { PagePoint } from '../app/backend.ts';
 
 /** Points to CSS pixels. */
 const PX_PER_PT = 96 / 72;
 
 export const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2] as const;
 
-const DrawnPage = memo(function DrawnPage({ page, index, zoom }: { page: Page; index: number; zoom: number }) {
+const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page: Page; index: number; zoom: number; onPoint?: ((point: PagePoint) => void) | undefined }) {
   return (
-    <li
-      aria-label={`Page ${index + 1}`}
-      className="quoin-page shrink-0"
+    <div
+      data-page={index}
+      className="quoin-page"
       style={{ width: page.width * PX_PER_PT * zoom, height: page.height * PX_PER_PT * zoom }}
+      onClick={(e) => {
+        if (!onPoint) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const scale = PX_PER_PT * zoom;
+        onPoint({ page: index, x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale });
+      }}
       // Typst's SVG of the person's own document: no script, drawn as is.
       dangerouslySetInnerHTML={{ __html: page.svg }}
     />
   );
 });
+
+/** Where the editor's caret is on the page: a short bar in the margin colour, decoration only. */
+function Caret({ at, zoom }: { at: PagePoint; zoom: number }) {
+  const scale = PX_PER_PT * zoom;
+  return <span aria-hidden="true" data-caret className="pointer-events-none absolute w-0.5 rounded-full bg-quoin-red" style={{ left: at.x * scale - 2, top: (at.y - 9) * scale, height: 11 * scale }} />;
+}
 
 /** Null zoom means fit the widest page to the pane. */
 export type Zoom = number | null;
@@ -37,7 +52,7 @@ export function fitZoom(widthPt: number, available: number): number {
   return Math.min(ZOOMS[ZOOMS.length - 1]!, Math.max(ZOOMS[0]!, fit));
 }
 
-export function PagePreview({ pages, zoom, stale, onFit }: { pages: Page[]; zoom: Zoom; stale: boolean; onFit?: (zoom: number) => void }) {
+export function PagePreview({ pages, zoom, stale, onFit, onPoint, carets = [] }: { pages: Page[]; zoom: Zoom; stale: boolean; onFit?: (zoom: number) => void; onPoint?: (point: PagePoint) => void; carets?: PagePoint[] }) {
   const pane = useRef<HTMLOListElement>(null);
   const [fit, setFit] = useState(1);
   const widest = pages.reduce((w, p) => Math.max(w, p.width), 0);
@@ -57,7 +72,14 @@ export function PagePreview({ pages, zoom, stale, onFit }: { pages: Page[]; zoom
     <section aria-label="Pages" className="flex min-h-0 min-w-0 flex-1 flex-col bg-desk">
       <ol ref={pane} className={cx('flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
         {pages.map((p, i) => (
-          <DrawnPage key={`${i}-${p.hash}`} page={p} index={i} zoom={shown} />
+          <li key={`${i}-${p.hash}`} aria-label={`Page ${i + 1}`} className="relative shrink-0">
+            <DrawnPage page={p} index={i} zoom={shown} onPoint={onPoint} />
+            {carets
+              .filter((c) => c.page === i)
+              .map((c, j) => (
+                <Caret key={j} at={c} zoom={shown} />
+              ))}
+          </li>
         ))}
       </ol>
     </section>

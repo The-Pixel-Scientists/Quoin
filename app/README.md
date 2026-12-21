@@ -33,8 +33,9 @@ Node 22.12 or later and pnpm 10. To run the desktop app, from `src-tauri/`:
 
 Every call is a Tauri command on the window's own document (see
 `src-tauri/src/document.rs`): `open_document`, `new_document`,
-`save_document_as`, `read_file`, `write_file`, `set_source`, `compile` and
-`export_pdf`. `compile` takes the hashes of the pages the interface already
+`save_document_as`, `read_file`, `write_file`, `set_source`, `compile`,
+`export_pdf`, and `jump_from_click` and `jump_from_cursor`, which link a
+point on a page to the text that drew it and back. `compile` takes the hashes of the pages the interface already
 holds and sends back only the pages that changed. Paths are relative to the
 document folder and the shell refuses any that would leave it.
 
