@@ -3,7 +3,7 @@
 // How the person likes to work. The first time Quoin opens it asks one
 // question, Basic or Expert, and keeps the answer; after that the choice
 // lives here, in Preferences, with the appearance, the page colour and the
-// reading font. Every change applies at once.
+// reading font and the shortcut tips. Every change applies at once.
 
 import { useId, useState } from 'react';
 
@@ -11,6 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
+import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
 import type { Mode, PageColour, ReadingFont } from '../app/prefs.ts';
@@ -129,7 +130,27 @@ export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpe
             onChange={(readingSize) => setPrefs({ readingSize })}
           />
         </section>
+        <ShortcutSettings />
       </div>
     </Dialog>
+  );
+}
+
+/** Tips that name a shortcut after a click (docs/INTERFACE-PRINCIPLES.md, principle 3). */
+function ShortcutSettings() {
+  const on = useHintsOn();
+  return (
+    <section aria-labelledby="pref-keys" className="flex flex-col gap-3">
+      <h3 id="pref-keys" className="font-semibold">
+        Shortcuts
+      </h3>
+      <label className="flex cursor-pointer items-start gap-2">
+        <input type="checkbox" className="mt-0.5 size-4 accent-(--color-accent)" checked={on} onChange={(e) => setHintsOn(e.target.checked)} />
+        <span className="flex flex-col">
+          <span className="text-sm font-medium">Show shortcut tips</span>
+          <span className="text-xs text-muted">After you click something that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.</span>
+        </span>
+      </label>
+    </section>
   );
 }

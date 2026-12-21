@@ -16,7 +16,9 @@ import type { ReactNode } from 'react';
 import { cx } from '../fairfold/cx.ts';
 import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { SkipLink } from '../fairfold/SkipLink.tsx';
+import { hintAfterClick } from '../app/hints.ts';
 import { TEXT_FILE, useStore } from '../app/store.tsx';
+import { ShortcutHint } from './ShortcutHint.tsx';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { QuoinMark } from '../ui/QuoinMark.tsx';
 
@@ -38,7 +40,10 @@ export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew,
 
         <button
           type="button"
-          onClick={onPalette}
+          onClick={(e) => {
+            hintAfterClick('find', e);
+            onPalette();
+          }}
           className="flex min-h-control items-center gap-2 rounded-md border border-divider bg-surface px-2.5 text-left text-sm text-muted shadow-(--shadow-raised) transition-colors duration-(--motion-fast) hover:border-edge hover:text-ink"
         >
           <Icon name="search" />
@@ -56,13 +61,25 @@ export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew,
             </h2>
             <span className="flex">
               {onNew && (
-                <button type="button" onClick={onNew} className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    hintAfterClick('new', e);
+                    onNew();
+                  }}
+                  className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
                   <Icon name="plus" />
                   <span className="sr-only">New document</span>
                 </button>
               )}
               {onOpen && (
-                <button type="button" onClick={onOpen} className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    hintAfterClick('open', e);
+                    onOpen();
+                  }}
+                  className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
                   <Icon name="open" />
                   <span className="sr-only">Open a document</span>
                 </button>
@@ -103,12 +120,26 @@ export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew,
           )}
         </section>
 
+        <ShortcutHint />
+
         <div className="flex flex-col gap-3 px-1">
-          <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+          <button
+            type="button"
+            onClick={(e) => {
+              hintAfterClick('shortcuts', e);
+              onShortcuts();
+            }}
+            className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
             <Kbd>?</Kbd>
             Keyboard shortcuts
           </button>
-          <button type="button" onClick={onPreferences} aria-keyshortcuts="Control+Comma Meta+Comma" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+          <button
+            type="button"
+            onClick={(e) => {
+              hintAfterClick('preferences', e);
+              onPreferences();
+            }}
+            aria-keyshortcuts="Control+Comma Meta+Comma" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
             <Kbd>{modKey}</Kbd>
             <Kbd>,</Kbd>
             Preferences
