@@ -28,7 +28,7 @@ describe('preset files (issue #42)', () => {
       [
         'name = "From the future"',
         'format = 9',
-        'toolbar = ["bold"]',
+        'ribbon = ["bold"]',
         '[panels]',
         'outline = "end"',
         'notes = "start"',
@@ -42,7 +42,7 @@ describe('preset files (issue #42)', () => {
     expect(got.preset.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden' });
     expect(got.preset.places).toEqual({});
     expect(got.warnings).toEqual([
-      'Skipped “toolbar”, which this version of Quoin does not know.',
+      'Skipped “ribbon”, which this version of Quoin does not know.',
       'This preset was written by a later version of Quoin. Parts of it may be skipped.',
       'Skipped the panel “notes”, which this version of Quoin does not have.',
       'Skipped Page preview: “middle” is not a place it can go.',
@@ -97,5 +97,21 @@ describe('preset files (issue #42)', () => {
     expect(presetFromToml('name = "X"\n[export]\nformat = "docx"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “docx”, which this version of Quoin does not have.'] });
     const odd = presetFromToml('name = "X"\n[export]\nformat = "png"\nppi = 96\n');
     expect(odd).toMatchObject({ ok: true, preset: { exporting: { format: 'png' } }, warnings: ['Skipped ppi = 96: use 72, 150, 300, 600.'] });
+  });
+
+  it('carries the Insert bar’s buttons and snippets, skipping what it cannot use (issue #42)', () => {
+    const mine = { name: 'Lean', layout: SHIPPED[0]!.layout, places: {}, shortcuts: {}, pinned: [], toolbar: ['footnote', 'comment'], snippets: [{ name: 'Funding', text: 'Funded by "the trust".\nThanks.' }] };
+    const text = presetToToml(mine);
+    expect(text).toContain('toolbar = [ "footnote", "comment" ]');
+    expect(text).toContain('[[snippets]]\nname = "Funding"');
+    expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
+    const odd = presetFromToml(['name = "Odd"', 'toolbar = ["comment", "rocket", "footnote"]', '[[snippets]]', 'name = "No text"', '[[snippets]]', `name = "Huge"`, `text = "${'x'.repeat(4001)}"`].join('\n'));
+    expect(odd.ok && odd.preset.toolbar).toEqual(['footnote', 'comment']);
+    expect(odd.ok && odd.preset.snippets).toBeUndefined();
+    expect(odd.ok && odd.warnings).toEqual([
+      'Skipped the Insert bar button “rocket”, which this version of Quoin does not have.',
+      'Skipped a snippet without both a name and a text.',
+      'Skipped the snippet “Huge”, which is longer than 4000 characters.',
+    ]);
   });
 });

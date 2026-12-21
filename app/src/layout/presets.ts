@@ -14,6 +14,8 @@
 import { cleanExport } from '../shell/ExportDialog.tsx';
 import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { cleanPinned } from '../shell/pinnable.ts';
+import { cleanSnippets, cleanToolbar } from '../shell/toolbar.ts';
+import type { Snippet } from '../shell/toolbar.ts';
 import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 
@@ -46,6 +48,10 @@ export interface Preset {
   pinned?: string[];
   /** What the Export dialog starts on. */
   exporting?: ExportDefault;
+  /** The Insert bar's buttons, by id; all of them when left out. */
+  toolbar?: string[];
+  /** Plain text to paste from the Insert bar. */
+  snippets?: Snippet[];
 }
 
 export const SHIPPED: readonly Preset[] = [
@@ -93,7 +99,9 @@ function cleanPlaces(raw: unknown): Preset['places'] {
 }
 
 /** A view's changed keys and pinned commands, carried through a layout change. */
-const keys = (view: View): Pick<View, 'shortcuts' | 'pinned' | 'exporting'> => ({
+const keys = (view: View): Pick<View, 'shortcuts' | 'pinned' | 'exporting' | 'toolbar' | 'snippets'> => ({
+  ...(view.toolbar ? { toolbar: view.toolbar } : {}),
+  ...(view.snippets ? { snippets: view.snippets } : {}),
   ...(view.shortcuts ? { shortcuts: view.shortcuts } : {}),
   ...(view.pinned ? { pinned: view.pinned } : {}),
   ...(view.exporting ? { exporting: view.exporting } : {}),
@@ -121,6 +129,8 @@ export interface View {
   shortcuts?: ShortcutOverrides;
   pinned?: string[];
   exporting?: ExportDefault;
+  toolbar?: string[];
+  snippets?: Snippet[];
 }
 
 /** Keeps the overrides Quoin can use: known, changeable commands with a readable chord. */
@@ -148,7 +158,7 @@ export function loadPresets(): Kept {
     const own = Array.isArray(raw.own)
       ? raw.own
           .filter((p): p is Preset => !!p && typeof p.id === 'string' && typeof p.name === 'string' && !SHIPPED.some((s) => s.id === p.id))
-          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned), exporting: cleanExport(p.exporting) }))
+          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned), exporting: cleanExport(p.exporting), toolbar: cleanToolbar(p.toolbar), snippets: cleanSnippets(p.snippets) }))
       : [];
     const all = [...SHIPPED, ...own];
     const current = typeof raw.current === 'string' && all.some((p) => p.id === raw.current) ? raw.current : 'writer';
