@@ -24,6 +24,13 @@ pub enum Edit {
         at: usize,
         text: String,
     },
+    /// Replaces the plain word at `from..to` with `text`: a spelling
+    /// correction.
+    ReplaceText {
+        from: usize,
+        to: usize,
+        text: String,
+    },
     DeleteRange {
         from: usize,
         to: usize,
@@ -283,6 +290,7 @@ impl EditorDoc {
             }
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
+            Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
             Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
             Edit::JoinWithNext { block } => d.join_with_next(*block),
@@ -340,6 +348,7 @@ impl EditorDoc {
         let caret = match edit {
             Edit::InsertText { .. }
             | Edit::PasteText { .. }
+            | Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
             | Edit::InsertReference { .. }

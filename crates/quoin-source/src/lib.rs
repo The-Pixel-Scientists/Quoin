@@ -430,6 +430,39 @@ impl Document {
         })
     }
 
+    /// Patch to replace the plain text in `range` with `text`, escaped like
+    /// typed text, as one edit: a spelling correction (#22). The range must
+    /// be text the person could type over, inside one owned block.
+    pub fn replace_text(&self, range: Range<usize>, text: &str) -> Result<Patch, EditError> {
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        if range.is_empty() {
+            return self.insert_text(range.start, text);
+        }
+        let block = self.owned_block_for(&range)?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        if !s.is_char_boundary(range.start) || !s.is_char_boundary(range.end) {
+            return Err(EditError::OutOfBounds);
+        }
+        // Only plain words: markup inside would be lost.
+        if s[range.clone()]
+            .chars()
+            .any(|c| !(c.is_alphanumeric() || matches!(c, '\'' | '’' | '-')))
+        {
+            return Err(EditError::WrongKind);
+        }
+        let before = s[..range.start].chars().next_back();
+        let after = s[range.end..].chars().next();
+        Ok(Patch {
+            text: escape_text(text, before, after),
+            range,
+        })
+    }
+
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
     /// (or new items, in a list); single line breaks are read as soft
     /// wrapping and become spaces, as in Typst itself.

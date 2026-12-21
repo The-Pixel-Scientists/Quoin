@@ -45,8 +45,8 @@ pub struct DocumentInfo {
     pub files: Vec<String>,
 }
 
-struct Open {
-    location: Location,
+pub(crate) struct Open {
+    pub(crate) location: Location,
     compiler: Compiler,
     /// Files this window has just written, so the watcher skips them.
     own: OwnWrites,
@@ -72,7 +72,7 @@ pub struct Documents {
 }
 
 impl Documents {
-    fn get(&self, label: &str) -> Result<Arc<Mutex<Open>>, String> {
+    pub(crate) fn get(&self, label: &str) -> Result<Arc<Mutex<Open>>, String> {
         self.open
             .lock()
             .map_err(|e| e.to_string())?

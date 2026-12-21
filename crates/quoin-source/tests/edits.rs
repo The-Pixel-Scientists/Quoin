@@ -565,3 +565,22 @@ fn source_is_coloured_by_kind() {
             .all(|w| w[0].range.end <= w[1].range.start)
     );
 }
+
+#[test]
+fn a_word_is_replaced_in_one_edit() {
+    let mut doc = open("A mispelt word and *bold*.\n");
+    let at = doc.source().find("mispelt").unwrap();
+    let patch = doc.replace_text(at..at + 7, "misspelt").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "A misspelt word and *bold*.\n");
+    // Markup is never part of a word to replace.
+    let star = doc.source().find('*').unwrap();
+    assert_eq!(
+        doc.replace_text(star..star + 5, "x"),
+        Err(EditError::WrongKind)
+    );
+    // The replacement is escaped like typed text.
+    let at = doc.source().find("word").unwrap();
+    let patch = doc.replace_text(at..at + 4, "#word").unwrap();
+    assert_eq!(patch.text, "\\#word");
+}

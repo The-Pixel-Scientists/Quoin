@@ -6,6 +6,8 @@
 export type Mode = 'basic' | 'expert';
 export type PageColour = 'light' | 'dark';
 export type ReadingFont = 'sans' | 'serif' | 'mono';
+/** Which dictionary checks spelling, or none (issue #22). */
+export type Spelling = 'en-GB' | 'en-US' | 'off';
 
 export interface Prefs {
   /** Null until the person chooses, on first open. */
@@ -16,11 +18,12 @@ export interface Prefs {
   reading: ReadingFont;
   /** The editing view's text size in pixels. */
   readingSize: number;
+  spelling: Spelling;
 }
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling' } as const;
 
 function get(key: string): string | null {
   try {
@@ -44,11 +47,13 @@ export function readPrefs(): Prefs {
   const page = get(KEYS.page);
   const reading = get(KEYS.reading);
   const size = Number(get(KEYS.readingSize));
+  const spelling = get(KEYS.spelling);
   return {
     mode: mode === 'basic' || mode === 'expert' ? mode : null,
     page: page === 'dark' ? 'dark' : 'light',
     reading: reading === 'serif' || reading === 'mono' ? reading : 'sans',
     readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : 16,
+    spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
   };
 }
 
@@ -57,6 +62,7 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.page, prefs.page);
   set(KEYS.reading, prefs.reading);
   set(KEYS.readingSize, String(prefs.readingSize));
+  set(KEYS.spelling, prefs.spelling);
 }
 
 /** Puts the preferences on the page element, where quoin.css reads them. */

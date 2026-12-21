@@ -19,7 +19,8 @@ import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
@@ -71,6 +72,7 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
 
 const NO_TARGETS: RefTarget[] = [];
 const NO_CITATIONS: Citation[] = [];
+const NO_WORDS: ReadonlySet<string> = new Set();
 
 /** The menu entry for a block, or null when the block is not one the menu can change. */
 function kindId(kind: BlockKind | null): string | null {
@@ -109,6 +111,44 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /** Words to underline, and the one being asked about (issue #22). */
+  const [misspelt, setMisspelt] = useState<ReadonlySet<string>>(NO_WORDS);
+  const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
+  const [wordsAdded, setWordsAdded] = useState(0);
+  const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined;
+  useEffect(() => {
+    if (!spellingOn || !shown || !backend.spelling) {
+      setMisspelt(NO_WORDS);
+      return;
+    }
+    const language = prefs.spelling === 'en-US' ? 'en-US' : 'en-GB';
+    const words = wordsInView(shown.view);
+    let live = true;
+    // Wait for a pause in typing, so each keystroke does not ask.
+    const timer = setTimeout(() => {
+      backend.spelling!.check(language, words).then(
+        (bad) => live && setMisspelt(new Set(bad)),
+        () => live && setMisspelt(NO_WORDS),
+      );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [spellingOn, shown, prefs.spelling, backend, wordsAdded]);
+  const language = prefs.spelling === 'en-US' ? 'en-US' : 'en-GB';
+  const suggest = useCallback((word: string) => backend.spelling?.suggest(language, word) ?? Promise.resolve([]), [backend, language]);
+  const addWord = useCallback(
+    async (word: string) => {
+      await backend.spelling?.addWord(word);
+      setWordsAdded((n) => n + 1);
+    },
+    [backend],
+  );
+  const doneSpelling = useCallback(() => {
+    setSpellingAt(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
   /** The document's bibliography entries (issue #21), read again when a file changes outside Quoin. */
   const [bibliography, setBibliography] = useState<Bibliography | null>(null);
   const root = doc?.root;
@@ -351,6 +391,14 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           )}
         </div>
       )}
+      <SpellingDialog
+        word={spellingAt}
+        known={spellingAt !== null && !misspelt.has(spellingAt.word)}
+        suggest={suggest}
+        replace={(from, to, text) => pane.current?.apply({ op: 'replaceText', from, to, text }, true) ?? Promise.resolve('The visual editor is not open.')}
+        addWord={addWord}
+        onClose={doneSpelling}
+      />
       <CitationDialog
         open={asking === 'citation'}
         at={askedAt?.to ?? null}
@@ -393,7 +441,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

@@ -369,3 +369,15 @@
 .q-visual .q-chip-parbreak {
   font-family: inherit;
 }
+
+/* Spelling (issue #22): a wavy line that survives forced colours. */
+.q-visual .q-misspelt {
+  text-decoration: underline wavy var(--color-danger);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.2em;
+}
+@media (forced-colors: active) {
+  .q-visual .q-misspelt {
+    text-decoration-color: CanvasText;
+  }
+}

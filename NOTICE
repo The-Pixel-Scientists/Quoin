@@ -42,6 +42,13 @@ app/src/fairfold/fonts/atkinson-hyperlegible-next-latin.woff2
   Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.
   SIL Open Font License, Version 1.1 (see fonts/OFL.txt beside the file).
 
+src-tauri/dictionaries/
+  British (en_GB-ise) and American (en_US) English Hunspell dictionaries
+  from SCOWL (http://wordlist.aspell.net), version 2020.12.07, as packaged
+  by wooorm/dictionaries (dictionary-en-gb 3.0.0, dictionary-en 4.0.0),
+  used unchanged. Copyright Kevin Atkinson and others. MIT AND BSD-style
+  licence; the full text is in en-GB.LICENSE and en-US.LICENSE beside them.
+
 Rust crates
   typst, typst-syntax, typst-layout, typst-svg, typst-pdf and typst-kit,
   Apache-2.0, Copyright the Typst project developers. typst-assets carries
