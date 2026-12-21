@@ -425,6 +425,61 @@ mod export {
         assert!(html.contains("src=\"data:image/svg+xml;base64,"), "{html}");
     }
 
+    /// One part of a .docx, as text.
+    fn docx_part(file: &[u8], name: &str) -> String {
+        use std::io::Read;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+        let mut part = zip.by_name(name).unwrap();
+        let mut text = String::new();
+        part.read_to_string(&mut text).unwrap();
+        text
+    }
+
+    #[test]
+    fn a_word_document_keeps_headings_lists_tables_links_and_pictures() {
+        use base64::Engine as _;
+        let text = "#set document(title: [Notes])\n= Notes\nOne *bold* and _slanted_ idea, see #link(\"https://example.org\")[the site].\n\n== Plan\n- first\n- second\n\n+ one\n+ two\n\n#table(columns: 2, table.header[Name][Count], [Ash], [3])\n\n#figure(image(\"dot.png\", alt: \"A red dot\"), caption: [A dot])\n";
+        let folder = Folder::new("export-docx", &[("main.typ", text)]);
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+            .unwrap();
+        fs::write(folder.path().join("dot.png"), png).unwrap();
+        let mut compiler = open(&folder);
+        let files = compiler.export(&ExportFormat::Docx).unwrap();
+        assert_eq!(files.len(), 1);
+        let file = &files[0];
+        assert_eq!(&file[..2], b"PK");
+
+        let doc = docx_part(file, "word/document.xml");
+        assert!(doc.contains("<w:pStyle w:val=\"Heading1\"/>"), "{doc}");
+        assert!(doc.contains(">Plan</w:t>"), "{doc}");
+        assert!(
+            doc.contains("<w:b/></w:rPr><w:t xml:space=\"preserve\">bold</w:t>"),
+            "{doc}"
+        );
+        assert!(
+            doc.contains("<w:i/></w:rPr><w:t xml:space=\"preserve\">slanted</w:t>"),
+            "{doc}"
+        );
+        assert!(doc.contains("<w:hyperlink r:id="), "{doc}");
+        assert_eq!(doc.matches("<w:numPr>").count(), 4, "{doc}");
+        assert!(
+            doc.contains("<w:tbl>") && doc.contains("<w:tblHeader/>"),
+            "{doc}"
+        );
+        assert!(doc.contains(">Ash</w:t>"), "{doc}");
+        assert!(doc.contains("descr=\"A red dot\""), "{doc}");
+        assert!(doc.contains("<w:pStyle w:val=\"Caption\"/>"), "{doc}");
+
+        let rels = docx_part(file, "word/_rels/document.xml.rels");
+        assert!(rels.contains("https://example.org"), "{rels}");
+        assert!(rels.contains("media/picture1.png"), "{rels}");
+        let numbering = docx_part(file, "word/numbering.xml");
+        assert_eq!(numbering.matches("<w:num ").count(), 2, "{numbering}");
+        assert!(docx_part(file, "docProps/core.xml").contains("<dc:title>Notes</dc:title>"));
+        assert!(docx_part(file, "[Content_Types].xml").contains("Extension=\"png\""));
+    }
+
     #[test]
     fn pictures_come_one_to_a_page_and_match_the_preview() {
         let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);

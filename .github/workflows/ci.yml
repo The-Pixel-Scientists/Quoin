@@ -148,11 +148,12 @@ jobs:
           echo "INSTALL_PATH=$RUNNER_TEMP/verapdf" > "$RUNNER_TEMP/verapdf.properties"
           "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP"/verapdf-setup/*/verapdf-izpack-installer-*.jar -options "$RUNNER_TEMP/verapdf.properties"
           JAVA_HOME="$JAVA_HOME_17_X64" "$RUNNER_TEMP/verapdf/verapdf" --version
-      - name: Export the corpus as PDF/A-2b and PDF/UA-1
+      - name: Export the corpus as PDF/A-2b, PDF/UA-1 and Word
         env:
           QUOIN_EXPORT_DIR: ${{ runner.temp }}/exports
         run: |
           cargo test --profile speed --locked -p quoin-compile --test export_corpus -- --ignored --nocapture
+          cargo test --profile speed --locked -p quoin-compile --test word_corpus -- --ignored
           echo "### PDF/UA-1 refused by Typst" >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/- /' "$QUOIN_EXPORT_DIR/refused.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Every PDF written passes veraPDF
