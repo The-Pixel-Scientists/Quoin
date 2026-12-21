@@ -124,14 +124,26 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends fonts-noto-cjk
+      # Maven Central answers 429 to GitHub's runners often enough to fail
+      # whole runs, so the installer is fetched once per version and kept.
+      # The hash is checked every time, cached or not.
+      - name: Restore the veraPDF installer
+        id: verapdf-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/verapdf-download
+          key: verapdf-installer-${{ env.VERAPDF_VERSION }}-${{ env.VERAPDF_SHA256 }}
       - name: Install veraPDF from Maven Central, checked against its hash
         run: |
-          base="https://repo1.maven.org/maven2/org/verapdf/apps/installer/$VERAPDF_VERSION"
-          # Maven Central answers 429 to bursts (two PRs starting at once is
-          # enough), and curl's own backoff gives up within seconds, so wait
-          # half a minute between tries.
-          curl -sSfL --retry 5 --retry-delay 30 -o "$RUNNER_TEMP/verapdf.zip" "$base/installer-$VERAPDF_VERSION-installer.zip"
-          echo "$VERAPDF_SHA256  $RUNNER_TEMP/verapdf.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/verapdf-download"
+          zip="$RUNNER_TEMP/verapdf-download/verapdf.zip"
+          if [ ! -f "$zip" ]; then
+            base="https://repo1.maven.org/maven2/org/verapdf/apps/installer/$VERAPDF_VERSION"
+            # curl's own backoff gives up within seconds, so wait half a minute between tries.
+            curl -sSfL --retry 5 --retry-delay 30 -o "$zip" "$base/installer-$VERAPDF_VERSION-installer.zip"
+          fi
+          echo "$VERAPDF_SHA256  $zip" | sha256sum --check
+          cp "$zip" "$RUNNER_TEMP/verapdf.zip"
           unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP/verapdf-setup"
           echo "INSTALL_PATH=$RUNNER_TEMP/verapdf" > "$RUNNER_TEMP/verapdf.properties"
           "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP"/verapdf-setup/*/verapdf-izpack-installer-*.jar -options "$RUNNER_TEMP/verapdf.properties"
