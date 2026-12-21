@@ -114,6 +114,13 @@ pub enum Edit {
         row: usize,
         column: usize,
     },
+    /// Replaces the locked piece at exactly `from..to` with `text`: the
+    /// locked-block drawer's edit.
+    ReplaceLocked {
+        from: usize,
+        to: usize,
+        text: String,
+    },
     Undo,
     Redo,
 }
@@ -158,8 +165,15 @@ pub struct View {
 /// One file open in the visual editor.
 pub struct EditorDoc {
     doc: Document,
-    undo: Vec<Patch>,
-    redo: Vec<Patch>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+/// One step of undo or redo. A step that changed locked Typst in the
+/// drawer goes back the same way.
+struct Step {
+    patch: Patch,
+    locked: bool,
 }
 
 /// The most edits kept for undo.
@@ -202,11 +216,26 @@ impl EditorDoc {
                 } else {
                     (&mut self.redo, &mut self.undo)
                 };
-                let Some(patch) = from.pop() else {
+                let Some(step) = from.pop() else {
                     return Ok(self.view(None));
                 };
-                let back = self.doc.apply(&patch).map_err(describe)?;
-                to.push(back);
+                let applied = if step.locked {
+                    self.doc.apply_locked(&step.patch)
+                } else {
+                    self.doc.apply(&step.patch)
+                };
+                let back = match applied {
+                    Ok(back) => back,
+                    Err(e) => {
+                        from.push(step);
+                        return Err(describe(e));
+                    }
+                };
+                to.push(Step {
+                    patch: back,
+                    locked: step.locked,
+                });
+                let patch = step.patch;
                 return Ok(self.view(Some(patch.range.start + patch.text.len())));
             }
             Edit::InsertText { at, text } => d.insert_text(*at, text),
@@ -251,6 +280,7 @@ impl EditorDoc {
                 row,
                 column,
             } => d.table_split_cell(range(*from, *to), *row, *column),
+            Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
         }
         .map_err(describe)?;
         let caret = match edit {
@@ -260,14 +290,29 @@ impl EditorDoc {
             Edit::DeleteRange { from, .. } => Some(*from),
             _ => None,
         };
-        let back = self.doc.apply(&patch).map_err(describe)?;
-        self.undo.push(back);
+        let locked = matches!(edit, Edit::ReplaceLocked { .. });
+        let back = if locked {
+            self.doc.apply_locked(&patch)
+        } else {
+            self.doc.apply(&patch)
+        }
+        .map_err(describe)?;
+        self.undo.push(Step {
+            patch: back,
+            locked,
+        });
         if self.undo.len() > MOST_UNDO {
             self.undo.remove(0);
         }
         self.redo.clear();
         Ok(self.view(caret))
     }
+}
+
+/// The coloured stretches of a piece of Typst, for the locked-block drawer.
+#[tauri::command]
+pub fn highlight_typst(text: String) -> Vec<quoin_source::Token> {
+    quoin_source::highlight(&text)
 }
 
 fn range(from: usize, to: usize) -> Range<usize> {
@@ -278,7 +323,7 @@ fn range(from: usize, to: usize) -> Range<usize> {
 fn describe(e: EditError) -> String {
     match e {
         EditError::Locked | EditError::ChangesLocked => {
-            "That part is Typst the visual editor leaves alone. Edit it in the Typst view.".into()
+            "That part is Typst the visual editor leaves alone. Click it to edit its Typst.".into()
         }
         EditError::CrossesBlocks => "That edit crosses from one block into another.".into(),
         EditError::BreaksSyntax => "That edit would break the Typst around it.".into(),
@@ -466,5 +511,39 @@ mod tests {
             serde_json::json!({"op": "splitCell", "from": 0, "to": to, "row": 0, "column": 0}),
         );
         assert!(s.contains("[c d], [])"), "{s}");
+    }
+
+    #[test]
+    fn the_drawer_changes_locked_typst_and_undo_puts_it_back() {
+        let src = "#set page(margin: 1cm)\n\nText.\n";
+        let mut doc = EditorDoc::open(src, None);
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "replaceLocked", "from": 0, "to": 22, "text": "#set page(margin: 2cm)"
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert!(v.source.starts_with("#set page(margin: 2cm)\n"));
+        let at = v.source.find("Text").unwrap();
+        edit(
+            &mut doc,
+            Edit::InsertText {
+                at,
+                text: "More ".into(),
+            },
+        );
+        edit(&mut doc, Edit::Undo);
+        edit(&mut doc, Edit::Undo);
+        assert_eq!(doc.source(), src);
+        edit(&mut doc, Edit::Redo);
+        assert!(doc.source().starts_with("#set page(margin: 2cm)\n"));
+        let broken = Edit::ReplaceLocked {
+            from: 0,
+            to: 22,
+            text: "#set page(".into(),
+        };
+        assert_eq!(
+            doc.edit(&broken).unwrap_err(),
+            "That edit would break the Typst around it."
+        );
     }
 }

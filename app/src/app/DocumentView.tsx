@@ -15,8 +15,9 @@ import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx'
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, TableTools } from '../editor/visual/FigureTools.tsx';
+import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { build } from '../editor/visual/model.ts';
-import type { BlockKind, ChosenKind, EditorView, Picture } from '../editor/visual/model.ts';
+import type { BlockKind, ChosenKind, EditorView, Picture, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -71,6 +72,14 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
   /** The picture whose alt text is being asked for. */
   const [altFor, setAltFor] = useState<Picture | null>(null);
+  /** The locked Typst open in the drawer, as source bytes. */
+  const [lockedAt, setLockedAt] = useState<SourceRange | null>(null);
+  const lockedText = useMemo(() => {
+    if (!lockedAt || !shown) return null;
+    return new TextDecoder().decode(new TextEncoder().encode(shown.view.source).slice(lockedAt.start, lockedAt.end));
+    // Only the range picks the text: the drawer keeps what it opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedAt]);
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
@@ -259,7 +268,13 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
         </div>
       )}
-      <AltTextDialog picture={altFor} onSave={(e) => pane.current?.apply(e)} onClose={() => setAltFor(null)} />
+      <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
+      <LockedDrawer
+        source={lockedText}
+        colourise={backend.highlight}
+        onSave={async (t) => (lockedAt && pane.current ? pane.current.apply({ op: 'replaceLocked', from: lockedAt.start, to: lockedAt.end, text: t }, true) : 'The visual editor is not open.')}
+        onClose={() => setLockedAt(null)}
+      />
 
       {backend.kind === 'sample' && (
         <Notice tone="info" title="This is a sample" className="mx-7 mt-3">
@@ -276,7 +291,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

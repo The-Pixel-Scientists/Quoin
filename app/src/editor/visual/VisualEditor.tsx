@@ -15,7 +15,7 @@ import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
 import { blockAt, build, toPm, toSource } from './model.ts';
-import type { BlockMap, Built, ChosenKind, Edit, EditorView, Picture } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Edit, EditorView, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -33,8 +33,12 @@ export interface VisualEditorHandle {
   /** Puts the cursor at a source byte offset. */
   reveal: (offset: number) => void;
   focus: () => void;
-  /** Queues one edit, such as alt text or a table change, after any being typed. */
-  apply: (edit: Edit) => void;
+  /**
+   * Queues one edit, such as alt text or a table change, after any being
+   * typed. Answers why it was refused, or null. With `quiet`, a refusal is
+   * only answered, not also said.
+   */
+  apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
 }
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
@@ -55,6 +59,8 @@ interface Props {
   onPlace?: (place: Place | null) => void;
   /** The person asked to add or change a picture's alt text. */
   onAlt?: (picture: Picture) => void;
+  /** The person asked to edit a locked piece of Typst, at these source bytes. */
+  onLocked?: (range: SourceRange) => void;
 }
 
 /** What one key or input asks for, worked out against the newest answer. */
@@ -62,15 +68,21 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt }, ref) {
+/** The source of a locked block or locked inline piece, which opens in the drawer. */
+function lockedOf(node: PMNode): SourceRange | null {
+  const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
+  return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
+}
+
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const built = useRef<Built>(build(view));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from. */
   const shownSource = useRef(view.source);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt });
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt };
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked });
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked };
 
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
@@ -103,20 +115,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** Queues an intent: it runs after the edits before it, against their answer. */
   const run = useCallback(
-    (intent: Intent) => {
-      queue.current = queue.current.then(async () => {
+    (intent: Intent, quiet = false): Promise<string | null> => {
+      const done = queue.current.then(async (): Promise<string | null> => {
         const v = pm.current;
-        if (!v) return;
+        if (!v) return null;
         const edits = intent(built.current, v.state);
-        if (edits.length === 0) return;
+        if (edits.length === 0) return null;
         const sel = v.state.selection;
         const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
         let answer: EditorView | null = null;
+        let refused: string | null = null;
         for (const edit of edits) {
           try {
             answer = await latest.current.send(edit);
           } catch (e) {
-            latest.current.onRefused(e instanceof Error ? e.message : String(e));
+            refused = e instanceof Error ? e.message : String(e);
+            if (!quiet) latest.current.onRefused(refused);
             break;
           }
         }
@@ -124,7 +138,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           show(answer, keep);
           latest.current.onView(answer);
         }
+        return refused;
       });
+      queue.current = done.catch(() => null);
+      return done;
     },
     [show],
   );
@@ -169,6 +186,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDrop: () => true,
+      // One click on a locked piece opens its Typst in the drawer.
+      handleClickOn(_view, _pos, node) {
+        const locked = lockedOf(node);
+        if (!locked) return false;
+        latest.current.onLocked?.(locked);
+        return true;
+      },
       handleDOMEvents: {
         // The alt text button on a picture card.
         mousedown: (_view, e) => {
@@ -195,6 +219,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (p) latest.current.onAlt?.(p);
             return true;
           }
+          // Enter on a selected locked piece opens it in the drawer.
+          const locked = sel instanceof NodeSelection ? lockedOf(sel.node) : null;
+          if (locked) {
+            latest.current.onLocked?.(locked);
+            return true;
+          }
           // A caption or a cell is one line of text.
           const here = blockAt(built.current, sel.head);
           if (here && here.role !== 'block') return true;
@@ -210,7 +240,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           run((bb, state) => {
             const sel = state.selection;
             if (sel instanceof NodeSelection) {
-              latest.current.onRefused('That part is Typst the visual editor leaves alone. Edit it in the Typst view.');
+              latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
               return [];
             }
             if (!sel.empty) return replaceSelection(null)(bb, state);
@@ -281,11 +311,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useImperativeHandle(
     ref,
     () => ({
-      setKind: (kind) =>
-        run((bb, state) => {
+      setKind: (kind) => {
+        void run((bb, state) => {
           const block = blockAt(bb, state.selection.head);
           return block && block.editable && block.role === 'block' && block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
-        }),
+        });
+      },
       reveal: (offset) => {
         const v = pm.current;
         if (!v) return;
@@ -294,7 +325,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
-      apply: (edit) => run(() => [edit]),
+      apply: (edit, quiet) => run(() => [edit], quiet),
     }),
     [run],
   );

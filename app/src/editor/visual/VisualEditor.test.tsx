@@ -37,7 +37,7 @@ describe('the visual editor', () => {
     expect(box.querySelector('h1')?.textContent).toBe('Café notes');
     expect(box.querySelector('strong')?.textContent).toBe('bold');
     expect(box.querySelector('em')?.textContent).toBe('soft');
-    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['@intro', '$x^2$']);
+    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['@intro', '$x^2$', 'set', 'mystery']);
     expect(box.querySelector('figcaption')?.textContent).toBe('A small dot');
     expect(box.querySelectorAll('.q-cell')).toHaveLength(6);
     expect(box.querySelectorAll('.q-bullet')).toHaveLength(2);
@@ -153,8 +153,25 @@ describe('the visual editor', () => {
 
   it('queues edits from the toolbar like any other', async () => {
     const { ref, edits } = setup();
-    act(() => ref.current!.apply({ op: 'addRow', from: 1, to: 2, after: 0 }));
+    act(() => {
+      void ref.current!.apply({ op: 'addRow', from: 1, to: 2, after: 0 });
+    });
     await waitFor(() => expect(edits).toEqual([{ op: 'addRow', from: 1, to: 2, after: 0 }]));
+  });
+
+  it('opens locked Typst in the drawer from the keyboard (issue #15)', async () => {
+    const onLocked = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onLocked={onLocked} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    for (const n of [...box.querySelectorAll('.q-fixed'), ...[...box.querySelectorAll('.q-chip')].filter((c) => c.textContent === 'mystery')]) {
+      expect(n.getAttribute('title')).toBe('Typst the visual editor leaves alone. Click to edit it.');
+    }
+    // The arrow key selects the chip after the cursor; Enter opens it.
+    act(() => ref.current!.reveal(at('#mystery')));
+    fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onLocked).toHaveBeenCalledWith({ start: at('#mystery'), end: at(' here.') });
   });
 
   it('has no axe violations', async () => {
