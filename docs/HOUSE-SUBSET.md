@@ -102,6 +102,7 @@ every file in `tests/corpus`.
 | Link | `#link("...")[text]` for web and mail addresses only |
 | Footnote | `#footnote[...]` with the note's text escaped |
 | Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
+| Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |

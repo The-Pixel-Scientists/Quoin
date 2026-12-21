@@ -1,0 +1,47 @@
+//! Find and replace over the document's own text.
+
+use quoin_source::{Config, Document, EditError};
+
+fn open(s: &str) -> Document {
+    Document::open(s, Config::default())
+}
+
+#[test]
+fn finds_words_across_spaces_but_not_in_code() {
+    let src = "= The Quick fox\n\nThe quick brown fox, #myfn(\"quick\") and $quick$.\n\n#footnote[a quick note]\n";
+    let doc = open(src);
+    let found: Vec<&str> = doc
+        .find_text("quick", false)
+        .into_iter()
+        .map(|r| &src[r])
+        .collect();
+    assert_eq!(found, vec!["Quick", "quick", "quick"]);
+    assert_eq!(doc.find_text("quick", true).len(), 2);
+    assert_eq!(doc.find_text("quick brown", false).len(), 1);
+    assert!(doc.find_text("", false).is_empty());
+}
+
+#[test]
+fn replace_all_escapes_and_undoes() {
+    let src = "Cost is 5 dollars, about 5 dollars.\n";
+    let mut doc = open(src);
+    let p = doc.replace_all("dollars", "*stars*", true).unwrap();
+    let undo = doc.apply(&p).unwrap();
+    assert_eq!(doc.error_count(), 0);
+    assert_eq!(
+        doc.find_text("*stars*", true).len(),
+        0,
+        "stars are escaped, so split runs"
+    );
+    let para = doc.blocks()[0].range.clone();
+    assert_eq!(
+        doc.plain_text(para).trim_end(),
+        "Cost is 5 *stars*, about 5 *stars*."
+    );
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+    assert_eq!(
+        doc.replace_all("pounds", "x", true).unwrap_err(),
+        EditError::OutOfBounds
+    );
+}
