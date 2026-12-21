@@ -61,6 +61,20 @@ A document is a folder: `main.typ`, chapter files, a template package,
 `quoin.toml` for settings. Git is optional. Where the folder is a git
 repository, Quoin shows its history and can push to any remote.
 
+`quoin.toml` is optional. Its keys so far:
+
+```toml
+main = "main.typ"     # the file to compile; must stay inside the folder
+fonts = ["fonts"]     # font folders inside the document, searched first
+
+[editor]              # names the visual editor may treat as house functions
+functions = ["note", "theorem"]
+values = ["accent"]
+```
+
+A template package can declare the same `[editor]` lists under
+`[tool.quoin]` in its `typst.toml`.
+
 ## Decisions
 
 - **Typst underneath, LaTeX as an export.** Typst's source is regular enough
