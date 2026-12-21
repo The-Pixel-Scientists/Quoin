@@ -27,6 +27,9 @@ import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
+import { AddComment } from '../comments/AddComment.tsx';
+import { CommentsPanel } from '../comments/CommentsPanel.tsx';
+import { useComments } from '../comments/useComments.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
 import type { Layout, PanelId } from '../layout/presets.ts';
@@ -87,13 +90,20 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
-export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
+export function DocumentView({ layout, shortcuts, showPanel, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Only the newest caret question counts; older answers are dropped. */
   const asked = useRef(0);
   const expert = prefs.mode === 'expert';
+
+  // Comments on this file, kept beside the document (issue #28).
+  const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
+  const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author, warn: warnComments });
+  const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
+  /** The words being commented on, in UTF-16, while the dialog is open. */
+  const [commentOn, setCommentOn] = useState<{ from: number; to: number } | null>(null);
 
   const [mode, setMode] = useState<EditorMode>(storedMode);
   const visual = backend.visual && mode === 'visual';
@@ -181,11 +191,19 @@ export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExpo
         setMathAt({ at: sel.to });
         return;
       }
+      if (what === 'comment') {
+        if (sel.to <= sel.from) say('Select the words to comment on first.', 'neutral');
+        else {
+          const [from, to] = charRange(text, [sel.from, sel.to]);
+          setCommentOn({ from, to });
+        }
+        return;
+      }
       // A reference manager may have written the file a moment ago.
       if (what === 'citation') readBibliography();
       setAsking(what);
     },
-    [shown, readBibliography],
+    [shown, readBibliography, say, text],
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -388,6 +406,9 @@ export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExpo
           <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
             Link
           </Button>
+          <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K">
+            Comment
+          </Button>
           <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
             Name it
           </Button>
@@ -424,6 +445,18 @@ export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExpo
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
       />
+      <AddComment
+        quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
+        onAdd={(body) => {
+          if (!commentOn) return;
+          comments.add(commentOn.from, commentOn.to, body);
+          showPanel?.('comments');
+        }}
+        onClose={() => {
+          setCommentOn(null);
+          requestAnimationFrame(() => pane.current?.focus());
+        }}
+      />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {visual && place?.role === 'part' && place.frame && (
         <div className="border-b border-divider px-7 py-2">
@@ -449,7 +482,7 @@ export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExpo
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -458,10 +491,16 @@ export function DocumentView({ layout, shortcuts, zoom, onFit, onExport, canExpo
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} shortcuts={shortcuts} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
+              </div>
+            );
+          if (c === 'comments')
+            return (
+              <div key={c} data-panel="comments" className={cx(edge, 'bg-canvas/40')}>
+                <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} />
               </div>
             );
           if (c === 'outline')

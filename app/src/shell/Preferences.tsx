@@ -138,6 +138,21 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
             onChange={(readingSize) => setPrefs({ readingSize })}
           />
         </section>
+        <section aria-labelledby="pref-comments" className="flex flex-col gap-3">
+          <h3 id="pref-comments" className="font-semibold">
+            Comments
+          </h3>
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+            Your name on comments
+            <input
+              value={prefs.author}
+              maxLength={80}
+              onChange={(e) => setPrefs({ author: e.target.value })}
+              placeholder="Shown beside what you write"
+              className="min-h-control rounded-md border border-divider bg-surface px-2.5 text-sm font-normal"
+            />
+          </label>
+        </section>
         <section aria-labelledby="pref-spelling" className="flex flex-col gap-4">
           <h3 id="pref-spelling" className="font-semibold">
             Spelling

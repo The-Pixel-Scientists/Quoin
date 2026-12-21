@@ -19,11 +19,13 @@ export interface Prefs {
   /** The editing view's text size in pixels. */
   readingSize: number;
   spelling: Spelling;
+  /** The name put on comments (issue #28); empty until the person gives one. */
+  author: string;
 }
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author' } as const;
 
 function get(key: string): string | null {
   try {
@@ -54,6 +56,7 @@ export function readPrefs(): Prefs {
     reading: reading === 'serif' || reading === 'mono' ? reading : 'sans',
     readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : 16,
     spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
+    author: (get(KEYS.author) ?? '').slice(0, 80),
   };
 }
 
@@ -63,6 +66,7 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.reading, prefs.reading);
   set(KEYS.readingSize, String(prefs.readingSize));
   set(KEYS.spelling, prefs.spelling);
+  set(KEYS.author, prefs.author);
 }
 
 /** Puts the preferences on the page element, where quoin.css reads them. */

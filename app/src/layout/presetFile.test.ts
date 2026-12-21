@@ -11,7 +11,7 @@ describe('preset files (issue #42)', () => {
       const got = presetFromToml(presetToToml(p));
       expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {}, shortcuts: {}, pinned: [] }, warnings: [] });
     }
-    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden' }, places: { preview: 'start' }, shortcuts: {}, pinned: [] } as const;
+    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden', comments: 'hidden' }, places: { preview: 'start' }, shortcuts: {}, pinned: [] } as const;
     const text = presetToToml(mine);
     expect(text).toContain('[returns]');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
@@ -19,7 +19,7 @@ describe('preset files (issue #42)', () => {
 
   it('writes a file people can read and edit', () => {
     expect(presetToToml(SHIPPED[1]!)).toBe(
-      ['# A Quoin workspace preset. Panels are "start", "end" or "hidden".', 'name = "Academic"', `format = ${FORMAT}`, '', '[panels]', 'outline = "start"', 'preview = "end"', ''].join('\n'),
+      ['# A Quoin workspace preset. Panels are "start", "end" or "hidden".', 'name = "Academic"', `format = ${FORMAT}`, '', '[panels]', 'outline = "start"', 'preview = "end"', 'comments = "hidden"', ''].join('\n'),
     );
   });
 
@@ -31,7 +31,7 @@ describe('preset files (issue #42)', () => {
         'toolbar = ["bold"]',
         '[panels]',
         'outline = "end"',
-        'comments = "start"',
+        'notes = "start"',
         'preview = "middle"',
         '[returns]',
         'outline = "hidden"',
@@ -39,12 +39,12 @@ describe('preset files (issue #42)', () => {
     );
     expect(got.ok).toBe(true);
     if (!got.ok) return;
-    expect(got.preset.layout).toEqual({ outline: 'end', preview: 'end' });
+    expect(got.preset.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden' });
     expect(got.preset.places).toEqual({});
     expect(got.warnings).toEqual([
       'Skipped “toolbar”, which this version of Quoin does not know.',
       'This preset was written by a later version of Quoin. Parts of it may be skipped.',
-      'Skipped the panel “comments”, which this version of Quoin does not have.',
+      'Skipped the panel “notes”, which this version of Quoin does not have.',
       'Skipped Page preview: “middle” is not a place it can go.',
       'Skipped Outline: “hidden” is not a place it can go.',
     ]);

@@ -7,8 +7,8 @@ import type { View } from './presets.ts';
 
 describe('panel places (issue #45)', () => {
   it('keeps the registered order on each side, however the layout was made', () => {
-    expect(panelsAt({ preview: 'end', outline: 'end' }, 'end')).toEqual(PANELS.map((p) => p.id));
-    expect(panelsAt({ outline: 'end', preview: 'end' }, 'end')).toEqual(PANELS.map((p) => p.id));
+    expect(panelsAt({ preview: 'end', comments: 'end', outline: 'end' }, 'end')).toEqual(PANELS.map((p) => p.id));
+    expect(panelsAt({ outline: 'end', preview: 'end', comments: 'end' }, 'end')).toEqual(PANELS.map((p) => p.id));
   });
 
   it('brings a hidden panel back where it was', () => {
@@ -19,9 +19,9 @@ describe('panel places (issue #45)', () => {
   });
 
   it('moves a panel to its other side and nothing else', () => {
-    const writer: View = { layout: { outline: 'start', preview: 'end' } };
+    const writer: View = { layout: { outline: 'start', preview: 'end', comments: 'hidden' } };
     const moved = movePanel(writer, 'outline');
-    expect(moved.layout).toEqual({ outline: 'end', preview: 'end' });
+    expect(moved.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden' });
     expect(movePanel(moved, 'outline').layout).toEqual(writer.layout);
   });
 });
@@ -37,13 +37,13 @@ describe('workspace presets (issue #42)', () => {
   it('loads a stored preset that names unknown panels or sides, keeping what it knows', () => {
     localStorage.setItem(
       'quoin.presets',
-      JSON.stringify({ current: 'own-1', own: [{ id: 'own-1', name: 'Mine', layout: { outline: 'end', preview: 'sideways', comments: 'start' } }, { id: 'writer', name: 'Impostor', layout: {} }, 'junk'] }),
+      JSON.stringify({ current: 'own-1', own: [{ id: 'own-1', name: 'Mine', layout: { outline: 'end', preview: 'sideways', notes: 'start', comments: 'start' } }, { id: 'writer', name: 'Impostor', layout: {} }, 'junk'] }),
     );
     const kept = loadPresets();
     expect(kept.current).toBe('own-1');
     expect(kept.own).toHaveLength(1);
-    expect(kept.own[0]!.layout).toEqual({ outline: 'end', preview: 'end' });
-    expect(cleanLayout(null)).toEqual({ outline: 'hidden', preview: 'end' });
+    expect(kept.own[0]!.layout).toEqual({ outline: 'end', preview: 'end', comments: 'start' });
+    expect(cleanLayout(null)).toEqual({ outline: 'hidden', preview: 'end', comments: 'hidden' });
   });
 
   it('falls back to Writer when storage is unreadable', () => {
