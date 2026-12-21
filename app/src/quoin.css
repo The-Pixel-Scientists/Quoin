@@ -131,6 +131,26 @@
 .q-visual .q-term::before {
   content: '/';
 }
+/* Styles the template declares (issue #17): the page shows how they
+   look; here a rule and the style's name say which is which. */
+.q-visual .q-styled {
+  position: relative;
+  border-inline-start: 3px solid var(--color-divider);
+  padding-inline-start: 0.75em;
+}
+.q-visual .q-styled::before {
+  content: attr(data-style);
+  position: absolute;
+  right: calc(100% + 0.6em);
+  top: 0.2em;
+  font-size: 0.7rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.q-visual .q-cstyle {
+  text-decoration: underline dotted var(--color-muted);
+  text-underline-offset: 0.2em;
+}
 .q-visual .q-chip {
   display: inline-block;
   padding: 0 0.4em;

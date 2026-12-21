@@ -20,6 +20,10 @@ pub struct BlockView {
     pub depth: usize,
     /// Inline content. Empty for breaks; one chip for a locked block.
     pub inlines: Vec<Inline>,
+    /// A paragraph's style, when the whole paragraph is one call to a
+    /// paragraph style the template declares (#17).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
 }
 
 /// A block's kind, flattened for serialisation.
@@ -202,6 +206,7 @@ impl Document {
                 range: b.range.clone(),
                 depth: b.depth,
                 inlines,
+                style: self.paragraph_style(index),
             });
         }
         out

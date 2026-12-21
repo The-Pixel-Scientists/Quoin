@@ -44,7 +44,7 @@ export interface VisualEditorHandle {
 }
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame'>;
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'>;
 
 interface Props {
   file: string;
@@ -72,7 +72,7 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
 /** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
 const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'link'> = { f: 'footnote', r: 'reference', l: 'link' };

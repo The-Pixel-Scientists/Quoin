@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch, Target};
+use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch, Styles, Target};
 use serde::{Deserialize, Serialize};
 
 /// One edit the person made, at byte offsets in the file's source.
@@ -142,6 +142,22 @@ pub enum Edit {
         block: usize,
         name: String,
     },
+    /// Gives paragraph `block` a paragraph style, or takes it away when
+    /// `style` is missing (#17).
+    SetParagraphStyle {
+        block: usize,
+        style: Option<String>,
+    },
+    /// Gives the text at `from..to` a character style.
+    SetCharacterStyle {
+        from: usize,
+        to: usize,
+        style: String,
+    },
+    /// Takes away the character style around `at`.
+    ClearCharacterStyle {
+        at: usize,
+    },
     Undo,
     Redo,
 }
@@ -179,6 +195,8 @@ pub struct View {
     pub blocks: Vec<BlockView>,
     /// Every label and what it names, for the cross-reference picker.
     pub targets: Vec<Target>,
+    /// The paragraph and character styles the document's settings declare.
+    pub styles: Styles,
     /// Where the cursor goes after an edit, as a byte offset, when the
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,6 +244,7 @@ impl EditorDoc {
             source: self.doc.source().to_string(),
             blocks: self.doc.view(),
             targets: self.doc.targets(),
+            styles: self.doc.styles(),
             caret,
         }
     }
@@ -277,6 +296,13 @@ impl EditorDoc {
             Edit::InsertReference { at, label } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
+            Edit::SetParagraphStyle { block, style } => {
+                d.set_paragraph_style(*block, style.as_deref())
+            }
+            Edit::SetCharacterStyle { from, to, style } => {
+                d.set_character_style(range(*from, *to), style)
+            }
+            Edit::ClearCharacterStyle { at } => d.clear_character_style(*at),
             Edit::SetText {
                 from,
                 to,
@@ -368,6 +394,9 @@ fn describe(e: EditError) -> String {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
         }
         EditError::NameTaken => "That name is taken, or this already has one.".into(),
+        EditError::UnknownStyle => {
+            "The document's settings do not offer that style. Check quoin.toml.".into()
+        }
     }
 }
 
@@ -549,8 +578,8 @@ mod tests {
     }
 
     /// The interface's tests draw from what the mapper answers for short
-    /// documents (app/src/editor/visual/*-view.json). This fails when an
-    /// answer changes; run it with QUOIN_WRITE_SAMPLE=1 to write them again.
+    /// documents (app/src/editor/visual/*-view.json), each opened with the
+    /// `settings` it stores, if any. This fails when an answer changes; run it with QUOIN_WRITE_SAMPLE=1 to write them again.
     #[test]
     fn the_interface_sample_views_are_current() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/editor/visual");
@@ -565,7 +594,13 @@ mod tests {
             let stored: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let source = stored["source"].as_str().unwrap();
-            let now = serde_json::to_value(EditorDoc::open(source, None).view(None)).unwrap();
+            // A sample may carry the quoin.toml it was opened with.
+            let settings = stored["settings"].as_str();
+            let mut now =
+                serde_json::to_value(EditorDoc::open(source, settings).view(None)).unwrap();
+            if let Some(s) = settings {
+                now["settings"] = s.into();
+            }
             if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
                 let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
                 std::fs::write(&path, text).unwrap();
@@ -681,6 +716,46 @@ mod tests {
         assert_eq!(
             doc.edit(&broken).unwrap_err(),
             "That edit would break the Typst around it."
+        );
+    }
+
+    #[test]
+    fn styles_come_from_the_settings_and_change_one_call() {
+        let settings = "[editor]\nparagraph-styles = [\"note\"]\ncharacter-styles = [\"term\"]\n";
+        let mut doc = EditorDoc::open("Hello world\n", Some(settings));
+        let v = doc.view(None);
+        assert_eq!(v.styles.paragraph[0].label, "Note");
+        assert_eq!(v.styles.character[0].name, "term");
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "setParagraphStyle", "block": 0, "style": "note"
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert_eq!(v.source, "#note[Hello world]\n");
+        assert_eq!(v.blocks[0].style.as_deref(), Some("note"));
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "setCharacterStyle", "from": 12, "to": 17, "style": "term"
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert_eq!(v.source, "#note[Hello #term[world]]\n");
+        let v = edit(&mut doc, Edit::ClearCharacterStyle { at: 20 });
+        assert_eq!(v.source, "#note[Hello world]\n");
+        let v = edit(
+            &mut doc,
+            Edit::SetParagraphStyle {
+                block: 0,
+                style: None,
+            },
+        );
+        assert_eq!(v.source, "Hello world\n");
+        let refused = Edit::SetParagraphStyle {
+            block: 0,
+            style: Some("aside".into()),
+        };
+        assert_eq!(
+            doc.edit(&refused).unwrap_err(),
+            "The document's settings do not offer that style. Check quoin.toml."
         );
     }
 }

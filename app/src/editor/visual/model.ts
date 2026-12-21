@@ -57,6 +57,16 @@ export interface BlockView {
   range: SourceRange;
   depth: number;
   inlines: Inline[];
+  /** A paragraph's style, when the whole paragraph is one call to it (issue #17). */
+  style?: string;
+}
+
+/** A style the document's template offers (issue #17). */
+export interface Style {
+  /** The function's name in the source. */
+  name: string;
+  /** The name as a person reads it. */
+  label: string;
 }
 
 /** A label and the thing it names, for the cross-reference picker. */
@@ -73,6 +83,8 @@ export interface EditorView {
   source: string;
   blocks: BlockView[];
   targets?: RefTarget[];
+  /** Paragraph and character styles the document's settings declare. */
+  styles?: { paragraph: Style[]; character: Style[] };
   caret?: number;
 }
 
@@ -106,6 +118,9 @@ export type Edit =
   | { op: 'insertReference'; at: number; label: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'addLabel'; block: number; name: string }
+  | { op: 'setParagraphStyle'; block: number; style: string | null }
+  | { op: 'setCharacterStyle'; from: number; to: number; style: string }
+  | { op: 'clearCharacterStyle'; at: number }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -166,8 +181,11 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: blockAttrs,
-      toDOM: () => ['p', { class: 'q-block q-paragraph' }, 0],
+      attrs: { ...blockAttrs, style: { default: null } },
+      toDOM: (n) => {
+        const style = n.attrs['style'] as string | null;
+        return ['p', style ? { class: 'q-block q-paragraph q-styled', 'data-style': style } : { class: 'q-block q-paragraph' }, 0];
+      },
     },
     heading: {
       group: 'block',
@@ -262,6 +280,12 @@ export const schema = new Schema({
   marks: {
     strong: { toDOM: () => ['strong', 0] },
     emph: { toDOM: () => ['em', 0] },
+    // A character style the template declares, such as #term[...].
+    cstyle: {
+      attrs: { name: { default: '' } },
+      excludes: '',
+      toDOM: (m) => ['span', { class: 'q-cstyle', 'data-style': m.attrs['name'] as string }, 0],
+    },
   },
 });
 
@@ -294,6 +318,8 @@ export interface BlockMap {
   editable: boolean;
   cell?: CellPlace;
   frame?: FramePlace;
+  /** A paragraph's style (issue #17). */
+  style?: string;
 }
 
 export interface Built {
@@ -418,6 +444,21 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
   return null;
 }
 
+/** The one content argument of a style call written `#name[...]`. */
+function styledBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }) | null {
+  const args = call.args ?? [];
+  const [only, ...rest] = args;
+  return only && only.type === 'content' && only.name === null && rest.length === 0 ? only : null;
+}
+
+/** The text of a styled paragraph: the content of its one style call. */
+function paragraphBody(b: BlockView): (Arg & { type: 'content' }) | null {
+  const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+  const [only, ...rest] = parts;
+  if (!only || rest.length > 0 || only.type !== 'call' || only.name !== b.style) return null;
+  return styledBody(only);
+}
+
 /** A block that is one layout call holding content, with perhaps a label after it. */
 function frameOf(b: BlockView, source: Uint8Array): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number } | null {
   if (b.kind.type !== 'paragraph') return null;
@@ -452,12 +493,26 @@ export function build(view: EditorView): Built {
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
   const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), footnotes: 0 };
+  const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
-  /** Inline content for runs starting at ProseMirror position `at`. */
-  const inline = (inlines: Inline[], at: number) => {
+  /**
+   * Inline content for runs starting at ProseMirror position `at`. A call
+   * to a character style shows its text, marked with the style, and
+   * `outer` carries those marks inward.
+   */
+  const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
     for (const i of inlines) {
+      const body = i.type === 'call' && characterStyles.has(i.name) ? styledBody(i) : null;
+      if (i.type === 'call' && body) {
+        const own = [...outer, ...i.marks.map((m) => schema.marks[m]!.create()), schema.marks['cstyle']!.create({ name: i.name })];
+        const inner = inline(body.inlines, at, own);
+        content.push(...inner.content);
+        runs.push(...inner.runs);
+        at = inner.end;
+        continue;
+      }
       // A paragraph break inside a frame shows as a mark; other spacing that
       // is not plain text (a line end after a call) has nothing to show.
       if (i.type === 'text' && !i.exact && i.text.trim() === '') {
@@ -468,12 +523,12 @@ export function build(view: EditorView): Built {
         continue;
       }
       if (i.type === 'text' && i.exact && i.text.length > 0) {
-        content.push(schema.text(i.text, i.marks.map((m) => schema.marks[m]!.create())));
+        content.push(schema.text(i.text, [...outer, ...i.marks.map((m) => schema.marks[m]!.create())]));
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
         const { label, kind, title } = chipLabel(i, ctx);
-        const marks = i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [];
+        const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
         content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
@@ -582,11 +637,24 @@ export function build(view: EditorView): Built {
       continue;
     }
 
-    const { content, runs, end } = inline(b.inlines, pos + 1);
+    // A styled paragraph shows the text inside its style's call.
+    const styled = b.style ? paragraphBody(b) : null;
+    const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet' } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet' } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
-    blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos + 1, pmTo: end, src: b.range, empty: b.range.end, runs, editable: true });
+    blocks.push({
+      index: b.index,
+      kind: b.kind,
+      role: 'block',
+      pmFrom: pos + 1,
+      pmTo: end,
+      src: styled ? styled.range : b.range,
+      empty: styled ? styled.range.start + 1 : b.range.end,
+      runs,
+      editable: true,
+      ...(styled ? { style: b.style } : {}),
+    });
     pos = end + 1;
   }
   if (nodes.length === 0) {

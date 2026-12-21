@@ -1,0 +1,244 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "let",
+          "range": {
+            "end": 58,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 58,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 59,
+        "start": 58
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "label": "let",
+          "range": {
+            "end": 87,
+            "start": 59
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 87,
+        "start": 59
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 89,
+        "start": 87
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 108,
+            "start": 89
+          },
+          "text": "Plain words with a ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 118,
+                    "start": 114
+                  },
+                  "text": "term",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 119,
+                "start": 113
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "term",
+          "range": {
+            "end": 119,
+            "start": 108
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 128,
+            "start": 119
+          },
+          "text": " in them.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 128,
+        "start": 89
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 130,
+        "start": 128
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 146,
+                    "start": 136
+                  },
+                  "text": "A note on ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 153,
+                    "start": 147
+                  },
+                  "text": "method",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 155,
+                    "start": 154
+                  },
+                  "text": ".",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 156,
+                "start": 135
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "note",
+          "range": {
+            "end": 156,
+            "start": 130
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 157,
+            "start": 156
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 157,
+        "start": 130
+      },
+      "style": "note"
+    }
+  ],
+  "settings": "[editor]\nparagraph-styles = [\"note\", \"key-point\"]\ncharacter-styles = [\"term\"]\n",
+  "source": "#let note(body) = block(inset: 8pt, fill: luma(240), body)\n#let term(body) = emph(body)\n\nPlain words with a #term[term] in them.\n\n#note[A note on *method*.]\n",
+  "styles": {
+    "character": [
+      {
+        "label": "Term",
+        "name": "term"
+      }
+    ],
+    "paragraph": [
+      {
+        "label": "Note",
+        "name": "note"
+      },
+      {
+        "label": "Key point",
+        "name": "key-point"
+      }
+    ]
+  },
+  "targets": []
+}
