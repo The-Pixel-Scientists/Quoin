@@ -7,7 +7,9 @@
 //
 // Nothing new appears while the person is typing (principle 8): a message
 // waits until two seconds pass without a keystroke. In focus view none show;
-// they wait, with their full time to read, until the person leaves it.
+// they wait, with their full time to read, until the person leaves it. The
+// exception is an urgent message (see Toast in store.tsx): a failure, or
+// work at risk, shows at once wherever the person is.
 
 import { useEffect, useState } from 'react';
 
@@ -89,7 +91,7 @@ export function Toasts({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (free && toasts.some((t) => !shown.has(t.id))) setShown(new Set(toasts.map((t) => t.id)));
   }, [free, toasts, shown]);
-  const visible = hidden ? [] : toasts.filter((t) => shown.has(t.id) || free);
+  const visible = toasts.filter((t) => t.urgent || (!hidden && (shown.has(t.id) || free)));
   const failures = visible.filter((t) => t.tone === 'danger');
   const others = visible.filter((t) => t.tone !== 'danger');
   return (
