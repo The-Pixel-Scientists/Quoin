@@ -19,6 +19,7 @@ import { inDesktop, loadPresetFiles, savePresetFiles } from '../shell/desktop.ts
 import type { PresetFile } from '../shell/desktop.ts';
 import { presetFromToml, presetToToml } from './presetFile.ts';
 import type { ReadResult } from './presetFile.ts';
+import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 import { BASIC_LAYOUT, SHIPPED, freeName, keepPresets, loadPresets, movePanel, togglePanel } from './presets.ts';
@@ -34,6 +35,8 @@ export interface Workspace {
   overrides: ShortcutOverrides;
   /** Commands shown first in Find anything. Basic pins none. */
   pinned: string[];
+  /** What the Export dialog starts on, if this preset says. Basic says nothing. */
+  exporting?: ExportDefault;
   /** The layout or keys differ from a shipped preset's, and are not saved. */
   changed: boolean;
   choose: (id: string) => void;
@@ -43,6 +46,8 @@ export interface Workspace {
   setShortcut: (command: ShortcutCommand, chord: string | null) => void;
   /** Pins a command to the top of Find anything, or unpins it. */
   setPinned: (id: string, on: boolean) => void;
+  /** Sets what the Export dialog starts on, or (undefined) the last one used. */
+  setExporting: (exporting: ExportDefault | undefined) => void;
   saveAsPreset: () => Preset;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
@@ -129,11 +134,13 @@ export function useWorkspace(
   const current = presets.find((p) => p.id === kept.current) ?? SHIPPED[0]!;
   const view: View = expert ? (unsaved[current.id] ?? current) : basic;
   const same = (a: View, b: View) =>
-    JSON.stringify(a.layout) === JSON.stringify(b.layout) && JSON.stringify(a.shortcuts ?? {}) === JSON.stringify(b.shortcuts ?? {}) && JSON.stringify(a.pinned ?? []) === JSON.stringify(b.pinned ?? []);
+    JSON.stringify(a.layout) === JSON.stringify(b.layout) && JSON.stringify(a.shortcuts ?? {}) === JSON.stringify(b.shortcuts ?? {}) && JSON.stringify(a.pinned ?? []) === JSON.stringify(b.pinned ?? []) &&
+    JSON.stringify(a.exporting ?? null) === JSON.stringify(b.exporting ?? null);
   const changed = expert && unsaved[current.id] !== undefined && !same(unsaved[current.id]!, current);
   const overrides = useMemo(() => (expert ? (view.shortcuts ?? {}) : {}), [expert, view.shortcuts]);
   const shortcuts = useMemo(() => resolveShortcuts(overrides), [overrides]);
   const pinned = useMemo(() => (expert ? (view.pinned ?? []) : []), [expert, view.pinned]);
+  const exporting = expert ? view.exporting : undefined;
 
   const change = useCallback(
     (how: (v: View) => View) => {
@@ -166,6 +173,17 @@ export function useWorkspace(
     [change],
   );
 
+  const setExporting = useCallback(
+    (to: ExportDefault | undefined) =>
+      change((v) => {
+        const next = { ...v };
+        if (to) next.exporting = to;
+        else delete next.exporting;
+        return next;
+      }),
+    [change],
+  );
+
   const saveAsPreset = useCallback((): Preset => {
     const preset: Preset = {
       id: newId(),
@@ -174,6 +192,7 @@ export function useWorkspace(
       places: { ...view.places },
       shortcuts: { ...view.shortcuts },
       pinned: [...(view.pinned ?? [])],
+      ...(view.exporting ? { exporting: { ...view.exporting } } : {}),
     };
     setKept((k) => ({ current: preset.id, own: [...k.own, preset] }));
     setUnsaved((u) => {
@@ -197,7 +216,7 @@ export function useWorkspace(
     (id: string): Preset => {
       const from = presets.find((p) => p.id === id) ?? current;
       const shown = from.id === current.id ? view : from;
-      const preset: Preset = { id: newId(), name: freeName(`${from.name} copy`, presets.map((p) => p.name)), layout: { ...shown.layout }, places: { ...shown.places }, shortcuts: { ...shown.shortcuts }, pinned: [...(shown.pinned ?? [])] };
+      const preset: Preset = { id: newId(), name: freeName(`${from.name} copy`, presets.map((p) => p.name)), layout: { ...shown.layout }, places: { ...shown.places }, shortcuts: { ...shown.shortcuts }, pinned: [...(shown.pinned ?? [])], ...(shown.exporting ? { exporting: { ...shown.exporting } } : {}) };
       setKept((k) => ({ current: preset.id, own: [...k.own, preset] }));
       return preset;
     },
@@ -216,7 +235,7 @@ export function useWorkspace(
     (id: string) => {
       const p = presets.find((x) => x.id === id) ?? current;
       const shown = p.id === current.id ? view : p;
-      return { name: p.name, text: presetToToml({ name: p.name, layout: shown.layout, places: shown.places, shortcuts: shown.shortcuts, pinned: shown.pinned }) };
+      return { name: p.name, text: presetToToml({ name: p.name, layout: shown.layout, places: shown.places, shortcuts: shown.shortcuts, pinned: shown.pinned, exporting: shown.exporting }) };
     },
     [presets, current, view],
   );
@@ -234,5 +253,5 @@ export function useWorkspace(
     [presets],
   );
 
-  return { presets, current, layout: view.layout, shortcuts, overrides, pinned, changed, choose, toggle, move, setShortcut, setPinned, saveAsPreset, rename, remove, duplicate, reset, toFile, addFromFile };
+  return { presets, current, layout: view.layout, shortcuts, overrides, pinned, exporting, changed, choose, toggle, move, setShortcut, setPinned, setExporting, saveAsPreset, rename, remove, duplicate, reset, toFile, addFromFile };
 }

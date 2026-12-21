@@ -11,6 +11,8 @@
 // preset, kept as a TOML file (presetFile.ts, useWorkspace.ts). Basic mode has one fixed
 // layout and ignores presets.
 
+import { cleanExport } from '../shell/ExportDialog.tsx';
+import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { cleanPinned } from '../shell/pinnable.ts';
 import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
@@ -41,6 +43,8 @@ export interface Preset {
   shortcuts?: ShortcutOverrides;
   /** Palette commands shown first in Find anything. */
   pinned?: string[];
+  /** What the Export dialog starts on. */
+  exporting?: ExportDefault;
 }
 
 export const SHIPPED: readonly Preset[] = [
@@ -88,7 +92,11 @@ function cleanPlaces(raw: unknown): Preset['places'] {
 }
 
 /** A view's changed keys and pinned commands, carried through a layout change. */
-const keys = (view: View): Pick<View, 'shortcuts' | 'pinned'> => ({ ...(view.shortcuts ? { shortcuts: view.shortcuts } : {}), ...(view.pinned ? { pinned: view.pinned } : {}) });
+const keys = (view: View): Pick<View, 'shortcuts' | 'pinned' | 'exporting'> => ({
+  ...(view.shortcuts ? { shortcuts: view.shortcuts } : {}),
+  ...(view.pinned ? { pinned: view.pinned } : {}),
+  ...(view.exporting ? { exporting: view.exporting } : {}),
+});
 
 /** Hides a shown panel, or shows a hidden one where it last sat. */
 export function togglePanel(view: View, panel: PanelId): View {
@@ -111,6 +119,7 @@ export interface View {
   places?: Preset['places'];
   shortcuts?: ShortcutOverrides;
   pinned?: string[];
+  exporting?: ExportDefault;
 }
 
 /** Keeps the overrides Quoin can use: known, changeable commands with a readable chord. */
@@ -138,7 +147,7 @@ export function loadPresets(): Kept {
     const own = Array.isArray(raw.own)
       ? raw.own
           .filter((p): p is Preset => !!p && typeof p.id === 'string' && typeof p.name === 'string' && !SHIPPED.some((s) => s.id === p.id))
-          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned) }))
+          .map((p) => ({ id: p.id, name: p.name, layout: cleanLayout(p.layout), places: cleanPlaces(p.places), shortcuts: cleanShortcuts(p.shortcuts), pinned: cleanPinned(p.pinned), exporting: cleanExport(p.exporting) }))
       : [];
     const all = [...SHIPPED, ...own];
     const current = typeof raw.current === 'string' && all.some((p) => p.id === raw.current) ? raw.current : 'writer';

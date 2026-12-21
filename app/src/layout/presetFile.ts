@@ -21,12 +21,19 @@
 //   [shortcuts]
 //   math = "Mod+Shift+E"
 //
+//   # What the Export dialog starts on: pdf, ua-1, a-2b, a-3b, a-4, png
+//   # or svg, and for png the pixels per inch (72, 150, 300 or 600).
+//   [export]
+//   format = "a-2b"
+//
 // and, above the tables, the commands pinned to the top of Find anything:
 //
 //   pinned = ["export", "preview"]
 
 import { TomlError, parse, stringify } from 'smol-toml';
 
+import { EXPORT_CHOICES, PPI } from '../shell/ExportDialog.tsx';
+import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { isPinnable } from '../shell/pinnable.ts';
 import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
@@ -42,11 +49,12 @@ export interface ReadPreset {
   places: Partial<Record<PanelId, Side>>;
   shortcuts: ShortcutOverrides;
   pinned: string[];
+  exporting?: ExportDefault;
 }
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts'> & { pinned?: readonly string[] }): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'exporting'> & { pinned?: readonly string[] }): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
@@ -66,11 +74,12 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
     panels,
     ...(Object.keys(returns).length ? { returns } : {}),
     ...(Object.keys(shortcuts).length ? { shortcuts } : {}),
+    ...(preset.exporting ? { export: { ...preset.exporting } } : {}),
   });
   return `# A Quoin workspace preset. Panels are "start", "end" or "hidden".\n${body.trimEnd()}\n`;
 }
 
-const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'panels', 'returns', 'shortcuts']);
+const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'panels', 'returns', 'shortcuts', 'export']);
 
 function table(raw: unknown): Record<string, unknown> | undefined {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date) ? (raw as Record<string, unknown>) : undefined;
@@ -149,7 +158,21 @@ export function presetFromToml(text: string): ReadResult {
       } else warnings.push(`Skipped the pinned command “${String(id)}”, which this version of Quoin does not have.`);
     }
   }
-  return { ok: true, preset: { name, layout, places, shortcuts, pinned }, warnings };
+  let exporting: ExportDefault | undefined;
+  if (data.export !== undefined) {
+    const t = table(data.export);
+    const format = t?.format;
+    if (!t) warnings.push('Skipped “export”, which should be a table.');
+    else if (typeof format !== 'string' || !EXPORT_CHOICES.some((c) => c.id === format)) warnings.push(`Skipped the export format “${String(format)}”, which this version of Quoin does not have.`);
+    else {
+      exporting = { format };
+      if (t.ppi !== undefined) {
+        if (PPI.includes(t.ppi as number)) exporting.ppi = t.ppi as number;
+        else warnings.push(`Skipped ppi = ${String(t.ppi)}: use ${PPI.join(', ')}.`);
+      }
+    }
+  }
+  return { ok: true, preset: { name, layout, places, shortcuts, pinned, ...(exporting ? { exporting } : {}) }, warnings };
 }
 
 /** A file name for a preset: lower case letters, digits and dashes. */

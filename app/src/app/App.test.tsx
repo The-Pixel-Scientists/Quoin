@@ -714,6 +714,28 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     expect(options.filter((o) => o.textContent?.startsWith('Zoom in'))).toHaveLength(1);
   });
 
+  it('sets what Export starts on for a preset, and Export… writes it to the file (issue #42)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const made: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => {
+      made.push(b);
+      return 'blob:preset';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Export starts on' }), 'png');
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'At' }), '300');
+    await user.click(within(dialog.getByRole('group', { name: 'Writer preset' })).getByRole('button', { name: 'Export…' }));
+    expect(await made[0]!.text()).toContain('[export]\nformat = "png"\nppi = 300');
+    expect(dialog.getByRole('button', { name: 'Reset to shipped' })).toBeTruthy();
+    clicked.mockRestore();
+  });
+
   it('offers the presets a document carries, read only, and says so', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend } = fakeBackend({ 'main.typ': '= One\n\nText' });

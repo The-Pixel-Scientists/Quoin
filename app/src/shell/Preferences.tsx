@@ -19,6 +19,7 @@ import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
+import { EXPORT_CHOICES, PPI } from './ExportDialog.tsx';
 import { PINNABLE } from './pinnable.ts';
 import { CUSTOMISABLE, SHORTCUTS, checkShortcut, chordKeys, chordOf } from './shortcuts.ts';
 import type { ShortcutCommand } from './shortcuts.ts';
@@ -334,6 +335,7 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
         />
       </div>
       <PinnedSettings workspace={workspace} />
+      <ExportSettings workspace={workspace} />
       {own.length === 0 ? (
         <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Duplicate one, or arrange the panels and use “Save this layout as a workspace preset” in Find anything, to keep your own.</p>
       ) : (
@@ -376,5 +378,38 @@ function PinnedSettings({ workspace }: { workspace: Workspace }) {
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/** What the Export dialog starts on with this preset: its own choice, or the last one used. */
+function ExportSettings({ workspace }: { workspace: Workspace }) {
+  const { exporting, setExporting } = workspace;
+  const select = 'rounded-md border border-divider bg-surface px-2 py-1 text-sm font-normal';
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+        Export starts on
+        <select value={exporting?.format ?? ''} onChange={(e) => setExporting(e.target.value ? { format: e.target.value, ...(e.target.value === 'png' ? { ppi: exporting?.ppi ?? 150 } : {}) } : undefined)} className={select}>
+          <option value="">The last one used</option>
+          {EXPORT_CHOICES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {exporting?.format === 'png' && (
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+          At
+          <select value={exporting.ppi ?? 150} onChange={(e) => setExporting({ format: 'png', ppi: Number(e.target.value) })} className={select}>
+            {PPI.map((p) => (
+              <option key={p} value={p}>
+                {p} pixels per inch
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }

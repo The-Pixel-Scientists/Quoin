@@ -28,7 +28,21 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
 ];
 
-const PPI = [72, 150, 300, 600];
+export const PPI = [72, 150, 300, 600];
+
+/** What a workspace preset may ask the Export dialog to start on (issue #42). */
+export interface ExportDefault {
+  format: string;
+  ppi?: number;
+}
+
+/** A preset's export setting, if Quoin knows its format. */
+export function cleanExport(raw: unknown): ExportDefault | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { format, ppi } = raw as { format?: unknown; ppi?: unknown };
+  if (typeof format !== 'string' || !EXPORT_CHOICES.some((c) => c.id === format)) return undefined;
+  return PPI.includes(ppi as number) ? { format, ppi: ppi as number } : { format };
+}
 
 /** The last choice, kept for next time. */
 const KEY = 'quoin.export';
@@ -44,15 +58,16 @@ export function readExportChoice(): { id: string; ppi: number } {
   }
 }
 
-export function ExportDialog({ open, onClose, onChoose }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void }) {
+/** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
+export function ExportDialog({ open, onClose, onChoose, preset }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; preset?: ExportDefault }) {
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
   useEffect(() => {
     if (!open) return;
     const last = readExportChoice();
-    setId(last.id);
-    setPpi(last.ppi);
-  }, [open]);
+    setId(preset?.format ?? last.id);
+    setPpi(preset?.ppi ?? last.ppi);
+  }, [open, preset]);
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
   const go = () => {
     localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
