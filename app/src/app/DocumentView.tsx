@@ -2,8 +2,9 @@
 //
 // The sheet for an open document: a header with the file and its actions,
 // the editor and the page preview side by side, and a status line with the
-// problems Typst found. Panels keep their places (principle 2): hiding the
-// preview leaves the editor where it was.
+// problems Typst found. Panels keep their places (principle 2): each has one
+// registered spot on its side (src/layout/presets.ts), so hiding or showing
+// one never moves another.
 
 import { useCallback, useRef, useState } from 'react';
 
@@ -12,6 +13,9 @@ import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { hintAfterClick } from './hints.ts';
+import { Outline } from '../layout/Outline.tsx';
+import { panelsAt } from '../layout/presets.ts';
+import type { Layout, PanelId } from '../layout/presets.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -21,7 +25,7 @@ import type { Diagnostic, PagePoint, Target } from './backend.ts';
 /** A time for the status line: tenths below 10 ms, whole numbers above. */
 const ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`;
 
-export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { preview: boolean; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
+export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { layout: Layout; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -73,6 +77,7 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
 
   if (!doc || !file) return null;
 
+  const columns: (PanelId | 'source')[] = [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -122,11 +127,27 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
         </Notice>
       )}
 
-      <div className={cx('grid min-h-0 flex-1', preview ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]')}>
-        <div className="flex min-h-0 flex-col border-r border-divider">
-          <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
-        </div>
-        {preview && <PagePreview pages={pages} zoom={zoom} stale={stale} onFit={onFit} onPoint={onPoint} carets={carets} />}
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : 'minmax(0,1fr)')).join(' ') }}>
+        {columns.map((c, i) => {
+          const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
+          if (c === 'source')
+            return (
+              <div key={c} data-panel="source" className={edge}>
+                <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
+              </div>
+            );
+          if (c === 'outline')
+            return (
+              <div key={c} data-panel="outline" className={cx(edge, 'bg-canvas/40')}>
+                <Outline text={text} onChoose={(offset) => void select(file, offset, offset)} />
+              </div>
+            );
+          return (
+            <div key={c} data-panel="preview" className={edge}>
+              <PagePreview pages={pages} zoom={zoom} stale={stale} onFit={onFit} onPoint={onPoint} carets={carets} />
+            </div>
+          );
+        })}
       </div>
 
       <footer className="flex max-h-40 min-h-9 flex-col gap-1 overflow-y-auto border-t border-divider px-7 py-2 text-sm">

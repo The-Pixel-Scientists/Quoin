@@ -20,17 +20,22 @@ import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
 import type { Backend } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
+import { PANELS } from '../layout/presets.ts';
+import { useWorkspace } from '../layout/useWorkspace.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, changedOnDisk, say } = useStore();
+  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportPdf, changedOnDisk, say, prefs } = useStore();
+  const expert = prefs.mode === 'expert';
+  const workspace = useWorkspace(expert);
+  const { toggle } = workspace;
+  const preview = workspace.layout.preview !== 'hidden';
   const desktop = backend.kind === 'desktop';
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
-  const [preview, setPreview] = useState(true);
   const [focus, setFocus] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(null);
   const fitted = useRef(1);
@@ -90,7 +95,7 @@ function Window() {
         // they came from a click: name the shortcut.
         else if (action === 'toggle-preview') {
           hintAfterClick('preview');
-          setPreview((p) => !p);
+          toggle('preview');
         } else if (action === 'focus') {
           hintAfterClick('focus');
           setFocus((f) => !f);
@@ -113,7 +118,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk]);
+  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk, toggle]);
 
   // In-page shortcuts. In the desktop app the menus own Save, Export,
   // Preferences and Shortcuts, so those keys are left to them.
@@ -131,14 +136,14 @@ function Window() {
       else if (key === '=' || key === '+') take('zoom-in', () => zoomBy(1));
       else if (key === '-') take('zoom-out', () => zoomBy(-1));
       else if (key === '0') take('zoom-reset', () => setZoom(null));
-      else if (key === '\\') take('preview', () => setPreview((p) => !p));
+      else if (key === '\\') take('preview', () => toggle('preview'));
       else if (!desktop && key === 's') take('save', () => void save());
       else if (!desktop && key === ',') take('preferences', () => setPreferences(true));
       else if (!desktop && key === '/') take('shortcuts', () => setShortcuts(true));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop, save, zoomBy]);
+  }, [desktop, save, zoomBy, toggle]);
 
   const actions = useMemo<Command[]>(() => {
     const all: Command[] = [];
@@ -158,7 +163,7 @@ function Window() {
           { id: 'export', group: 'Actions', title: 'Export PDF…', icon: 'export', words: 'print', run: exportAsPdf },
         );
       }
-      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => setPreview((p) => !p) });
+      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => toggle('preview') });
     }
     if (doc) {
       all.push(
@@ -167,26 +172,51 @@ function Window() {
         { id: 'zoom-reset', group: 'Actions', title: 'Fit the page to the pane', icon: 'page', words: 'zoom reset width', run: () => setZoom(null) },
       );
     }
+    if (doc && expert) {
+      const { presets, current, layout, changed, choose, move, saveAsPreset } = workspace;
+      for (const p of presets) {
+        if (p.id !== current.id) all.push({ id: `preset-${p.id}`, group: 'Workspace', title: `Use the ${p.name} workspace`, icon: 'chevron', words: 'preset layout panels', run: () => choose(p.id) });
+      }
+      for (const panel of PANELS) {
+        if (panel.id === 'preview') continue; // has its own command above
+        const shown = layout[panel.id] !== 'hidden';
+        all.push({ id: `panel-${panel.id}`, group: 'Workspace', title: `${shown ? 'Hide' : 'Show'} the ${panel.title.toLowerCase()}`, icon: 'chevron', words: 'panel', run: () => toggle(panel.id) });
+      }
+      for (const panel of PANELS) {
+        if (layout[panel.id] === 'hidden' || panel.docks.length < 2) continue;
+        const side = layout[panel.id] === 'start' ? 'right' : 'left';
+        all.push({ id: `move-${panel.id}`, group: 'Workspace', title: `Move the ${panel.title.toLowerCase()} to the ${side}`, icon: 'chevron', words: 'panel dock side', run: () => move(panel.id) });
+      }
+      all.push({
+        id: 'preset-save',
+        group: 'Workspace',
+        title: 'Save this layout as a workspace preset',
+        detail: changed ? `${current.name} has unsaved changes` : undefined,
+        icon: 'save',
+        words: 'preset layout keep',
+        run: () => say(`Saved as ${saveAsPreset().name}. Rename it in Preferences.`, 'success'),
+      });
+    }
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop) }));
-  }, [desktop, doc, preview, focus, zoomBy, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, preview, expert, workspace, toggle, say, focus, zoomBy, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
-      <Shell focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
+      <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView preview={preview} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+          <DocumentView layout={workspace.layout} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
-      <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

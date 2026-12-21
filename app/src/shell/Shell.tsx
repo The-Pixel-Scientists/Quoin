@@ -18,13 +18,14 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { SkipLink } from '../fairfold/SkipLink.tsx';
 import { hintAfterClick } from '../app/hints.ts';
 import { TEXT_FILE, useStore } from '../app/store.tsx';
+import type { Workspace } from '../layout/useWorkspace.ts';
 import { ShortcutHint } from './ShortcutHint.tsx';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { QuoinMark } from '../ui/QuoinMark.tsx';
 
 export const MAIN_ID = 'workspace';
 
-export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
+export function Shell({ children, workspace, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; workspace?: Workspace | undefined; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
   const { doc, file, openFile, unsaved, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const files = (doc?.files ?? []).filter((f) => expert || f.endsWith('.typ'));
@@ -121,6 +122,24 @@ export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew,
         </section>
 
         <ShortcutHint />
+
+        {expert && workspace && (
+          <label className="flex flex-col gap-1 px-2.5 text-xs text-muted">
+            <span className="font-semibold tracking-wide uppercase">Workspace</span>
+            <select
+              value={workspace.current.id}
+              onChange={(e) => workspace.choose(e.target.value)}
+              className="min-h-control rounded-md border border-divider bg-surface px-2 text-sm text-ink"
+            >
+              {workspace.presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.id === workspace.current.id && workspace.changed ? ' (changed)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="flex flex-col gap-3 px-1">
           <button
