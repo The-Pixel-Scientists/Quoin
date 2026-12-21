@@ -14,7 +14,7 @@ import { EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
-import { blockAt, build, toPm, toSource } from './model.ts';
+import { blockAt, build, toPm, toSource, toSourceRange } from './model.ts';
 import type { BlockMap, Built, ChosenKind, Edit, EditorView, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -88,8 +88,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pm = useRef<PMView | null>(null);
   const built = useRef<Built>(build(view));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  /** The source the pane was last drawn from. */
+  /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
+  const shownView = useRef(view);
+  /** Where an input method's composition began, in source bytes (issue #84). */
+  const composing = useRef<{ from: number; to: number } | null>(null);
   const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk });
   latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk };
 
@@ -109,6 +112,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const b = build(next);
       built.current = b;
       shownSource.current = next.source;
+      shownView.current = next;
       const state = EditorState.create({ doc: b.doc, plugins: v.state.plugins });
       let selection;
       if (next.caret !== undefined) {
@@ -159,10 +163,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const replaceSelection = useCallback(
     (text: string | null, paste = false): Intent =>
       (b, state) => {
-        const { from, to } = state.selection;
-        const start = toSource(b, from);
-        const end = toSource(b, to);
-        if (start === undefined || end === undefined) return [];
+        const r = toSourceRange(b, state.selection.from, state.selection.to);
+        if (!r) return [];
+        const { from: start, to: end } = r;
         const edits: Edit[] = [];
         if (end > start) edits.push({ op: 'deleteRange', from: start, to: end });
         if (text) edits.push(paste ? { op: 'pasteText', at: start, text } : { op: 'insertText', at: start, text });
@@ -185,7 +188,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.updateState(v.state.apply(tr));
         if (tr.selectionSet) tellCaret(v.state);
       },
-      handleTextInput(_view, _from, _to, text) {
+      handleTextInput(view, _from, _to, text) {
+        // While an input method composes, the browser shows its preview
+        // text; the whole word goes to the shell at compositionend.
+        if (view.composing || composing.current) return false;
         run(replaceSelection(text));
         return true;
       },
@@ -203,6 +209,50 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        // Input methods, dead keys and dictation compose text in the DOM
+        // (issue #84). Note where it began; send the finished text as one
+        // edit when it ends.
+        compositionstart: (view) => {
+          const b = built.current;
+          composing.current = toSourceRange(b, view.state.selection.from, view.state.selection.to) ?? null;
+          return false;
+        },
+        compositionend: (_view, e) => {
+          const at = composing.current;
+          composing.current = null;
+          const text = e.data;
+          if (!at || !text) {
+            // Cancelled: draw what the shell holds again, over the preview.
+            setTimeout(() => show(shownView.current, at ?? undefined));
+            return false;
+          }
+          run(() => {
+            const edits: Edit[] = [];
+            if (at.to > at.from) edits.push({ op: 'deleteRange', from: at.from, to: at.to });
+            edits.push({ op: 'insertText', at: at.from, text });
+            return edits;
+          });
+          return false;
+        },
+        // Autocorrect and dictation replace a word in place.
+        beforeinput: (view, e) => {
+          if (e.inputType !== 'insertReplacementText') return false;
+          e.preventDefault();
+          const text = e.dataTransfer?.getData('text/plain') ?? e.data;
+          const target = e.getTargetRanges?.()[0];
+          if (!target || text == null) return true;
+          const b = built.current;
+          const r = toSourceRange(b, view.posAtDOM(target.startContainer, target.startOffset), view.posAtDOM(target.endContainer, target.endOffset));
+          if (!r) return true;
+          const { from, to } = r;
+          run(() => {
+            const edits: Edit[] = [];
+            if (to > from) edits.push({ op: 'deleteRange', from, to });
+            if (text) edits.push({ op: 'insertText', at: from, text });
+            return edits;
+          });
+          return true;
+        },
         // The alt text button on a picture card.
         mousedown: (_view, e) => {
           if (!(e.target instanceof Element) || !e.target.closest('[data-action="alt"]')) return false;
@@ -218,7 +268,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         },
       },
-      handleKeyDown(_view, e) {
+      handleKeyDown(view, e) {
+        // Keys pressed inside a composition belong to the input method:
+        // Enter picks a word, Backspace edits the preview.
+        if (e.isComposing || e.keyCode === 229 || view.composing || composing.current) return false;
         const key = e.key;
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
@@ -238,9 +291,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const here = blockAt(built.current, sel.head);
           if (here && here.role !== 'block') return true;
           run((bb, state) => {
-            const at = toSource(bb, state.selection.from);
-            const end = toSource(bb, state.selection.to);
-            if (at === undefined || end === undefined) return [];
+            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            if (!r) return [];
+            const { from: at, to: end } = r;
             return end > at ? [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }] : [{ op: 'splitBlock', at }];
           });
           return true;
@@ -282,9 +335,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
           const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
-            const from = toSource(bb, state.selection.from);
-            const to = toSource(bb, state.selection.to);
-            return from !== undefined && to !== undefined && to > from ? [{ op, from, to }] : [];
+            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
           };
           if (k === 'b') return run(marked('makeStrong')), true;
           if (k === 'i') return run(marked('makeEmph')), true;
@@ -347,10 +399,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const v = pm.current;
         if (!v) return null;
         const b = built.current;
-        const from = toSource(b, v.state.selection.from);
-        const to = toSource(b, v.state.selection.to);
-        if (from === undefined || to === undefined) return null;
-        return { from, to, place: placeOf(blockAt(b, v.state.selection.head)) };
+        const r = toSourceRange(b, v.state.selection.from, v.state.selection.to);
+        if (!r) return null;
+        return { ...r, place: placeOf(blockAt(b, v.state.selection.head)) };
       },
     }),
     [run],
