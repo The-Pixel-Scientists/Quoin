@@ -31,14 +31,18 @@ import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { useComments } from '../comments/useComments.ts';
 import { Outline } from '../layout/Outline.tsx';
+import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
 import type { Layout, PanelId } from '../layout/presets.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
+import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
 import type { Diagnostic, PagePoint, Target } from './backend.ts';
+
+const NO_SNIPPETS: readonly Snippet[] = [];
 
 /** A time for the status line: tenths below 10 ms, whole numbers above. */
 const ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`;
@@ -90,7 +94,7 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
-export function DocumentView({ layout, shortcuts, showPanel, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -102,6 +106,9 @@ export function DocumentView({ layout, shortcuts, showPanel, zoom, onFit, onExpo
   const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
   const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author, warn: warnComments });
   const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
+  /** Whether the preset shows this Insert bar button; all show when it names none. */
+  const onBar = (id: string) => !toolbar || toolbar.includes(id);
+  const [choosingSnippet, setChoosingSnippet] = useState(false);
   /** The words being commented on, in UTF-16, while the dialog is open. */
   const [commentOn, setCommentOn] = useState<{ from: number; to: number } | null>(null);
 
@@ -391,28 +398,47 @@ export function DocumentView({ layout, shortcuts, showPanel, zoom, onFit, onExpo
 
       {visual && shown?.file === file && (
         <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
-          <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
-            Footnote
-          </Button>
-          <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R">
-            Cross-reference
-          </Button>
-          <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C">
-            Citation
-          </Button>
-          <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M">
-            Equation
-          </Button>
-          <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
-            Link
-          </Button>
-          <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K">
-            Comment
-          </Button>
-          <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
-            Name it
-          </Button>
-          {shown.view.styles && (shown.view.styles.paragraph.length > 0 || shown.view.styles.character.length > 0) && (
+          {onBar('footnote') && (
+            <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
+              Footnote
+            </Button>
+          )}
+          {onBar('reference') && (
+            <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R">
+              Cross-reference
+            </Button>
+          )}
+          {onBar('citation') && (
+            <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C">
+              Citation
+            </Button>
+          )}
+          {onBar('math') && (
+            <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M">
+              Equation
+            </Button>
+          )}
+          {onBar('link') && (
+            <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
+              Link
+            </Button>
+          )}
+          {onBar('comment') && (
+            <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K">
+              Comment
+            </Button>
+          )}
+          {onBar('name') && (
+            <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
+              Name it
+            </Button>
+          )}
+          {onBar('snippet') && snippets.some((sn) => sn.text) && (
+            <Button variant="quiet" onClick={() => setChoosingSnippet(true)}>
+              Snippet
+            </Button>
+          )}
+          {onBar('styles') && shown.view.styles && (shown.view.styles.paragraph.length > 0 || shown.view.styles.character.length > 0) && (
             <>
               <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
               <StyleTools
@@ -444,6 +470,18 @@ export function DocumentView({ layout, shortcuts, showPanel, zoom, onFit, onExpo
         call={shown ? bibliographyCall(shown.view) : null}
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
+      />
+      <SnippetPicker
+        open={choosingSnippet}
+        snippets={snippets.filter((sn) => sn.text)}
+        onChoose={(sn) => {
+          const sel = pane.current?.selection();
+          if (sel) void pane.current?.apply({ op: 'pasteText', at: sel.to, text: sn.text });
+        }}
+        onClose={() => {
+          setChoosingSnippet(false);
+          requestAnimationFrame(() => pane.current?.focus());
+        }}
       />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}

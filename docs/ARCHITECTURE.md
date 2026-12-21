@@ -54,7 +54,10 @@ A top-level `pinned` list, such as `pinned = ["export", "preview"]`, names
 the commands Find anything shows first, before anything is typed. The ids
 it may name are listed in `app/src/shell/pinnable.ts`. An `[export]` table,
 such as `format = "a-2b"` (and `ppi` for PNG), sets what the Export dialog
-starts on with that preset, in place of the last choice used.
+starts on with that preset, in place of the last choice used. A `toolbar`
+list picks the Insert bar's buttons (ids in `app/src/shell/toolbar.ts`), and
+`[[snippets]]` tables (`name`, `text`) hold plain text to paste from it.
+Snippets are pasted as words, never run as Typst.
 
 ## Comments
 

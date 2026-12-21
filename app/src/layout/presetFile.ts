@@ -26,15 +26,25 @@
 //   [export]
 //   format = "a-2b"
 //
-// and, above the tables, the commands pinned to the top of Find anything:
+// and, above the tables, the commands pinned to the top of Find anything
+// and the Insert bar's buttons (all of them when there is no list):
 //
 //   pinned = ["export", "preview"]
+//   toolbar = ["footnote", "citation", "comment"]
+//
+// Snippets of plain text to paste, each its own table:
+//
+//   [[snippets]]
+//   name = "Funding"
+//   text = "This work was funded by …"
 
 import { TomlError, parse, stringify } from 'smol-toml';
 
 import { EXPORT_CHOICES, PPI } from '../shell/ExportDialog.tsx';
 import type { ExportDefault } from '../shell/ExportDialog.tsx';
 import { isPinnable } from '../shell/pinnable.ts';
+import { INSERT_BUTTONS, SNIPPET_LIMIT, isInsertButton } from '../shell/toolbar.ts';
+import type { Snippet } from '../shell/toolbar.ts';
 import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 import { BASIC_LAYOUT, PANELS } from './presets.ts';
@@ -50,11 +60,13 @@ export interface ReadPreset {
   shortcuts: ShortcutOverrides;
   pinned: string[];
   exporting?: ExportDefault;
+  toolbar?: string[];
+  snippets?: Snippet[];
 }
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'exporting'> & { pinned?: readonly string[] }): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'exporting' | 'snippets'> & { pinned?: readonly string[]; toolbar?: readonly string[] }): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
@@ -71,15 +83,17 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
     name: preset.name,
     format: FORMAT,
     ...(preset.pinned?.length ? { pinned: preset.pinned } : {}),
+    ...(preset.toolbar ? { toolbar: preset.toolbar } : {}),
     panels,
     ...(Object.keys(returns).length ? { returns } : {}),
     ...(Object.keys(shortcuts).length ? { shortcuts } : {}),
     ...(preset.exporting ? { export: { ...preset.exporting } } : {}),
+    ...(preset.snippets?.length ? { snippets: preset.snippets.map((x) => ({ name: x.name, text: x.text })) } : {}),
   });
   return `# A Quoin workspace preset. Panels are "start", "end" or "hidden".\n${body.trimEnd()}\n`;
 }
 
-const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'panels', 'returns', 'shortcuts', 'export']);
+const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'toolbar', 'panels', 'returns', 'shortcuts', 'export', 'snippets']);
 
 function table(raw: unknown): Record<string, unknown> | undefined {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date) ? (raw as Record<string, unknown>) : undefined;
@@ -172,7 +186,35 @@ export function presetFromToml(text: string): ReadResult {
       }
     }
   }
-  return { ok: true, preset: { name, layout, places, shortcuts, pinned, ...(exporting ? { exporting } : {}) }, warnings };
+  let toolbar: string[] | undefined;
+  if (data.toolbar !== undefined) {
+    if (!Array.isArray(data.toolbar)) warnings.push('Skipped “toolbar”, which should be a list such as ["footnote"].');
+    else {
+      const named = new Set<string>();
+      for (const id of data.toolbar as unknown[]) {
+        if (typeof id === 'string' && isInsertButton(id)) named.add(id);
+        else warnings.push(`Skipped the Insert bar button “${String(id)}”, which this version of Quoin does not have.`);
+      }
+      toolbar = INSERT_BUTTONS.map((b) => b.id).filter((id) => named.has(id));
+    }
+  }
+
+  const snippets: Snippet[] = [];
+  if (data.snippets !== undefined) {
+    if (!Array.isArray(data.snippets)) warnings.push('Skipped “snippets”, which should be [[snippets]] tables.');
+    for (const raw of Array.isArray(data.snippets) ? (data.snippets as unknown[]) : []) {
+      const t = table(raw);
+      const sname = typeof t?.name === 'string' ? t.name.trim() : '';
+      if (!t || !sname || typeof t.text !== 'string') warnings.push('Skipped a snippet without both a name and a text.');
+      else if (t.text.length > SNIPPET_LIMIT) warnings.push(`Skipped the snippet “${sname}”, which is longer than ${SNIPPET_LIMIT} characters.`);
+      else snippets.push({ name: sname, text: t.text });
+    }
+  }
+  return {
+    ok: true,
+    preset: { name, layout, places, shortcuts, pinned, ...(exporting ? { exporting } : {}), ...(toolbar ? { toolbar } : {}), ...(snippets.length ? { snippets } : {}) },
+    warnings,
+  };
 }
 
 /** A file name for a preset: lower case letters, digits and dashes. */
