@@ -425,3 +425,86 @@ fn typing_and_deleting_keep_the_tree_in_step_with_the_text() {
     assert_eq!(doc.source(), start);
     assert_ne!(typed, start);
 }
+
+#[test]
+fn pasted_text_becomes_paragraphs_or_items() {
+    let mut doc = open("Start here.\n");
+    let at = doc.source().find(" here").unwrap();
+    let pasted = " and on\r\nwith *care*\r\n\r\n= not a heading\r\n\r\n1. not a number";
+    let p = doc.paste_text(at, pasted).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.error_count(), 0);
+    let paras: Vec<_> = doc
+        .blocks()
+        .iter()
+        .filter(|b| b.kind == BlockKind::Paragraph)
+        .map(|b| doc.plain_text(b.range.clone()).trim_end().to_string())
+        .collect();
+    assert_eq!(
+        paras,
+        vec![
+            "Start and on with *care*",
+            "= not a heading",
+            "1. not a number here."
+        ]
+    );
+
+    let mut doc = open("- one\n  - two\n");
+    let at = doc.source().find("two").unwrap() + 3;
+    let p = doc.paste_text(at, "\n\nthree\n\nfour").unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "- one\n  - two\n  - three\n  - four\n");
+
+    // One line is just typing.
+    let doc = open("AB");
+    assert_eq!(doc.paste_text(1, "x\ny").unwrap().text, "x y");
+}
+
+#[test]
+fn links_footnotes_and_references() {
+    let mut doc = open("See the site for more.\n\n#figure([x], caption: [A])<fig:a>\n");
+    let at = doc.source().find("the site").unwrap();
+    let p = doc
+        .make_link(at..at + 8, "https://example.com/a\"b")
+        .unwrap();
+    doc.apply(&p).unwrap();
+    assert!(
+        doc.source()
+            .starts_with("See #link(\"https://example.com/a\\\"b\")[the site] for")
+    );
+    assert_eq!(
+        doc.make_link(0..3, "javascript:alert(1)").unwrap_err(),
+        EditError::WrongKind
+    );
+
+    let at = doc.source().find(" for more").unwrap();
+    let p = doc
+        .insert_footnote(at, "A note with *stars* and [brackets]")
+        .unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.error_count(), 0);
+    let fstart = doc.source().find("#footnote[").unwrap() + "#footnote[".len();
+    let fend = doc.source()[fstart..].find("] for").unwrap() + fstart;
+    assert_eq!(
+        doc.plain_text(fstart..fend),
+        "A note with *stars* and [brackets]"
+    );
+
+    assert_eq!(doc.labels(), vec!["fig:a"]);
+    let at = doc.source().find(" for more").unwrap();
+    let p = doc.insert_reference(at, "fig:a").unwrap();
+    assert_eq!(p.text, "@fig:a");
+    doc.clone().apply(&p).unwrap();
+    let at = doc.source().find("more.").unwrap();
+    let p = doc.insert_reference(at, "fig:a").unwrap();
+    assert_eq!(p.text, "#ref(<fig:a>)");
+    let at = doc.source().find(" more.").unwrap() + 1;
+    let mut with_space = doc.clone();
+    let p = with_space.insert_text(at, " ").unwrap();
+    with_space.apply(&p).unwrap();
+    let p = with_space.insert_reference(at, "fig:a").unwrap();
+    assert_eq!(p.text, "@fig:a");
+    with_space.apply(&p).unwrap();
+    assert_eq!(with_space.error_count(), 0);
+    assert!(doc.insert_reference(0, "bad label").is_err());
+}
