@@ -111,6 +111,7 @@ export type ChosenKind = { type: 'paragraph' } | { type: 'heading'; level: numbe
 export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
+  | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
   | { op: 'joinWithNext'; block: number }
@@ -776,4 +777,45 @@ export function bibliographyCall(view: EditorView): { call: SourceRange; style: 
     }
   }
   return null;
+}
+
+/** Words for spelling (issue #22): letters, with apostrophes inside. */
+const WORD = /\p{L}(?:[\p{L}\p{M}]|['’](?=\p{L}))*/gu;
+
+/** Each word in `text` and where it starts. */
+export function wordsIn(text: string): { word: string; index: number }[] {
+  return [...text.matchAll(WORD)].map((m) => ({ word: m[0], index: m.index }));
+}
+
+/** Every word the visual editor shows of a view, for the spelling check. */
+export function wordsInView(view: EditorView): string[] {
+  const out: string[] = [];
+  const walk = (inlines: Inline[]) => {
+    for (const i of inlines) {
+      if (i.type === 'text' && i.exact) for (const w of wordsIn(i.text)) out.push(w.word);
+      else if (i.type === 'call') walkArgs(i.args ?? []);
+    }
+  };
+  const walkArgs = (args: Arg[]) => {
+    for (const a of args) {
+      if (a.type === 'content') walk(a.inlines);
+      else if (a.type === 'call') walkArgs(a.args);
+    }
+  };
+  for (const b of view.blocks) walk(b.inlines);
+  return out;
+}
+
+/** The word at a ProseMirror position, with its ProseMirror range. */
+export function wordAt(doc: PMNode, pos: number): { word: string; from: number; to: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  const parent = $pos.parent;
+  if (!parent.inlineContent) return null;
+  // Atoms count as one character, so offsets match positions.
+  const text = parent.textBetween(0, parent.content.size, undefined, '\ufffc');
+  const at = $pos.parentOffset;
+  const hit = wordsIn(text).find((w) => w.index <= at && at <= w.index + w.word.length);
+  if (!hit) return null;
+  const start = $pos.start();
+  return { word: hit.word, from: start + hit.index, to: start + hit.index + hit.word.length };
 }

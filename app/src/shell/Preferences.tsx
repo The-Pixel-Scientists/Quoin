@@ -14,7 +14,7 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
-import type { Mode, PageColour, ReadingFont } from '../app/prefs.ts';
+import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
@@ -131,6 +131,22 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
             value={prefs.readingSize}
             options={READING_SIZES.map((s) => ({ id: s, label: `${s} px` }))}
             onChange={(readingSize) => setPrefs({ readingSize })}
+          />
+        </section>
+        <section aria-labelledby="pref-spelling" className="flex flex-col gap-4">
+          <h3 id="pref-spelling" className="font-semibold">
+            Spelling
+          </h3>
+          <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document.</p>
+          <Choices<Spelling>
+            label="Dictionary"
+            value={prefs.spelling}
+            options={[
+              { id: 'en-GB', label: 'British English' },
+              { id: 'en-US', label: 'American English' },
+              { id: 'off', label: 'Off' },
+            ]}
+            onChange={(spelling) => setPrefs({ spelling })}
           />
         </section>
         {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} />}

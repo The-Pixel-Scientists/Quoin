@@ -10,11 +10,11 @@
 
 import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
-import { EditorView as PMView } from 'prosemirror-view';
+import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
-import { blockAt, build, toPm, toSource, toSourceRange } from './model.ts';
+import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -67,7 +67,26 @@ interface Props {
   onAsk?: (what: 'footnote' | 'reference' | 'citation' | 'link') => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
+  /** Words to underline as misspelt (issue #22). */
+  misspelt?: ReadonlySet<string>;
+  /** The person asked about a word's spelling (F7, or a right-click on an underlined word); its range is in source bytes. */
+  onSpelling?: (word: { word: string; from: number; to: number }) => void;
 }
+
+/** Underlines each misspelt word that sits whole in one run of text. */
+function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>): DecorationSet {
+  if (misspelt.size === 0) return DecorationSet.empty;
+  const marks: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isText) return;
+    for (const w of wordsIn(node.text ?? '')) {
+      if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + w.index, pos + w.index + w.word.length, { class: 'q-misspelt' }));
+    }
+  });
+  return DecorationSet.create(doc, marks);
+}
+
+const NO_WORDS: ReadonlySet<string> = new Set();
 
 /** What one key or input asks for, worked out against the newest answer. */
 type Intent = (built: Built, state: EditorState) => Edit[];
@@ -87,7 +106,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -99,8 +118,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk });
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk };
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling });
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling };
+  const spelling = useRef({ misspelt, doc: null as PMNode | null, set: DecorationSet.empty });
+  spelling.current.misspelt = misspelt;
+  /** Asks about the word at a ProseMirror position, if it has one. */
+  const askSpelling = useCallback((doc: PMNode, pos: number, onlyMisspelt: boolean) => {
+    const w = wordAt(doc, pos);
+    if (!w || (onlyMisspelt && !spelling.current.misspelt.has(w.word))) return false;
+    const r = toSourceRange(built.current, w.from, w.to);
+    if (!r || !latest.current.onSpelling) return false;
+    latest.current.onSpelling({ word: w.word, from: r.from, to: r.to });
+    return true;
+  }, []);
 
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
@@ -187,7 +217,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     shownSource.current = view.source;
     const v = new PMView(host.current, {
       state: EditorState.create({ doc: b.doc }),
-      attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'true' },
+      // Quoin checks spelling itself, with the dictionary the person chose.
+      attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'false' },
+      decorations(state) {
+        const sp = spelling.current;
+        if (sp.doc !== state.doc) {
+          sp.doc = state.doc;
+          sp.set = spellingMarks(state.doc, sp.misspelt);
+        }
+        return sp.set;
+      },
       // Nothing changes the document but the shell's answers.
       dispatchTransaction(tr) {
         if (tr.docChanged) return;
@@ -215,6 +254,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        // A right-click on an underlined word offers spellings.
+        contextmenu(view, e) {
+          const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+          if (!at || !askSpelling(view.state.doc, at.pos, true)) return false;
+          e.preventDefault();
+          return true;
+        },
         // Input methods, dead keys and dictation compose text in the DOM
         // (issue #84). Note where it began; send the finished text as one
         // edit when it ends.
@@ -279,6 +325,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // Enter picks a word, Backspace edits the preview.
         if (e.isComposing || e.keyCode === 229 || view.composing || composing.current) return false;
         const key = e.key;
+        if (key === 'F7' && !isMod(e)) {
+          askSpelling(view.state.doc, view.state.selection.head, false);
+          return true;
+        }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
@@ -377,6 +427,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     // The editor is made once per file; later views arrive through `show`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
+
+  // A new list of misspelt words redraws the underlines only.
+  useEffect(() => {
+    const v = pm.current;
+    if (!v) return;
+    spelling.current.doc = null;
+    v.updateState(v.state);
+  }, [misspelt]);
 
   // New bibliography entries change how citations read; the cursor stays.
   const drawnCites = useRef(citations);

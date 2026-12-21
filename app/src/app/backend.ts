@@ -101,6 +101,14 @@ export interface Backend {
   highlight(text: string): Promise<Token[]>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
+  /** Spelling with the bundled dictionaries (issue #22). */
+  spelling?: {
+    /** The words, of these, to underline. */
+    check(language: 'en-GB' | 'en-US', words: string[]): Promise<string[]>;
+    suggest(language: 'en-GB' | 'en-US', word: string): Promise<string[]>;
+    /** Adds a word to the open document's own words. */
+    addWord(word: string): Promise<void>;
+  };
   /** Workspace presets the open document carries in `.quoin/presets/` (issue #42). */
   documentPresets?(): Promise<PresetFile[]>;
 }
@@ -136,6 +144,11 @@ export const desktopBackend: Backend = {
   highlight: (text) => call('highlight_typst', { text }),
   documentPresets: () => call('document_presets'),
   bibliography: () => call('bibliography'),
+  spelling: {
+    check: (language, words) => call('check_spelling', { language, words }),
+    suggest: (language, word) => call('spelling_suggestions', { language, word }),
+    addWord: (word) => call('add_document_word', { word }),
+  },
 };
 
 /** The sample document, kept in memory. Saving keeps text for this visit only. */

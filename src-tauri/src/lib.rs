@@ -6,6 +6,7 @@ pub mod editor;
 pub mod files;
 pub mod menu;
 pub mod presets;
+pub mod spell;
 pub mod update;
 pub mod watch;
 
@@ -53,6 +54,9 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            spell::check_spelling,
+            spell::spelling_suggestions,
+            spell::add_document_word,
             document::read_file,
             document::write_file,
             document::set_source,
