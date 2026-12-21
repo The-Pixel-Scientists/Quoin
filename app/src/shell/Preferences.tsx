@@ -21,6 +21,8 @@ import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
 import { EXPORT_CHOICES, PPI } from './ExportDialog.tsx';
 import { PINNABLE } from './pinnable.ts';
+import { INSERT_BUTTONS, SNIPPET_LIMIT } from './toolbar.ts';
+import type { Snippet } from './toolbar.ts';
 import { CUSTOMISABLE, SHORTCUTS, checkShortcut, chordKeys, chordOf } from './shortcuts.ts';
 import type { ShortcutCommand } from './shortcuts.ts';
 import { ModeChoice } from './ModeChoice.tsx';
@@ -351,6 +353,8 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
       </div>
       <PinnedSettings workspace={workspace} />
       <ExportSettings workspace={workspace} />
+      <InsertBarSettings workspace={workspace} />
+      <SnippetSettings workspace={workspace} />
       {own.length === 0 ? (
         <p className="-mt-1 text-sm text-muted">The shipped presets are read only. Duplicate one, or arrange the panels and use “Save this layout as a workspace preset” in Find anything, to keep your own.</p>
       ) : (
@@ -425,6 +429,51 @@ function ExportSettings({ workspace }: { workspace: Workspace }) {
           </select>
         </label>
       )}
+    </div>
+  );
+}
+
+/** Which buttons the Insert bar shows with this preset. */
+function InsertBarSettings({ workspace }: { workspace: Workspace }) {
+  const { toolbar, setToolbarButton } = workspace;
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1 text-sm font-semibold">Insert bar</legend>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-1">
+        {INSERT_BUTTONS.map((b) => (
+          <label key={b.id} className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-(--color-accent)" checked={!toolbar || toolbar.includes(b.id)} onChange={(e) => setToolbarButton(b.id, e.target.checked)} />
+            {b.title}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Plain text kept with the preset, pasted from the Insert bar's Snippet button. */
+function SnippetSettings({ workspace }: { workspace: Workspace }) {
+  const { snippets, setSnippets } = workspace;
+  const put = (i: number, change: Partial<Snippet>) => setSnippets(snippets.map((sn, j) => (j === i ? { ...sn, ...change } : sn)));
+  const field = 'rounded-md border border-divider bg-surface px-2.5 py-1.5 text-sm font-normal';
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="text-sm font-semibold">Snippets</h4>
+      {snippets.length === 0 && <p className="-mt-1 text-xs text-muted">Words you paste often, such as a funding statement. They are pasted as plain text from the Insert bar.</p>}
+      <ul aria-label="Snippets" className="flex flex-col gap-3">
+        {snippets.map((sn, i) => (
+          <li key={`${i}-${snippets.length}`} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <input aria-label={`Name of snippet ${i + 1}`} defaultValue={sn.name} maxLength={60} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== sn.name && put(i, { name: e.target.value.trim() })} className={cx(field, 'flex-1')} />
+              <Button onClick={() => setSnippets(snippets.filter((_, j) => j !== i))}>Delete {sn.name}</Button>
+            </div>
+            <textarea aria-label={`Text of ${sn.name}`} defaultValue={sn.text} rows={3} maxLength={SNIPPET_LIMIT} onBlur={(e) => e.target.value !== sn.text && put(i, { text: e.target.value })} className={field} />
+          </li>
+        ))}
+      </ul>
+      <Button className="self-start" onClick={() => setSnippets([...snippets, { name: `Snippet ${snippets.length + 1}`, text: '' }])}>
+        Add a snippet
+      </Button>
     </div>
   );
 }
