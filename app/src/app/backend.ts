@@ -55,7 +55,7 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' };
 
 /** An export the shell refused, with what Typst said. */
 export class ExportFailed extends Error {

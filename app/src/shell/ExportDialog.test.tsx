@@ -13,7 +13,7 @@ describe('the export dialog (issue #23)', () => {
   it('offers PDF standards and pictures, PDF first', () => {
     render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
     const radios = screen.getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PNG pictures', 'SVG pictures']);
+    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PNG pictures', 'SVG pictures', 'Web page']);
     expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
   });
 

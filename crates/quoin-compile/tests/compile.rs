@@ -404,6 +404,28 @@ mod export {
     const TEXT: &str = "#set document(title: [Notes])\n#set page(width: 4in, height: 3in)\n#set text(lang: \"en\")\n= Notes\nOne\n#pagebreak()\nTwo";
 
     #[test]
+    fn a_web_page_is_one_file_with_the_text_and_headings() {
+        let text = "#set document(title: [Notes])\n= Notes\nOne *bold* idea.\n\n- first\n- second\n\n#image(\"dot.svg\", alt: \"A dot\")\n";
+        let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        let folder = Folder::new("export-html", &[("main.typ", text), ("dot.svg", dot)]);
+        let mut compiler = open(&folder);
+        let pages = compiler.export(&ExportFormat::Html).unwrap();
+        assert_eq!(pages.len(), 1);
+        let html = std::str::from_utf8(&pages[0]).unwrap();
+        assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
+        assert!(html.contains("<title>Notes</title>"), "{html}");
+        assert!(
+            html.contains("<h2>Notes</h2>") || html.contains("<h1>Notes</h1>"),
+            "{html}"
+        );
+        assert!(html.contains("<strong>bold</strong>"), "{html}");
+        assert!(html.contains("<li>second</li>"), "{html}");
+        assert!(html.contains("alt=\"A dot\""), "{html}");
+        // The picture is in the page, so the file stands alone.
+        assert!(html.contains("src=\"data:image/svg+xml;base64,"), "{html}");
+    }
+
+    #[test]
     fn pictures_come_one_to_a_page_and_match_the_preview() {
         let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);
         let mut compiler = open(&folder);
