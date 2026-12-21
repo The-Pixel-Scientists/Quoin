@@ -666,6 +666,31 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     clicked.mockRestore();
   });
 
+  it('offers the presets a document carries, read only, and says so', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend } = fakeBackend({ 'main.typ': '= One\n\nText' });
+    const files = [
+      { id: 'thesis', text: 'name = "Thesis"\n[panels]\noutline = "end"\npreview = "end"\n' },
+      { id: 'broken', text: 'name = ' },
+    ];
+    render(<App backend={{ ...backend, documentPresets: async () => files }} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(await screen.findByText('This document suggests the Thesis workspace. Choose it under Workspace.', undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+    expect(screen.getByText(/The document’s workspace preset broken\.toml was skipped\./)).toBeTruthy();
+    const box = screen.getByRole('combobox', { name: 'Workspace' });
+    await user.selectOptions(box, 'Thesis (this document)');
+    expect(order()).toEqual(['source', 'outline', 'preview']);
+    // Read only: a change lasts the session and can be put back.
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(screen.getByRole('option', { name: 'Thesis (this document) (changed)' })).toBeTruthy();
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    expect(dialog.queryByRole('list', { name: 'Your presets' })).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Reset to the document’s' }));
+    expect(order()).toEqual(['source', 'outline', 'preview']);
+  });
+
   it('Basic keeps its one layout whatever preset Expert chose', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     localStorage.setItem('quoin.presets', JSON.stringify({ current: 'designer', own: [] }));

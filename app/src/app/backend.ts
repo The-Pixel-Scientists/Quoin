@@ -8,6 +8,7 @@
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
 import type { Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
+import type { PresetFile } from '../shell/desktop.ts';
 
 /** One coloured stretch of Typst; the class is Typst's own, such as `typ-func`. */
 export interface Token {
@@ -97,6 +98,8 @@ export interface Backend {
   editorEdit(file: string, edit: Edit): Promise<EditorView>;
   /** The coloured stretches of a piece of Typst, as byte ranges. */
   highlight(text: string): Promise<Token[]>;
+  /** Workspace presets the open document carries in `.quoin/presets/` (issue #42). */
+  documentPresets?(): Promise<PresetFile[]>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -128,6 +131,7 @@ export const desktopBackend: Backend = {
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   highlight: (text) => call('highlight_typst', { text }),
+  documentPresets: () => call('document_presets'),
 };
 
 /** The sample document, kept in memory. Saving keeps text for this visit only. */

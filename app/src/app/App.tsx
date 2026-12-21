@@ -22,7 +22,9 @@ import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
 import type { Backend } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
+import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
+import type { Preset } from '../layout/presets.ts';
 import { useWorkspace } from '../layout/useWorkspace.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
@@ -31,8 +33,42 @@ const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say
 function Window() {
   const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs } = useStore();
   const expert = prefs.mode === 'expert';
+  const expertNow = useRef(expert);
+  expertNow.current = expert;
   const warnPresets = useCallback((text: string) => say(text, 'neutral'), [say]);
-  const workspace = useWorkspace(expert, warnPresets);
+  /** Presets the open document suggests (issue #42). */
+  const [suggested, setSuggested] = useState<Preset[]>([]);
+  const workspace = useWorkspace(expert, warnPresets, undefined, suggested);
+  const root = doc?.root;
+  useEffect(() => {
+    setSuggested([]);
+    if (!root || !backend.documentPresets) return;
+    let live = true;
+    backend.documentPresets().then(
+      (files) => {
+        if (!live) return;
+        const got: Preset[] = [];
+        for (const f of files) {
+          const read = presetFromToml(f.text);
+          if (!read.ok) {
+            say(`The document’s workspace preset ${f.id}.toml was skipped. ${read.error}`);
+            continue;
+          }
+          for (const w of read.warnings) say(`${read.preset.name}: ${w}`);
+          got.push({ id: `doc-${f.id}`, ...read.preset, document: true });
+        }
+        setSuggested(got);
+        if (got.length > 0 && expertNow.current) {
+          const names = got.map((p) => p.name).join(', ');
+          say(got.length === 1 ? `This document suggests the ${names} workspace. Choose it under Workspace.` : `This document suggests these workspaces: ${names}. Choose one under Workspace.`);
+        }
+      },
+      () => setSuggested([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [root, backend, say]);
   const { toggle } = workspace;
   const preview = workspace.layout.preview !== 'hidden';
   const desktop = backend.kind === 'desktop';

@@ -134,6 +134,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
               {workspace.presets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
+                  {p.document ? ' (this document)' : ''}
                   {p.id === workspace.current.id && workspace.changed ? ' (changed)' : ''}
                 </option>
               ))}

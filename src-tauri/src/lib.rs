@@ -51,6 +51,7 @@ pub fn run() {
             document::new_document,
             document::save_document_as,
             document::document_files,
+            document::document_presets,
             document::read_file,
             document::write_file,
             document::set_source,

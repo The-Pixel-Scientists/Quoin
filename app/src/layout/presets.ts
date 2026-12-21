@@ -28,6 +28,8 @@ export interface Preset {
   name: string;
   /** Shipped with Quoin, so read only. */
   shipped?: true;
+  /** Suggested by the open document, so read only (issue #42). */
+  document?: true;
   layout: Layout;
   /** Where each hidden panel sat before it was hidden, so it comes back there. */
   places?: Partial<Record<PanelId, Side>>;

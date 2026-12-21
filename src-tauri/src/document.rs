@@ -348,6 +348,26 @@ pub fn document_files<R: Runtime>(
     Ok(list_files(&root))
 }
 
+/// Where a document keeps the workspace presets it suggests (#42).
+pub const DOCUMENT_PRESETS: &str = ".quoin/presets";
+
+/// The workspace presets the open document carries in `.quoin/presets/`,
+/// for the interface to suggest. A document with none answers an empty list.
+#[tauri::command]
+pub fn document_presets<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<Vec<crate::presets::PresetFile>, String> {
+    let open = documents.get(window.label())?;
+    let root = open
+        .lock()
+        .map_err(|e| e.to_string())?
+        .location
+        .root
+        .clone();
+    Ok(crate::presets::read_folder(&root.join(DOCUMENT_PRESETS)).unwrap_or_default())
+}
+
 /// Reads one text file of the open document.
 #[tauri::command]
 pub fn read_file<R: Runtime>(
