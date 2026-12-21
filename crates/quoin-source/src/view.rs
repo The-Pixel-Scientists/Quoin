@@ -123,6 +123,14 @@ pub enum Arg {
         source: String,
         range: Range<usize>,
     },
+    /// An owned call inside a call, such as the `image` in a figure or a
+    /// `table.cell`, with its own arguments. `range` starts at its name.
+    Call {
+        name: Option<String>,
+        callee: String,
+        args: Vec<Arg>,
+        range: Range<usize>,
+    },
     /// An argument the editor does not own.
     Chip {
         name: Option<String>,
@@ -352,6 +360,26 @@ impl Walker<'_> {
                 out.push(Arg::Content {
                     name,
                     inlines,
+                    range,
+                });
+            }
+            SyntaxKind::FuncCall => {
+                let mut kids = node.children();
+                let callee = kids.next().expect("a call has a callee");
+                let mut args = Vec::new();
+                let mut o = offset + callee.len();
+                for a in kids {
+                    let mut ao = o;
+                    for arg in a.children() {
+                        self.arg(arg, ao, None, &mut args);
+                        ao += arg.len();
+                    }
+                    o += a.len();
+                }
+                out.push(Arg::Call {
+                    name,
+                    callee: callee_text(callee),
+                    args,
                     range,
                 });
             }

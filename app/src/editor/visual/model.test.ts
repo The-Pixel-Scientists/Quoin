@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, toPm, toSource } from './model.ts';
+import { blockAt, build, columnCount, stringValue, toPm, toSource } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -11,6 +11,10 @@ import sample from './sample-view.json';
 // a figure call, so the map is tested against real offsets.
 const view = sample as EditorView;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+/** The byte offset of `piece` in the sample's source. */
+const at = (piece: string) => bytes(view.source.slice(0, view.source.indexOf(piece)));
+/** The source between two byte offsets. */
+const slice = (from: number, to: number) => new TextDecoder().decode(new TextEncoder().encode(view.source).slice(from, to));
 
 describe('the visual model', () => {
   const built = build(view);
@@ -18,7 +22,7 @@ describe('the visual model', () => {
   it('draws text blocks and skips the breaks between them', () => {
     const kinds: string[] = [];
     built.doc.forEach((n) => kinds.push(n.type.name));
-    expect(kinds).toEqual(['heading', 'paragraph', 'item', 'item', 'item', 'item', 'paragraph']);
+    expect(kinds).toEqual(['heading', 'paragraph', 'item', 'item', 'item', 'item', 'figure', 'figure']);
     expect(built.doc.child(0).textContent).toBe('Café notes');
     expect(built.doc.child(2).attrs).toMatchObject({ depth: 0, marker: 'bullet' });
     expect(built.doc.child(3).attrs).toMatchObject({ depth: 1, marker: 'bullet' });
@@ -35,7 +39,6 @@ describe('the visual model', () => {
     });
     expect(chips).toEqual(['@intro', '$x^2$']);
     expect(bold).toBe('bold');
-    expect(built.doc.child(6).firstChild?.type.name).toBe('chip');
   });
 
   it('maps every character of text to its source byte and back', () => {
@@ -74,6 +77,57 @@ describe('the visual model', () => {
   it('knows which block a position is in', () => {
     expect(blockAt(built, built.blocks[2]!.pmFrom)?.kind).toEqual({ type: 'list_item' });
     expect(blockAt(built, built.blocks[4]!.pmTo)?.kind).toEqual({ type: 'enum_item' });
+  });
+
+  it('draws a figure as its picture and an editable caption (issue #18)', () => {
+    const figure = built.doc.child(6);
+    expect(figure.attrs['label']).toBe('dot');
+    expect(figure.child(0).type.name).toBe('picture');
+    expect(figure.child(0).attrs).toMatchObject({ path: 'a.png', alt: null });
+    expect(figure.child(1).type.name).toBe('caption');
+    expect(figure.child(1).textContent).toBe('A small dot');
+    expect(built.pictures).toEqual([{ call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null }]);
+    // Typing in the caption maps into its brackets.
+    const caption = built.blocks.find((b) => b.role === 'caption')!;
+    expect(toSource(built, caption.pmFrom)).toBe(at('[A *small') + 1);
+  });
+
+  it('draws a table as cells, header first, each mapped into its brackets (issue #18)', () => {
+    const table = built.doc.child(7).child(0);
+    expect(table.type.name).toBe('table');
+    expect(table.attrs['columns']).toBe(2);
+    const cells: [string, boolean][] = [];
+    table.forEach((c) => cells.push([c.textContent, c.attrs['header'] as boolean]));
+    expect(cells).toEqual([
+      ['Name', true],
+      ['Age', true],
+      ['Ann', false],
+      ['30', false],
+      ['', false],
+      ['Bo', false],
+    ]);
+    const places = built.blocks.filter((b) => b.role === 'cell').map((b) => [b.cell!.row, b.cell!.column]);
+    expect(places).toEqual([
+      [null, 0],
+      [null, 1],
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ]);
+    const empty = built.blocks.filter((b) => b.role === 'cell')[4]!;
+    // An empty cell types between its brackets.
+    const into = toSource(built, empty.pmFrom)!;
+    expect(slice(into - 1, into + 1)).toBe('[]');
+    expect(empty.cell!.widths).toBe('(1fr, 2fr)');
+  });
+
+  it('reads string values and column counts', () => {
+    expect(stringValue('"a \\"b\\" \\u{e9}"')).toBe('a "b" é');
+    expect(stringValue('none')).toBeNull();
+    expect(columnCount('3')).toBe(3);
+    expect(columnCount('(1fr, auto, 2cm)')).toBe(3);
+    expect(columnCount('(auto,)')).toBe(1);
   });
 
   it('gives an empty document a paragraph to type in, at the end of the source', () => {

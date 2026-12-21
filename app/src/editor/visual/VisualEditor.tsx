@@ -15,7 +15,7 @@ import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
 import { blockAt, build, toPm, toSource } from './model.ts';
-import type { Built, ChosenKind, Edit, EditorView } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Edit, EditorView, Picture } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -33,7 +33,12 @@ export interface VisualEditorHandle {
   /** Puts the cursor at a source byte offset. */
   reveal: (offset: number) => void;
   focus: () => void;
+  /** Queues one edit, such as alt text or a table change, after any being typed. */
+  apply: (edit: Edit) => void;
 }
+
+/** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
+export type Place = Pick<BlockMap, 'kind' | 'role' | 'cell'>;
 
 interface Props {
   file: string;
@@ -46,8 +51,10 @@ interface Props {
   onRefused: (why: string) => void;
   /** The cursor moved, as a source byte offset. */
   onCaret?: (offset: number) => void;
-  /** The kind of the block the cursor is in, for the toolbar. */
-  onBlock?: (kind: EditorView['blocks'][number]['kind'] | null) => void;
+  /** Where the cursor is, for the toolbar. */
+  onPlace?: (place: Place | null) => void;
+  /** The person asked to add or change a picture's alt text. */
+  onAlt?: (picture: Picture) => void;
 }
 
 /** What one key or input asks for, worked out against the newest answer. */
@@ -55,21 +62,22 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onBlock }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const built = useRef<Built>(build(view));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from. */
   const shownSource = useRef(view.source);
-  const latest = useRef({ send, onView, onRefused, onCaret, onBlock });
-  latest.current = { send, onView, onRefused, onCaret, onBlock };
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt });
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt };
 
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
     const at = toSource(b, state.selection.head);
     if (at !== undefined) latest.current.onCaret?.(at);
-    latest.current.onBlock?.(blockAt(b, state.selection.head)?.kind ?? null);
+    const block = blockAt(b, state.selection.head);
+    latest.current.onPlace?.(block ? { kind: block.kind, role: block.role, cell: block.cell } : null);
   }, []);
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
@@ -161,9 +169,35 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDrop: () => true,
+      handleDOMEvents: {
+        // The alt text button on a picture card.
+        mousedown: (_view, e) => {
+          if (!(e.target instanceof Element) || !e.target.closest('[data-action="alt"]')) return false;
+          e.preventDefault();
+          return true;
+        },
+        click: (_view, e) => {
+          const button = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-action="alt"]') : null;
+          if (!button) return false;
+          e.preventDefault();
+          const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
+          if (p) latest.current.onAlt?.(p);
+          return true;
+        },
+      },
       handleKeyDown(_view, e) {
         const key = e.key;
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
+          // Enter on a selected picture asks for its alt text.
+          const sel = v.state.selection;
+          if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
+            const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
+            if (p) latest.current.onAlt?.(p);
+            return true;
+          }
+          // A caption or a cell is one line of text.
+          const here = blockAt(built.current, sel.head);
+          if (here && here.role !== 'block') return true;
           run((bb, state) => {
             const at = toSource(bb, state.selection.from);
             const end = toSource(bb, state.selection.to);
@@ -182,6 +216,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!sel.empty) return replaceSelection(null)(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
+            if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             if (key === 'Backspace' && sel.head === block.pmFrom) {
               const before = bb.blocks[bb.blocks.indexOf(block) - 1];
               return before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : [];
@@ -209,8 +244,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
           if ((k === 'z' && e.shiftKey) || k === 'y') return run(() => [{ op: 'redo' }]), true;
         }
-        if (key === 'Tab') {
+        if (key === 'Tab' && !isMod(e) && !e.altKey) {
           const block = blockAt(built.current, v.state.selection.head);
+          // Tab moves between cells; past the first or last it leaves the table.
+          if (block?.role === 'cell') {
+            const cells = built.current.blocks.filter((x) => x.role === 'cell' && x.cell!.table.start === block.cell!.table.start);
+            const next = cells[cells.indexOf(block) + (e.shiftKey ? -1 : 1)];
+            if (!next) return false;
+            v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, next.pmFrom, next.pmTo)).scrollIntoView());
+            return true;
+          }
           if (block && ['list_item', 'enum_item', 'term_item'].includes(block.kind.type)) {
             run(() => [{ op: e.shiftKey ? 'outdentItem' : 'indentItem', block: block.index }]);
             return true;
@@ -241,7 +284,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       setKind: (kind) =>
         run((bb, state) => {
           const block = blockAt(bb, state.selection.head);
-          return block && block.editable && block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
+          return block && block.editable && block.role === 'block' && block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
         }),
       reveal: (offset) => {
         const v = pm.current;
@@ -251,6 +294,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
+      apply: (edit) => run(() => [edit]),
     }),
     [run],
   );

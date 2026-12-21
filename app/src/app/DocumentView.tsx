@@ -6,15 +6,17 @@
 // registered spot on its side (src/layout/presets.ts), so hiding or showing
 // one never moves another.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
-import type { VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
-import type { BlockKind, ChosenKind, EditorView } from '../editor/visual/model.ts';
+import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
+import { AltTextDialog, TableTools } from '../editor/visual/FigureTools.tsx';
+import { build } from '../editor/visual/model.ts';
+import type { BlockKind, ChosenKind, EditorView, Picture } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -65,7 +67,12 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   const visual = backend.visual && mode === 'visual';
   /** The visual editor's view and the file it belongs to. */
   const [shown, setShown] = useState<{ file: string; view: EditorView } | null>(null);
-  const [block, setBlock] = useState<BlockKind | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
+  const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
+  /** The picture whose alt text is being asked for. */
+  const [altFor, setAltFor] = useState<Picture | null>(null);
+  /** Pictures with no alt text, for the status line (issue #18). */
+  const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
   /** A source offset to put the visual cursor at once its view arrives. */
   const pending = useRef<number | null>(null);
@@ -247,6 +254,13 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
         </div>
       </header>
 
+      {visual && place?.role === 'cell' && place.cell && (
+        <div className="border-b border-divider px-7 py-2">
+          <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+        </div>
+      )}
+      <AltTextDialog picture={altFor} onSave={(e) => pane.current?.apply(e)} onClose={() => setAltFor(null)} />
+
       {backend.kind === 'sample' && (
         <Notice tone="info" title="This is a sample" className="mx-7 mt-3">
           In a browser there is no compiler, so the page stays as it was recorded. Open Quoin on your computer to see every change drawn at once.
@@ -262,7 +276,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onBlock={setBlock} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
@@ -290,6 +304,15 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           </span>
           {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
+          {bare.length > 0 && (
+            <span className="flex items-center gap-2">
+              <Icon name="alert" className="text-warning" />
+              {bare.length === 1 ? '1 picture has no alt text' : `${bare.length} pictures have no alt text`}
+              <button type="button" onClick={() => setAltFor(bare[0]!)} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                Add alt text
+              </button>
+            </span>
+          )}
         </p>
         {diagnostics.length > 0 && (
           <ul aria-label="Problems" className="flex flex-col gap-0.5">

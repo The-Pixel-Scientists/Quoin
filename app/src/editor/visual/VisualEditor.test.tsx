@@ -11,6 +11,8 @@ import type { Edit, EditorView } from './model.ts';
 import sample from './sample-view.json';
 
 const view = sample as EditorView;
+/** The byte offset of `piece` in the sample's source. */
+const at = (piece: string) => new TextEncoder().encode(view.source.slice(0, view.source.indexOf(piece))).length;
 
 /** Draws the pane with a shell that records each edit and answers `answer`. */
 function setup(answer: (edit: Edit) => Promise<EditorView> = async () => view) {
@@ -22,11 +24,11 @@ function setup(answer: (edit: Edit) => Promise<EditorView> = async () => view) {
   const onView = vi.fn();
   const onRefused = vi.fn();
   const onCaret = vi.fn();
-  const onBlock = vi.fn();
+  const onPlace = vi.fn();
   const ref = createRef<VisualEditorHandle>();
-  const utils = render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={onView} onRefused={onRefused} onCaret={onCaret} onBlock={onBlock} />);
+  const utils = render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={onView} onRefused={onRefused} onCaret={onCaret} onPlace={onPlace} />);
   const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
-  return { ...utils, edits, send, onView, onRefused, onCaret, onBlock, ref, box };
+  return { ...utils, edits, send, onView, onRefused, onCaret, onPlace, ref, box };
 }
 
 describe('the visual editor', () => {
@@ -35,17 +37,19 @@ describe('the visual editor', () => {
     expect(box.querySelector('h1')?.textContent).toBe('Café notes');
     expect(box.querySelector('strong')?.textContent).toBe('bold');
     expect(box.querySelector('em')?.textContent).toBe('soft');
-    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['@intro', '$x^2$', 'figure']);
+    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['@intro', '$x^2$']);
+    expect(box.querySelector('figcaption')?.textContent).toBe('A small dot');
+    expect(box.querySelectorAll('.q-cell')).toHaveLength(6);
     expect(box.querySelectorAll('.q-bullet')).toHaveLength(2);
     expect(box.querySelectorAll('.q-enum')).toHaveLength(2);
   });
 
   it('sends Enter as a split at the source offset and shows the answer', async () => {
-    const { ref, box, edits, onView, onCaret, onBlock } = setup();
+    const { ref, box, edits, onView, onCaret, onPlace } = setup();
     // Byte 23 is between "bo" and "ld" in "*bold*".
     act(() => ref.current!.reveal(23));
     expect(onCaret).toHaveBeenLastCalledWith(23);
-    expect(onBlock).toHaveBeenLastCalledWith({ type: 'paragraph' });
+    expect(onPlace).toHaveBeenLastCalledWith({ kind: { type: "paragraph" }, role: "block", cell: undefined });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(onView).toHaveBeenCalledWith(view));
     expect(edits).toEqual([{ op: 'splitBlock', at: 23 }]);
@@ -109,6 +113,48 @@ describe('the visual editor', () => {
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true });
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(edits).toEqual([{ op: 'undo' }, { op: 'redo' }]));
+  });
+
+  it('moves between table cells with Tab and keeps Enter out of them (issue #18)', async () => {
+    const { ref, box, edits, onPlace } = setup();
+    act(() => ref.current!.reveal(at('[Ann]') + 2));
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 0, columns: 2 }) }));
+    expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
+    fireEvent.keyDown(box, { key: 'Tab' });
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 1 }) }));
+    fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ cell: expect.objectContaining({ column: 0 }) }));
+    // Past the last cell, Tab leaves the table as it would leave any box.
+    act(() => ref.current!.reveal(at('[Bo]') + 1));
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(edits).toEqual([]);
+  });
+
+  it('types into a caption between its brackets', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(at('[A *small') + 1));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await new Promise((r) => setTimeout(r, 10));
+    // Backspace at the start of a caption has nothing to join.
+    expect(edits).toEqual([]);
+  });
+
+  it('asks for alt text from the picture card, by click or by Enter (issue #18)', async () => {
+    const onAlt = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onAlt={onAlt} />);
+    const button = screen.getByRole('button', { name: 'Add alt text' });
+    expect(screen.getByText(/No alt text/)).toBeTruthy();
+    fireEvent.click(button);
+    const picture = { call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null };
+    expect(onAlt).toHaveBeenCalledWith(picture);
+  });
+
+  it('queues edits from the toolbar like any other', async () => {
+    const { ref, edits } = setup();
+    act(() => ref.current!.apply({ op: 'addRow', from: 1, to: 2, after: 0 }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'addRow', from: 1, to: 2, after: 0 }]));
   });
 
   it('has no axe violations', async () => {

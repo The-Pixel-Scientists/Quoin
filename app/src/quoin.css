@@ -162,3 +162,68 @@
 .q-visual .q-chip.ProseMirror-selectednode {
   outline: 2px solid var(--color-focus);
 }
+
+/* Figures, pictures and tables (issue #18): a card around the body, with
+   the caption below it as text to edit. */
+.q-visual .q-figure {
+  margin: 1em 0 1.25em;
+  padding: 0.75em;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.5em;
+}
+.q-visual .q-picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25em 0.75em;
+  padding: 0.6em 0.75em;
+  border-radius: 0.35em;
+  background: var(--color-sunken);
+  font-size: 0.9em;
+  user-select: none;
+}
+.q-visual .q-picture-file {
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  font-weight: 600;
+}
+.q-visual .q-picture-alt {
+  flex: 1 1 14em;
+}
+.q-visual .q-picture-tag {
+  color: var(--color-muted);
+}
+.q-visual .q-picture-missing {
+  color: var(--color-warning);
+}
+.q-visual .q-picture-action {
+  border-radius: 0.3em;
+  padding: 0 0.4em;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.q-visual .q-table {
+  display: grid;
+  border-top: 1px solid var(--color-divider);
+  border-left: 1px solid var(--color-divider);
+}
+.q-visual .q-cell {
+  min-height: 1.6em;
+  padding: 0.2em 0.5em;
+  border-right: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-divider);
+}
+.q-visual .q-cell-header {
+  font-weight: 650;
+  background: var(--color-sunken);
+}
+.q-visual .q-caption {
+  margin-top: 0.5em;
+  color: var(--color-muted);
+  font-size: 0.92em;
+}
+.q-visual .q-caption:empty::before {
+  content: 'Caption';
+  opacity: 0.6;
+}

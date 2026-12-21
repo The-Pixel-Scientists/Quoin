@@ -206,6 +206,48 @@ describe('the visual editor (issue #12)', () => {
     expect(await screen.findByText('Nothing to undo.', {}, { timeout: 4000 })).toBeTruthy();
   });
 
+  it('asks for alt text on every picture and writes it through the mapper (issue #18)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const note = await screen.findByText('1 picture has no alt text');
+    await user.click(within(note).getByRole('button', { name: 'Add alt text' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add alt text' });
+    const save = within(dialog).getByRole('button', { name: 'Save alt text' });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Alt text' }), 'A small black dot');
+    await user.click(save);
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    const start = bytes(sample.source.slice(0, sample.source.indexOf('image(')));
+    const end = bytes(sample.source.slice(0, sample.source.indexOf(', caption')));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setText', from: start, to: end, name: 'alt', text: 'A small black dot' }]));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows table controls while the cursor is in a cell (issue #18)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    // A click on the page lands in the "Ann" cell.
+    const ann = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('[Ann]'))).length + 2;
+    backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: ann });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    expect(screen.queryByRole('toolbar', { name: 'Table' })).toBeNull();
+    const page = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="0"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    await user.click(page);
+    const tools = await screen.findByRole('toolbar', { name: 'Table' });
+    await user.click(within(tools).getByRole('button', { name: 'Add row below' }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'addRow', after: 0 }));
+    expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('disabled', true);
+  });
+
   it('has no switch in the browser sample, which has no mapper', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={sampleBackend()} />);

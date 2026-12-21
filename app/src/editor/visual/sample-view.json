@@ -1,5 +1,5 @@
 {
- "source": "= Caf\u00e9 notes\n\nSome *bold* and _soft_ text, see @intro and $x^2$.\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"))\n",
+ "source": "= Caf\u00e9 notes\n\nSome *bold* and _soft_ text, see @intro and $x^2$.\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n",
  "blocks": [
   {
    "index": 0,
@@ -300,7 +300,7 @@
    },
    "range": {
     "start": 99,
-    "end": 123
+    "end": 154
    },
    "depth": 0,
    "inlines": [
@@ -309,18 +309,71 @@
      "name": "figure",
      "args": [
       {
-       "type": "value",
+       "type": "call",
        "name": null,
-       "source": "image(\"a.png\")",
+       "callee": "image",
+       "args": [
+        {
+         "type": "value",
+         "name": null,
+         "source": "\"a.png\"",
+         "range": {
+          "start": 113,
+          "end": 120
+         }
+        }
+       ],
        "range": {
         "start": 107,
         "end": 121
+       }
+      },
+      {
+       "type": "content",
+       "name": "caption",
+       "inlines": [
+        {
+         "type": "text",
+         "text": "A ",
+         "range": {
+          "start": 133,
+          "end": 135
+         },
+         "exact": true,
+         "marks": []
+        },
+        {
+         "type": "text",
+         "text": "small",
+         "range": {
+          "start": 136,
+          "end": 141
+         },
+         "exact": true,
+         "marks": [
+          "strong"
+         ]
+        },
+        {
+         "type": "text",
+         "text": " dot",
+         "range": {
+          "start": 142,
+          "end": 146
+         },
+         "exact": true,
+         "marks": []
+        }
+       ],
+       "range": {
+        "start": 132,
+        "end": 147
        }
       }
      ],
      "range": {
       "start": 99,
-      "end": 122
+      "end": 148
      },
      "marks": []
     },
@@ -328,8 +381,191 @@
      "type": "text",
      "text": " ",
      "range": {
-      "start": 122,
-      "end": 123
+      "start": 148,
+      "end": 149
+     },
+     "exact": true,
+     "marks": []
+    },
+    {
+     "type": "label",
+     "name": "dot",
+     "range": {
+      "start": 149,
+      "end": 154
+     }
+    }
+   ]
+  },
+  {
+   "index": 13,
+   "kind": {
+    "type": "break"
+   },
+   "range": {
+    "start": 154,
+    "end": 156
+   },
+   "depth": 0,
+   "inlines": []
+  },
+  {
+   "index": 14,
+   "kind": {
+    "type": "paragraph"
+   },
+   "range": {
+    "start": 156,
+    "end": 232
+   },
+   "depth": 0,
+   "inlines": [
+    {
+     "type": "call",
+     "name": "table",
+     "args": [
+      {
+       "type": "value",
+       "name": "columns",
+       "source": "(1fr, 2fr)",
+       "range": {
+        "start": 172,
+        "end": 182
+       }
+      },
+      {
+       "type": "call",
+       "name": null,
+       "callee": "table.header",
+       "args": [
+        {
+         "type": "content",
+         "name": null,
+         "inlines": [
+          {
+           "type": "text",
+           "text": "Name",
+           "range": {
+            "start": 197,
+            "end": 201
+           },
+           "exact": true,
+           "marks": []
+          }
+         ],
+         "range": {
+          "start": 196,
+          "end": 202
+         }
+        },
+        {
+         "type": "content",
+         "name": null,
+         "inlines": [
+          {
+           "type": "text",
+           "text": "Age",
+           "range": {
+            "start": 203,
+            "end": 206
+           },
+           "exact": true,
+           "marks": []
+          }
+         ],
+         "range": {
+          "start": 202,
+          "end": 207
+         }
+        }
+       ],
+       "range": {
+        "start": 184,
+        "end": 207
+       }
+      },
+      {
+       "type": "content",
+       "name": null,
+       "inlines": [
+        {
+         "type": "text",
+         "text": "Ann",
+         "range": {
+          "start": 210,
+          "end": 213
+         },
+         "exact": true,
+         "marks": []
+        }
+       ],
+       "range": {
+        "start": 209,
+        "end": 214
+       }
+      },
+      {
+       "type": "content",
+       "name": null,
+       "inlines": [
+        {
+         "type": "text",
+         "text": "30",
+         "range": {
+          "start": 217,
+          "end": 219
+         },
+         "exact": true,
+         "marks": []
+        }
+       ],
+       "range": {
+        "start": 216,
+        "end": 220
+       }
+      },
+      {
+       "type": "content",
+       "name": null,
+       "inlines": [],
+       "range": {
+        "start": 222,
+        "end": 224
+       }
+      },
+      {
+       "type": "content",
+       "name": null,
+       "inlines": [
+        {
+         "type": "text",
+         "text": "Bo",
+         "range": {
+          "start": 227,
+          "end": 229
+         },
+         "exact": true,
+         "marks": []
+        }
+       ],
+       "range": {
+        "start": 226,
+        "end": 230
+       }
+      }
+     ],
+     "range": {
+      "start": 156,
+      "end": 231
+     },
+     "marks": []
+    },
+    {
+     "type": "text",
+     "text": " ",
+     "range": {
+      "start": 231,
+      "end": 232
      },
      "exact": false,
      "marks": []
