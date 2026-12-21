@@ -20,6 +20,7 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 quoin-compile = { path = "../crates/quoin-compile" }
+quoin-source = { path = "../crates/quoin-source" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"

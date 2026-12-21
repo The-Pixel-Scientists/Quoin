@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The visual editor pane (issue #12): paragraphs, headings, emphasis and
+// lists edited as text, and every piece of Typst the editor does not own
+// shown as a chip it never changes. ProseMirror draws the text and keeps
+// the cursor; each keystroke goes to the shell as an edit at a source
+// offset (see model.ts), and the pane is redrawn from the shell's answer.
+// Edits run one at a time in the order they were made, each against the
+// newest answer, so fast typing never lands in the wrong place.
+
+import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
+import type { Node as PMNode } from 'prosemirror-model';
+import { EditorView as PMView } from 'prosemirror-view';
+import 'prosemirror-view/style/prosemirror.css';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+
+import { blockAt, build, toPm, toSource } from './model.ts';
+import type { Built, ChosenKind, Edit, EditorView } from './model.ts';
+
+/** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
+const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
+
+/** A range from `a` to `b` when both are in text, else a cursor at `b`. */
+function range(doc: PMNode, a: number, b: number): Selection {
+  const from = near(doc, a);
+  const to = near(doc, b);
+  return from instanceof TextSelection && to instanceof TextSelection ? TextSelection.create(doc, from.head, to.head) : to;
+}
+
+export interface VisualEditorHandle {
+  /** Sets the kind of the block the cursor is in. */
+  setKind: (kind: ChosenKind) => void;
+  /** Puts the cursor at a source byte offset. */
+  reveal: (offset: number) => void;
+  focus: () => void;
+}
+
+interface Props {
+  file: string;
+  view: EditorView;
+  /** Sends one edit; answers the new view, or throws with why it was refused. */
+  send: (edit: Edit) => Promise<EditorView>;
+  /** The new view after an edit, for the store and the preview. */
+  onView: (view: EditorView) => void;
+  /** An edit was refused. */
+  onRefused: (why: string) => void;
+  /** The cursor moved, as a source byte offset. */
+  onCaret?: (offset: number) => void;
+  /** The kind of the block the cursor is in, for the toolbar. */
+  onBlock?: (kind: EditorView['blocks'][number]['kind'] | null) => void;
+}
+
+/** What one key or input asks for, worked out against the newest answer. */
+type Intent = (built: Built, state: EditorState) => Edit[];
+
+const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
+
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onBlock }, ref) {
+  const host = useRef<HTMLDivElement>(null);
+  const pm = useRef<PMView | null>(null);
+  const built = useRef<Built>(build(view));
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** The source the pane was last drawn from. */
+  const shownSource = useRef(view.source);
+  const latest = useRef({ send, onView, onRefused, onCaret, onBlock });
+  latest.current = { send, onView, onRefused, onCaret, onBlock };
+
+  const tellCaret = useCallback((state: EditorState) => {
+    const b = built.current;
+    const at = toSource(b, state.selection.head);
+    if (at !== undefined) latest.current.onCaret?.(at);
+    latest.current.onBlock?.(blockAt(b, state.selection.head)?.kind ?? null);
+  }, []);
+
+  /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
+  const show = useCallback(
+    (next: EditorView, keep?: { from: number; to: number }) => {
+      const v = pm.current;
+      if (!v) return;
+      const b = build(next);
+      built.current = b;
+      shownSource.current = next.source;
+      const state = EditorState.create({ doc: b.doc, plugins: v.state.plugins });
+      let selection;
+      if (next.caret !== undefined) {
+        selection = near(b.doc, toPm(b, next.caret));
+      } else if (keep) {
+        selection = range(b.doc, toPm(b, keep.from), toPm(b, keep.to));
+      }
+      v.updateState(selection ? state.apply(state.tr.setSelection(selection)) : state);
+      tellCaret(v.state);
+    },
+    [tellCaret],
+  );
+
+  /** Queues an intent: it runs after the edits before it, against their answer. */
+  const run = useCallback(
+    (intent: Intent) => {
+      queue.current = queue.current.then(async () => {
+        const v = pm.current;
+        if (!v) return;
+        const edits = intent(built.current, v.state);
+        if (edits.length === 0) return;
+        const sel = v.state.selection;
+        const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        let answer: EditorView | null = null;
+        for (const edit of edits) {
+          try {
+            answer = await latest.current.send(edit);
+          } catch (e) {
+            latest.current.onRefused(e instanceof Error ? e.message : String(e));
+            break;
+          }
+        }
+        if (answer) {
+          show(answer, keep);
+          latest.current.onView(answer);
+        }
+      });
+    },
+    [show],
+  );
+
+  // Edits at the selection: what is selected goes first, then the new text.
+  const replaceSelection = useCallback(
+    (text: string | null, paste = false): Intent =>
+      (b, state) => {
+        const { from, to } = state.selection;
+        const start = toSource(b, from);
+        const end = toSource(b, to);
+        if (start === undefined || end === undefined) return [];
+        const edits: Edit[] = [];
+        if (end > start) edits.push({ op: 'deleteRange', from: start, to: end });
+        if (text) edits.push(paste ? { op: 'pasteText', at: start, text } : { op: 'insertText', at: start, text });
+        return edits;
+      },
+    [],
+  );
+
+  useEffect(() => {
+    if (!host.current) return;
+    const b = build(view);
+    built.current = b;
+    shownSource.current = view.source;
+    const v = new PMView(host.current, {
+      state: EditorState.create({ doc: b.doc }),
+      attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'true' },
+      // Nothing changes the document but the shell's answers.
+      dispatchTransaction(tr) {
+        if (tr.docChanged) return;
+        v.updateState(v.state.apply(tr));
+        if (tr.selectionSet) tellCaret(v.state);
+      },
+      handleTextInput(_view, _from, _to, text) {
+        run(replaceSelection(text));
+        return true;
+      },
+      handlePaste(_view, event) {
+        const text = event.clipboardData?.getData('text/plain');
+        if (text) run(replaceSelection(text, true));
+        return true;
+      },
+      handleDrop: () => true,
+      handleKeyDown(_view, e) {
+        const key = e.key;
+        if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
+          run((bb, state) => {
+            const at = toSource(bb, state.selection.from);
+            const end = toSource(bb, state.selection.to);
+            if (at === undefined || end === undefined) return [];
+            return end > at ? [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }] : [{ op: 'splitBlock', at }];
+          });
+          return true;
+        }
+        if (key === 'Backspace' || key === 'Delete') {
+          run((bb, state) => {
+            const sel = state.selection;
+            if (sel instanceof NodeSelection) {
+              latest.current.onRefused('That part is Typst the visual editor leaves alone. Edit it in the Typst view.');
+              return [];
+            }
+            if (!sel.empty) return replaceSelection(null)(bb, state);
+            const block = blockAt(bb, sel.head);
+            if (!block) return [];
+            if (key === 'Backspace' && sel.head === block.pmFrom) {
+              const before = bb.blocks[bb.blocks.indexOf(block) - 1];
+              return before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : [];
+            }
+            if (key === 'Delete' && sel.head === block.pmTo) return [{ op: 'joinWithNext', block: block.index }];
+            const other = key === 'Backspace' ? sel.head - 1 : sel.head + 1;
+            // Step over a whole character, surrogate pairs included.
+            const text = state.doc.textBetween(Math.min(other, sel.head), Math.max(other, sel.head), '', '\ufffc');
+            const width = text && /[\udc00-\udfff]/.test(text) ? 2 : 1;
+            const a = toSource(bb, key === 'Backspace' ? sel.head - width : sel.head);
+            const z = toSource(bb, key === 'Backspace' ? sel.head : sel.head + width);
+            return a !== undefined && z !== undefined && z > a ? [{ op: 'deleteRange', from: a, to: z }] : [];
+          });
+          return true;
+        }
+        if (isMod(e) && !e.altKey) {
+          const k = key.toLowerCase();
+          const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
+            const from = toSource(bb, state.selection.from);
+            const to = toSource(bb, state.selection.to);
+            return from !== undefined && to !== undefined && to > from ? [{ op, from, to }] : [];
+          };
+          if (k === 'b') return run(marked('makeStrong')), true;
+          if (k === 'i') return run(marked('makeEmph')), true;
+          if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
+          if ((k === 'z' && e.shiftKey) || k === 'y') return run(() => [{ op: 'redo' }]), true;
+        }
+        if (key === 'Tab') {
+          const block = blockAt(built.current, v.state.selection.head);
+          if (block && ['list_item', 'enum_item', 'term_item'].includes(block.kind.type)) {
+            run(() => [{ op: e.shiftKey ? 'outdentItem' : 'indentItem', block: block.index }]);
+            return true;
+          }
+        }
+        return false;
+      },
+    });
+    pm.current = v;
+    tellCaret(v.state);
+    return () => {
+      v.destroy();
+      pm.current = null;
+    };
+    // The editor is made once per file; later views arrive through `show`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
+  // A view from outside (the Typst view, a change on disk) replaces this one.
+  useEffect(() => {
+    if (!pm.current || view.source === shownSource.current) return;
+    show(view, { from: 0, to: 0 });
+  }, [view, show]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      setKind: (kind) =>
+        run((bb, state) => {
+          const block = blockAt(bb, state.selection.head);
+          return block && block.editable && block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
+        }),
+      reveal: (offset) => {
+        const v = pm.current;
+        if (!v) return;
+        const at = toPm(built.current, offset);
+        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
+        v.focus();
+      },
+      focus: () => pm.current?.focus(),
+    }),
+    [run],
+  );
+
+  return <div ref={host} className="min-h-0 flex-1 overflow-y-auto px-10 py-8" />;
+});

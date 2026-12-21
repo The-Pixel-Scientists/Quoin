@@ -74,3 +74,91 @@
   line-height: 1.6;
   tab-size: 2;
 }
+
+/* The visual editor (issue #12): the same reading font, with headings,
+   list markers and chips for the Typst it leaves alone. */
+.q-visual {
+  font-family: var(--font-reading);
+  font-size: var(--reading-size);
+  line-height: 1.6;
+  max-width: 42em;
+  margin-inline: auto;
+  min-height: 100%;
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  counter-reset: q-enum;
+}
+.q-visual .q-block {
+  margin-block: 0 0.75em;
+}
+.q-visual .q-heading {
+  font-weight: 650;
+  line-height: 1.25;
+  margin-block: 1em 0.5em;
+}
+.q-visual h1.q-heading {
+  font-size: 1.6em;
+}
+.q-visual h2.q-heading {
+  font-size: 1.3em;
+}
+.q-visual h3.q-heading {
+  font-size: 1.12em;
+}
+.q-visual .q-item {
+  position: relative;
+  margin-block: 0 0.25em;
+}
+.q-visual .q-item::before {
+  position: absolute;
+  right: calc(100% + 0.5em);
+  color: var(--color-muted);
+}
+.q-visual .q-bullet::before {
+  content: '•';
+}
+/* Numbers count a run of numbered items; anything else starts afresh. */
+.q-visual .q-block:not(.q-enum) {
+  counter-reset: q-enum;
+}
+.q-visual .q-enum {
+  counter-increment: q-enum;
+}
+.q-visual .q-enum::before {
+  content: counter(q-enum) '.';
+}
+.q-visual .q-term::before {
+  content: '/';
+}
+.q-visual .q-chip {
+  display: inline-block;
+  padding: 0 0.4em;
+  margin-inline: 0.1em;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.3em;
+  background: var(--color-sunken);
+  color: var(--color-muted);
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  font-size: 0.8em;
+  line-height: 1.5;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: baseline;
+  cursor: default;
+  user-select: none;
+}
+.q-visual .q-fixed {
+  display: block;
+}
+.q-visual .q-fixed .q-chip {
+  display: block;
+  white-space: pre-wrap;
+  padding: 0.3em 0.6em;
+}
+.q-visual .ProseMirror-selectednode,
+.q-visual .q-chip.ProseMirror-selectednode {
+  outline: 2px solid var(--color-focus);
+}

@@ -12,6 +12,8 @@ import type { Backend, Compiled, DocumentInfo } from './backend.ts';
 import { sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
 import { reloadHints } from './hints.ts';
+import type { Edit, EditorView } from '../editor/visual/model.ts';
+import sample from '../editor/visual/sample-view.json';
 import { SHORTCUTS } from '../shell/shortcuts.ts';
 import { Toasts, TYPING_PAUSE_MS } from '../shell/Toasts.tsx';
 
@@ -41,6 +43,13 @@ function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagn
       return { diagnostics, millis: 3.2, pages: [{ hash, width: 420, height: 595, ...(known.includes(hash) ? {} : { svg: `<svg data-hash="${hash}"></svg>` }) }] };
     },
     exportPdf: async () => {},
+    visual: false,
+    editorView: async () => {
+      throw new Error('no mapper here');
+    },
+    editorEdit: async () => {
+      throw new Error('no mapper here');
+    },
     jumpFromClick: async (page, x, y) => {
       calls.clicks.push([page, x, y]);
       return { kind: 'source', file: 'main.typ', offset: 6 };
@@ -128,6 +137,80 @@ describe('the document', () => {
     const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('#nope'));
     expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('1 error'))).toBe(true);
+  });
+});
+
+describe('the visual editor (issue #12)', () => {
+  /** A desktop-like backend whose mapper answers the sample view and appends a mark per edit. */
+  function visualBackend() {
+    const made = fakeBackend({ 'main.typ': sample.source });
+    const edits: Edit[] = [];
+    const views: [string, string][] = [];
+    let source = sample.source;
+    made.backend.visual = true;
+    made.backend.editorView = async (file, text) => {
+      views.push([file, text]);
+      source = text;
+      return { ...(sample as EditorView), source };
+    };
+    made.backend.editorEdit = async (_file, edit) => {
+      edits.push(edit);
+      if (edit.op === 'undo') throw new Error('Nothing to undo.');
+      source = `${source}// edited\n`;
+      return { ...(sample as EditorView), source };
+    };
+    return { ...made, edits, views };
+  }
+
+  it('opens in the visual editor and sends edits through the mapper, not as text', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls, edits, views } = visualBackend();
+    render(<App backend={backend} />);
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    expect(views).toEqual([['main.typ', sample.source]]);
+    expect(within(box).getByRole('heading', { name: 'Café notes' })).toBeTruthy();
+    await waitFor(() => expect(calls.compile).toHaveLength(1));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    expect(await screen.findByText('Not saved')).toBeTruthy();
+    await waitFor(() => expect(calls.compile.length).toBeGreaterThan(1));
+    // The shell already holds the new text; asking for the view again would lose its undo.
+    expect(calls.setSource).toEqual([]);
+    expect(views).toHaveLength(1);
+  });
+
+  it('switches to Typst and back, and remembers the choice', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    const { unmount } = render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.click(screen.getByRole('button', { name: 'Typst', pressed: false }));
+    const source = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    expect(source.value).toBe(sample.source);
+    expect(screen.queryByRole('combobox', { name: 'Kind of block' })).toBeNull();
+    unmount();
+    render(<App backend={backend} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.click(screen.getByRole('button', { name: 'Visual', pressed: false }));
+    expect(await screen.findByRole('textbox', { name: 'Visual editor for main.typ' })).toBeTruthy();
+    expect(localStorage.getItem('quoin.editor')).toBe('visual');
+  });
+
+  it('says why an edit was refused, quietly', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    render(<App backend={backend} />);
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    fireEvent.keyDown(box, { key: 'z', ctrlKey: true });
+    expect(await screen.findByText('Nothing to undo.', {}, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it('has no switch in the browser sample, which has no mapper', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={sampleBackend()} />);
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(screen.queryByRole('group', { name: 'Editor' })).toBeNull();
   });
 });
 

@@ -15,3 +15,14 @@ if (!('ResizeObserver' in globalThis)) {
     disconnect() {}
   };
 }
+
+// jsdom has no layout either for ProseMirror's scrolling into view: every
+// rectangle is empty.
+const noRects = function (this: unknown) {
+  return [] as unknown as DOMRectList;
+};
+const emptyRect = () => new DOMRect(0, 0, 0, 0);
+for (const proto of [Range.prototype, Text.prototype, Element.prototype] as { getClientRects?: unknown; getBoundingClientRect?: unknown }[]) {
+  proto.getClientRects ??= noRects;
+  proto.getBoundingClientRect ??= emptyRect;
+}

@@ -7,6 +7,7 @@
 
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
+import type { Edit, EditorView } from '../editor/visual/model.ts';
 
 export interface PageOut {
   /** Changes whenever anything on the page changes. */
@@ -68,6 +69,12 @@ export interface Backend {
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
   jumpFromCursor(file: string, offset: number): Promise<PagePoint[]>;
+  /** Whether the visual editor can run: it needs the shell's source mapper. */
+  visual: boolean;
+  /** The visual editor's view of a file, from its text as the interface holds it. */
+  editorView(file: string, text: string): Promise<EditorView>;
+  /** One visual edit; rejects with why when the mapper refuses it. */
+  editorEdit(file: string, edit: Edit): Promise<EditorView>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -94,6 +101,9 @@ export const desktopBackend: Backend = {
   exportPdf: (path) => call('export_pdf', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
+  visual: true,
+  editorView: (file, text) => call('editor_view', { path: file, text }),
+  editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
 };
 
 /** The sample document, kept in memory. Saving keeps text for this visit only. */
@@ -127,5 +137,13 @@ export function sampleBackend(): Backend {
     // The recorded page has no compiler behind it to ask.
     jumpFromClick: async () => null,
     jumpFromCursor: async () => [],
+    // The source mapper runs in the shell, so the sample has the Typst view only.
+    visual: false,
+    editorView: async () => {
+      throw new Error('The visual editor needs the desktop app.');
+    },
+    editorEdit: async () => {
+      throw new Error('The visual editor needs the desktop app.');
+    },
   };
 }
