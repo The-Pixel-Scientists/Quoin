@@ -11,6 +11,8 @@ import { DocumentView } from './DocumentView.tsx';
 import type { Backend, Compiled, DocumentInfo } from './backend.ts';
 import { sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
+import { reloadHints } from './hints.ts';
+import { SHORTCUTS } from '../shell/shortcuts.ts';
 import { Toasts, TYPING_PAUSE_MS } from '../shell/Toasts.tsx';
 
 /** A backend that records calls and draws one page whose hash follows the text. */
@@ -53,6 +55,7 @@ function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagn
 
 beforeEach(() => {
   localStorage.clear();
+  reloadHints();
   document.documentElement.removeAttribute('data-page');
   document.documentElement.removeAttribute('data-reading');
 });
@@ -274,6 +277,37 @@ describe('focus view (issue #49)', () => {
     expect(screen.queryByRole('list', { name: 'Files' })).toBeNull();
     await user.keyboard('{Control>}{Shift>}F{/Shift}{/Control}');
     expect(screen.getByRole('list', { name: 'Files' })).toBeTruthy();
+  });
+});
+
+describe('every command from the keyboard (issue #44)', () => {
+  it('shows each shortcut in the palette, and every shortcut has a palette entry', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={fakeBackend({ 'main.typ': 'Hello' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.keyboard('{Control>}k{/Control}');
+    const options = within(screen.getByRole('listbox', { name: 'Matches' }));
+    const save = options.getByRole('option', { name: /^Save/ });
+    expect(within(save).getByLabelText(/^Shortcut Ctrl S$/)).toBeTruthy();
+    // In a browser the desktop-only commands are absent; every other
+    // shortcut also has a palette entry, for anyone who forgets the keys.
+    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && x.keys.join(' ') !== 'Ctrl K')) {
+      expect(options.queryAllByLabelText(`Shortcut ${s.keys.join(' ')}`), s.does).toHaveLength(1);
+    }
+  });
+
+  it('names the shortcut after a click on Save, once', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={fakeBackend({ 'main.typ': 'Hello' }).backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Next time,/)).toBeTruthy();
+    expect(screen.getByText(/will save\./)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss the tip' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByText(/Next time,/)).toBeNull();
   });
 });
 

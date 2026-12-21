@@ -9,7 +9,9 @@ import type { Command } from '../shell/CommandPalette.tsx';
 import { inDesktop, listenToShell, newWindow, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { shortcutGroups } from '../shell/shortcuts.ts';
+import { keysFor, shortcutGroups } from '../shell/shortcuts.ts';
+import type { ShortcutCommand } from '../shell/shortcuts.ts';
+import { hintAfterClick, learnt } from './hints.ts';
 import { Toasts } from '../shell/Toasts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { QuoinMark } from '../ui/QuoinMark.tsx';
@@ -84,11 +86,24 @@ function Window() {
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
-        else if (action === 'toggle-preview') setPreview((p) => !p);
-        else if (action === 'focus') setFocus((f) => !f);
-        else if (action === 'zoom-in') zoomBy(1);
-        else if (action === 'zoom-out') zoomBy(-1);
-        else if (action === 'zoom-reset') setZoom(null);
+        // These menu items carry no accelerator (the page owns the keys), so
+        // they came from a click: name the shortcut.
+        else if (action === 'toggle-preview') {
+          hintAfterClick('preview');
+          setPreview((p) => !p);
+        } else if (action === 'focus') {
+          hintAfterClick('focus');
+          setFocus((f) => !f);
+        } else if (action === 'zoom-in') {
+          hintAfterClick('zoom-in');
+          zoomBy(1);
+        } else if (action === 'zoom-out') {
+          hintAfterClick('zoom-out');
+          zoomBy(-1);
+        } else if (action === 'zoom-reset') {
+          hintAfterClick('zoom-reset');
+          setZoom(null);
+        }
       },
     }).then((s) => {
       if (live) stop = s;
@@ -106,19 +121,20 @@ function Window() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      const take = (run: () => void) => {
+      const take = (command: ShortcutCommand, run: () => void) => {
         e.preventDefault();
+        learnt(command);
         run();
       };
-      if (key === 'f' && e.shiftKey) take(() => setFocus((f) => !f));
-      else if (key === 'k') take(() => setPalette((p) => !p));
-      else if (key === '=' || key === '+') take(() => zoomBy(1));
-      else if (key === '-') take(() => zoomBy(-1));
-      else if (key === '0') take(() => setZoom(null));
-      else if (key === '\\') take(() => setPreview((p) => !p));
-      else if (!desktop && key === 's') take(() => void save());
-      else if (!desktop && key === ',') take(() => setPreferences(true));
-      else if (!desktop && key === '/') take(() => setShortcuts(true));
+      if (key === 'f' && e.shiftKey) take('focus', () => setFocus((f) => !f));
+      else if (key === 'k') take('find', () => setPalette((p) => !p));
+      else if (key === '=' || key === '+') take('zoom-in', () => zoomBy(1));
+      else if (key === '-') take('zoom-out', () => zoomBy(-1));
+      else if (key === '0') take('zoom-reset', () => setZoom(null));
+      else if (key === '\\') take('preview', () => setPreview((p) => !p));
+      else if (!desktop && key === 's') take('save', () => void save());
+      else if (!desktop && key === ',') take('preferences', () => setPreferences(true));
+      else if (!desktop && key === '/') take('shortcuts', () => setShortcuts(true));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -144,13 +160,20 @@ function Window() {
       }
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => setPreview((p) => !p) });
     }
+    if (doc) {
+      all.push(
+        { id: 'zoom-in', group: 'Actions', title: 'Zoom in', icon: 'page', words: 'bigger larger', run: () => zoomBy(1) },
+        { id: 'zoom-out', group: 'Actions', title: 'Zoom out', icon: 'page', words: 'smaller', run: () => zoomBy(-1) },
+        { id: 'zoom-reset', group: 'Actions', title: 'Fit the page to the pane', icon: 'page', words: 'zoom reset width', run: () => setZoom(null) },
+      );
+    }
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
-    return all;
-  }, [desktop, doc, preview, focus, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+    return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop) }));
+  }, [desktop, doc, preview, focus, zoomBy, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>

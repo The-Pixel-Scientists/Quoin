@@ -11,6 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
+import { hintAfterClick } from './hints.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -90,12 +91,24 @@ export function DocumentView({ preview, zoom, onFit, onExport, canExport }: { pr
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => void save()} aria-keyshortcuts="Control+S Meta+S">
+          <Button
+            onClick={(e) => {
+              hintAfterClick('save', e);
+              void save();
+            }}
+            aria-keyshortcuts="Control+S Meta+S"
+          >
             <Icon name="save" />
             Save
           </Button>
           {canExport && (
-            <Button onClick={onExport}>
+            <Button
+              onClick={(e) => {
+                hintAfterClick('export', e);
+                onExport();
+              }}
+              aria-keyshortcuts="Control+E Meta+E"
+            >
               <Icon name="export" />
               Export PDF
             </Button>

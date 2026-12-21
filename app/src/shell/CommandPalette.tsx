@@ -22,6 +22,8 @@ export interface Command {
   icon?: IconName;
   /** Extra words it answers to. */
   words?: string;
+  /** Its shortcut, shown at the end of its row (principle 3). */
+  keys?: string[];
   run: () => void;
 }
 
@@ -153,7 +155,16 @@ export function CommandPalette({ open, onOpenChange, actions }: { open: boolean;
                     {c.icon && <Icon name={c.icon} className="text-muted" />}
                     <span className="font-medium whitespace-nowrap">{c.title}</span>
                     {c.detail && <span className="truncate text-sm text-muted">{c.detail}</span>}
-                    {i === active && <Icon name="chevron" className="ml-auto text-muted" />}
+                    <span className="ml-auto flex shrink-0 items-center gap-2">
+                      {c.keys && (
+                        <span className="flex gap-0.5" aria-label={`Shortcut ${c.keys.join(' ')}`}>
+                          {c.keys.map((k) => (
+                            <Kbd key={k}>{k}</Kbd>
+                          ))}
+                        </span>
+                      )}
+                      {i === active && <Icon name="chevron" className="text-muted" />}
+                    </span>
                   </div>
                 </li>
               );
