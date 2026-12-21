@@ -46,6 +46,11 @@ pub enum OpenError {
     NotAFolder(PathBuf),
     /// The main file is missing, or lies outside the folder.
     NoMainFile(PathBuf),
+    /// A folder with no Typst file in it at all.
+    NoTypstFiles(PathBuf),
+    /// A folder with several Typst files and no `main.typ` or `quoin.toml`
+    /// to say which one the document starts from.
+    WhichMain(PathBuf),
     /// `quoin.toml` could not be read: its path and what is wrong.
     Settings(PathBuf, String),
 }
@@ -55,6 +60,16 @@ impl fmt::Display for OpenError {
         match self {
             Self::NotAFolder(p) => write!(f, "{} is not a folder", p.display()),
             Self::NoMainFile(p) => write!(f, "{} is not a Typst file in the folder", p.display()),
+            Self::NoTypstFiles(p) => write!(
+                f,
+                "{} has no Typst files, so there is nothing to open. Choose New Document to start one there",
+                p.display()
+            ),
+            Self::WhichMain(p) => write!(
+                f,
+                "{} has several Typst files and none is main.typ. Open the one the document starts from",
+                p.display()
+            ),
             Self::Settings(p, why) => write!(f, "{} could not be read: {why}", p.display()),
         }
     }
@@ -138,7 +153,25 @@ impl Location {
     /// chapter opens the whole document.
     pub fn find(opened: &Path) -> Result<Self, OpenError> {
         if opened.is_dir() {
-            let main = Settings::read(opened)?.main_file().to_string();
+            let settings = Settings::read(opened)?;
+            let mut main = settings.main_file().to_string();
+            if settings.main.is_none() && !opened.join(&main).is_file() {
+                // No main.typ and no quoin.toml naming one: a folder with a
+                // single Typst file starts from that file.
+                let typst: Vec<String> = std::fs::read_dir(opened)
+                    .map_err(|_| OpenError::NotAFolder(opened.to_path_buf()))?
+                    .filter_map(|e| {
+                        let path = e.ok()?.path();
+                        (path.is_file() && path.extension()? == "typ")
+                            .then(|| path.file_name()?.to_str().map(str::to_owned))?
+                    })
+                    .collect();
+                match typst.as_slice() {
+                    [] => return Err(OpenError::NoTypstFiles(opened.to_path_buf())),
+                    [only] => main = only.clone(),
+                    _ => return Err(OpenError::WhichMain(opened.to_path_buf())),
+                }
+            }
             if !opened.join(&main).is_file() {
                 return Err(OpenError::NoMainFile(opened.join(main)));
             }

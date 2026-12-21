@@ -32,6 +32,15 @@ opens the whole document when its folder, or one above it, has
 associated with Quoin as an alternate editor, so Quoin appears in Open With
 without taking over a default the person already chose.
 
+Folders open from the file manager too (#89), again without Quoin becoming
+the default for them: "Open with Quoin" on a folder, or inside one, in
+File Explorer (written by both Windows installers from `windows/`, removed
+on uninstall); a folder dropped on the Dock icon on macOS
+(`public.folder`, as a viewer of alternate rank); and Open With on Linux
+(`inode/directory` in the desktop file). A folder with no `main.typ` and
+no `quoin.toml` starts from its only Typst file; with none, or several,
+Quoin says so rather than guessing.
+
 A second launch (a double-clicked file, or `quoin path`) hands its documents
 to the running app, which opens the first in the front window.
 

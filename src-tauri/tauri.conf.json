@@ -68,14 +68,26 @@
         "mimeType": "text/x-typst",
         "role": "Editor",
         "rank": "Alternate"
+      },
+      {
+        "ext": [],
+        "contentTypes": ["public.folder"],
+        "name": "Folder",
+        "description": "Folder",
+        "mimeType": "inode/directory",
+        "role": "Viewer",
+        "rank": "Alternate"
       }
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/folder-menu.nsh"
       },
       "wix": {
-        "upgradeCode": "B5D024F6-E916-4120-AF91-E8F547C9B31E"
+        "upgradeCode": "B5D024F6-E916-4120-AF91-E8F547C9B31E",
+        "fragmentPaths": ["windows/folder-menu.wxs"],
+        "componentRefs": ["QuoinFolderMenu"]
       }
     },
     "macOS": {
