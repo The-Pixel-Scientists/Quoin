@@ -94,7 +94,7 @@ describe('preset files (issue #42)', () => {
     const text = presetToToml(mine);
     expect(text).toContain('[export]\nformat = "png"\nppi = 300');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
-    expect(presetFromToml('name = "X"\n[export]\nformat = "docx"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “docx”, which this version of Quoin does not have.'] });
+    expect(presetFromToml('name = "X"\n[export]\nformat = "epub"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “epub”, which this version of Quoin does not have.'] });
     const odd = presetFromToml('name = "X"\n[export]\nformat = "png"\nppi = 96\n');
     expect(odd).toMatchObject({ ok: true, preset: { exporting: { format: 'png' } }, warnings: ['Skipped ppi = 96: use 72, 150, 300, 600.'] });
   });

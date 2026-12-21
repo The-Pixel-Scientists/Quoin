@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Choosing what to export as (issue #23): a PDF, perhaps to an archive or
-// accessibility standard, or a picture of each page. Typst's own writers do
-// the work, and the SVG is the same one the preview draws.
+// accessibility standard, a picture of each page, a web page or a Word
+// document. Typst's own writers do the work (Word from its HTML), and the
+// SVG is the same one the preview draws.
 
 import { useEffect, useState } from 'react';
 
@@ -15,7 +16,7 @@ export interface ExportChoice {
   label: string;
   about: string;
   format: ExportFormat;
-  ext: 'pdf' | 'png' | 'svg' | 'html';
+  ext: 'pdf' | 'png' | 'svg' | 'html' | 'docx';
 }
 
 export const EXPORT_CHOICES: ExportChoice[] = [
@@ -32,6 +33,13 @@ export const EXPORT_CHOICES: ExportChoice[] = [
     about: 'One HTML file with the pictures inside, for a website or an email. Text, headings, lists, tables and links carry over; page layout such as columns does not.',
     format: { kind: 'html' },
     ext: 'html',
+  },
+  {
+    id: 'docx',
+    label: 'Word document',
+    about: 'For people who edit in Word. Headings, lists, tables, links and pictures carry over with Word\'s own styles; page layout does not, and maths comes across as plain text.',
+    format: { kind: 'docx' },
+    ext: 'docx',
   },
 ];
 

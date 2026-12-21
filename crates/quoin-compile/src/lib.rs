@@ -12,6 +12,7 @@
 //! reported as an error in the document, like any other.
 
 pub mod bibliography;
+mod docx;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -204,6 +205,9 @@ pub enum ExportFormat {
     /// One web page, from Typst's HTML writer. Pictures are written into
     /// the page, so it stands alone.
     Html,
+    /// A Word document, written from the same HTML: Word lays out the
+    /// text with its own named styles.
+    Docx,
 }
 
 /// The PDF standards Quoin offers.
@@ -435,11 +439,24 @@ impl Compiler {
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let ExportFormat::Html = format {
+        if let ExportFormat::Html | ExportFormat::Docx = format {
             let world = HtmlWorld(&self.world);
             let document = typst::compile::<typst_html::HtmlDocument>(&world)
                 .output
                 .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+            if let ExportFormat::Docx = format {
+                return docx::docx(&document)
+                    .map(|file| vec![file])
+                    .map_err(|message| {
+                        vec![Diagnostic {
+                            severity: Level::Error,
+                            message: format!("The Word document could not be written: {message}"),
+                            file: None,
+                            range: None,
+                            hints: Vec::new(),
+                        }]
+                    });
+            }
             let options = typst_html::HtmlOptions { pretty: true };
             return typst_html::html(&document, &options)
                 .map(|page| vec![page.into_bytes()])
@@ -496,7 +513,7 @@ impl Compiler {
                     })
                     .collect()
             }
-            ExportFormat::Html => unreachable!("written above"),
+            ExportFormat::Html | ExportFormat::Docx => unreachable!("written above"),
             ExportFormat::Svg => {
                 // The same writer and options as the preview, so a page
                 // exported is the page shown.
