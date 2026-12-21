@@ -24,6 +24,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
             ]
           : []),
         { keys: [mod, 'S'], does: 'Save' },
+        { keys: [mod, 'Shift', 'F'], does: 'Enter or leave focus view' },
         { keys: [mod, ','], does: 'Open Preferences' },
         { keys: [mod, '/'], does: 'Show these shortcuts' },
       ],

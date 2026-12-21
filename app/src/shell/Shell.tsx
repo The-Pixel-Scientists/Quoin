@@ -7,6 +7,9 @@
 // Basic and Expert show the same controls in the same places; Expert only
 // adds to them (principle 4): every file in the folder, not just the
 // chapters, and the drawing time in the status line.
+//
+// Focus view (principle 8) hides the side column, leaving only the writing
+// and, if the person keeps it, the page. One quiet button brings it back.
 
 import type { ReactNode } from 'react';
 
@@ -19,15 +22,15 @@ import { QuoinMark } from '../ui/QuoinMark.tsx';
 
 export const MAIN_ID = 'workspace';
 
-export function Shell({ children, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
+export function Shell({ children, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
   const { doc, file, openFile, unsaved, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const files = (doc?.files ?? []).filter((f) => expert || f.endsWith('.typ'));
 
   return (
-    <div data-density="compact" className="fixed inset-0 grid grid-cols-[var(--sidebar-width)_minmax(0,1fr)] bg-canvas text-ink">
+    <div data-density="compact" data-focus={focus || undefined} className={cx('fixed inset-0 grid bg-canvas text-ink', focus ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>
       <SkipLink targetId={MAIN_ID}>Skip to the document</SkipLink>
-      <aside className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
+      <aside hidden={focus} className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
         <p className="flex items-center gap-2.5 px-2 pt-1 text-lg font-semibold tracking-tight">
           <QuoinMark />
           Quoin
@@ -115,7 +118,17 @@ export function Shell({ children, onPalette, onNew, onOpen, onShortcuts, onPrefe
         </div>
       </aside>
 
-      <div className="flex min-h-0 min-w-0 flex-col py-3 pr-3">
+      <div className={cx('relative flex min-h-0 min-w-0 flex-col py-3 pr-3', focus && 'pl-3')}>
+        {focus && onLeaveFocus && (
+          <button
+            type="button"
+            onClick={onLeaveFocus}
+            aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+            className="absolute top-0 left-1/2 z-10 -translate-x-1/2 rounded-b-md px-3 py-0.5 text-xs text-muted opacity-60 transition-opacity duration-(--motion-fast) hover:bg-sunken hover:text-ink hover:opacity-100 focus-visible:opacity-100"
+          >
+            Leave focus view
+          </button>
+        )}
         <main id={MAIN_ID} tabIndex={-1} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-raised)">
           {children}
         </main>

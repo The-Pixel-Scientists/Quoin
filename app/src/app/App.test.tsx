@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App.tsx';
 import { StoreProvider, useStore } from './store.tsx';
@@ -11,6 +11,7 @@ import { DocumentView } from './DocumentView.tsx';
 import type { Backend, Compiled, DocumentInfo } from './backend.ts';
 import { sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
+import { Toasts, TYPING_PAUSE_MS } from '../shell/Toasts.tsx';
 
 /** A backend that records calls and draws one page whose hash follows the text. */
 function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagnostics'] = []) {
@@ -192,6 +193,87 @@ describe('changes made outside Quoin (issue #14)', () => {
     await store.changedOnDisk(['main.typ']);
     expect(editor.value).toBe('One, edited elsewhere!');
     await waitFor(() => expect(store.toasts.map((t) => t.text).join(' ')).toMatch(/main\.typ changed outside Quoin/));
+  });
+});
+
+describe('quiet while typing (issue #49)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('holds a new message until two seconds after the last keystroke', () => {
+    vi.useFakeTimers();
+    let store!: ReturnType<typeof useStore>;
+    function Probe() {
+      store = useStore();
+      return <textarea aria-label="Writing" />;
+    }
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts />
+      </StoreProvider>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Writing' });
+    fireEvent.input(field, { target: { value: 'a' } });
+    act(() => store.say('Saved main.typ.', 'success'));
+    expect(screen.queryByText('Saved main.typ.')).toBeNull();
+    // Still typing: the clock starts again.
+    act(() => vi.advanceTimersByTime(TYPING_PAUSE_MS - 100));
+    fireEvent.input(field, { target: { value: 'ab' } });
+    act(() => vi.advanceTimersByTime(TYPING_PAUSE_MS - 100));
+    expect(screen.queryByText('Saved main.typ.')).toBeNull();
+    act(() => vi.advanceTimersByTime(100));
+    expect(screen.getByText('Saved main.typ.')).toBeTruthy();
+    // Once shown, more typing does not take it away.
+    fireEvent.input(field, { target: { value: 'abc' } });
+    expect(screen.getByText('Saved main.typ.')).toBeTruthy();
+  });
+
+  it('shows a message at once when nobody is typing', () => {
+    let store!: ReturnType<typeof useStore>;
+    function Probe() {
+      store = useStore();
+      return null;
+    }
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts />
+      </StoreProvider>,
+    );
+    act(() => store.say('Exported report.pdf.', 'success'));
+    expect(screen.getByText('Exported report.pdf.')).toBeTruthy();
+  });
+});
+
+describe('focus view (issue #49)', () => {
+  it('hides the side column and messages, and brings both back', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    expect(screen.getByRole('list', { name: 'Files' })).toBeTruthy();
+
+    // From the palette.
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(screen.getByRole('combobox'), 'focus');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Files' })).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Text of main.typ' })).toBeTruthy();
+
+    // Messages wait while focus view is on.
+    await user.keyboard('{Control>}s{/Control}');
+    expect(screen.queryByText('Everything is saved.')).toBeNull();
+
+    // The quiet button, or the shortcut, leaves it.
+    await user.click(screen.getByRole('button', { name: 'Leave focus view' }));
+    expect(screen.getByRole('list', { name: 'Files' })).toBeTruthy();
+    // (Typing "focus" in the palette counts as typing, so allow for the pause.)
+    expect(await screen.findByText('Everything is saved.', undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+    await user.keyboard('{Control>}{Shift>}F{/Shift}{/Control}');
+    expect(screen.queryByRole('list', { name: 'Files' })).toBeNull();
+    await user.keyboard('{Control>}{Shift>}F{/Shift}{/Control}');
+    expect(screen.getByRole('list', { name: 'Files' })).toBeTruthy();
   });
 });
 

@@ -4,6 +4,10 @@
 // announced at once; anything else politely. Each closes itself after a while
 // unless the pointer or focus is on it. While a dialog is open they move to
 // the top of the window, clear of the dialog's buttons at its foot.
+//
+// Nothing new appears while the person is typing (principle 8): a message
+// waits until two seconds pass without a keystroke. In focus view none show;
+// they wait, with their full time to read, until the person leaves it.
 
 import { useEffect, useState } from 'react';
 
@@ -53,11 +57,41 @@ function useDialogOpen(): boolean {
   return open;
 }
 
-export function Toasts() {
+/** How long after the last keystroke a new message may appear. */
+export const TYPING_PAUSE_MS = 2000;
+
+/** Whether the person has typed into any field within the last two seconds. */
+function useTyping(): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onInput = () => {
+      setTyping(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setTyping(false), TYPING_PAUSE_MS);
+    };
+    document.addEventListener('input', onInput, true);
+    return () => {
+      document.removeEventListener('input', onInput, true);
+      clearTimeout(timer);
+    };
+  }, []);
+  return typing;
+}
+
+export function Toasts({ hidden = false }: { hidden?: boolean }) {
   const dialogOpen = useDialogOpen();
+  const typing = useTyping();
   const { toasts, dismiss } = useStore();
-  const failures = toasts.filter((t) => t.tone === 'danger');
-  const others = toasts.filter((t) => t.tone !== 'danger');
+  // Messages already on screen stay; new ones wait for a pause in the typing.
+  const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
+  const free = !typing && !hidden;
+  useEffect(() => {
+    if (free && toasts.some((t) => !shown.has(t.id))) setShown(new Set(toasts.map((t) => t.id)));
+  }, [free, toasts, shown]);
+  const visible = hidden ? [] : toasts.filter((t) => shown.has(t.id) || free);
+  const failures = visible.filter((t) => t.tone === 'danger');
+  const others = visible.filter((t) => t.tone !== 'danger');
   return (
     <div
       data-placement={dialogOpen ? 'top' : 'bottom'}

@@ -29,6 +29,7 @@ function Window() {
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
   const [preview, setPreview] = useState(true);
+  const [focus, setFocus] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(null);
   const fitted = useRef(1);
   const onFit = useCallback((z: number) => {
@@ -84,6 +85,7 @@ function Window() {
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
         else if (action === 'toggle-preview') setPreview((p) => !p);
+        else if (action === 'focus') setFocus((f) => !f);
         else if (action === 'zoom-in') zoomBy(1);
         else if (action === 'zoom-out') zoomBy(-1);
         else if (action === 'zoom-reset') setZoom(null);
@@ -108,7 +110,8 @@ function Window() {
         e.preventDefault();
         run();
       };
-      if (key === 'k') take(() => setPalette((p) => !p));
+      if (key === 'f' && e.shiftKey) take(() => setFocus((f) => !f));
+      else if (key === 'k') take(() => setPalette((p) => !p));
       else if (key === '=' || key === '+') take(() => zoomBy(1));
       else if (key === '-') take(() => zoomBy(-1));
       else if (key === '0') take(() => setZoom(null));
@@ -141,16 +144,17 @@ function Window() {
       }
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => setPreview((p) => !p) });
     }
+    all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     return all;
-  }, [desktop, doc, preview, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, preview, focus, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
-      <Shell onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
+      <Shell focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <DocumentView preview={preview} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
@@ -161,7 +165,7 @@ function Window() {
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
       <FirstOpen />
-      <Toasts />
+      <Toasts hidden={focus} />
     </>
   );
 }
