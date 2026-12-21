@@ -14,6 +14,7 @@ typst-layout = "=0.15.1"
 typst-svg = "=0.15.1"
 typst-pdf = "=0.15.1"
 typst-render = "=0.15.1"
+typst-html = "=0.15.1"
 typst-ide = "=0.15.1"
 hayagriva = { version = "=0.10.1", default-features = false, features = ["biblatex", "archive"] }
 typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts", "scan-fonts", "datetime"] }

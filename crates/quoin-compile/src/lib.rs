@@ -28,7 +28,7 @@ use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
-use typst::{Library, LibraryExt, World, WorldExt};
+use typst::{Feature, Library, LibraryExt, World, WorldExt};
 use typst_ide::{IdeWorld, Jump};
 use typst_kit::datetime::Time;
 use typst_kit::files::{FileLoader, FileStore, FsRoot};
@@ -201,6 +201,9 @@ pub enum ExportFormat {
     Png { ppi: u32 },
     /// One SVG picture per page.
     Svg,
+    /// One web page, from Typst's HTML writer. Pictures are written into
+    /// the page, so it stands alone.
+    Html,
 }
 
 /// The PDF standards Quoin offers.
@@ -324,6 +327,11 @@ impl Compiler {
             world: QuoinWorld {
                 main,
                 library: LazyHash::new(Library::default()),
+                html_library: LazyHash::new(
+                    Library::builder()
+                        .with_features([Feature::Html].into_iter().collect())
+                        .build(),
+                ),
                 fonts: font_store(&location.root, &settings.font_folders()),
                 files: FileStore::new(FolderLoader {
                     root: FsRoot::new(location.root.clone()),
@@ -427,6 +435,16 @@ impl Compiler {
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        if let ExportFormat::Html = format {
+            let world = HtmlWorld(&self.world);
+            let document = typst::compile::<typst_html::HtmlDocument>(&world)
+                .output
+                .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+            let options = typst_html::HtmlOptions { pretty: true };
+            return typst_html::html(&document, &options)
+                .map(|page| vec![page.into_bytes()])
+                .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect());
+        }
         let warned = typst::compile::<PagedDocument>(&self.world);
         let document = warned
             .output
@@ -478,6 +496,7 @@ impl Compiler {
                     })
                     .collect()
             }
+            ExportFormat::Html => unreachable!("written above"),
             ExportFormat::Svg => {
                 // The same writer and options as the preview, so a page
                 // exported is the page shown.
@@ -621,6 +640,8 @@ fn file_name(id: FileId) -> String {
 struct QuoinWorld {
     main: FileId,
     library: LazyHash<Library>,
+    /// The same library with Typst's HTML features, for web pages.
+    html_library: LazyHash<Library>,
     fonts: Arc<FontStore>,
     files: FileStore<FolderLoader>,
     /// Text being edited and not yet saved, parsed in place so Typst can
@@ -662,6 +683,42 @@ impl World for QuoinWorld {
 
     fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
         self.time.today(offset)
+    }
+}
+
+/// The document's world with Typst's HTML features switched on, for
+/// writing a web page. Everything but the library is the same world.
+struct HtmlWorld<'a>(&'a QuoinWorld);
+
+impl World for HtmlWorld<'_> {
+    // The HTML library on purpose: that is the one difference.
+    #[allow(clippy::misnamed_getters)]
+    fn library(&self) -> &LazyHash<Library> {
+        &self.0.html_library
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        self.0.book()
+    }
+
+    fn main(&self) -> FileId {
+        self.0.main()
+    }
+
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        self.0.source(id)
+    }
+
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        self.0.file(id)
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        self.0.font(index)
+    }
+
+    fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
+        self.0.today(offset)
     }
 }
 

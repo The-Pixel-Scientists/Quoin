@@ -15,7 +15,7 @@ export interface ExportChoice {
   label: string;
   about: string;
   format: ExportFormat;
-  ext: 'pdf' | 'png' | 'svg';
+  ext: 'pdf' | 'png' | 'svg' | 'html';
 }
 
 export const EXPORT_CHOICES: ExportChoice[] = [
@@ -26,6 +26,13 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
   { id: 'png', label: 'PNG pictures', about: 'One picture for each page, for slides and the web.', format: { kind: 'png', ppi: 150 }, ext: 'png' },
   { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
+  {
+    id: 'html',
+    label: 'Web page',
+    about: 'One HTML file with the pictures inside, for a website or an email. Text, headings, lists, tables and links carry over; page layout such as columns does not.',
+    format: { kind: 'html' },
+    ext: 'html',
+  },
 ];
 
 export const PPI = [72, 150, 300, 600];
