@@ -127,7 +127,10 @@ jobs:
       - name: Install veraPDF from Maven Central, checked against its hash
         run: |
           base="https://repo1.maven.org/maven2/org/verapdf/apps/installer/$VERAPDF_VERSION"
-          curl -sSfL --retry 3 -o "$RUNNER_TEMP/verapdf.zip" "$base/installer-$VERAPDF_VERSION-installer.zip"
+          # Maven Central answers 429 to bursts (two PRs starting at once is
+          # enough), and curl's own backoff gives up within seconds, so wait
+          # half a minute between tries.
+          curl -sSfL --retry 5 --retry-delay 30 -o "$RUNNER_TEMP/verapdf.zip" "$base/installer-$VERAPDF_VERSION-installer.zip"
           echo "$VERAPDF_SHA256  $RUNNER_TEMP/verapdf.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP/verapdf-setup"
           echo "INSTALL_PATH=$RUNNER_TEMP/verapdf" > "$RUNNER_TEMP/verapdf.properties"

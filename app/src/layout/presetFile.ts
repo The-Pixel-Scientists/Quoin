@@ -16,9 +16,15 @@
 //   # Where a hidden panel comes back when shown.
 //   [returns]
 //   preview = "end"
+//
+//   # Keys changed from Quoin's own. "Mod" is Ctrl, or ⌘ on a Mac.
+//   [shortcuts]
+//   math = "Mod+Shift+E"
 
 import { TomlError, parse, stringify } from 'smol-toml';
 
+import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
+import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 import { BASIC_LAYOUT, PANELS } from './presets.ts';
 import type { Dock, Layout, PanelId, Preset, Side } from './presets.ts';
 
@@ -29,11 +35,12 @@ export interface ReadPreset {
   name: string;
   layout: Layout;
   places: Partial<Record<PanelId, Side>>;
+  shortcuts: ShortcutOverrides;
 }
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places'>): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts'>): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
@@ -41,11 +48,22 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places'>)
     const side = preset.places?.[p.id];
     if (preset.layout[p.id] === 'hidden' && side) returns[p.id] = side;
   }
-  const body = stringify({ name: preset.name, format: FORMAT, panels, ...(Object.keys(returns).length ? { returns } : {}) });
+  const shortcuts: Record<string, string> = {};
+  for (const c of CUSTOMISABLE) {
+    const chord = preset.shortcuts?.[c];
+    if (chord) shortcuts[c] = chord;
+  }
+  const body = stringify({
+    name: preset.name,
+    format: FORMAT,
+    panels,
+    ...(Object.keys(returns).length ? { returns } : {}),
+    ...(Object.keys(shortcuts).length ? { shortcuts } : {}),
+  });
   return `# A Quoin workspace preset. Panels are "start", "end" or "hidden".\n${body.trimEnd()}\n`;
 }
 
-const KNOWN_KEYS = new Set(['name', 'format', 'panels', 'returns']);
+const KNOWN_KEYS = new Set(['name', 'format', 'panels', 'returns', 'shortcuts']);
 
 function table(raw: unknown): Record<string, unknown> | undefined {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date) ? (raw as Record<string, unknown>) : undefined;
@@ -93,7 +111,29 @@ export function presetFromToml(text: string): ReadResult {
   };
   read('panels', true, (id, v) => (layout[id] = v));
   read('returns', false, (id, v) => (places[id] = v as Side));
-  return { ok: true, preset: { name, layout, places }, warnings };
+
+  const shortcuts: ShortcutOverrides = {};
+  if (data.shortcuts !== undefined) {
+    const t = table(data.shortcuts);
+    if (!t) warnings.push('Skipped “shortcuts”, which should be a table.');
+    for (const [key, value] of Object.entries(t ?? {})) {
+      const command = key as ShortcutCommand;
+      if (!(key in SHORTCUTS)) warnings.push(`Skipped the shortcut for “${key}”, a command this version of Quoin does not have.`);
+      else if (!CUSTOMISABLE.includes(command)) warnings.push(`Skipped the shortcut for “${key}”: its keys belong to the menus and cannot change.`);
+      else {
+        const chord = typeof value === 'string' ? normalChord(value) : null;
+        if (chord) shortcuts[command] = chord;
+        else warnings.push(`Skipped the shortcut for “${key}”: “${String(value)}” is not keys Quoin can use.`);
+      }
+    }
+  }
+  const used = resolveShortcuts(shortcuts);
+  for (const c of Object.keys(shortcuts) as ShortcutCommand[]) {
+    if (used[c] === shortcuts[c]) continue;
+    warnings.push(`Skipped the shortcut for “${c}”: ${shortcuts[c]} is kept for editing or used by another command.`);
+    delete shortcuts[c];
+  }
+  return { ok: true, preset: { name, layout, places, shortcuts }, warnings };
 }
 
 /** A file name for a preset: lower case letters, digits and dashes. */

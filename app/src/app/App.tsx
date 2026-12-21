@@ -11,7 +11,7 @@ import { ExportDialog } from '../shell/ExportDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { keysFor, shortcutGroups } from '../shell/shortcuts.ts';
+import { keysFor, matches, setActiveShortcuts, shortcutGroups } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import { hintAfterClick, learnt } from './hints.ts';
 import { Toasts } from '../shell/Toasts.tsx';
@@ -168,30 +168,36 @@ function Window() {
     };
   }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk, toggle]);
 
+  // Shortcut tips and anything else outside React follow the preset's keys.
+  useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
+
   // In-page shortcuts. In the desktop app the menus own Save, Export,
   // Preferences and Shortcuts, so those keys are left to them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
+      if (e.isComposing) return;
+      const keys = workspace.shortcuts;
       const take = (command: ShortcutCommand, run: () => void) => {
+        if (!matches(e, keys[command])) return false;
         e.preventDefault();
         learnt(command);
         run();
+        return true;
       };
-      if (key === 'f' && e.shiftKey) take('focus', () => setFocus((f) => !f));
-      else if (key === 'k') take('find', () => setPalette((p) => !p));
-      else if (key === '=' || key === '+') take('zoom-in', () => zoomBy(1));
-      else if (key === '-') take('zoom-out', () => zoomBy(-1));
-      else if (key === '0') take('zoom-reset', () => setZoom(null));
-      else if (key === '\\') take('preview', () => toggle('preview'));
-      else if (!desktop && key === 's') take('save', () => void save());
-      else if (!desktop && key === ',') take('preferences', () => setPreferences(true));
-      else if (!desktop && key === '/') take('shortcuts', () => setShortcuts(true));
+      // The menus own these in the desktop app.
+      void (
+        take('focus', () => setFocus((f) => !f)) ||
+        take('find', () => setPalette((p) => !p)) ||
+        take('zoom-in', () => zoomBy(1)) ||
+        take('zoom-out', () => zoomBy(-1)) ||
+        take('zoom-reset', () => setZoom(null)) ||
+        take('preview', () => toggle('preview')) ||
+        (!desktop && (take('save', () => void save()) || take('preferences', () => setPreferences(true)) || take('shortcuts', () => setShortcuts(true))))
+      );
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop, save, zoomBy, toggle]);
+  }, [desktop, save, zoomBy, toggle, workspace.shortcuts]);
 
   const actions = useMemo<Command[]>(() => {
     const all: Command[] = [];
@@ -250,20 +256,20 @@ function Window() {
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
-    return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop) }));
+    return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
   }, [desktop, doc, preview, expert, workspace, toggle, say, focus, zoomBy, create, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView layout={workspace.layout} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+          <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} />
-      <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
+      <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} />
       <FirstOpen />

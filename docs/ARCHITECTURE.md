@@ -43,6 +43,13 @@ live in the user's config folder, and a document may carry its own in
 panel id, so presets cannot run code, and an unknown id is skipped with a
 warning rather than breaking the layout.
 
+Shortcut overrides go in a `[shortcuts]` table, one chord per command id,
+such as `math = "Mod+Shift+E"`, where `Mod` is Ctrl, or ⌘ on a Mac. Only the
+keys the page owns can change. The keys of the desktop menus (New, Open,
+Save and the like) and the editor's own (undo, copy, paste) stay put. A
+chord that clashes with another command is dropped, from both sides, and
+each command keeps its own keys.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,
