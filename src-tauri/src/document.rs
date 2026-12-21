@@ -15,6 +15,7 @@ use quoin_compile::{Compiled, Compiler, Diagnostic, Location, MAIN_FILE, PagePoi
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
+use crate::editor::{Edit, EditorDoc, View};
 use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
@@ -49,6 +50,8 @@ struct Open {
     own: OwnWrites,
     /// Watches the folder for changes made outside Quoin while open.
     _watch: Option<Watch>,
+    /// Files open in the visual editor, by path.
+    editors: HashMap<String, EditorDoc>,
 }
 
 impl Open {
@@ -279,6 +282,7 @@ async fn open_in<R: Runtime>(
             compiler,
             own,
             _watch: watch,
+            editors: HashMap::new(),
         },
     );
     Ok(info)
@@ -387,6 +391,10 @@ pub fn set_source<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
+    // Typed in the Typst view: the visual editor reopens from this text.
+    if open.editors.get(&path).is_some_and(|e| e.source() != text) {
+        open.editors.remove(&path);
+    }
     open.compiler
         .set_source(&path, &text)
         .map_err(|e| e.to_string())
@@ -570,4 +578,51 @@ mod tests {
         };
         assert_eq!(recent_path(&file), PathBuf::from("/docs/notes.typ"));
     }
+}
+
+/// The visual editor's view of `path`, opened from `text`, the file's text
+/// as the interface holds it (issue #12).
+#[tauri::command]
+pub fn editor_view<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    text: String,
+) -> Result<View, String> {
+    let open = documents.get(window.label())?;
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    inside(&open.location.root, &path)?;
+    let settings = fs::read_to_string(open.location.root.join(SETTINGS_FILE)).ok();
+    let doc = open
+        .editors
+        .entry(path)
+        .and_modify(|e| {
+            if e.source() != text {
+                *e = EditorDoc::open(&text, settings.as_deref());
+            }
+        })
+        .or_insert_with(|| EditorDoc::open(&text, settings.as_deref()));
+    Ok(doc.view(None))
+}
+
+/// Makes one edit in the visual editor and hands the new text to Typst.
+#[tauri::command]
+pub fn editor_edit<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    edit: Edit,
+) -> Result<View, String> {
+    let open = documents.get(window.label())?;
+    let mut guard = open.lock().map_err(|e| e.to_string())?;
+    let open = &mut *guard;
+    let doc = open
+        .editors
+        .get_mut(&path)
+        .ok_or("The visual editor is not open on that file.")?;
+    let view = doc.edit(&edit)?;
+    open.compiler
+        .set_source(&path, &view.source)
+        .map_err(|e| e.to_string())?;
+    Ok(view)
 }

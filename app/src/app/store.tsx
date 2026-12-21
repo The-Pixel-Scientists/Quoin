@@ -55,7 +55,8 @@ interface Store {
   createAt: (path: string) => Promise<void>;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
-  edit: (text: string) => void;
+  /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
+  edit: (text: string, sent?: boolean) => void;
   save: () => Promise<void>;
   exportPdf: (path: string) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
@@ -236,7 +237,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const edit = useCallback(
-    (next: string) => {
+    (next: string, sent = false) => {
       if (!file) return;
       texts.current.set(file, { text: next, saved: false });
       typedAt.current ??= performance.now();
@@ -244,7 +245,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       markUnsaved();
       const target = file;
       queue.current = queue.current
-        .then(() => backend.setSource(target, next))
+        .then(() => (sent ? undefined : backend.setSource(target, next)))
         .then(compile)
         .catch((e: unknown) => say(message(e), 'danger'));
     },

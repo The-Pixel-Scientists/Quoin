@@ -6,12 +6,15 @@
 // registered spot on its side (src/layout/presets.ts), so hiding or showing
 // one never moves another.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
+import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
+import type { VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
+import type { BlockKind, ChosenKind, EditorView } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -25,6 +28,31 @@ import type { Diagnostic, PagePoint, Target } from './backend.ts';
 /** A time for the status line: tenths below 10 ms, whole numbers above. */
 const ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`;
 
+/** Which editor the person last chose; the visual one unless they picked Typst. */
+const EDITOR_KEY = 'quoin.editor';
+type EditorMode = 'visual' | 'typst';
+const storedMode = (): EditorMode => (localStorage.getItem(EDITOR_KEY) === 'typst' ? 'typst' : 'visual');
+
+/** The kinds the block menu offers, in its order. */
+const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
+  { id: 'paragraph', label: 'Paragraph', kind: { type: 'paragraph' } },
+  { id: 'h1', label: 'Heading 1', kind: { type: 'heading', level: 1 } },
+  { id: 'h2', label: 'Heading 2', kind: { type: 'heading', level: 2 } },
+  { id: 'h3', label: 'Heading 3', kind: { type: 'heading', level: 3 } },
+  { id: 'bullet', label: 'Bulleted item', kind: { type: 'listItem' } },
+  { id: 'numbered', label: 'Numbered item', kind: { type: 'enumItem' } },
+];
+
+/** The menu entry for a block, or null when the block is not one the menu can change. */
+function kindId(kind: BlockKind | null): string | null {
+  if (!kind) return null;
+  if (kind.type === 'paragraph') return 'paragraph';
+  if (kind.type === 'heading') return kind.level <= 3 ? `h${kind.level}` : null;
+  if (kind.type === 'list_item') return 'bullet';
+  if (kind.type === 'enum_item') return 'numbered';
+  return null;
+}
+
 export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { layout: Layout; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -33,10 +61,60 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   const asked = useRef(0);
   const expert = prefs.mode === 'expert';
 
+  const [mode, setMode] = useState<EditorMode>(storedMode);
+  const visual = backend.visual && mode === 'visual';
+  /** The visual editor's view and the file it belongs to. */
+  const [shown, setShown] = useState<{ file: string; view: EditorView } | null>(null);
+  const [block, setBlock] = useState<BlockKind | null>(null);
+  const pane = useRef<VisualEditorHandle>(null);
+  /** A source offset to put the visual cursor at once its view arrives. */
+  const pending = useRef<number | null>(null);
+
+  const choose = useCallback((next: EditorMode) => {
+    localStorage.setItem(EDITOR_KEY, next);
+    setMode(next);
+  }, []);
+
+  // The visual editor draws from the shell's view of the text. A view that
+  // no longer matches (a file switch, a Typst edit, a change on disk) is
+  // asked for again; the shell rebuilds its mapper from the text sent.
+  useEffect(() => {
+    if (!visual || !file) return;
+    if (shown?.file === file && shown.view.source === text) return;
+    let live = true;
+    backend.editorView(file, text).then(
+      (view) => live && setShown({ file, view }),
+      (e: unknown) => {
+        if (!live) return;
+        say(`The visual editor could not read ${file}, so it is open as Typst: ${e instanceof Error ? e.message : String(e)}`, 'danger');
+        setMode('typst');
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [visual, file, text, shown, backend, say]);
+
+  // A jump asked for before the view arrived lands once it has.
+  useEffect(() => {
+    if (pending.current === null || !pane.current) return;
+    const at = pending.current;
+    pending.current = null;
+    requestAnimationFrame(() => pane.current?.reveal(at));
+  }, [shown]);
+
   /** Opens `target` in the editor and selects from `from` to `to`, both byte offsets. */
   const select = useCallback(
     async (target: string, from: number, to: number) => {
       if (target !== file) await openFile(target);
+      if (visual) {
+        pending.current = from;
+        if (target === file && shown?.file === file) {
+          pending.current = null;
+          requestAnimationFrame(() => pane.current?.reveal(from));
+        }
+        return;
+      }
       requestAnimationFrame(() => {
         const el = editor.current;
         if (!el) return;
@@ -45,20 +123,33 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
         el.setSelectionRange(a, b);
       });
     },
-    [file, openFile],
+    [file, openFile, visual, shown],
   );
 
-  const onCaret = useCallback(
-    (index: number) => {
+  /** Shows where a source byte offset lands on the pages. */
+  const caretAt = useCallback(
+    (offset: number) => {
       if (!file) return;
       const n = ++asked.current;
-      void backend.jumpFromCursor(file, byteOffset(text, index)).then(
+      void backend.jumpFromCursor(file, offset).then(
         (points) => n === asked.current && setCarets(points),
         () => n === asked.current && setCarets([]),
       );
     },
-    [backend, file, text],
+    [backend, file],
   );
+  const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
+
+  const onView = useCallback(
+    (view: EditorView) => {
+      if (!file) return;
+      setShown({ file, view });
+      edit(view.source, true);
+    },
+    [file, edit],
+  );
+  const onRefused = useCallback((why: string) => say(why), [say]);
+  const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
   const follow = useCallback(
     (target: Target | null) => {
@@ -95,7 +186,42 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
             {unsaved.includes(file) && <span className="text-sm font-normal text-muted">Not saved</span>}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {backend.visual && (
+            <div role="group" aria-label="Editor" className="flex rounded-md border border-divider p-0.5">
+              {(['visual', 'typst'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  onClick={() => choose(m)}
+                  className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
+                >
+                  {m === 'visual' ? 'Visual' : 'Typst'}
+                </button>
+              ))}
+            </div>
+          )}
+          {visual && (
+            <select
+              aria-label="Kind of block"
+              value={kindId(block) ?? ''}
+              disabled={kindId(block) === null}
+              onChange={(e) => {
+                const k = KINDS.find((x) => x.id === e.target.value);
+                if (k) pane.current?.setKind(k.kind);
+                requestAnimationFrame(() => pane.current?.focus());
+              }}
+              className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60"
+            >
+              {kindId(block) === null && <option value="">Not a text block</option>}
+              {KINDS.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          )}
           <Button
             onClick={(e) => {
               hintAfterClick('save', e);
@@ -132,8 +258,14 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
             return (
-              <div key={c} data-panel="source" className={edge}>
-                <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
+              <div key={c} data-panel="source" className={cx(edge, visual && 'bg-surface')}>
+                {!visual ? (
+                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
+                ) : shown?.file === file ? (
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onBlock={setBlock} />
+                ) : (
+                  <p className="px-10 py-8 text-muted">Opening {file}…</p>
+                )}
               </div>
             );
           if (c === 'outline')

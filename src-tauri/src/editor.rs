@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The visual editor's half in the shell (issue #12). The interface never
+//! edits Typst text itself: it asks for an edit at a source offset, the
+//! source mapper (`quoin_source`) turns that into a patch that keeps every
+//! locked piece intact, and the shell applies it and answers with the new
+//! text and view. So the visual editor can only ever write Typst the mapper
+//! vouches for. Each edit can be undone and redone here too.
+
+use std::ops::Range;
+
+use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch};
+use serde::{Deserialize, Serialize};
+
+/// One edit the person made, at byte offsets in the file's source.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Edit {
+    InsertText { at: usize, text: String },
+    PasteText { at: usize, text: String },
+    DeleteRange { from: usize, to: usize },
+    SplitBlock { at: usize },
+    JoinWithNext { block: usize },
+    SetHeadingLevel { block: usize, level: u8 },
+    SetBlockKind { block: usize, kind: Kind },
+    MakeStrong { from: usize, to: usize },
+    MakeEmph { from: usize, to: usize },
+    IndentItem { block: usize },
+    OutdentItem { block: usize },
+    Undo,
+    Redo,
+}
+
+/// Block kinds the interface may ask for.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Kind {
+    Paragraph,
+    Heading { level: u8 },
+    ListItem,
+    EnumItem,
+}
+
+impl From<Kind> for BlockKind {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Paragraph => BlockKind::Paragraph,
+            Kind::Heading { level } => BlockKind::Heading(level),
+            Kind::ListItem => BlockKind::ListItem,
+            Kind::EnumItem => BlockKind::EnumItem,
+        }
+    }
+}
+
+/// What the interface draws: the file's text and its blocks.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub source: String,
+    pub blocks: Vec<BlockView>,
+    /// Where the cursor goes after an edit, as a byte offset, when the
+    /// edit decides it (typing, pasting, splitting, deleting, undo).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caret: Option<usize>,
+}
+
+/// One file open in the visual editor.
+pub struct EditorDoc {
+    doc: Document,
+    undo: Vec<Patch>,
+    redo: Vec<Patch>,
+}
+
+/// The most edits kept for undo.
+const MOST_UNDO: usize = 500;
+
+impl EditorDoc {
+    pub fn open(source: &str, settings: Option<&str>) -> Self {
+        let mut config = Config::default();
+        if let Some(toml) = settings {
+            // A settings file the mapper cannot read leaves the defaults;
+            // the compiler reports what is wrong with it.
+            let _ = config.add_declarations(toml);
+        }
+        Self {
+            doc: Document::open(source, config),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    pub fn source(&self) -> &str {
+        self.doc.source()
+    }
+
+    pub fn view(&self, caret: Option<usize>) -> View {
+        View {
+            source: self.doc.source().to_string(),
+            blocks: self.doc.view(),
+            caret,
+        }
+    }
+
+    /// Applies an edit. On error nothing changes.
+    pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
+        let d = &self.doc;
+        let patch = match edit {
+            Edit::Undo | Edit::Redo => {
+                let (from, to) = if matches!(edit, Edit::Undo) {
+                    (&mut self.undo, &mut self.redo)
+                } else {
+                    (&mut self.redo, &mut self.undo)
+                };
+                let Some(patch) = from.pop() else {
+                    return Ok(self.view(None));
+                };
+                let back = self.doc.apply(&patch).map_err(describe)?;
+                to.push(back);
+                return Ok(self.view(Some(patch.range.start + patch.text.len())));
+            }
+            Edit::InsertText { at, text } => d.insert_text(*at, text),
+            Edit::PasteText { at, text } => d.paste_text(*at, text),
+            Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
+            Edit::SplitBlock { at } => d.split_block(*at),
+            Edit::JoinWithNext { block } => d.join_with_next(*block),
+            Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
+            Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
+            Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
+            Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
+            Edit::IndentItem { block } => d.indent_item(*block),
+            Edit::OutdentItem { block } => d.outdent_item(*block),
+        }
+        .map_err(describe)?;
+        let caret = match edit {
+            Edit::InsertText { .. } | Edit::PasteText { .. } | Edit::SplitBlock { .. } => {
+                Some(patch.range.start + patch.text.len())
+            }
+            Edit::DeleteRange { from, .. } => Some(*from),
+            _ => None,
+        };
+        let back = self.doc.apply(&patch).map_err(describe)?;
+        self.undo.push(back);
+        if self.undo.len() > MOST_UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        Ok(self.view(caret))
+    }
+}
+
+fn range(from: usize, to: usize) -> Range<usize> {
+    from.min(to)..from.max(to)
+}
+
+/// Why an edit was refused, as the interface shows it.
+fn describe(e: EditError) -> String {
+    match e {
+        EditError::Locked | EditError::ChangesLocked => {
+            "That part is Typst the visual editor leaves alone. Edit it in the Typst view.".into()
+        }
+        EditError::CrossesBlocks => "That edit crosses from one block into another.".into(),
+        EditError::BreaksSyntax => "That edit would break the Typst around it.".into(),
+        EditError::MultiLine => "Only a one-line block can change its kind.".into(),
+        EditError::NoNeighbour => "There is nothing next to it to join.".into(),
+        EditError::BadLevel => "Headings go from level 1 to 6.".into(),
+        EditError::LineBreak => "Line breaks start a new block instead.".into(),
+        EditError::WrongKind => "That does not apply to this kind of block.".into(),
+        EditError::OutOfBounds => "That place is outside the file.".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(doc: &mut EditorDoc, e: Edit) -> View {
+        doc.edit(&e).unwrap()
+    }
+
+    #[test]
+    fn typing_splitting_and_marks_write_typst() {
+        let mut doc = EditorDoc::open("= Title\n\nHello world\n", None);
+        let at = doc.source().find("world").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::InsertText {
+                at,
+                text: "wide *".into(),
+            },
+        );
+        // The star is escaped: typing never makes markup by accident.
+        assert_eq!(v.source, "= Title\n\nHello wide \\*world\n");
+        assert_eq!(v.caret, Some(at + "wide \\*".len()));
+
+        let from = v.source.find("world").unwrap();
+        let v = edit(&mut doc, Edit::MakeStrong { from, to: from + 5 });
+        assert_eq!(v.source, "= Title\n\nHello wide \\**world*\n");
+
+        let at = v.source.find("wide").unwrap();
+        let v = edit(&mut doc, Edit::SplitBlock { at });
+        assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn undo_and_redo_walk_back_and_forth() {
+        let mut doc = EditorDoc::open("Hello\n", None);
+        edit(
+            &mut doc,
+            Edit::InsertText {
+                at: 5,
+                text: "!".into(),
+            },
+        );
+        edit(
+            &mut doc,
+            Edit::InsertText {
+                at: 6,
+                text: "?".into(),
+            },
+        );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello!\n");
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello\n");
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello\n");
+        assert_eq!(edit(&mut doc, Edit::Redo).source, "Hello!\n");
+        // A new edit clears what could be redone.
+        edit(
+            &mut doc,
+            Edit::InsertText {
+                at: 0,
+                text: "Oh ".into(),
+            },
+        );
+        assert_eq!(edit(&mut doc, Edit::Redo).source, "Oh Hello!\n");
+    }
+
+    #[test]
+    fn locked_source_is_refused_and_left_alone() {
+        let src = "Before #unknown-thing(1) after\n";
+        let mut doc = EditorDoc::open(src, None);
+        let inside = src.find("thing").unwrap();
+        let err = doc
+            .edit(&Edit::InsertText {
+                at: inside,
+                text: "x".into(),
+            })
+            .unwrap_err();
+        assert!(err.contains("leaves alone"), "{err}");
+        assert_eq!(doc.source(), src);
+    }
+
+    #[test]
+    fn edits_arrive_as_json_from_the_interface() {
+        let e: Edit = serde_json::from_str(
+            r#"{"op":"setBlockKind","block":0,"kind":{"type":"heading","level":2}}"#,
+        )
+        .unwrap();
+        let mut doc = EditorDoc::open("Title\n", None);
+        assert_eq!(doc.edit(&e).unwrap().source, "== Title\n");
+        let e: Edit = serde_json::from_str(r#"{"op":"deleteRange","from":3,"to":6}"#).unwrap();
+        assert_eq!(doc.edit(&e).unwrap().source, "== le\n");
+    }
+
+    #[test]
+    fn settings_declare_what_the_editor_may_own() {
+        let src = "Text #note[aside] more\n";
+        let plain = EditorDoc::open(src, None);
+        let declared = EditorDoc::open(src, Some("[editor]\nfunctions = [\"note\"]\n"));
+        let chips = |d: &EditorDoc| {
+            serde_json::to_string(&d.view(None).blocks)
+                .unwrap()
+                .matches("\"chip\"")
+                .count()
+        };
+        assert!(chips(&declared) < chips(&plain));
+    }
+}

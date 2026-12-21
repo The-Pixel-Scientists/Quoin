@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The editing pane, for now the Typst source as plain text in the person's
-// reading font. The visual editor over the house subset (issue #12) takes
-// this place; the source stays a click away in Expert mode (issue #15).
+// The Typst view of the editing pane: the source as plain text in the person's
+// reading font. The visual editor (src/editor/visual) is the other view; the
+// switch between them sits in the document header.
 
 import { forwardRef } from 'react';
 

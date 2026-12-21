@@ -2,6 +2,7 @@
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
 pub mod document;
+pub mod editor;
 pub mod files;
 pub mod menu;
 pub mod update;
@@ -52,6 +53,8 @@ pub fn run() {
             document::read_file,
             document::write_file,
             document::set_source,
+            document::editor_view,
+            document::editor_edit,
             document::refresh_document,
             document::compile,
             document::export_pdf,

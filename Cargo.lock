@@ -3784,6 +3784,7 @@ dependencies = [
  "notify",
  "plist",
  "quoin-compile",
+ "quoin-source",
  "serde",
  "serde_json",
  "tauri",
