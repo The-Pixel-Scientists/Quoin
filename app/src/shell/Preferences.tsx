@@ -109,7 +109,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
           </h3>
           <ColourSchemeSwitch className="[&_legend]:sr-only" />
           <Choices<PageColour>
-            label="Pages in the preview"
+            label="Pages, and the text you write in"
             value={prefs.page}
             options={[
               { id: 'light', label: 'Dark text on a light page' },

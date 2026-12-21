@@ -525,7 +525,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
             return (
-              <div key={c} data-panel="source" className={cx(edge, visual && 'bg-surface')}>
+              <div key={c} data-panel="source" className={cx(edge, 'quoin-writing bg-surface text-ink')}>
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (

@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* The text you write in is text you read and check, so it stays dark ink
+   on light paper in the dark scheme too, like the page beside it
+   (principle 6). A dark page in Preferences darkens both. The light
+   values are Fairfold's own, from tokens.css, where tokens.test.ts
+   checks their contrast; this file is apart so that test reads only the
+   real dark values. */
+:root[data-scheme='dark']:not([data-page='dark']) .quoin-writing {
+  color-scheme: light;
+  --color-canvas: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-sunken: #efefec;
+  --color-ink: #17181b;
+  --color-muted: #5b5e64;
+  --color-edge: #7c7f86;
+  --color-divider: #e5e5e1;
+  --color-accent: #1b1d21;
+  --color-accent-hover: #36383c;
+  --color-accent-soft: #e8e8e9;
+  --color-on-accent: #ffffff;
+  --color-danger: #b42318;
+  --color-danger-hover: #8f1c13;
+  --color-danger-soft: #fcefed;
+  --color-on-danger: #ffffff;
+  --color-success: #16703f;
+  --color-success-soft: #e8f5ed;
+  --color-warning: #8a5000;
+  --color-warning-soft: #fcf2e0;
+  --color-info: #2456b0;
+  --color-info-soft: #e9f0fb;
+  --color-focus: #2457d6;
+  --color-quoin-red: #d6452b;
+}

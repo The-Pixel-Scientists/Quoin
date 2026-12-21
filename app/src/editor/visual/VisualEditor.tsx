@@ -14,6 +14,7 @@ import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-vie
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
+import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
@@ -380,6 +381,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }
           // A caption, a cell or a part of a frame is one paragraph of text.
           const here = blockAt(built.current, sel.head);
+          // An empty paragraph is already the new line Enter would make.
+          if (here?.blank) return true;
           if (here?.role === 'part') latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
           if (here && here.role !== 'block') return true;
           run((bb, state) => {
@@ -401,11 +404,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const block = blockAt(bb, sel.head);
             if (!block) return [];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
+            // An empty paragraph goes as a whole, and so does one next to the cursor.
+            const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
+            const blank = takeBlank(block);
+            if (blank) return blank;
             if (key === 'Backspace' && sel.head === block.pmFrom) {
               const before = bb.blocks[bb.blocks.indexOf(block) - 1];
-              return before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : [];
+              return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
-            if (key === 'Delete' && sel.head === block.pmTo) return [{ op: 'joinWithNext', block: block.index }];
+            if (key === 'Delete' && sel.head === block.pmTo) return takeBlank(bb.blocks[bb.blocks.indexOf(block) + 1]) ?? [{ op: 'joinWithNext', block: block.index }];
             const other = key === 'Backspace' ? sel.head - 1 : sel.head + 1;
             // Step over a whole character, surrogate pairs included.
             const text = state.doc.textBetween(Math.min(other, sel.head), Math.max(other, sel.head), '', '\ufffc');
@@ -478,6 +485,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
     show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
   }, [citations, show]);
+
+  // Undo and Redo from the Edit menu land here while this editor is on screen.
+  useEffect(() => {
+    setVisualEditCommands((command) => void run(() => [{ op: command }]));
+    return () => setVisualEditCommands(null);
+  }, [run]);
 
   // A view from outside (the Typst view, a change on disk) replaces this one.
   useEffect(() => {

@@ -127,3 +127,11 @@ describe('colour schemes and motion', () => {
     expect(stylesCss).toMatch(/transition-duration:\s*0\.01ms/);
   });
 });
+
+describe('the writing surface (principle 6)', () => {
+  it('uses the light values exactly, so the dark scheme keeps dark ink on light paper there', () => {
+    const writing = readColours(read('writing.css'));
+    expect(writing.size).toBeGreaterThan(10);
+    for (const [name, value] of writing) expect([name, value]).toEqual([name, colour('light', name)]);
+  });
+});

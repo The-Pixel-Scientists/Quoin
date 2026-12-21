@@ -359,8 +359,13 @@ impl EditorDoc {
         }
         .map_err(describe)?;
         let caret = match edit {
-            Edit::InsertText { .. }
-            | Edit::PasteText { .. }
+            // Typing into an empty paragraph may add a line break after the
+            // text to keep it apart from what follows; the cursor stays on
+            // the text.
+            Edit::InsertText { .. } => {
+                Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            Edit::PasteText { .. }
             | Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
@@ -453,6 +458,60 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn a_new_document_takes_return_backspace_and_undo() {
+        let text = "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n";
+        let mut doc = EditorDoc::open(text, None);
+        let at = text.find("Untitled\n").unwrap() + "Untitled".len();
+        let at = text[at..]
+            .find("Untitled")
+            .map_or(at, |i| at + i + "Untitled".len());
+        let v = edit(&mut doc, Edit::SplitBlock { at });
+        // Enter at the end leaves a blank line, and the cursor after it,
+        // where the editor shows an empty paragraph.
+        assert_eq!(v.source, format!("{text}\n\n"));
+        assert_eq!(v.caret, Some(at + 2));
+        let v = edit(
+            &mut doc,
+            Edit::InsertText {
+                at: at + 2,
+                text: "Hello".into(),
+            },
+        );
+        assert_eq!(
+            v.source,
+            text.replace("= Untitled\n", "= Untitled\n\nHello\n")
+        );
+        assert_eq!(v.caret, Some(at + 7));
+        edit(&mut doc, Edit::Undo);
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.source, text);
+    }
+
+    #[test]
+    fn typing_after_enter_keeps_the_next_paragraph_apart() {
+        for text in ["= Title\nNext\n", "= Title\n\nNext\n", "Para.\n\nNext\n"] {
+            let mut doc = EditorDoc::open(text, None);
+            let at = text.find('\n').unwrap();
+            let v = edit(&mut doc, Edit::SplitBlock { at });
+            let caret = v.caret.unwrap();
+            let v = edit(
+                &mut doc,
+                Edit::InsertText {
+                    at: caret,
+                    text: "New".into(),
+                },
+            );
+            assert!(v.source.contains("\n\nNew\n\nNext"), "{:?}", v.source);
+            let paragraphs = v
+                .blocks
+                .iter()
+                .filter(|b| !matches!(b.kind, quoin_source::BlockKindView::Break))
+                .count();
+            assert_eq!(paragraphs, 3, "{:?}", v.source);
+        }
     }
 
     #[test]

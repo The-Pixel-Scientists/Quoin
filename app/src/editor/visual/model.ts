@@ -339,6 +339,12 @@ export interface BlockMap {
   frame?: FramePlace;
   /** A paragraph's style (issue #17). */
   style?: string;
+  /**
+   * An empty paragraph: the blank line Enter leaves at the end of a block,
+   * which Typst reads as nothing until something is typed there. Deleting
+   * it takes out these source bytes.
+   */
+  blank?: SourceRange;
 }
 
 export interface Built {
@@ -528,10 +534,11 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
    * to a character style shows its text, marked with the style, and
    * `outer` carries those marks inward.
    */
+  const raw = new TextEncoder().encode(view.source);
   const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
-    for (const i of inlines) {
+    for (const [n, i] of inlines.entries()) {
       const body = i.type === 'call' && characterStyles.has(i.name) ? styledBody(i) : null;
       if (i.type === 'call' && body) {
         const own = [...outer, ...i.marks.map((m) => schema.marks[m]!.create()), schema.marks['cstyle']!.create({ name: i.name })];
@@ -544,7 +551,18 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
       // A paragraph break inside a frame shows as a mark; other spacing that
       // is not plain text (a line end after a call) has nothing to show.
       if (i.type === 'text' && !i.exact && i.text.trim() === '') {
-        if (!/\n[ \t]*\n/.test(i.text)) continue;
+        if (!/\n[ \t]*\n/.test(i.text)) {
+          // A space, or a line end inside a paragraph, reads as one space.
+          // Show it, so a space typed at the end of a paragraph stays put
+          // and the next word goes after it.
+          // The line end that closes a block is not a space, though.
+          const last = n === inlines.length - 1;
+          if (i.range.end <= i.range.start || (last && raw[i.range.start] !== 32)) continue;
+          content.push(schema.text(' ', [...outer]));
+          runs.push({ pmFrom: at, pmTo: at + 1, src: { start: i.range.start, end: i.range.start + 1 }, exactText: ' ' });
+          at += 1;
+          continue;
+        }
         content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label: '¶', kind: 'parbreak', title: 'A new paragraph. Add more in the Typst view.' }));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
@@ -566,11 +584,30 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
   };
 
   for (const b of view.blocks) {
-    if (b.kind.type === 'break') continue;
+    if (b.kind.type === 'break') {
+      // Two line breaks end a paragraph; a third is a blank line that
+      // Enter left, shown as an empty paragraph after the second.
+      let lines = 0;
+      let at = -1;
+      let blankOnly = true;
+      for (let i = b.range.start; i < b.range.end; i++) {
+        const c = raw[i];
+        if (c === 10) {
+          lines += 1;
+          if (lines === 2) at = i + 1;
+        } else if (c !== 32 && c !== 9 && c !== 13) blankOnly = false;
+      }
+      if (blankOnly && lines >= 3 && at >= 0) {
+        nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: at, to: at }));
+        blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: at, end: at }, empty: at, runs: [], editable: true, blank: { start: at, end: b.range.end } });
+        pos += 2;
+      }
+      continue;
+    }
     const attrs = { index: b.index, from: b.range.start, to: b.range.end };
     if (b.kind.type === 'locked' || b.kind.type === 'comment') {
       const first = b.inlines[0];
-      const label = first ? chipLabel(first).label : '';
+      const label = describeLocked(new TextDecoder().decode(raw.subarray(b.range.start, b.range.end))) ?? (first ? chipLabel(first).label : '');
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment' }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;
@@ -691,6 +728,45 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
     blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true });
   }
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
+}
+
+const SET_NAMES: Record<string, string> = {
+  document: 'Document settings',
+  page: 'Page settings',
+  text: 'Text settings',
+  par: 'Paragraph settings',
+  heading: 'Heading settings',
+  figure: 'Figure settings',
+  table: 'Table settings',
+  list: 'List settings',
+  enum: 'Numbered list settings',
+  math: 'Maths settings',
+  bibliography: 'Bibliography settings',
+  footnote: 'Footnote settings',
+  outline: 'Contents settings',
+};
+
+/**
+ * A plain name for a locked block of Typst, from its source: a new
+ * document starts with three `#set` rules, and "set" told nobody what
+ * they were for. Answers undefined when there is nothing better to say
+ * than the mapper's own label.
+ */
+export function describeLocked(source: string): string | undefined {
+  const text = source.trim();
+  const set = /^#set\s+([\w.-]+)\s*\(([\s\S]*)\)\s*$/.exec(text);
+  if (set) {
+    const name = SET_NAMES[set[1]!] ?? `${set[1]} settings`;
+    const args = set[2]!.replace(/\s+/g, ' ').trim();
+    return args ? `${name}: ${args.length > 60 ? `${args.slice(0, 59)}…` : args}` : name;
+  }
+  const show = /^#show\b/.test(text);
+  if (show) return 'Style rule';
+  const use = /^#import\s+"([^"]+)"/.exec(text);
+  if (use) return `Uses ${use[1]}`;
+  const def = /^#let\s+([\w-]+)/.exec(text);
+  if (def) return `Defines ${def[1]}`;
+  return undefined;
 }
 
 /** The block a ProseMirror position is in. */
