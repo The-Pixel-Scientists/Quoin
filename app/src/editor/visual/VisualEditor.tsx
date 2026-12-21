@@ -15,7 +15,7 @@ import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
 import { blockAt, build, toPm, toSource, toSourceRange } from './model.ts';
-import type { BlockMap, Built, ChosenKind, Edit, EditorView, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -63,19 +63,23 @@ interface Props {
   onAlt?: (picture: Picture) => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
-  /** The person pressed the keys for a footnote, cross-reference or link. */
-  onAsk?: (what: 'footnote' | 'reference' | 'link') => void;
+  /** The person pressed the keys for a footnote, cross-reference, citation or link. */
+  onAsk?: (what: 'footnote' | 'reference' | 'citation' | 'link') => void;
+  /** Bibliography entries, so citations read as their authors and year (issue #21). */
+  citations?: readonly Citation[];
 }
 
 /** What one key or input asks for, worked out against the newest answer. */
 type Intent = (built: Built, state: EditorState) => Edit[];
+
+const NO_CITATIONS: readonly Citation[] = [];
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
 /** The keys, with Ctrl (or ⌘) and Alt, that ask for a dialog. AltGr types, so it never counts. */
-const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'link'> = { f: 'footnote', r: 'reference', l: 'link' };
+const ASK_KEYS: Record<string, 'footnote' | 'reference' | 'citation' | 'link'> = { f: 'footnote', r: 'reference', c: 'citation', l: 'link' };
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
@@ -83,10 +87,12 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
-  const built = useRef<Built>(build(view));
+  const cites = useRef(citations);
+  cites.current = citations;
+  const built = useRef<Built>(build(view, citations));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
@@ -109,7 +115,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (next: EditorView, keep?: { from: number; to: number }) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next);
+      const b = build(next, cites.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -176,7 +182,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view);
+    const b = build(view, cites.current);
     built.current = b;
     shownSource.current = view.source;
     const v = new PMView(host.current, {
@@ -371,6 +377,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     // The editor is made once per file; later views arrive through `show`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
+
+  // New bibliography entries change how citations read; the cursor stays.
+  const drawnCites = useRef(citations);
+  useEffect(() => {
+    const v = pm.current;
+    if (!v || drawnCites.current === citations) return;
+    drawnCites.current = citations;
+    const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
+    show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
+  }, [citations, show]);
 
   // A view from outside (the Typst view, a change on disk) replaces this one.
   useEffect(() => {

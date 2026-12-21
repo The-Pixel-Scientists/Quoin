@@ -11,7 +11,7 @@ const mod = isMac ? '⌘' : 'Ctrl';
 const alt = isMac ? '⌥' : 'Alt';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'link';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'citation' | 'link';
 
 /**
  * `inEditor` keys work only while typing in the visual editor, so the
@@ -37,12 +37,13 @@ export const SHORTCUTS: Record<ShortcutCommand, { keys: string[]; does: string; 
   italic: { keys: [mod, 'I'], does: 'Make the selection italic', inEditor: true },
   footnote: { keys: [mod, alt, 'F'], does: 'Add a footnote', inEditor: true },
   reference: { keys: [mod, alt, 'R'], does: 'Add a cross-reference', inEditor: true },
+  citation: { keys: [mod, alt, 'C'], does: 'Add a citation', inEditor: true },
   link: { keys: [mod, alt, 'L'], does: 'Make the selection a link', inEditor: true },
 };
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'save', 'focus', 'preferences', 'shortcuts'] },
-  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'link'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'citation', 'link'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 

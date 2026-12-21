@@ -78,6 +78,22 @@ export interface RefTarget {
   range: SourceRange;
 }
 
+/** A bibliography entry a citation can point at (issue #21). */
+export interface Citation {
+  key: string;
+  title: string;
+  /** Family names, short: "Ada", "Ada and Byron", "Ada et al.". */
+  authors: string;
+  year: number | null;
+  /** The bibliography file it came from. */
+  file: string;
+}
+
+/** How a citation reads in the editor: "Lovelace et al. 1843". */
+export function citationLabel(c: Citation): string {
+  return [c.authors, c.year ?? ''].filter(Boolean).join(' ') || c.key;
+}
+
 /** What the shell answers: the file's text, its blocks, its labels, and where the cursor goes. */
 export interface EditorView {
   source: string;
@@ -336,6 +352,7 @@ const bytes = (s: string) => encoder.encode(s).length;
 /** What the chips need to know about the whole file. */
 interface ChipContext {
   targets: Map<string, RefTarget>;
+  citations: Map<string, Citation>;
   /** Footnotes seen so far, for their numbers. */
   footnotes: number;
 }
@@ -361,6 +378,8 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       return { label: i.text, kind: 'raw' };
     case 'ref': {
       const t = ctx?.targets.get(i.target);
+      const c = t ? undefined : ctx?.citations.get(i.target);
+      if (c) return { label: citationLabel(c), kind: 'cite', title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page.` };
       if (!t) return { label: `@${i.target}`, kind: 'ref', title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one.` };
       const what = WHAT[t.kind];
       return { label: t.text || i.target, kind: 'ref', title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page.` };
@@ -372,6 +391,12 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'linebreak':
       return { label: '↵', kind: 'linebreak' };
     case 'call':
+      if (i.name === 'cite') {
+        const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
+        const c = key ? ctx?.citations.get(key) : undefined;
+        if (c) return { label: citationLabel(c), kind: 'cite', title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}.` };
+        if (key) return { label: `@${key}`, kind: 'cite', title: `A citation of ${key}, which no bibliography file in this document has.` };
+      }
       if (i.name === 'footnote' && ctx) {
         ctx.footnotes += 1;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
@@ -486,13 +511,13 @@ function frameOf(b: BlockView, source: Uint8Array): { call: Inline & { type: 'ca
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView): Built {
+export function build(view: EditorView, citations: readonly Citation[] = []): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
-  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -739,4 +764,16 @@ export function toPm(built: Built, src: number): number {
     return block.pmTo;
   }
   return best;
+}
+
+/** The file's `#bibliography(...)` call and the style it names, for the style picker (issue #21). */
+export function bibliographyCall(view: EditorView): { call: SourceRange; style: string | null } | null {
+  for (const b of view.blocks) {
+    for (const i of b.inlines) {
+      if (i.type !== 'call' || i.name !== 'bibliography') continue;
+      const style = named(i.args ?? [], 'style');
+      return { call: i.range, style: style?.type === 'value' ? stringValue(style.source) : null };
+    }
+  }
+  return null;
 }

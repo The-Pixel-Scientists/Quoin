@@ -19,8 +19,10 @@ import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { build, wordsOf } from '../editor/visual/model.ts';
-import type { BlockKind, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
+import { bibliographyCall, build, wordsOf } from '../editor/visual/model.ts';
+import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
+import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
+import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -68,6 +70,7 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
 }
 
 const NO_TARGETS: RefTarget[] = [];
+const NO_CITATIONS: Citation[] = [];
 
 /** The menu entry for a block, or null when the block is not one the menu can change. */
 function kindId(kind: BlockKind | null): string | null {
@@ -80,7 +83,7 @@ function kindId(kind: BlockKind | null): string | null {
 }
 
 export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { layout: Layout; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
-  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Only the newest caret question counts; older answers are dropped. */
@@ -106,6 +109,16 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /** The document's bibliography entries (issue #21), read again when a file changes outside Quoin. */
+  const [bibliography, setBibliography] = useState<Bibliography | null>(null);
+  const root = doc?.root;
+  const readBibliography = useCallback(() => {
+    if (!backend.bibliography) return setBibliography({ entries: [], styles: [], problems: [] });
+    backend.bibliography().then(setBibliography, (e: unknown) => setBibliography({ entries: [], styles: [], problems: [e instanceof Error ? e.message : String(e)] }));
+  }, [backend]);
+  useEffect(() => {
+    if (root) readBibliography();
+  }, [root, diskChanges, readBibliography]);
   /** The footnote, cross-reference, link or name being asked for, and where. */
   const [asking, setAsking] = useState<Asking | null>(null);
   const [askedAt, setAskedAt] = useState<At | null>(null);
@@ -115,9 +128,11 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
       const sel = pane.current?.selection();
       if (!sel || !shown) return;
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
+      // A reference manager may have written the file a moment ago.
+      if (what === 'citation') readBibliography();
       setAsking(what);
     },
-    [shown],
+    [shown, readBibliography],
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -311,6 +326,9 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R">
             Cross-reference
           </Button>
+          <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C">
+            Citation
+          </Button>
           <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
             Link
           </Button>
@@ -333,6 +351,14 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
           )}
         </div>
       )}
+      <CitationDialog
+        open={asking === 'citation'}
+        at={askedAt?.to ?? null}
+        bibliography={bibliography}
+        call={shown ? bibliographyCall(shown.view) : null}
+        apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
+        onClose={doneAsking}
+      />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {visual && place?.role === 'part' && place.frame && (
         <div className="border-b border-divider px-7 py-2">
@@ -367,7 +393,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

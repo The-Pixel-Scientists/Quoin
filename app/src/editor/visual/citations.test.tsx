@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Citations (issue #21): the picker, the style list and how citations read.
+
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { describe, expect, it, vi } from 'vitest';
+
+import { CitationDialog } from './CitationDialog.tsx';
+import type { Bibliography } from './CitationDialog.tsx';
+import { bibliographyCall, build } from './model.ts';
+import type { Citation, Edit, EditorView } from './model.ts';
+
+const entries: Citation[] = [
+  { key: 'ada1843', title: 'Sketch of the Analytical Engine', authors: 'Lovelace et al.', year: 1843, file: 'refs.bib' },
+  { key: 'turing', title: 'On Computable Numbers', authors: 'Turing', year: 1936, file: 'refs.bib' },
+];
+const bibliography: Bibliography = {
+  entries,
+  styles: [
+    { name: 'apa', label: 'American Psychological Association 7th edition' },
+    { name: 'ieee', label: 'IEEE' },
+  ],
+  problems: ['broken.bib is not BibLaTeX Quoin can read: unexpected end'],
+};
+
+function setup(props: Partial<Parameters<typeof CitationDialog>[0]> = {}, refuse: string | null = null) {
+  const edits: Edit[] = [];
+  const apply = vi.fn(async (e: Edit) => {
+    edits.push(e);
+    return refuse;
+  });
+  const onClose = vi.fn();
+  render(<CitationDialog open at={12} bibliography={bibliography} call={{ call: { start: 40, end: 66 }, style: null }} apply={apply} onClose={onClose} {...props} />);
+  return { edits, onClose, user: userEvent.setup() };
+}
+
+describe('the citation picker (issue #21)', () => {
+  it('finds an entry by author, title or year and cites it by key', async () => {
+    const { edits, onClose, user } = setup();
+    const dialog = screen.getByRole('dialog', { name: 'Add a citation' });
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual([
+      'Lovelace et al. 1843Sketch of the Analytical Engine@ada1843',
+      'Turing 1936On Computable Numbers@turing',
+    ]);
+    await user.type(screen.getByRole('searchbox', { name: 'Find' }), 'computable{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 12, label: 'turing' }]));
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByText(/broken\.bib is not BibLaTeX/)).toBeTruthy();
+    const result = await axe.run(dialog);
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('changes the style on the bibliography call, as a string', async () => {
+    const { edits, onClose, user } = setup();
+    const style = screen.getByRole('combobox', { name: 'Citation style for this document' }) as HTMLSelectElement;
+    expect(style.value).toBe('');
+    await user.selectOptions(style, 'American Psychological Association 7th edition');
+    await waitFor(() => expect(edits).toEqual([{ op: 'setArg', from: 40, to: 66, name: 'style', value: '"apa"' }]));
+    expect(screen.getByRole('status').textContent).toBe('Style changed. The page redraws in it.');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('says what to do with no entries or no bibliography list', () => {
+    setup({ bibliography: { entries: [], styles: bibliography.styles, problems: [] }, call: null });
+    expect(screen.getByText(/Put a \.bib or \.yml bibliography file/)).toBeTruthy();
+    expect(screen.getByText(/This file has no bibliography list/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Add citation' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('citations in the visual editor', () => {
+  const view: EditorView = {
+    source: 'See @turing and #cite(<ada1843>).\n\n#bibliography("refs.bib", style: "apa")\n',
+    blocks: [
+      {
+        index: 0,
+        kind: { type: 'paragraph' },
+        range: { start: 0, end: 33 },
+        depth: 0,
+        inlines: [
+          { type: 'text', text: 'See ', range: { start: 0, end: 4 }, exact: true, marks: [] },
+          { type: 'ref', target: 'turing', range: { start: 4, end: 11 } },
+          { type: 'text', text: ' and ', range: { start: 11, end: 16 }, exact: true, marks: [] },
+          { type: 'call', name: 'cite', args: [{ type: 'value', name: null, source: '<ada1843>', range: { start: 22, end: 31 } }], range: { start: 16, end: 32 }, marks: [] },
+          { type: 'text', text: '.', range: { start: 32, end: 33 }, exact: true, marks: [] },
+        ],
+      },
+      { index: 1, kind: { type: 'break' }, range: { start: 33, end: 35 }, depth: 0, inlines: [] },
+      {
+        index: 2,
+        kind: { type: 'paragraph' },
+        range: { start: 35, end: 74 },
+        depth: 0,
+        inlines: [
+          {
+            type: 'call',
+            name: 'bibliography',
+            args: [
+              { type: 'value', name: null, source: '"refs.bib"', range: { start: 49, end: 59 } },
+              { type: 'value', name: 'style', source: '"apa"', range: { start: 68, end: 73 } },
+            ],
+            range: { start: 35, end: 74 },
+            marks: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  it('reads as authors and year when the entry is known', () => {
+    const chips: string[] = [];
+    build(view, entries).doc.descendants((n) => {
+      if (n.type.name === 'chip') chips.push(`${n.attrs['kind'] as string}:${n.attrs['label'] as string}`);
+    });
+    expect(chips).toEqual(['cite:Turing 1936', 'cite:Lovelace et al. 1843', 'call:bibliography']);
+    const bare: string[] = [];
+    build(view).doc.descendants((n) => {
+      if (n.type.name === 'chip') bare.push(`${n.attrs['kind'] as string}:${n.attrs['label'] as string}`);
+    });
+    expect(bare).toEqual(['ref:@turing', 'cite:@ada1843', 'call:bibliography']);
+  });
+
+  it('finds the bibliography call and its style', () => {
+    expect(bibliographyCall(view)).toEqual({ call: { start: 35, end: 74 }, style: 'apa' });
+  });
+});

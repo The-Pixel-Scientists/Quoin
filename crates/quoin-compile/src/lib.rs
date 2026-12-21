@@ -11,6 +11,8 @@
 //! where Typst keeps them on this computer; a package that is not there is
 //! reported as an error in the document, like any other.
 
+pub mod bibliography;
+
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroUsize;
