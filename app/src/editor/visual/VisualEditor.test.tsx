@@ -189,4 +189,58 @@ describe('the visual editor', () => {
     fireEvent.keyDown(box, { key: 'l', code: 'KeyL', ctrlKey: true, altKey: true });
     expect(onAsk.mock.calls).toEqual([['footnote'], ['reference'], ['link']]);
   });
+
+  describe('input methods, dead keys and autocorrect (issue #84)', () => {
+    const at = (piece: string) => new TextEncoder().encode(view.source.slice(0, view.source.indexOf(piece))).length;
+
+    it('sends a composed word once, where composition began', async () => {
+      const { ref, box, edits } = setup();
+      act(() => ref.current!.reveal(31));
+      fireEvent.compositionStart(box, { data: '' });
+      fireEvent.compositionUpdate(box, { data: 'に' });
+      // Chromium and WebKit send keyCode 229 for keys the input method takes.
+      fireEvent.keyDown(box, { key: 'Enter', keyCode: 229, isComposing: true });
+      fireEvent.keyDown(box, { key: 'Backspace', keyCode: 229, isComposing: true });
+      expect(edits).toEqual([]);
+      fireEvent.compositionEnd(box, { data: '日本' });
+      await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: 31, text: '日本' }]));
+    });
+
+    it('sends nothing for a cancelled composition and redraws what the shell holds', async () => {
+      const { ref, box, edits, send } = setup();
+      act(() => ref.current!.reveal(31));
+      fireEvent.compositionStart(box, { data: '' });
+      fireEvent.compositionEnd(box, { data: '' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(edits).toEqual([]);
+      expect(send).not.toHaveBeenCalled();
+      expect(box.querySelector('strong')?.textContent).toBe('bold');
+    });
+
+    it('turns a dead key accent into one typed character', async () => {
+      const { ref, box, edits } = setup();
+      act(() => ref.current!.reveal(31));
+      fireEvent.keyDown(box, { key: 'Dead', keyCode: 229 });
+      fireEvent.compositionStart(box, { data: '' });
+      fireEvent.compositionUpdate(box, { data: '´' });
+      fireEvent.compositionEnd(box, { data: 'é' });
+      await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: 31, text: 'é' }]));
+    });
+
+    it('replaces a word that autocorrect or dictation changes', async () => {
+      const { box, edits } = setup();
+      const word = [...box.querySelectorAll('em')].find((e) => e.textContent === 'soft')!.firstChild!;
+      const event = new InputEvent('beforeinput', { inputType: 'insertReplacementText', data: 'gentle', bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'getTargetRanges', { value: () => [{ startContainer: word, startOffset: 0, endContainer: word, endOffset: 4 }] });
+      fireEvent(box, event);
+      expect(event.defaultPrevented).toBe(true);
+      const from = at('soft');
+      await waitFor(() =>
+        expect(edits).toEqual([
+          { op: 'deleteRange', from, to: from + 4 },
+          { op: 'insertText', at: from, text: 'gentle' },
+        ]),
+      );
+    });
+  });
 });

@@ -515,10 +515,18 @@ export function blockAt(built: Built, pm: number): BlockMap | undefined {
  * takes the end of the one before, so typing carries on the formatting
  * there, as ProseMirror itself does.
  */
-export function toSource(built: Built, pm: number): number | undefined {
+export function toSource(built: Built, pm: number, side: 'before' | 'after' = 'before'): number | undefined {
   const block = blockAt(built, pm);
   if (!block || !block.editable) return undefined;
   if (block.runs.length === 0) return contentStart(block);
+  if (side === 'after') {
+    // The start of a selected range belongs to the run after it, so that
+    // selecting a whole bold word never takes in its `*`.
+    for (const r of block.runs) {
+      if (pm === r.pmFrom) return r.src.start;
+      if (pm < r.pmTo) return r.exactText !== undefined ? r.src.start + bytes(r.exactText.slice(0, pm - r.pmFrom)) : r.src.start;
+    }
+  }
   for (let i = block.runs.length - 1; i >= 0; i--) {
     const r = block.runs[i]!;
     if (pm > r.pmTo) return r.src.end;
@@ -527,6 +535,14 @@ export function toSource(built: Built, pm: number): number | undefined {
     if (pm === r.pmFrom && i === 0) return r.src.start;
   }
   return block.runs[0]!.src.start;
+}
+
+/** A selection's source range: its start belongs to the run after, its end to the run before. */
+export function toSourceRange(built: Built, from: number, to: number): { from: number; to: number } | undefined {
+  const end = toSource(built, to);
+  const start = toSource(built, from, from < to ? 'after' : 'before');
+  if (start === undefined || end === undefined) return undefined;
+  return { from: Math.min(start, end), to: end };
 }
 
 /** Where typing starts in a block with no text: after a block's marker, inside a cell's brackets. */

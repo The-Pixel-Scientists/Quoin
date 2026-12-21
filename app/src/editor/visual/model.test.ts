@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, columnCount, stringValue, toPm, toSource } from './model.ts';
+import { blockAt, build, columnCount, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -198,5 +198,14 @@ describe('the visual model', () => {
       if (n.type.name === 'chip' && n.attrs['kind'] === 'ref') chip.push(n.attrs);
     });
     expect(chip[0]).toMatchObject({ label: '@intro' });
+  });
+
+  it('keeps the marks out of a selection of a whole marked word (issue #84)', () => {
+    const para = built.blocks[1]!;
+    const from = para.pmFrom + 'Some '.length;
+    const r = toSourceRange(built, from, from + 'bold'.length);
+    expect(slice(r!.from, r!.to)).toBe('bold');
+    // An empty selection at the same place still types before the mark.
+    expect(toSourceRange(built, from, from)).toEqual({ from: 28, to: 28 });
   });
 });
