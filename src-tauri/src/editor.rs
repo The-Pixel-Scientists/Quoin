@@ -16,17 +16,84 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Edit {
-    InsertText { at: usize, text: String },
-    PasteText { at: usize, text: String },
-    DeleteRange { from: usize, to: usize },
-    SplitBlock { at: usize },
-    JoinWithNext { block: usize },
-    SetHeadingLevel { block: usize, level: u8 },
-    SetBlockKind { block: usize, kind: Kind },
-    MakeStrong { from: usize, to: usize },
-    MakeEmph { from: usize, to: usize },
-    IndentItem { block: usize },
-    OutdentItem { block: usize },
+    InsertText {
+        at: usize,
+        text: String,
+    },
+    PasteText {
+        at: usize,
+        text: String,
+    },
+    DeleteRange {
+        from: usize,
+        to: usize,
+    },
+    SplitBlock {
+        at: usize,
+    },
+    JoinWithNext {
+        block: usize,
+    },
+    SetHeadingLevel {
+        block: usize,
+        level: u8,
+    },
+    SetBlockKind {
+        block: usize,
+        kind: Kind,
+    },
+    MakeStrong {
+        from: usize,
+        to: usize,
+    },
+    MakeEmph {
+        from: usize,
+        to: usize,
+    },
+    IndentItem {
+        block: usize,
+    },
+    OutdentItem {
+        block: usize,
+    },
+    /// Sets a named argument of the call at `from..to` to `text` as a
+    /// string, such as a picture's alt text.
+    SetText {
+        from: usize,
+        to: usize,
+        name: String,
+        text: String,
+    },
+    /// Sets a named argument of the call at `from..to` to a value in the
+    /// house subset, such as a table's column widths.
+    SetArg {
+        from: usize,
+        to: usize,
+        name: String,
+        value: String,
+    },
+    /// Adds an empty row to the table at `from..to` after body row `after`,
+    /// or first when `after` is missing.
+    AddRow {
+        from: usize,
+        to: usize,
+        after: Option<usize>,
+    },
+    DeleteRow {
+        from: usize,
+        to: usize,
+        row: usize,
+    },
+    AddColumn {
+        from: usize,
+        to: usize,
+        after: Option<usize>,
+    },
+    DeleteColumn {
+        from: usize,
+        to: usize,
+        column: usize,
+    },
     Undo,
     Redo,
 }
@@ -133,6 +200,24 @@ impl EditorDoc {
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
             Edit::IndentItem { block } => d.indent_item(*block),
             Edit::OutdentItem { block } => d.outdent_item(*block),
+            Edit::SetText {
+                from,
+                to,
+                name,
+                text,
+            } => d.set_text_arg(range(*from, *to), name, text),
+            Edit::SetArg {
+                from,
+                to,
+                name,
+                value,
+            } => d.set_named_arg(range(*from, *to), name, value),
+            Edit::AddRow { from, to, after } => d.table_add_row(range(*from, *to), *after),
+            Edit::DeleteRow { from, to, row } => d.table_delete_row(range(*from, *to), *row),
+            Edit::AddColumn { from, to, after } => d.table_add_column(range(*from, *to), *after),
+            Edit::DeleteColumn { from, to, column } => {
+                d.table_delete_column(range(*from, *to), *column)
+            }
         }
         .map_err(describe)?;
         let caret = match edit {
@@ -276,5 +361,48 @@ mod tests {
                 .count()
         };
         assert!(chips(&declared) < chips(&plain));
+    }
+
+    #[test]
+    fn pictures_and_tables_change_through_the_mapper() {
+        let src = "#figure(image(\"a.png\"), caption: [Dot])\n\n#table(columns: 2, [a], [b])\n";
+        let mut doc = EditorDoc::open(src, None);
+        let from = src.find("image").unwrap();
+        let to = src.find(", caption").unwrap();
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "setText", "from": from, "to": to, "name": "alt", "text": "A \"round\" dot"
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert!(
+            v.source
+                .contains(r#"image("a.png", alt: "A \"round\" dot")"#),
+            "{}",
+            v.source
+        );
+
+        let table = v.source.find("#table").unwrap();
+        let end = v.source.trim_end().len();
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "addRow", "from": table, "to": end, "after": 0
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert!(v.source.ends_with("[a], [b], [], [])\n"), "{}", v.source);
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "setArg", "from": table, "to": v.source.trim_end().len(), "name": "columns", "value": "(1fr, 2fr)"
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert!(
+            v.source.contains("#table(columns: (1fr, 2fr), [a]"),
+            "{}",
+            v.source
+        );
+        // Each change is one step back.
+        for _ in 0..3 {
+            doc.edit(&Edit::Undo).unwrap();
+        }
+        assert_eq!(doc.source(), src);
     }
 }

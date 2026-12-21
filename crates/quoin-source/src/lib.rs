@@ -833,8 +833,12 @@ impl Document {
         {
             return Err(EditError::Locked);
         }
-        let expr_start = call.start + 1;
-        let node = find_node_at(self.src.root(), 0, expr_start, SyntaxKind::FuncCall)
+        // A call in markup starts with `#`; one inside another call does not.
+        let (expr_start, node) = [call.start, call.start + 1]
+            .into_iter()
+            .find_map(|at| {
+                find_node_at(self.src.root(), 0, at, SyntaxKind::FuncCall).map(|n| (at, n))
+            })
             .ok_or(EditError::WrongKind)?;
         let mut o = expr_start;
         let mut kids = node.children();
@@ -902,6 +906,18 @@ impl Document {
             }
         }
         Err(EditError::WrongKind)
+    }
+
+    /// Patch to set a named argument of the owned call at `call` to the
+    /// text `text` as a Typst string, such as an image's alt text. The text
+    /// is escaped, so any words are safe.
+    pub fn set_text_arg(
+        &self,
+        call: Range<usize>,
+        name: &str,
+        text: &str,
+    ) -> Result<Patch, EditError> {
+        self.set_named_arg(call, name, &string_literal(text))
     }
 
     /// Patch to delete `range`.
@@ -1477,6 +1493,25 @@ fn find_node<'a>(
 }
 
 /// The first node of `kind` that starts at `at`.
+/// `text` as a Typst string literal.
+fn string_literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn find_node_at(
     node: &SyntaxNode,
     offset: usize,

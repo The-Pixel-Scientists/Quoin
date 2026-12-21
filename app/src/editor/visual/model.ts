@@ -7,6 +7,10 @@
 // every keystroke can be sent back as an edit at a source offset. The
 // ProseMirror document is only ever drawn from the shell's answer; it is
 // never edited on its own.
+//
+// Figures, pictures and tables (issue #18) are drawn as cards: a caption
+// and each table cell are text the person edits like a paragraph, and the
+// picture shows its file and alt text, which changes through a dialog.
 
 import { Schema } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
@@ -18,6 +22,13 @@ export interface SourceRange {
 
 export type Mark = 'strong' | 'emph';
 
+/** An argument of a call the mapper owns. */
+export type Arg =
+  | { type: 'content'; name: string | null; inlines: Inline[]; range: SourceRange }
+  | { type: 'value'; name: string | null; source: string; range: SourceRange }
+  | { type: 'call'; name: string | null; callee: string; args: Arg[]; range: SourceRange }
+  | { type: 'chip'; name: string | null; range: SourceRange };
+
 export type Inline =
   | { type: 'text'; text: string; range: SourceRange; exact: boolean; marks: Mark[] }
   | { type: 'chip'; label: string; range: SourceRange }
@@ -27,7 +38,7 @@ export type Inline =
   | { type: 'label'; name: string; range: SourceRange }
   | { type: 'link'; url: string; range: SourceRange }
   | { type: 'linebreak'; range: SourceRange }
-  | { type: 'call'; name: string; range: SourceRange; marks: Mark[] }
+  | { type: 'call'; name: string; args?: Arg[]; range: SourceRange; marks: Mark[] }
   | { type: 'comment'; range: SourceRange };
 
 export type BlockKind =
@@ -71,8 +82,35 @@ export type Edit =
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }
   | { op: 'outdentItem'; block: number }
+  | { op: 'setText'; from: number; to: number; name: string; text: string }
+  | { op: 'setArg'; from: number; to: number; name: string; value: string }
+  | { op: 'addRow'; from: number; to: number; after: number | null }
+  | { op: 'deleteRow'; from: number; to: number; row: number }
+  | { op: 'addColumn'; from: number; to: number; after: number | null }
+  | { op: 'deleteColumn'; from: number; to: number; column: number }
   | { op: 'undo' }
   | { op: 'redo' };
+
+/** A picture, as its card and the alt text dialog need it. */
+export interface Picture {
+  /** The `image(...)` call. */
+  call: SourceRange;
+  path: string;
+  /** The alt text, or null when there is none. */
+  alt: string | null;
+}
+
+/** Where a table cell sits, for the table controls. */
+export interface CellPlace {
+  /** The `table(...)` call. */
+  table: SourceRange;
+  /** Body row from 0, or null in the header. */
+  row: number | null;
+  column: number;
+  columns: number;
+  /** The `columns:` value as written. */
+  widths: string | null;
+}
 
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
 
@@ -108,6 +146,46 @@ export const schema = new Schema({
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
+    // A figure, or a picture or table standing alone: a card holding its
+    // body and, for a figure, its caption.
+    figure: {
+      group: 'block',
+      content: '(picture | table) caption?',
+      attrs: { ...blockAttrs, label: { default: null } },
+      toDOM: (n) => ['figure', { class: 'q-block q-figure', 'data-label': (n.attrs['label'] as string | null) ?? undefined }, 0],
+    },
+    picture: {
+      atom: true,
+      selectable: true,
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null } },
+      toDOM: (n) => {
+        const alt = n.attrs['alt'] as string | null;
+        return [
+          'div',
+          { class: 'q-picture', contenteditable: 'false' },
+          ['span', { class: 'q-picture-file' }, n.attrs['path'] as string],
+          alt
+            ? ['span', { class: 'q-picture-alt' }, ['span', { class: 'q-picture-tag' }, 'Alt text'], ` ${alt}`]
+            : ['span', { class: 'q-picture-alt q-picture-missing' }, 'No alt text. Readers who cannot see the picture get nothing.'],
+          ['button', { type: 'button', class: 'q-picture-action', 'data-action': 'alt', 'data-from': String(n.attrs['from']), 'data-to': String(n.attrs['to']) }, alt ? 'Change alt text' : 'Add alt text'],
+        ];
+      },
+    },
+    table: {
+      content: 'cell+',
+      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 } },
+      toDOM: (n) => ['div', { class: 'q-table', role: 'presentation', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
+    },
+    cell: {
+      content: 'inline*',
+      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, span: { default: 1 } },
+      toDOM: (n) => ['div', { class: n.attrs['header'] ? 'q-cell q-cell-header' : 'q-cell', style: (n.attrs['span'] as number) > 1 ? `grid-column: span ${n.attrs['span'] as number}` : undefined }, 0],
+    },
+    caption: {
+      content: 'inline*',
+      attrs: { from: { default: 0 }, to: { default: 0 } },
+      toDOM: () => ['figcaption', { class: 'q-caption' }, 0],
+    },
     text: { group: 'inline' },
     chip: {
       group: 'inline',
@@ -133,20 +211,31 @@ interface Run {
   exactText?: string;
 }
 
-interface BlockMap {
+/**
+ * One stretch of text the person types in: a paragraph, heading or list
+ * item (`block`), a figure's caption or a table cell.
+ */
+export interface BlockMap {
+  /** The block's index in the shell's view, for block edits. */
   index: number;
   kind: BlockKind;
-  /** ProseMirror positions of the block's content. */
+  role: 'block' | 'caption' | 'cell';
+  /** ProseMirror positions of the content. */
   pmFrom: number;
   pmTo: number;
   src: SourceRange;
+  /** Where typing goes when there is no text yet. */
+  empty: number;
   runs: Run[];
   editable: boolean;
+  cell?: CellPlace;
 }
 
 export interface Built {
   doc: PMNode;
   blocks: BlockMap[];
+  /** Every picture, in order, for the alt text check. */
+  pictures: Picture[];
 }
 
 const encoder = new TextEncoder();
@@ -177,26 +266,77 @@ function chipLabel(i: Inline): { label: string; kind: string } {
   }
 }
 
+/** A Typst string literal's text, or null when `source` is not one. */
+export function stringValue(source: string): string | null {
+  const m = /^"((?:[^"\\]|\\.)*)"$/s.exec(source.trim());
+  if (!m) return null;
+  return m[1]!.replace(/\\(u\{([0-9a-fA-F]+)\}|.)/g, (_, e: string, hex?: string) => {
+    if (hex) return String.fromCodePoint(parseInt(hex, 16));
+    return ({ n: '\n', r: '\r', t: '\t' } as Record<string, string>)[e] ?? e;
+  });
+}
+
+/** How many columns a `columns:` value makes: a count, or an array of widths. */
+export function columnCount(source: string | null): number {
+  if (!source) return 1;
+  const t = source.trim();
+  if (/^\d+$/.test(t)) return Math.max(1, parseInt(t, 10));
+  if (t.startsWith('(') && t.endsWith(')')) {
+    const inner = t.slice(1, -1).trim().replace(/,$/, '');
+    return inner === '' ? 1 : inner.split(',').length;
+  }
+  return 1;
+}
+
+const named = (args: Arg[], name: string) => args.find((a) => a.name === name);
+const positional = (args: Arg[]) => args.filter((a) => a.name === null);
+
+/** The picture an `image` call shows, or null when its file is not plain text. */
+function picture(a: Arg): Picture | null {
+  if (a.type !== 'call' || a.callee !== 'image') return null;
+  const file = positional(a.args)[0];
+  const path = file?.type === 'value' ? stringValue(file.source) : null;
+  if (path === null) return null;
+  const alt = named(a.args, 'alt');
+  return { call: a.range, path, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
+}
+
+/** A block that is one figure, picture or table call, with perhaps a label after it. */
+function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null } | null {
+  if (b.kind.type !== 'paragraph') return null;
+  const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+  const [first, second, ...rest] = parts;
+  if (!first || first.type !== 'call' || rest.length > 0) return null;
+  if (second && second.type !== 'label') return null;
+  const label = second?.type === 'label' ? second.name : null;
+  const args = first.args ?? [];
+  if (first.name === 'figure') {
+    const body = positional(args)[0];
+    const caption = named(args, 'caption');
+    if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table')) return null;
+    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label };
+  }
+  // A picture or table on its own: the call itself, without its `#`.
+  if (first.name === 'image' || first.name === 'table') {
+    const body: Arg = { type: 'call', name: null, callee: first.name, args, range: { start: first.range.start + 1, end: first.range.end } };
+    if (first.name === 'image' && !picture(body)) return null;
+    return { body, caption: null, call: first.range, label };
+  }
+  return null;
+}
+
 /** Builds the ProseMirror document and the position map from the shell's view. */
 export function build(view: EditorView): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
+  const pictures: Picture[] = [];
   let pos = 0;
-  for (const b of view.blocks) {
-    if (b.kind.type === 'break') continue;
-    const attrs = { index: b.index, from: b.range.start, to: b.range.end };
-    if (b.kind.type === 'locked' || b.kind.type === 'comment') {
-      const first = b.inlines[0];
-      const label = first ? chipLabel(first).label : '';
-      nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment' }));
-      blocks.push({ index: b.index, kind: b.kind, pmFrom: pos, pmTo: pos + 1, src: b.range, runs: [], editable: false });
-      pos += 1;
-      continue;
-    }
+
+  /** Inline content for runs starting at ProseMirror position `at`. */
+  const inline = (inlines: Inline[], at: number) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
-    let at = pos + 1;
-    for (const i of b.inlines) {
+    for (const i of inlines) {
       // Spacing that is not plain text (a line end after a call) has nothing to show.
       if (i.type === 'text' && !i.exact && i.text.trim() === '') continue;
       if (i.type === 'text' && i.exact && i.text.length > 0) {
@@ -211,17 +351,99 @@ export function build(view: EditorView): Built {
         at += 1;
       }
     }
+    return { content, runs, end: at };
+  };
+
+  for (const b of view.blocks) {
+    if (b.kind.type === 'break') continue;
+    const attrs = { index: b.index, from: b.range.start, to: b.range.end };
+    if (b.kind.type === 'locked' || b.kind.type === 'comment') {
+      const first = b.inlines[0];
+      const label = first ? chipLabel(first).label : '';
+      nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment' }));
+      blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
+      pos += 1;
+      continue;
+    }
+
+    const fig = figureOf(b);
+    if (fig) {
+      // <figure> opens at pos; its first child starts at pos + 1.
+      let at = pos + 1;
+      const children: PMNode[] = [];
+      const pic = picture(fig.body);
+      if (pic) {
+        pictures.push(pic);
+        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt }));
+        at += 1;
+      } else if (fig.body.type === 'call') {
+        const table = fig.body;
+        const widthsArg = named(table.args, 'columns');
+        const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
+        const columns = columnCount(widths);
+        const cells: PMNode[] = [];
+        let cellAt = at + 1;
+        let slot = 0;
+        let headerSlot = 0;
+        const addCell = (content: Arg, header: boolean, span: number, whole: SourceRange) => {
+          if (content.type !== 'content') return;
+          const { content: kids, runs, end } = inline(content.inlines, cellAt + 1);
+          const row = header ? null : Math.floor(slot / columns);
+          blocks.push({
+            index: b.index,
+            kind: b.kind,
+            role: 'cell',
+            pmFrom: cellAt + 1,
+            pmTo: end,
+            src: content.range,
+            empty: content.range.start + 1,
+            runs,
+            editable: true,
+            cell: { table: table.range, row, column: (header ? headerSlot : slot) % columns, columns, widths },
+          });
+          cells.push(schema.nodes['cell']!.create({ from: whole.start, to: whole.end, header, span }, kids));
+          cellAt = end + 1;
+          if (header) headerSlot += span;
+          else slot += span;
+        };
+        for (const a of positional(table.args)) {
+          if (a.type === 'content') addCell(a, false, 1, a.range);
+          else if (a.type === 'call' && a.callee === 'table.cell') {
+            const span = Number(named(a.args, 'colspan')?.type === 'value' ? (named(a.args, 'colspan') as { source: string }).source : 1) || 1;
+            const body = positional(a.args).find((x) => x.type === 'content');
+            if (body) addCell(body, false, span, a.range);
+          } else if (a.type === 'call' && a.callee === 'table.header') {
+            for (const h of positional(a.args)) if (h.type === 'content') addCell(h, true, 1, h.range);
+          }
+        }
+        if (cells.length === 0) cells.push(schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start }));
+        children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, cells));
+        at = cellAt + 1;
+      }
+      if (fig.caption && fig.caption.type === 'content') {
+        const { content, runs, end } = inline(fig.caption.inlines, at + 1);
+        blocks.push({ index: b.index, kind: b.kind, role: 'caption', pmFrom: at + 1, pmTo: end, src: fig.caption.range, empty: fig.caption.range.start + 1, runs, editable: true });
+        children.push(schema.nodes['caption']!.create({ from: fig.caption.range.start, to: fig.caption.range.end }, content));
+        at = end + 1;
+      }
+      nodes.push(schema.nodes['figure']!.create({ ...attrs, label: fig.label }, children));
+      pos = at + 1;
+      continue;
+    }
+
+    const { content, runs, end } = inline(b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
     const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet' } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
-    blocks.push({ index: b.index, kind: b.kind, pmFrom: pos + 1, pmTo: at, src: b.range, runs, editable: true });
-    pos = at + 1;
+    blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos + 1, pmTo: end, src: b.range, empty: b.range.end, runs, editable: true });
+    pos = end + 1;
   }
   if (nodes.length === 0) {
     nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: 0, to: 0 }));
-    blocks.push({ index: -1, kind: { type: 'paragraph' }, pmFrom: 1, pmTo: 1, src: { start: bytes(view.source), end: bytes(view.source) }, runs: [], editable: true });
+    const end = bytes(view.source);
+    blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true });
   }
-  return { doc: schema.nodes['doc']!.create(null, nodes), blocks };
+  return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
 }
 
 /** The block a ProseMirror position is in. */
@@ -248,9 +470,9 @@ export function toSource(built: Built, pm: number): number | undefined {
   return block.runs[0]!.src.start;
 }
 
-/** Where typing starts in a block with no text: after its marker. */
+/** Where typing starts in a block with no text: after a block's marker, inside a cell's brackets. */
 function contentStart(block: BlockMap): number {
-  return block.src.end;
+  return block.empty;
 }
 
 /** The ProseMirror position for a source byte offset, the nearest one when it falls inside markup. */

@@ -142,3 +142,79 @@ fn maths_and_raw_written_straight_in_as_cells_are_owned() {
         Arg::Content { inlines, .. } if matches!(inlines[..], [Inline::Raw { .. }])
     ));
 }
+
+/// Issue #18: a picture or a table inside a figure is a call of its own,
+/// with its arguments, so the editor can show the picture's alt text and
+/// the table's cells.
+#[test]
+fn calls_inside_figures_show_their_arguments() {
+    let src = "#figure(image(\"a.png\", alt: \"A dot\"), caption: [A dot])\n\n#figure(table(columns: 2, table.header[Name][Age], [Ann], table.cell(colspan: 2)[Wide]))";
+    let v = open(src).view();
+    let Inline::Call { args, .. } = &v[0].inlines[0] else {
+        panic!("{:?}", v[0].inlines)
+    };
+    let Arg::Call {
+        callee,
+        args: image,
+        range,
+        ..
+    } = &args[0]
+    else {
+        panic!("{args:?}")
+    };
+    assert_eq!(callee, "image");
+    assert_eq!(&src[range.clone()], "image(\"a.png\", alt: \"A dot\")");
+    assert!(matches!(&image[0], Arg::Value { name: None, source, .. } if source == "\"a.png\""));
+    assert!(
+        matches!(&image[1], Arg::Value { name: Some(n), source, .. } if n == "alt" && source == "\"A dot\"")
+    );
+
+    let table = v.iter().rev().find_map(|b| match b.inlines.first() {
+        Some(Inline::Call { args, .. }) => match &args[0] {
+            Arg::Call { callee, args, .. } if callee == "table" => Some(args.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    let table = table.expect("a table");
+    let shape: Vec<String> = table
+        .iter()
+        .map(|a| match a {
+            Arg::Value { name, .. } => format!("value {}", name.as_deref().unwrap_or("")),
+            Arg::Content { .. } => "cell".into(),
+            Arg::Call { callee, args, .. } => format!("{callee} {}", args.len()),
+            Arg::Chip { .. } => "chip".into(),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        ["value columns", "table.header 2", "cell", "table.cell 2"]
+    );
+}
+
+/// Issue #18: alt text is written as an escaped string, on a picture inside
+/// a figure as on one standing alone.
+#[test]
+fn alt_text_is_set_as_a_safe_string() {
+    let src = "#figure(image(\"a.png\"), caption: [A dot])\n\n#image(\"b.png\", alt: \"old\")";
+    let mut doc = open(src);
+    let image = src.find("image(").unwrap();
+    let call = image..src.find(", caption").unwrap();
+    let p = doc
+        .set_text_arg(call, "alt", "A \"dot\" \\ and a\nline")
+        .unwrap();
+    doc.apply(&p).unwrap();
+    assert!(
+        doc.source().starts_with(
+            "#figure(image(\"a.png\", alt: \"A \\\"dot\\\" \\\\ and a\\nline\"), caption"
+        ),
+        "{}",
+        doc.source()
+    );
+    let start = doc.source().find("#image").unwrap();
+    let end = doc.source().len();
+    let p = doc.set_text_arg(start..end, "alt", "new").unwrap();
+    doc.apply(&p).unwrap();
+    assert!(doc.source().ends_with("#image(\"b.png\", alt: \"new\")"));
+    assert_eq!(doc.error_count(), 0);
+}
