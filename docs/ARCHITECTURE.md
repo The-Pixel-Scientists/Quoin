@@ -23,7 +23,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Interface | React 19, Vite, Tailwind 4, Radix, Fairfold's tokens and components, ProseMirror with Tiptap core, MathLive | The Write, Design and Layout workspaces, the page preview and the source view |
 | Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
-| Exporters | Typst, plus writers from the editor's document model | PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, web page, LaTeX |
+| Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
 ## Interface patterns

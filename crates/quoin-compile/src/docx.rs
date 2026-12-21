@@ -13,8 +13,12 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use base64::Engine as _;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
+
+use crate::dom::{
+    attr, collapse, collect_rows, data_uri, find_title, has_blocks, is_block, pixel_size, tag,
+    text_of,
+};
 
 /// Writes `document` as the bytes of a .docx file.
 pub fn docx(document: &HtmlDocument) -> Result<Vec<u8>, String> {
@@ -88,55 +92,6 @@ fn escape(text: &str) -> String {
     }
     out
 }
-
-fn attr<'a>(el: &'a HtmlElement, name: &str) -> Option<&'a str> {
-    el.attrs
-        .0
-        .iter()
-        .find(|(k, _)| k.resolve().as_str() == name)
-        .map(|(_, v)| v.as_str())
-}
-
-fn tag(el: &HtmlElement) -> String {
-    el.tag.resolve().as_str().to_ascii_lowercase()
-}
-
-const BLOCK_TAGS: &[&str] = &[
-    "html",
-    "head",
-    "body",
-    "main",
-    "article",
-    "section",
-    "div",
-    "header",
-    "footer",
-    "nav",
-    "aside",
-    "p",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "ul",
-    "ol",
-    "li",
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "figure",
-    "figcaption",
-    "blockquote",
-    "pre",
-    "hr",
-    "dl",
-    "dt",
-    "dd",
-];
 
 impl Writer {
     fn start_paragraph(&mut self, style: Option<&'static str>) {
@@ -666,129 +621,6 @@ impl Writer {
             put(&format!("word/media/{name}"), bytes)?;
         }
         Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
-    }
-}
-
-/// Runs of whitespace as one space, as a browser reads them; none at a
-/// paragraph's start.
-fn collapse(text: &str, at_start: bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut space = at_start;
-    for c in text.chars() {
-        if c.is_whitespace() {
-            if !space {
-                out.push(' ');
-                space = true;
-            }
-        } else {
-            out.push(c);
-            space = false;
-        }
-    }
-    out
-}
-
-fn has_blocks(el: &HtmlElement) -> bool {
-    el.children
-        .iter()
-        .any(|c| matches!(c, HtmlNode::Element(e) if is_block(e)))
-}
-
-fn is_block(el: &HtmlElement) -> bool {
-    BLOCK_TAGS.contains(&tag(el).as_str())
-}
-
-fn find_title(el: &HtmlElement) -> Option<String> {
-    el.children.iter().find_map(|c| match c {
-        HtmlNode::Element(e) if tag(e) == "title" => Some(text_of(e)),
-        _ => None,
-    })
-}
-
-fn text_of(el: &HtmlElement) -> String {
-    let mut out = String::new();
-    for c in &el.children {
-        match c {
-            HtmlNode::Text(t, _) => out.push_str(t),
-            HtmlNode::Element(e) => out.push_str(&text_of(e)),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn collect_rows<'a>(el: &'a HtmlElement, rows: &mut Vec<Vec<(bool, &'a HtmlElement)>>) {
-    for child in &el.children {
-        let HtmlNode::Element(c) = child else {
-            continue;
-        };
-        match tag(c).as_str() {
-            "tr" => rows.push(
-                c.children
-                    .iter()
-                    .filter_map(|n| match n {
-                        HtmlNode::Element(cell) if matches!(tag(cell).as_str(), "td" | "th") => {
-                            Some((tag(cell) == "th", cell))
-                        }
-                        _ => None,
-                    })
-                    .collect(),
-            ),
-            "thead" | "tbody" | "tfoot" => collect_rows(c, rows),
-            _ => {}
-        }
-    }
-}
-
-/// The format and bytes of a `data:` URI with base64 content.
-fn data_uri(src: &str) -> Option<(&'static str, Vec<u8>)> {
-    let rest = src.strip_prefix("data:")?;
-    let (meta, data) = rest.split_once(',')?;
-    let ext = match meta.split(';').next()? {
-        "image/png" => "png",
-        "image/jpeg" | "image/jpg" => "jpeg",
-        "image/gif" => "gif",
-        _ => return None,
-    };
-    if !meta.ends_with(";base64") {
-        return None;
-    }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data.trim())
-        .ok()?;
-    Some((ext, bytes))
-}
-
-/// A picture's size in pixels, read from its header.
-fn pixel_size(ext: &str, b: &[u8]) -> Option<(u32, u32)> {
-    match ext {
-        "png" if b.len() >= 24 && &b[..8] == b"\x89PNG\r\n\x1a\n" => Some((
-            u32::from_be_bytes(b[16..20].try_into().ok()?),
-            u32::from_be_bytes(b[20..24].try_into().ok()?),
-        )),
-        "gif" if b.len() >= 10 && &b[..3] == b"GIF" => Some((
-            u32::from(u16::from_le_bytes([b[6], b[7]])),
-            u32::from(u16::from_le_bytes([b[8], b[9]])),
-        )),
-        "jpeg" => {
-            // Walk the markers to the first start-of-frame.
-            let mut i = 2;
-            while i + 9 < b.len() {
-                if b[i] != 0xFF {
-                    return None;
-                }
-                let marker = b[i + 1];
-                let len = usize::from(u16::from_be_bytes([b[i + 2], b[i + 3]]));
-                if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
-                    let h = u32::from(u16::from_be_bytes([b[i + 5], b[i + 6]]));
-                    let w = u32::from(u16::from_be_bytes([b[i + 7], b[i + 8]]));
-                    return Some((w, h));
-                }
-                i += 2 + len;
-            }
-            None
-        }
-        _ => None,
     }
 }
 

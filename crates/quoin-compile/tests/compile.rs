@@ -481,6 +481,41 @@ mod export {
     }
 
     #[test]
+    fn latex_comes_as_a_zip_with_main_tex_maths_and_pictures() {
+        use base64::Engine as _;
+        let text = "#set document(title: [Notes])\n#set heading(numbering: \"1.\")\n= Notes\nCosts 5% & up_to *bold* $x^2 + y_1 = 1/2$ see @plan.\n\n== Plan <plan>\n- first\n+ one\n\n$ sum_(i=1)^n i = (n(n+1))/2 $\n\n#table(columns: 2, table.header[Name][Count], [Ash], [3])\n\n#figure(image(\"dot.png\", alt: \"A red dot\"), caption: [A dot])\n";
+        let folder = Folder::new("export-latex", &[("main.typ", text)]);
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+            .unwrap();
+        fs::write(folder.path().join("dot.png"), png).unwrap();
+        let mut compiler = open(&folder);
+        let files = compiler.export(&ExportFormat::Latex).unwrap();
+        assert_eq!(files.len(), 1);
+        let tex = docx_part(&files[0], "main.tex");
+        assert!(tex.contains("\\title{Notes}"), "{tex}");
+        assert!(tex.contains("Plan}\\label{plan}"), "{tex}");
+        assert!(tex.contains("5\\% \\& up\\_to \\textbf{bold}"), "{tex}");
+        assert!(tex.contains("\\hyperref[plan]"), "{tex}");
+        assert!(tex.contains("{x}^{2}"), "{tex}");
+        assert!(tex.contains("\\frac{"), "{tex}");
+        assert!(tex.contains("\\[ "), "{tex}");
+        assert!(
+            tex.contains("\\begin{itemize}") && tex.contains("\\begin{enumerate}"),
+            "{tex}"
+        );
+        assert!(
+            tex.contains("\\begin{tabularx}") && tex.contains("\\textbf{Name} & \\textbf{Count}"),
+            "{tex}"
+        );
+        assert!(tex.contains("pictures/picture1.png}% A red dot"), "{tex}");
+        assert!(tex.contains("\\caption*{"), "{tex}");
+        assert!(tex.trim_end().ends_with("\\end{document}"), "{tex}");
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
+        assert!(zip.by_name("pictures/picture1.png").is_ok());
+    }
+
+    #[test]
     fn pictures_come_one_to_a_page_and_match_the_preview() {
         let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);
         let mut compiler = open(&folder);

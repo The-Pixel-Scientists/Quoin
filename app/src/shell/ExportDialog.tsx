@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Choosing what to export as (issue #23): a PDF, perhaps to an archive or
-// accessibility standard, a picture of each page, a web page or a Word
-// document. Typst's own writers do the work (Word from its HTML), and the
-// SVG is the same one the preview draws.
+// accessibility standard, a picture of each page, a web page, a Word
+// document or LaTeX. Typst's own writers do the work (Word and LaTeX are
+// written from its HTML), and the SVG is the same one the preview draws.
 
 import { useEffect, useState } from 'react';
 
@@ -16,7 +16,7 @@ export interface ExportChoice {
   label: string;
   about: string;
   format: ExportFormat;
-  ext: 'pdf' | 'png' | 'svg' | 'html' | 'docx';
+  ext: 'pdf' | 'png' | 'svg' | 'html' | 'docx' | 'zip';
 }
 
 export const EXPORT_CHOICES: ExportChoice[] = [
@@ -40,6 +40,13 @@ export const EXPORT_CHOICES: ExportChoice[] = [
     about: 'For people who edit in Word. Headings, lists, tables, links and pictures carry over with Word\'s own styles; page layout does not, and maths comes across as plain text.',
     format: { kind: 'docx' },
     ext: 'docx',
+  },
+  {
+    id: 'latex',
+    label: 'LaTeX',
+    about: 'A .zip with main.tex and its pictures, for a journal or Overleaf. Build it with LuaLaTeX or XeLaTeX. Maths comes across as LaTeX maths; page layout does not.',
+    format: { kind: 'latex' },
+    ext: 'zip',
   },
 ];
 

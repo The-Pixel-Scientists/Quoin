@@ -1,7 +1,8 @@
 //! Every corpus document makes a Word file whose parts are well-formed
-//! XML (#24). Word refuses a file over one stray character, so this checks
-//! the writer against real documents rather than tidy examples. CI runs
-//! it with `cargo test --test word_corpus -- --ignored`.
+//! XML (#24), and LaTeX whose braces balance (#25). Word and TeX both
+//! refuse a file over one stray character, so this checks the writers
+//! against real documents rather than tidy examples. CI runs it with
+//! `cargo test --test writers_corpus -- --ignored`.
 
 use std::fs;
 use std::io::Read;
@@ -13,7 +14,7 @@ use common::{corpus, stand_alone};
 
 #[test]
 #[ignore = "compiles the whole corpus; CI runs it in the export job"]
-fn the_corpus_exports_to_well_formed_word_documents() {
+fn the_corpus_exports_to_well_formed_word_and_latex() {
     let work = std::env::temp_dir().join(format!("quoin-word-corpus-{}", std::process::id()));
     let mut written = 0;
     for (name, text) in &corpus() {
@@ -24,6 +25,18 @@ fn the_corpus_exports_to_well_formed_word_documents() {
         };
         fs::write(dir.join("main.typ"), &text).unwrap();
         let mut compiler = Compiler::open(&Location::find(&dir).unwrap()).unwrap();
+        let latex = match compiler.export(&ExportFormat::Latex) {
+            Ok(files) => files.into_iter().next().unwrap(),
+            Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
+        };
+        let mut tex = String::new();
+        zip::ZipArchive::new(std::io::Cursor::new(&latex))
+            .unwrap()
+            .by_name("main.tex")
+            .unwrap()
+            .read_to_string(&mut tex)
+            .unwrap();
+        assert_eq!(unbalanced(&tex), 0, "{name}: braces do not balance");
         let files = match compiler.export(&ExportFormat::Docx) {
             Ok(files) => files,
             Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
@@ -32,6 +45,9 @@ fn the_corpus_exports_to_well_formed_word_documents() {
             let out = std::path::Path::new(&out).join("word");
             fs::create_dir_all(&out).unwrap();
             fs::write(out.join(name.replace(".typ", ".docx")), &files[0]).unwrap();
+            let out = out.with_file_name("latex");
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join(name.replace(".typ", ".zip")), &latex).unwrap();
         }
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         for i in 0..zip.len() {
@@ -58,4 +74,37 @@ fn the_corpus_exports_to_well_formed_word_documents() {
     }
     let _ = fs::remove_dir_all(&work);
     assert!(written >= 12, "only {written} documents with text");
+}
+
+/// Opening braces less closing ones, leaving out escaped braces and
+/// verbatim blocks.
+fn unbalanced(tex: &str) -> i64 {
+    let mut depth = 0;
+    let mut verbatim = false;
+    for line in tex.lines() {
+        if line.starts_with("\\begin{verbatim}") {
+            verbatim = true;
+            continue;
+        }
+        if line.starts_with("\\end{verbatim}") {
+            verbatim = false;
+            continue;
+        }
+        if verbatim {
+            continue;
+        }
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '%' => break,
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+    depth
 }

@@ -13,6 +13,8 @@
 
 pub mod bibliography;
 mod docx;
+mod dom;
+mod latex;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -208,6 +210,9 @@ pub enum ExportFormat {
     /// A Word document, written from the same HTML: Word lays out the
     /// text with its own named styles.
     Docx,
+    /// LaTeX for LuaLaTeX or XeLaTeX: a .zip of `main.tex` and its
+    /// pictures, ready for Overleaf.
+    Latex,
 }
 
 /// The PDF standards Quoin offers.
@@ -439,23 +444,26 @@ impl Compiler {
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let ExportFormat::Html | ExportFormat::Docx = format {
+        if let ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex = format {
             let world = HtmlWorld(&self.world);
             let document = typst::compile::<typst_html::HtmlDocument>(&world)
                 .output
                 .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
-            if let ExportFormat::Docx = format {
-                return docx::docx(&document)
-                    .map(|file| vec![file])
-                    .map_err(|message| {
-                        vec![Diagnostic {
-                            severity: Level::Error,
-                            message: format!("The Word document could not be written: {message}"),
-                            file: None,
-                            range: None,
-                            hints: Vec::new(),
-                        }]
-                    });
+            let written = match format {
+                ExportFormat::Docx => Some(("Word document", docx::docx(&document))),
+                ExportFormat::Latex => Some(("LaTeX", latex::latex(&document))),
+                _ => None,
+            };
+            if let Some((what, written)) = written {
+                return written.map(|file| vec![file]).map_err(|message| {
+                    vec![Diagnostic {
+                        severity: Level::Error,
+                        message: format!("The {what} could not be written: {message}"),
+                        file: None,
+                        range: None,
+                        hints: Vec::new(),
+                    }]
+                });
             }
             let options = typst_html::HtmlOptions { pretty: true };
             return typst_html::html(&document, &options)
@@ -513,7 +521,9 @@ impl Compiler {
                     })
                     .collect()
             }
-            ExportFormat::Html | ExportFormat::Docx => unreachable!("written above"),
+            ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex => {
+                unreachable!("written above")
+            }
             ExportFormat::Svg => {
                 // The same writer and options as the preview, so a page
                 // exported is the page shown.
