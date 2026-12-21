@@ -59,10 +59,20 @@ export interface BlockView {
   inlines: Inline[];
 }
 
-/** What the shell answers: the file's text, its blocks, and where the cursor goes. */
+/** A label and the thing it names, for the cross-reference picker. */
+export interface RefTarget {
+  name: string;
+  kind: 'heading' | 'figure' | 'table' | 'equation' | 'other';
+  /** A heading's words or a figure's caption, short. */
+  text: string;
+  range: SourceRange;
+}
+
+/** What the shell answers: the file's text, its blocks, its labels, and where the cursor goes. */
 export interface EditorView {
   source: string;
   blocks: BlockView[];
+  targets?: RefTarget[];
   caret?: number;
 }
 
@@ -92,6 +102,10 @@ export type Edit =
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
+  | { op: 'insertFootnote'; at: number; text: string }
+  | { op: 'insertReference'; at: number; label: string }
+  | { op: 'makeLink'; from: number; to: number; url: string }
+  | { op: 'addLabel'; block: number; name: string }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -201,8 +215,8 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' } },
-      toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: n.attrs['kind'] === 'chip' ? 'Typst the visual editor leaves alone. Click to edit it.' : undefined }, n.attrs['label'] as string],
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null } },
+      toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
   marks: {
@@ -251,23 +265,50 @@ export interface Built {
 const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).length;
 
-function chipLabel(i: Inline): { label: string; kind: string } {
+/** What the chips need to know about the whole file. */
+interface ChipContext {
+  targets: Map<string, RefTarget>;
+  /** Footnotes seen so far, for their numbers. */
+  footnotes: number;
+}
+
+/** The words of some inlines, as a reader would see them. */
+export function wordsOf(inlines: Inline[]): string {
+  return inlines
+    .map((i) => (i.type === 'text' ? i.text : i.type === 'math' ? i.source : i.type === 'raw' ? i.text : i.type === 'call' ? wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []) : ''))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
+
+function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string } {
   switch (i.type) {
     case 'chip':
-      return { label: i.label, kind: 'chip' };
+      return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
     case 'math':
       return { label: i.source, kind: 'math' };
     case 'raw':
       return { label: i.text, kind: 'raw' };
-    case 'ref':
-      return { label: `@${i.target}`, kind: 'ref' };
+    case 'ref': {
+      const t = ctx?.targets.get(i.target);
+      if (!t) return { label: `@${i.target}`, kind: 'ref', title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one.` };
+      const what = WHAT[t.kind];
+      return { label: t.text || i.target, kind: 'ref', title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page.` };
+    }
     case 'label':
-      return { label: `<${i.name}>`, kind: 'label' };
+      return { label: i.name, kind: 'label', title: `Cross-references point here as @${i.name}.` };
     case 'link':
       return { label: i.url, kind: 'link' };
     case 'linebreak':
       return { label: '↵', kind: 'linebreak' };
     case 'call':
+      if (i.name === 'footnote' && ctx) {
+        ctx.footnotes += 1;
+        const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
+        return { label: String(ctx.footnotes), kind: 'footnote', title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}` };
+      }
       return { label: i.name, kind: 'call' };
     case 'comment':
       return { label: '//', kind: 'comment' };
@@ -341,6 +382,7 @@ export function build(view: EditorView): Built {
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
+  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), footnotes: 0 };
 
   /** Inline content for runs starting at ProseMirror position `at`. */
   const inline = (inlines: Inline[], at: number) => {
@@ -354,9 +396,9 @@ export function build(view: EditorView): Built {
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
-        const { label, kind } = chipLabel(i);
+        const { label, kind, title } = chipLabel(i, ctx);
         const marks = i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }

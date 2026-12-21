@@ -14,6 +14,8 @@ mod find;
 pub use find::Counts;
 mod highlight;
 pub use highlight::{Token, highlight};
+mod labels;
+pub use labels::Target;
 mod table;
 mod view;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
@@ -219,6 +221,11 @@ pub enum EditError {
     MultiLine,
     /// There is no owned block of the right kind next to this one.
     NoNeighbour,
+    /// A label name may hold letters, digits, `-`, `_`, `:` and `.`, and
+    /// may not start with a digit or end with `.` or `:`.
+    BadName,
+    /// Another label has that name, or the block has a name already.
+    NameTaken,
 }
 
 /// Byte counts for owned and locked source.
@@ -1214,6 +1221,15 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
                 }
                 _ => (node.len() + children[i + 1].len(), 2),
             }
+        } else if kind == SyntaxKind::Heading
+            && let [space, label, ..] = &children[i + 1..]
+            && space.kind() == SyntaxKind::Space
+            && !space.leaf_text().contains('\n')
+            && label.kind() == SyntaxKind::Label
+        {
+            // `= Intro <intro>`: the label names the heading, so it is part
+            // of the heading's block.
+            (node.len() + space.len() + label.len(), 3)
         } else {
             (node.len(), 1)
         };

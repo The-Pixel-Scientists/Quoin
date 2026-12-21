@@ -16,8 +16,10 @@ import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
-import { build } from '../editor/visual/model.ts';
-import type { BlockKind, ChosenKind, EditorView, Picture, SourceRange } from '../editor/visual/model.ts';
+import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
+import type { Asking, At } from '../editor/visual/InsertTools.tsx';
+import { build, wordsOf } from '../editor/visual/model.ts';
+import type { BlockKind, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -45,6 +47,26 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
   { id: 'bullet', label: 'Bulleted item', kind: { type: 'listItem' } },
   { id: 'numbered', label: 'Numbered item', kind: { type: 'enumItem' } },
 ];
+
+/** What naming the block at `place` would name, or null when it cannot take a name or has one. */
+function namingFor(view: EditorView, place: Place | null): At['naming'] {
+  if (!place) return null;
+  const b = view.blocks[place.index];
+  if (!b) return null;
+  if ((view.targets ?? []).some((t) => t.range.start >= b.range.start && t.range.end <= b.range.end)) return null;
+  if (place.role === 'block' && b.kind.type === 'heading') return { kind: 'heading', text: wordsOf(b.inlines.filter((i) => i.type !== 'label')) };
+  if (place.role === 'cell') return { kind: 'table', text: '' };
+  if (place.role === 'caption') {
+    const call = b.inlines.find((i) => i.type === 'call');
+    const args = call?.type === 'call' ? (call.args ?? []) : [];
+    const table = args.some((a) => a.type === 'call' && a.callee === 'table');
+    const caption = args.find((a) => a.type === 'content' && a.name === 'caption');
+    return { kind: table ? 'table' : 'figure', text: caption?.type === 'content' ? wordsOf(caption.inlines) : '' };
+  }
+  return null;
+}
+
+const NO_TARGETS: RefTarget[] = [];
 
 /** The menu entry for a block, or null when the block is not one the menu can change. */
 function kindId(kind: BlockKind | null): string | null {
@@ -83,6 +105,23 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /** The footnote, cross-reference, link or name being asked for, and where. */
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [askedAt, setAskedAt] = useState<At | null>(null);
+  const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
+  const ask = useCallback(
+    (what: Asking) => {
+      const sel = pane.current?.selection();
+      if (!sel || !shown) return;
+      setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
+      setAsking(what);
+    },
+    [shown],
+  );
+  const doneAsking = useCallback(() => {
+    setAsking(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
   /** A source offset to put the visual cursor at once its view arrives. */
   const pending = useRef<number | null>(null);
 
@@ -263,6 +302,23 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
         </div>
       </header>
 
+      {visual && shown?.file === file && (
+        <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
+          <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
+            Footnote
+          </Button>
+          <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R">
+            Cross-reference
+          </Button>
+          <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
+            Link
+          </Button>
+          <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
+            Name it
+          </Button>
+        </div>
+      )}
+      <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {visual && place?.role === 'cell' && place.cell && (
         <div className="border-b border-divider px-7 py-2">
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
@@ -291,7 +347,7 @@ export function DocumentView({ layout, zoom, onFit, onExport, canExport }: { lay
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

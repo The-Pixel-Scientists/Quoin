@@ -184,10 +184,12 @@ impl Document {
                         // Nested items are blocks of their own: show only
                         // this item's text.
                         w.structural(n, b.range.start, b.range.end, &mut v);
-                    } else if let [(o, n)] = nodes[..]
+                    } else if let [(o, n), ref rest @ ..] = nodes[..]
                         && n.kind() == SyntaxKind::Heading
                     {
-                        w.structural(n, o, b.range.end, &mut v);
+                        // A heading, and perhaps the label that names it.
+                        w.structural(n, o, o + n.len(), &mut v);
+                        w.sequence(rest, &[], &mut v);
                     } else {
                         w.sequence(&nodes, &[], &mut v);
                     }

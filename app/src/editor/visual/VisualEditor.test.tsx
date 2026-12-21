@@ -34,10 +34,10 @@ function setup(answer: (edit: Edit) => Promise<EditorView> = async () => view) {
 describe('the visual editor', () => {
   it('shows text, headings, lists and chips for the Typst it leaves alone', () => {
     const { box } = setup();
-    expect(box.querySelector('h1')?.textContent).toBe('Café notes');
+    expect(box.querySelector('h1')?.textContent).toBe('Café notes intro');
     expect(box.querySelector('strong')?.textContent).toBe('bold');
     expect(box.querySelector('em')?.textContent).toBe('soft');
-    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['@intro', '$x^2$', 'set', 'mystery']);
+    expect([...box.querySelectorAll('.q-chip')].map((c) => c.textContent)).toEqual(['intro', 'Café notes', '$x^2$', '1', 'set', 'mystery']);
     expect(box.querySelector('figcaption')?.textContent).toBe('A small dot');
     expect(box.querySelectorAll('.q-cell')).toHaveLength(6);
     expect(box.querySelectorAll('.q-bullet')).toHaveLength(2);
@@ -46,13 +46,13 @@ describe('the visual editor', () => {
 
   it('sends Enter as a split at the source offset and shows the answer', async () => {
     const { ref, box, edits, onView, onCaret, onPlace } = setup();
-    // Byte 23 is between "bo" and "ld" in "*bold*".
-    act(() => ref.current!.reveal(23));
-    expect(onCaret).toHaveBeenLastCalledWith(23);
-    expect(onPlace).toHaveBeenLastCalledWith({ kind: { type: "paragraph" }, role: "block", cell: undefined });
+    // Byte 31 is between "bo" and "ld" in "*bold*".
+    act(() => ref.current!.reveal(31));
+    expect(onCaret).toHaveBeenLastCalledWith(31);
+    expect(onPlace).toHaveBeenLastCalledWith({ index: 2, kind: { type: "paragraph" }, role: "block", cell: undefined });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(onView).toHaveBeenCalledWith(view));
-    expect(edits).toEqual([{ op: 'splitBlock', at: 23 }]);
+    expect(edits).toEqual([{ op: 'splitBlock', at: 31 }]);
   });
 
   it('runs edits one after another, each against the answer before it', async () => {
@@ -64,29 +64,29 @@ describe('the visual editor', () => {
           else resolve(view);
         }),
     );
-    act(() => ref.current!.reveal(23));
+    act(() => ref.current!.reveal(31));
     fireEvent.keyDown(box, { key: 'Enter' });
     fireEvent.keyDown(box, { key: 'Backspace' });
     await waitFor(() => expect(edits).toHaveLength(1));
     release();
     await waitFor(() => expect(edits).toHaveLength(2));
-    expect(edits[1]).toEqual({ op: 'deleteRange', from: 22, to: 23 });
+    expect(edits[1]).toEqual({ op: 'deleteRange', from: 30, to: 31 });
   });
 
   it('joins with the block before when Backspace is pressed at the start', async () => {
     const { ref, box, edits } = setup();
-    // Byte 91 is the start of "second", the second numbered item.
-    act(() => ref.current!.reveal(91));
+    // Byte 117 is the start of "second", the second numbered item.
+    act(() => ref.current!.reveal(117));
     fireEvent.keyDown(box, { key: 'Backspace' });
     await waitFor(() => expect(edits).toEqual([{ op: 'joinWithNext', block: 8 }]));
   });
 
   it('indents a list item with Tab and leaves Tab alone elsewhere', async () => {
     const { ref, box, edits } = setup();
-    act(() => ref.current!.reveal(70));
+    act(() => ref.current!.reveal(96));
     fireEvent.keyDown(box, { key: 'Tab' });
     await waitFor(() => expect(edits).toEqual([{ op: 'indentItem', block: 4 }]));
-    act(() => ref.current!.reveal(17));
+    act(() => ref.current!.reveal(25));
     expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
   });
 
@@ -101,11 +101,11 @@ describe('the visual editor', () => {
     const { ref, box, onRefused, onView } = setup(async () => {
       throw new Error('That part is Typst the visual editor leaves alone.');
     });
-    act(() => ref.current!.reveal(23));
+    act(() => ref.current!.reveal(31));
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(onRefused).toHaveBeenCalledWith('That part is Typst the visual editor leaves alone.'));
     expect(onView).not.toHaveBeenCalled();
-    expect(box.querySelector('h1')?.textContent).toBe('Café notes');
+    expect(box.querySelector('h1')?.textContent).toBe('Café notes intro');
   });
 
   it('undoes and redoes through the shell', async () => {
@@ -178,5 +178,15 @@ describe('the visual editor', () => {
     const { container } = setup();
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations).toEqual([]);
+  });
+
+  it('asks for a footnote, cross-reference or link from the keyboard (issue #19)', () => {
+    const onAsk = vi.fn();
+    render(<VisualEditor file="other.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onAsk={onAsk} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for other.typ' });
+    fireEvent.keyDown(box, { key: 'f', code: 'KeyF', ctrlKey: true, altKey: true });
+    fireEvent.keyDown(box, { key: '®', code: 'KeyR', metaKey: true, altKey: true });
+    fireEvent.keyDown(box, { key: 'l', code: 'KeyL', ctrlKey: true, altKey: true });
+    expect(onAsk.mock.calls).toEqual([['footnote'], ['reference'], ['link']]);
   });
 });

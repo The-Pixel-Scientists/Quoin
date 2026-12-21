@@ -169,7 +169,7 @@ describe('the visual editor (issue #12)', () => {
     render(<App backend={backend} />);
     const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     expect(views).toEqual([['main.typ', sample.source]]);
-    expect(within(box).getByRole('heading', { name: 'Café notes' })).toBeTruthy();
+    expect(within(box).getByRole('heading', { name: /^Café notes/ })).toBeTruthy();
     await waitFor(() => expect(calls.compile).toHaveLength(1));
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(edits).toHaveLength(1));
@@ -272,7 +272,7 @@ describe('the visual editor (issue #12)', () => {
     // notes", so the cursor lands just after the é (byte 7), never inside it.
     await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 7]));
     const sel = document.getSelection();
-    expect(sel?.anchorNode?.textContent).toBe('Café notes');
+    expect(sel?.anchorNode?.textContent).toBe('Café notes ');
     expect(sel?.anchorOffset).toBe(4);
   });
 
@@ -302,6 +302,39 @@ describe('the visual editor (issue #12)', () => {
     await user.click(screen.getByRole('button', { name: 'Save Typst' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'replaceLocked', from: start, to: end, text: '#mystery(2)' }]));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit locked Typst' })).toBeNull());
+  });
+
+  it('adds a cross-reference from the Insert bar, and the outline moves the visual cursor (issue #19)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'academic', own: [] }));
+    const { backend, edits, calls } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const outline = within(await screen.findByRole('region', { name: 'Outline' }));
+    await user.click(outline.getByRole('button', { name: 'Café notes' }));
+    // The cursor goes to the heading's first word, after "= ".
+    await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 2]));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    const bar = within(screen.getByRole('toolbar', { name: 'Insert' }));
+    await user.click(bar.getByRole('button', { name: 'Cross-reference' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a cross-reference' }));
+    await user.click(dialog.getByRole('radio', { name: /A small dot/ }));
+    await user.click(dialog.getByRole('button', { name: 'Add cross-reference' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 2, label: 'dot' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('has no axe violations in the visual editor with the cross-reference dialog open', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.click(within(screen.getByRole('toolbar', { name: 'Insert' })).getByRole('button', { name: 'Cross-reference' }));
+    await screen.findByRole('dialog', { name: 'Add a cross-reference' });
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   });
 
   it('has no switch in the browser sample, which has no mapper', async () => {
@@ -501,7 +534,7 @@ describe('every command from the keyboard (issue #44)', () => {
     expect(within(save).getByLabelText(/^Shortcut Ctrl S$/)).toBeTruthy();
     // In a browser the desktop-only commands are absent; every other
     // shortcut also has a palette entry, for anyone who forgets the keys.
-    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && x.keys.join(' ') !== 'Ctrl K')) {
+    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && !x.inEditor && x.keys.join(' ') !== 'Ctrl K')) {
       expect(options.queryAllByLabelText(`Shortcut ${s.keys.join(' ')}`), s.does).toHaveLength(1);
     }
   });

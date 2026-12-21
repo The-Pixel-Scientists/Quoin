@@ -23,7 +23,7 @@ describe('the visual model', () => {
     const kinds: string[] = [];
     built.doc.forEach((n) => kinds.push(n.type.name));
     expect(kinds).toEqual(['heading', 'paragraph', 'item', 'item', 'item', 'item', 'figure', 'figure', 'fixed', 'paragraph']);
-    expect(built.doc.child(0).textContent).toBe('Café notes');
+    expect(built.doc.child(0).textContent).toBe('Café notes ');
     expect(built.doc.child(2).attrs).toMatchObject({ depth: 0, marker: 'bullet' });
     expect(built.doc.child(3).attrs).toMatchObject({ depth: 1, marker: 'bullet' });
     expect(built.doc.child(4).attrs).toMatchObject({ marker: 'enum' });
@@ -37,7 +37,7 @@ describe('the visual model', () => {
       if (n.type.name === 'chip') chips.push(n.attrs['label'] as string);
       if (n.marks.some((m) => m.type.name === 'strong')) bold += n.text ?? '';
     });
-    expect(chips).toEqual(['@intro', '$x^2$']);
+    expect(chips).toEqual(['Café notes', '$x^2$', '1']);
     expect(bold).toBe('bold');
   });
 
@@ -70,7 +70,7 @@ describe('the visual model', () => {
     const para = built.blocks[1]!;
     // Just after "Some ", where the bold run begins.
     const at = toSource(built, para.pmFrom + 'Some '.length);
-    expect(at).toBe(20);
+    expect(at).toBe(28);
     expect(new TextEncoder().encode(view.source)[at!]).toBe('*'.charCodeAt(0));
   });
 
@@ -182,5 +182,21 @@ describe('the visual model', () => {
     const empty = build({ source: '// é\n', blocks: [] });
     expect(empty.doc.childCount).toBe(1);
     expect(toSource(empty, 1)).toBe(bytes('// é\n'));
+  });
+
+  it('numbers footnotes and shows what a cross-reference points at (issue #19)', () => {
+    const chips: Record<string, unknown>[] = [];
+    built.doc.descendants((n) => {
+      if (n.type.name === 'chip') chips.push(n.attrs);
+    });
+    expect(chips.find((c) => c['kind'] === 'footnote')).toMatchObject({ label: '1', title: 'Footnote 1: A note.' });
+    expect(chips.find((c) => c['kind'] === 'ref')).toMatchObject({ label: 'Café notes', title: 'A cross-reference to the heading “Café notes”. Its number follows the page.' });
+    expect(chips.find((c) => c['kind'] === 'label')).toMatchObject({ label: 'intro' });
+    const lost = build({ ...view, targets: [] });
+    const chip: Record<string, unknown>[] = [];
+    lost.doc.descendants((n) => {
+      if (n.type.name === 'chip' && n.attrs['kind'] === 'ref') chip.push(n.attrs);
+    });
+    expect(chip[0]).toMatchObject({ label: '@intro' });
   });
 });

@@ -150,6 +150,30 @@
   cursor: default;
   user-select: none;
 }
+/* Footnotes show their number raised; cross-references read as the words
+   they point at; a name is a quiet tag after what it names (issue #19). */
+.q-visual .q-chip-footnote {
+  vertical-align: super;
+  font-family: inherit;
+  font-size: 0.65em;
+  padding: 0 0.3em;
+  color: var(--color-accent);
+}
+.q-visual .q-chip-ref {
+  font-family: inherit;
+  color: var(--color-accent);
+  border-style: dashed;
+}
+.q-visual .q-chip-ref::before {
+  content: '→ ';
+}
+.q-visual .q-chip-label {
+  font-size: 0.6em;
+  vertical-align: middle;
+}
+.q-visual .q-chip-label::before {
+  content: '#';
+}
 .q-visual .q-fixed {
   display: block;
 }
