@@ -88,4 +88,14 @@ describe('preset files (issue #42)', () => {
     expect(odd.ok && odd.warnings).toEqual(['Skipped the pinned command “launch-rockets”, which this version of Quoin does not have.', 'Skipped the pinned command “3”, which this version of Quoin does not have.']);
     expect(presetFromToml('name = "Odd"\npinned = "export"\n')).toMatchObject({ ok: true, warnings: ['Skipped “pinned”, which should be a list such as ["export"].'] });
   });
+
+  it('carries what Export starts on, and skips formats it does not know (issue #42)', () => {
+    const mine = { name: 'Print', layout: SHIPPED[0]!.layout, places: {}, shortcuts: {}, pinned: [], exporting: { format: 'png', ppi: 300 } };
+    const text = presetToToml(mine);
+    expect(text).toContain('[export]\nformat = "png"\nppi = 300');
+    expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
+    expect(presetFromToml('name = "X"\n[export]\nformat = "docx"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “docx”, which this version of Quoin does not have.'] });
+    const odd = presetFromToml('name = "X"\n[export]\nformat = "png"\nppi = 96\n');
+    expect(odd).toMatchObject({ ok: true, preset: { exporting: { format: 'png' } }, warnings: ['Skipped ppi = 96: use 72, 150, 300, 600.'] });
+  });
 });

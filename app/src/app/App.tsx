@@ -271,7 +271,7 @@ function Window() {
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} />
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

@@ -46,4 +46,11 @@ describe('the export dialog (issue #23)', () => {
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
   });
+
+  it('starts on the workspace preset’s choice over the last one used (issue #42)', () => {
+    localStorage.setItem('quoin.export', JSON.stringify({ id: 'svg', ppi: 150 }));
+    render(<ExportDialog open onClose={() => {}} onChoose={() => {}} preset={{ format: 'png', ppi: 600 }} />);
+    expect(screen.getByRole('radio', { name: /^PNG pictures/ })).toHaveProperty('checked', true);
+    expect((screen.getByRole('combobox', { name: 'Resolution' }) as HTMLSelectElement).value).toBe('600');
+  });
 });
