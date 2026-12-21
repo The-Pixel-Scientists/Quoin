@@ -300,3 +300,40 @@
 .quoin-code .typ-emph {
   font-style: italic;
 }
+
+/* Layout calls (issue #58): a frame tagged with what it is, around each
+   piece of content it holds, edited in place. */
+.q-visual .q-frame {
+  position: relative;
+  margin: 1em 0;
+  padding: 1.4em 0.75em 0.75em;
+  border: 1px dashed var(--color-divider);
+  border-radius: 0.5em;
+}
+.q-visual .q-frame-tag {
+  position: absolute;
+  top: 0.25em;
+  left: 0.75em;
+  color: var(--color-muted);
+  font-size: 0.7em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+.q-visual .q-frame-parts {
+  display: grid;
+  gap: 0.75em;
+}
+.q-visual .q-part {
+  min-height: 1.5em;
+}
+.q-visual .q-grid .q-part,
+.q-visual .q-frame-grid .q-part {
+  padding: 0.25em 0.4em;
+  border-radius: 0.3em;
+  background: var(--color-sunken);
+}
+.q-visual .q-chip-parbreak {
+  font-family: inherit;
+}

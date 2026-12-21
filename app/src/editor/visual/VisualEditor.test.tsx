@@ -49,7 +49,7 @@ describe('the visual editor', () => {
     // Byte 31 is between "bo" and "ld" in "*bold*".
     act(() => ref.current!.reveal(31));
     expect(onCaret).toHaveBeenLastCalledWith(31);
-    expect(onPlace).toHaveBeenLastCalledWith({ index: 2, kind: { type: "paragraph" }, role: "block", cell: undefined });
+    expect(onPlace).toHaveBeenLastCalledWith({ index: 2, kind: { type: "paragraph" }, role: "block", cell: undefined, frame: undefined });
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(onView).toHaveBeenCalledWith(view));
     expect(edits).toEqual([{ op: 'splitBlock', at: 31 }]);
