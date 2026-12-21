@@ -1,5 +1,5 @@
 {
- "source": "= Caf\u00e9 notes\n\nSome *bold* and _soft_ text, see @intro and $x^2$.\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n",
+ "source": "= Caf\u00e9 notes\n\nSome *bold* and _soft_ text, see @intro and $x^2$.\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n\n#set page(margin: 1cm)\n\nSee #mystery(1) here.\n",
  "blocks": [
   {
    "index": 0,
@@ -416,7 +416,7 @@
    },
    "range": {
     "start": 156,
-    "end": 232
+    "end": 231
    },
    "depth": 0,
    "inlines": [
@@ -559,13 +559,99 @@
       "end": 231
      },
      "marks": []
+    }
+   ]
+  },
+  {
+   "index": 15,
+   "kind": {
+    "type": "break"
+   },
+   "range": {
+    "start": 231,
+    "end": 233
+   },
+   "depth": 0,
+   "inlines": []
+  },
+  {
+   "index": 16,
+   "kind": {
+    "type": "locked"
+   },
+   "range": {
+    "start": 233,
+    "end": 255
+   },
+   "depth": 0,
+   "inlines": [
+    {
+     "type": "chip",
+     "label": "set",
+     "range": {
+      "start": 233,
+      "end": 255
+     }
+    }
+   ]
+  },
+  {
+   "index": 17,
+   "kind": {
+    "type": "break"
+   },
+   "range": {
+    "start": 255,
+    "end": 257
+   },
+   "depth": 0,
+   "inlines": []
+  },
+  {
+   "index": 18,
+   "kind": {
+    "type": "paragraph"
+   },
+   "range": {
+    "start": 257,
+    "end": 279
+   },
+   "depth": 0,
+   "inlines": [
+    {
+     "type": "text",
+     "text": "See ",
+     "range": {
+      "start": 257,
+      "end": 261
+     },
+     "exact": true,
+     "marks": []
+    },
+    {
+     "type": "chip",
+     "label": "mystery",
+     "range": {
+      "start": 261,
+      "end": 272
+     }
+    },
+    {
+     "type": "text",
+     "text": " here.",
+     "range": {
+      "start": 272,
+      "end": 278
+     },
+     "exact": true,
+     "marks": []
     },
     {
      "type": "text",
      "text": " ",
      "range": {
-      "start": 231,
-      "end": 232
+      "start": 278,
+      "end": 279
      },
      "exact": false,
      "marks": []

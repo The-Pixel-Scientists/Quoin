@@ -22,7 +22,7 @@ describe('the visual model', () => {
   it('draws text blocks and skips the breaks between them', () => {
     const kinds: string[] = [];
     built.doc.forEach((n) => kinds.push(n.type.name));
-    expect(kinds).toEqual(['heading', 'paragraph', 'item', 'item', 'item', 'item', 'figure', 'figure']);
+    expect(kinds).toEqual(['heading', 'paragraph', 'item', 'item', 'item', 'item', 'figure', 'figure', 'fixed', 'paragraph']);
     expect(built.doc.child(0).textContent).toBe('Café notes');
     expect(built.doc.child(2).attrs).toMatchObject({ depth: 0, marker: 'bullet' });
     expect(built.doc.child(3).attrs).toMatchObject({ depth: 1, marker: 'bullet' });

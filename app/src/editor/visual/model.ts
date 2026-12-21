@@ -91,6 +91,7 @@ export type Edit =
   | { op: 'setHeader'; from: number; to: number; on: boolean }
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
+  | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -151,7 +152,7 @@ export const schema = new Schema({
       attrs: { ...blockAttrs, label: { default: '' }, comment: { default: false } },
       toDOM: (n) => [
         'div',
-        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', contenteditable: 'false', title: 'Typst the visual editor leaves alone. Edit it in the Typst view.' },
+        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
@@ -201,7 +202,7 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' } },
-      toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false' }, n.attrs['label'] as string],
+      toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: n.attrs['kind'] === 'chip' ? 'Typst the visual editor leaves alone. Click to edit it.' : undefined }, n.attrs['label'] as string],
     },
   },
   marks: {

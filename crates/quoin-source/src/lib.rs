@@ -12,6 +12,8 @@ use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
 mod find;
 pub use find::Counts;
+mod highlight;
+pub use highlight::{Token, highlight};
 mod table;
 mod view;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
@@ -954,6 +956,63 @@ impl Document {
             .collect();
         let after = candidate.locked_texts();
         if !is_subsequence(&kept, &after) {
+            return Err(EditError::ChangesLocked);
+        }
+        let undo = Patch {
+            range: patch.range.start..patch.range.start + patch.text.len(),
+            text: self.src.text()[patch.range.clone()].to_string(),
+        };
+        *self = candidate;
+        Ok(undo)
+    }
+
+    /// Patch to replace the locked piece at exactly `range` (a chip or a
+    /// locked block, as the view gives it) with `text`. This is the
+    /// locked-block drawer's edit: the person is changing the Typst on
+    /// purpose. Apply it with [`Document::apply_locked`].
+    pub fn replace_locked(&self, range: Range<usize>, text: &str) -> Result<Patch, EditError> {
+        if !self.locked_ranges().contains(&range) {
+            return Err(EditError::WrongKind);
+        }
+        Ok(Patch {
+            range,
+            text: text.to_string(),
+        })
+    }
+
+    /// Apply a patch that may change locked source, such as one from
+    /// [`Document::replace_locked`] or its undo. It must not cut into a
+    /// locked piece it does not wholly cover, must not add syntax errors,
+    /// and must leave every other locked piece as it was. Returns the patch
+    /// that undoes it, which is applied the same way.
+    pub fn apply_locked(&mut self, patch: &Patch) -> Result<Patch, EditError> {
+        if patch.range.end > self.src.text().len()
+            || !self.src.text().is_char_boundary(patch.range.start)
+            || !self.src.text().is_char_boundary(patch.range.end)
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        let cuts = |r: &Range<usize>| {
+            r.start < patch.range.end
+                && r.end > patch.range.start
+                && !(patch.range.start <= r.start && r.end <= patch.range.end)
+        };
+        if self.locked_ranges().iter().any(cuts) {
+            return Err(EditError::ChangesLocked);
+        }
+        let mut next = self.src.clone();
+        next.edit(patch.range.clone(), &patch.text);
+        let candidate = Document::from_source(next, self.config.clone());
+        if candidate.error_count() > self.error_count() {
+            return Err(EditError::BreaksSyntax);
+        }
+        let kept: Vec<&str> = self
+            .locked_ranges()
+            .into_iter()
+            .filter(|r| r.end <= patch.range.start || r.start >= patch.range.end)
+            .map(|r| &self.src.text()[r])
+            .collect();
+        if !is_subsequence(&kept, &candidate.locked_texts()) {
             return Err(EditError::ChangesLocked);
         }
         let undo = Patch {

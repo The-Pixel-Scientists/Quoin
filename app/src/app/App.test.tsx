@@ -50,6 +50,7 @@ function fakeBackend(files: Record<string, string>, diagnostics: Compiled['diagn
     editorEdit: async () => {
       throw new Error('no mapper here');
     },
+    highlight: async () => [],
     jumpFromClick: async (page, x, y) => {
       calls.clicks.push([page, x, y]);
       return { kind: 'source', file: 'main.typ', offset: 6 };
@@ -273,6 +274,34 @@ describe('the visual editor (issue #12)', () => {
     const sel = document.getSelection();
     expect(sel?.anchorNode?.textContent).toBe('Café notes');
     expect(sel?.anchorOffset).toBe(4);
+  });
+
+  it('edits locked Typst in the drawer and nowhere else (issue #15)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    const bytes = (s: string) => new TextEncoder().encode(s).length;
+    const start = bytes(sample.source.slice(0, sample.source.indexOf('#mystery')));
+    const end = bytes(sample.source.slice(0, sample.source.indexOf(' here.')));
+    backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: start });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const page = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="0"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    await user.click(page);
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const area = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Typst' });
+    expect(area.value).toBe('#mystery(1)');
+    await user.clear(area);
+    await user.type(area, '#mystery(2)');
+    await user.click(screen.getByRole('button', { name: 'Save Typst' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'replaceLocked', from: start, to: end, text: '#mystery(2)' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit locked Typst' })).toBeNull());
   });
 
   it('has no switch in the browser sample, which has no mapper', async () => {

@@ -227,3 +227,52 @@
   content: 'Caption';
   opacity: 0.6;
 }
+
+/* Typst in the locked-block drawer (issue #15): a fixed-width face, and
+   colours from the theme so both schemes read well. The classes are
+   Typst's own (typst-syntax's Tag::css_class). */
+.quoin-code {
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  tab-size: 2;
+}
+.quoin-code textarea::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--color-focus) 30%, transparent);
+}
+.quoin-code .typ-comment {
+  color: var(--color-muted);
+  font-style: italic;
+}
+.quoin-code .typ-key,
+.quoin-code .typ-heading,
+.quoin-code .typ-strong {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+.quoin-code .typ-func,
+.quoin-code .typ-ref,
+.quoin-code .typ-label,
+.quoin-code .typ-link {
+  color: var(--color-info);
+}
+.quoin-code .typ-str,
+.quoin-code .typ-raw {
+  color: var(--color-success);
+}
+.quoin-code .typ-num,
+.quoin-code .typ-escape,
+.quoin-code .typ-pol {
+  color: var(--color-warning);
+}
+.quoin-code .typ-op,
+.quoin-code .typ-punct,
+.quoin-code .typ-marker,
+.quoin-code .typ-math-delim,
+.quoin-code .typ-math-op {
+  color: var(--color-muted);
+}
+.quoin-code .typ-emph {
+  font-style: italic;
+}

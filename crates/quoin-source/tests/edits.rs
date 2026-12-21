@@ -508,3 +508,60 @@ fn links_footnotes_and_references() {
     assert_eq!(with_space.error_count(), 0);
     assert!(doc.insert_reference(0, "bad label").is_err());
 }
+
+/// Issue #15: the locked-block drawer changes locked Typst on purpose, one
+/// piece at a time, and its undo goes back the same way.
+#[test]
+fn locked_pieces_change_only_whole_and_only_in_the_drawer() {
+    let src = "#set page(margin: 1cm)\n\nSee #mystery(1) here.\n";
+    let mut doc = Document::open(src, Config::default());
+    let block = 0..src.find('\n').unwrap();
+    let chip = src.find("#mystery").unwrap()..src.find(" here").unwrap();
+
+    // Ordinary edits refuse to change locked source.
+    let p = doc.insert_text(chip.start + 3, "x");
+    assert!(p.is_err() || doc.clone().apply(&p.unwrap()).is_err());
+    // The drawer's edit needs the exact piece.
+    assert_eq!(
+        doc.replace_locked(chip.start..chip.end - 1, "x"),
+        Err(EditError::WrongKind)
+    );
+
+    let p = doc.replace_locked(block, "#set page(margin: 2cm)").unwrap();
+    let undo = doc.apply_locked(&p).unwrap();
+    assert!(doc.source().starts_with("#set page(margin: 2cm)\n"));
+    let p = doc.replace_locked(chip.clone(), "#mystery(2)").unwrap();
+    let undo2 = doc.apply_locked(&p).unwrap();
+    assert!(doc.source().contains("See #mystery(2) here."));
+
+    // Broken Typst is refused and leaves the document alone.
+    let p = doc.replace_locked(chip.clone(), "#mystery(").unwrap();
+    assert_eq!(doc.apply_locked(&p), Err(EditError::BreaksSyntax));
+
+    doc.apply_locked(&undo2).unwrap();
+    doc.apply_locked(&undo).unwrap();
+    assert_eq!(doc.source(), src);
+}
+
+#[test]
+fn source_is_coloured_by_kind() {
+    let src = "= Title\n#set text(size: 11pt) // note\n";
+    let tokens = quoin_source::highlight(src);
+    let class_of = |piece: &str| {
+        let at = src.find(piece).unwrap();
+        tokens
+            .iter()
+            .find(|t| t.range.start <= at && at < t.range.end)
+            .map(|t| t.class)
+    };
+    assert_eq!(class_of("Title"), Some("typ-heading"));
+    assert_eq!(class_of("set"), Some("typ-key"));
+    assert_eq!(class_of("text"), Some("typ-func"));
+    assert_eq!(class_of("11pt"), Some("typ-num"));
+    assert_eq!(class_of("// note"), Some("typ-comment"));
+    assert!(
+        tokens
+            .windows(2)
+            .all(|w| w[0].range.end <= w[1].range.start)
+    );
+}

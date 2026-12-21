@@ -55,6 +55,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
+            editor::highlight_typst,
             document::refresh_document,
             document::compile,
             document::export_pdf,
