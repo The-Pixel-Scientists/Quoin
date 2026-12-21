@@ -98,8 +98,14 @@ every file in `tests/corpus`.
 | Edit | What it writes |
 | --- | --- |
 | Type text | The text, escaped so it reads back exactly |
+| Paste plain text | Blank lines start new paragraphs (or items, in a list); single line breaks become spaces |
+| Link | `#link("...")[text]` for web and mail addresses only |
+| Footnote | `#footnote[...]` with the note's text escaped |
+| Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
+| Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
-| Enter | A paragraph break, or a new `-` or `+` list item |
+| Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
+| Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |
 | Delete at the end of a paragraph | Joins it to the next paragraph |
 | Heading level | Changes the `=` marker only |
 | Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
@@ -117,6 +123,10 @@ Every applied patch returns the patch that undoes it, so undo and redo are
 patches too. Applying a patch reparses only the part of the tree it
 touched (Typst's incremental reparser); tests check the result matches a
 fresh read of the same text.
+
+Nested list, numbered list and term items are blocks of their own, with a
+`depth` (0 at the top level), so the editor shows one line per item. An item
+that carries on with its own text after its nested items stays one block.
 
 ## The editor's view
 
