@@ -178,7 +178,7 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
   const { presets, current, changed, choose, rename, remove, duplicate, reset, toFile, addFromFile } = workspace;
   const { say } = useStore();
   const picker = useRef<HTMLInputElement>(null);
-  const own = presets.filter((p) => !p.shipped);
+  const own = presets.filter((p) => !p.shipped && !p.document);
   const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
   const exportCurrent = () => {
@@ -212,6 +212,7 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
         <Button onClick={exportCurrent}>Export…</Button>
         <Button onClick={importOne}>Import…</Button>
         {current.shipped && changed && <Button onClick={reset}>Reset to shipped</Button>}
+        {current.document && changed && <Button onClick={reset}>Reset to the document’s</Button>}
         <input
           ref={picker}
           type="file"

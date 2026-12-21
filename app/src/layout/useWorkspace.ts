@@ -36,7 +36,7 @@ export interface Workspace {
   remove: (id: string) => void;
   /** Copies any preset as a new one of the person's own, and uses it. */
   duplicate: (id: string) => Preset;
-  /** Drops this session's changes to a shipped preset. */
+  /** Drops this session's changes to a shipped or suggested preset. */
   reset: () => void;
   /** A preset as a TOML file. */
   toFile: (id: string) => { name: string; text: string };
@@ -52,13 +52,21 @@ export interface PresetFolder {
 
 const desktopFolder: PresetFolder = { load: loadPresetFiles, save: savePresetFiles };
 
+const NONE: readonly Preset[] = [];
+
 const newId = () => `own-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /**
  * `warn` hears about preset files in the folder that could not be read in
  * full. `folder` defaults to the config folder in the desktop app.
  */
-export function useWorkspace(expert: boolean, warn?: (text: string) => void, folder: PresetFolder | null = inDesktop() ? desktopFolder : null): Workspace {
+export function useWorkspace(
+  expert: boolean,
+  warn?: (text: string) => void,
+  folder: PresetFolder | null = inDesktop() ? desktopFolder : null,
+  /** Presets the open document suggests; read only, like the shipped ones. */
+  fromDocument: readonly Preset[] = NONE,
+): Workspace {
   const [kept, setKept] = useState(loadPresets);
   /** This session's changes to shipped presets, by preset id. */
   const [unsaved, setUnsaved] = useState<Record<string, View>>({});
@@ -105,7 +113,7 @@ export function useWorkspace(expert: boolean, warn?: (text: string) => void, fol
     });
   }, [folder, read, kept.own]);
 
-  const presets = useMemo(() => [...SHIPPED, ...kept.own], [kept.own]);
+  const presets = useMemo(() => [...SHIPPED, ...kept.own, ...fromDocument], [kept.own, fromDocument]);
   const current = presets.find((p) => p.id === kept.current) ?? SHIPPED[0]!;
   const view: View = expert ? (unsaved[current.id] ?? current) : basic;
   const changed = expert && unsaved[current.id] !== undefined && JSON.stringify(unsaved[current.id]!.layout) !== JSON.stringify(current.layout);
@@ -113,7 +121,7 @@ export function useWorkspace(expert: boolean, warn?: (text: string) => void, fol
   const change = useCallback(
     (how: (v: View) => View) => {
       if (!expert) setBasic(how);
-      else if (current.shipped) setUnsaved((u) => ({ ...u, [current.id]: how(u[current.id] ?? current) }));
+      else if (current.shipped || current.document) setUnsaved((u) => ({ ...u, [current.id]: how(u[current.id] ?? current) }));
       else setKept((k) => ({ ...k, own: k.own.map((p) => (p.id === current.id ? { ...p, ...how(p) } : p)) }));
     },
     [expert, current],
