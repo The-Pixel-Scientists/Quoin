@@ -46,7 +46,7 @@ export interface ReadPreset {
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'pinned'>): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts'> & { pinned?: readonly string[] }): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
