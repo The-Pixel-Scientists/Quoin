@@ -343,8 +343,8 @@ mod tests {
     use quoin_compile::Compiler;
 
     fn temp(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("quoin-starters-{name}-{}", std::process::id()));
+        let name = format!("quoin-starters-{name}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = fs::remove_dir_all(&dir);
         dir
     }
