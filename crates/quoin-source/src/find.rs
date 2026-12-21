@@ -99,3 +99,58 @@ fn text_runs(inlines: &[Inline], out: &mut Vec<(String, usize)>) {
         }
     }
 }
+
+/// Counts for a status bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct Counts {
+    /// Words in the document's own text, headings and notes included.
+    pub words: usize,
+    /// Characters in that text, spaces included.
+    pub characters: usize,
+    /// Paragraphs, headings and list items.
+    pub blocks: usize,
+}
+
+impl Document {
+    /// Word and character counts over the text a reader sees. Code and
+    /// chips are not counted; maths counts as one word.
+    pub fn counts(&self) -> Counts {
+        let mut c = Counts::default();
+        for b in self.view() {
+            if b.inlines.is_empty()
+                || matches!(
+                    b.kind,
+                    crate::BlockKindView::Locked | crate::BlockKindView::Comment
+                )
+            {
+                continue;
+            }
+            c.blocks += 1;
+            let mut text = String::new();
+            plain(&b.inlines, &mut text);
+            c.words += text.split_whitespace().count();
+            c.characters += text.trim().chars().count();
+        }
+        c
+    }
+}
+
+fn plain(inlines: &[Inline], out: &mut String) {
+    for i in inlines {
+        match i {
+            Inline::Text { text, .. } => out.push_str(text),
+            Inline::Math { .. } => out.push_str(" x "),
+            Inline::Linebreak { .. } => out.push(' '),
+            Inline::Call { args, .. } => {
+                for a in args {
+                    if let Arg::Content { inlines, .. } = a {
+                        out.push(' ');
+                        plain(inlines, out);
+                        out.push(' ');
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}

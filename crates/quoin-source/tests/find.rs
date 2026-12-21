@@ -45,3 +45,12 @@ fn replace_all_escapes_and_undoes() {
         EditError::OutOfBounds
     );
 }
+
+#[test]
+fn counts_words_in_the_readers_text() {
+    let src = "= A title\n\nOne *two* three, $x^2$ four.#footnote[Five six.]\n\n#let x = 1\n\n- seven\n  - eight\n";
+    let c = open(src).counts();
+    assert_eq!(c.words, 2 + 5 + 2 + 1 + 1);
+    assert_eq!(c.blocks, 4);
+    assert!(c.characters > 30);
+}

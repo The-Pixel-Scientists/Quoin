@@ -11,6 +11,7 @@ use std::ops::Range;
 use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
 mod find;
+pub use find::Counts;
 mod table;
 mod view;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
