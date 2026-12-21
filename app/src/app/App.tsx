@@ -271,7 +271,7 @@ function Window() {
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+          <DocumentView layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}

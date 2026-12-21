@@ -366,6 +366,32 @@ describe('the visual editor (issue #12)', () => {
     expect(result.violations.map((v) => v.id)).toEqual([]);
   });
 
+  it('trims the Insert bar and pastes a snippet, both kept in the preset (issue #42)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend, edits } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Insert' }));
+    expect(bar().getByRole('button', { name: 'Footnote' })).toBeTruthy();
+    expect(bar().queryByRole('button', { name: 'Snippet' })).toBeNull();
+
+    await user.keyboard('{Control>},{/Control}');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
+    await user.click(within(dialog.getByRole('group', { name: 'Insert bar' })).getByRole('checkbox', { name: 'Footnote' }));
+    await user.click(dialog.getByRole('button', { name: 'Add a snippet' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Text of Snippet 1' }), 'Funded by the trust.');
+    await user.tab();
+    await user.keyboard('{Escape}');
+
+    expect(bar().queryByRole('button', { name: 'Footnote' })).toBeNull();
+    act(() => box.focus());
+    await user.click(bar().getByRole('button', { name: 'Snippet' }));
+    const picker = within(await screen.findByRole('dialog', { name: 'Paste a snippet' }));
+    await user.click(picker.getByRole('button', { name: /^Snippet 1/ }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteText', text: 'Funded by the trust.' }));
+  });
+
   it('has no axe violations in the visual editor with the cross-reference dialog open', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();
