@@ -125,6 +125,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
+  /** Where the caret last was, as source bytes. */
+  const caretWas = useRef<{ file: string; offset: number } | null>(null);
   /** Only the newest caret question counts; older answers are dropped. */
   const asked = useRef(0);
   const expert = prefs.mode === 'expert';
@@ -406,6 +408,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const caretAt = useCallback(
     (offset: number) => {
       if (!file) return;
+      caretWas.current = { file, offset };
       const n = ++asked.current;
       void backend.jumpFromCursor(file, offset).then(
         (points) => n === asked.current && setCarets(points),
@@ -414,6 +417,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, file],
   );
+  // The answer after a keystroke is about the pages before it, so ask again
+  // once they are drawn.
+  useEffect(() => {
+    if (caretWas.current?.file === file) caretAt(caretWas.current.offset);
+  }, [pages, file, caretAt]);
   const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
 
   const onView = useCallback(

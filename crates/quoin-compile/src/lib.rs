@@ -12,6 +12,7 @@
 //! reported as an error in the document, like any other.
 
 pub mod bibliography;
+mod caret;
 pub mod data;
 mod docx;
 mod dom;
@@ -782,10 +783,11 @@ impl Compiler {
         let Ok(source) = self.world.source(id) else {
             return vec![];
         };
-        let mut points: Vec<PagePoint> = typst_ide::jump_from_cursor(document, &source, offset)
-            .into_iter()
-            .map(PagePoint::from)
-            .collect();
+        let mut points = caret::on_pages(document, &source, offset);
+        if points.is_empty() {
+            let near = typst_ide::jump_from_cursor(document, &source, offset);
+            points.extend(near.into_iter().map(PagePoint::from));
+        }
         if points.is_empty() {
             points.extend(stories::cursor(document, &self.world, file, offset));
         }

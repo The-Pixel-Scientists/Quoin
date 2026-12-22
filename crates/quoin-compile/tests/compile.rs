@@ -291,6 +291,40 @@ fn page_and_source_point_at_each_other() {
     );
 }
 
+#[test]
+fn the_cursor_is_found_to_the_letter() {
+    let main = concat!(
+        "#set page(width: 6cm, height: 6cm, margin: 1cm)\n",
+        "#set text(12pt)\n",
+        "#outline()\n",
+        "= One\n",
+        "Wide  words\\# go on over more than one line of it. \n",
+    );
+    let folder = Folder::new("letter", &[("main.typ", main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let points = |at: usize| compiler.jump_from_cursor("main.typ", at);
+    let one = |piece: &str| {
+        let found = points(main.find(piece).unwrap());
+        assert_eq!(found.len(), 1, "{piece}: {found:?}");
+        found[0]
+    };
+    // Letter by letter along a line, over spaces and escapes.
+    let line: Vec<_> = ["Wide", "ide", "words", "ords", "\\#", " go on", "go on"]
+        .map(one)
+        .into();
+    assert!(line.is_sorted_by(|a, b| a.x < b.x), "{line:?}");
+    assert!(line.iter().all(|p| p.y == line[0].y), "{line:?}");
+    // On to the next lines, and after the last letter.
+    let late = one("it. ");
+    assert!(late.y > line[0].y, "{late:?}");
+    let end = points(main.len() - 2)[0];
+    assert!(end.y == late.y && end.x > late.x, "{end:?}");
+    assert_eq!(points(main.len() - 1), [end], "a space not drawn yet");
+    // A heading is in the list of contents too.
+    assert_eq!(points(main.find("ne\n").unwrap()).len(), 2);
+}
+
 /// Issue #13: a click on a figure's picture, its caption or a table cell
 /// leads to the source that drew it.
 #[test]
