@@ -695,13 +695,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {writing && place?.role === 'part' && place.frame && (
-        <div className="border-b border-divider px-7 py-2">
-          <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        // Floats over the top of the writing, so opening it never moves the
+        // text under the pointer (#144).
+        <div className="relative z-10 h-0">
+          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
+            <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+          </div>
         </div>
       )}
       {writing && place?.role === 'cell' && place.cell && (
-        <div className="border-b border-divider px-7 py-2">
-          <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+        // Floats over the top of the writing, so opening it never moves the
+        // text under the pointer (#144).
+        <div className="relative z-10 h-0">
+          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
+            <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+          </div>
         </div>
       )}
       {shown?.file === file && (
