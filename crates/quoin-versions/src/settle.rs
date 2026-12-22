@@ -6,11 +6,12 @@
 //! to the dictionary, are joined entry by entry, so nobody is asked about
 //! those.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use git2::{
-    Commit, FileMode, Index, IndexEntry, IndexTime, MergeFileInput, MergeFileOptions, MergeOptions,
-    Oid, Tree,
+    Commit, Delta, DiffFindOptions, FileMode, Index, IndexEntry, IndexTime, MergeFileInput,
+    MergeFileOptions, MergeOptions, ObjectType, Oid, Tree,
 };
 use serde::{Deserialize, Serialize};
 use similar::{Algorithm, capture_diff_slices};
@@ -176,19 +177,28 @@ impl Versions {
     }
 
     fn merged(&self, mine: &Commit<'_>, other: &Commit<'_>) -> Result<(Index, Vec<Unjoined>)> {
-        let mut index = self.repo.merge_commits(mine, other, None)?;
-        if index.has_conflicts() {
-            // A file that one side renamed can clash under three names at
-            // once. Without following renames, each has just the one.
-            let mut options = MergeOptions::new();
-            options.find_renames(false);
-            index = self.repo.merge_commits(mine, other, Some(&options))?;
-        }
         let base = self
             .repo
             .find_commit(self.repo.merge_base(mine.id(), other.id())?)?
             .tree()?;
-        self.join_lists(&mut index, &base, &mine.tree()?, &other.tree()?)?;
+        let (ours, theirs) = (mine.tree()?, other.tree()?);
+        let mut index = self.repo.merge_commits(mine, other, None)?;
+        self.join_lists(&mut index, &base, &ours, &theirs)?;
+        if index.has_conflicts() {
+            // A file that one side renamed can clash under three names at
+            // once. So it gets its new name on every side first, where the
+            // other side's changes to it join or clash like any others.
+            let mut options = MergeOptions::new();
+            options.find_renames(false);
+            index = match self.with_new_names(&base, &ours, &theirs)? {
+                Some([base, ours, theirs]) => {
+                    self.repo
+                        .merge_trees(&base, &ours, &theirs, Some(&options))?
+                }
+                None => self.repo.merge_commits(mine, other, Some(&options))?,
+            };
+            self.join_lists(&mut index, &base, &ours, &theirs)?;
+        }
 
         let mut unjoined = Vec::new();
         for clash in index.conflicts()? {
@@ -220,8 +230,74 @@ impl Versions {
                 pieces,
             });
         }
+        // Some have the same words on both sides after all.
+        let (mut unjoined, joined): (Vec<_>, Vec<_>) =
+            unjoined.into_iter().partition(|u| !u.places().is_empty());
+        for file in &joined {
+            self.keep(&mut index, file, &[])?;
+        }
         unjoined.sort_by(|a, b| a.path.cmp(&b.path));
         Ok((index, unjoined))
+    }
+
+    /// The three trees, in which each file that one side renamed has its new
+    /// name everywhere. Nothing when there is no such file.
+    ///
+    /// A file that both renamed differently, or whose new name another file
+    /// has, stays as it is: both copies of it are then kept or asked about.
+    fn with_new_names<'r>(
+        &'r self,
+        base: &Tree<'r>,
+        ours: &Tree<'r>,
+        theirs: &Tree<'r>,
+    ) -> Result<Option<[Tree<'r>; 3]>> {
+        let (mine, other) = (self.renamed(base, ours)?, self.renamed(base, theirs)?);
+        let mut trees = [base.clone(), ours.clone(), theirs.clone()];
+        let mut any = false;
+        for old in mine.keys().chain(other.keys()).collect::<BTreeSet<_>>() {
+            let (new, sides): (_, &[usize]) = match (mine.get(old), other.get(old)) {
+                (Some(a), Some(b)) if a == b => (a, &[0]),
+                (Some(new), None) => (new, &[0, 2]),
+                (None, Some(new)) => (new, &[0, 1]),
+                _ => continue,
+            };
+            if !sides
+                .iter()
+                .all(|&i| trees[i].get_path(old).is_ok() && is_free(&trees[i], new))
+            {
+                continue;
+            }
+            for &i in sides {
+                trees[i] = self.moved(&trees[i], old, new)?;
+            }
+            any = true;
+        }
+        Ok(any.then_some(trees))
+    }
+
+    /// Files that have another name in `side`, by the one they had.
+    fn renamed(&self, base: &Tree<'_>, side: &Tree<'_>) -> Result<BTreeMap<PathBuf, PathBuf>> {
+        let mut diff = self.repo.diff_tree_to_tree(Some(base), Some(side), None)?;
+        diff.find_similar(Some(DiffFindOptions::new().renames(true)))?;
+        Ok(diff
+            .deltas()
+            .filter(|d| d.status() == Delta::Renamed)
+            .filter_map(|d| Some((d.old_file().path()?.into(), d.new_file().path()?.into())))
+            .filter(|(_, new): &(PathBuf, PathBuf)| new.to_str().is_some())
+            .collect())
+    }
+
+    fn moved(&self, tree: &Tree<'_>, old: &Path, new: &Path) -> Result<Tree<'_>> {
+        let mut index = Index::new()?;
+        index.read_tree(tree)?;
+        let mut entry = index
+            .get_path(old, 0)
+            .ok_or_else(|| Error(format!("{} could not be found.", old.display())))?;
+        index.remove(old, 0)?;
+        // Trees have `/` between folders, on Windows as well.
+        entry.path = git_path(new);
+        index.add(&entry)?;
+        Ok(self.repo.find_tree(index.write_tree_to(&self.repo)?)?)
     }
 
     /// The text of a file both sides have, joined where it can be. Nothing
@@ -312,6 +388,22 @@ impl Versions {
         }
         Ok(())
     }
+}
+
+/// Whether a file can have this name in `tree`.
+fn is_free(tree: &Tree<'_>, path: &Path) -> bool {
+    tree.get_path(path).is_err()
+        && path
+            .ancestors()
+            .skip(1)
+            .filter(|p| !p.as_os_str().is_empty())
+            .filter_map(|p| tree.get_path(p).ok())
+            .all(|e| e.kind() == Some(ObjectType::Tree))
+}
+
+fn git_path(path: &Path) -> Vec<u8> {
+    let parts: Vec<_> = path.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/").into_bytes()
 }
 
 fn is_file(mode: u32) -> bool {
@@ -416,7 +508,9 @@ fn join_text(base: &str, ours: &str, theirs: &str) -> Result<Option<Vec<Piece>>>
             }
         }
     }
-    Ok(Some(pieces.into_iter().flat_map(narrowed).collect()))
+    Ok(Some(with_breaks(
+        pieces.into_iter().flat_map(narrowed).collect(),
+    )))
 }
 
 /// Git takes places a few lines apart as one. To a writer those lines are
@@ -435,13 +529,100 @@ fn narrowed(piece: Piece) -> Vec<Piece> {
                 yours[op.old_range()].concat(),
                 theirs[op.new_range()].concat(),
             );
-            // The same words, but for how the text ends.
-            if yours.trim_end() == theirs.trim_end() {
+            // The same lines, but for how they end.
+            if yours.lines().count() == theirs.lines().count()
+                && written(&yours).eq(written(&theirs))
+            {
                 Piece::Joined(yours)
             } else {
                 Piece::Clash { yours, theirs }
             }
         })
+        .collect()
+}
+
+/// The lines that have words on them, without how they end.
+fn written(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().map(str::trim_end).filter(|l| !l.is_empty())
+}
+
+/// Settles the places where only empty lines differ. How many there are says
+/// nothing in Typst, but whether there is one says where a paragraph ends.
+/// Where that differs, the place takes in the lines around it, since nobody
+/// can choose between an empty line and none without seeing them.
+fn with_breaks(pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut rest = VecDeque::from(pieces);
+    let mut out: Vec<Piece> = Vec::new();
+    while let Some(piece) = rest.pop_front() {
+        let (yours, theirs) = match piece {
+            Piece::Clash { yours, theirs } if written(&yours).eq(written(&theirs)) => {
+                (yours, theirs)
+            }
+            piece => {
+                out.push(piece);
+                continue;
+            }
+        };
+        // Right beside another place, it is part of that one.
+        if let Some(Piece::Clash {
+            yours: a,
+            theirs: b,
+        }) = out.last_mut()
+        {
+            a.push_str(&yours);
+            b.push_str(&theirs);
+            continue;
+        }
+        if let Some(Piece::Clash {
+            yours: a,
+            theirs: b,
+        }) = rest.front_mut()
+        {
+            a.insert_str(0, &yours);
+            b.insert_str(0, &theirs);
+            continue;
+        }
+        let before = match out.last() {
+            Some(Piece::Joined(text)) => text.split_inclusive('\n').next_back(),
+            _ => None,
+        }
+        .unwrap_or_default()
+        .to_string();
+        let after = match rest.front() {
+            Some(Piece::Joined(text)) => text.split_inclusive('\n').next(),
+            _ => None,
+        }
+        .unwrap_or_default()
+        .to_string();
+        let around = |text: &str| format!("{before}{text}{after}");
+        if paragraphs(&around(&yours)) == paragraphs(&around(&theirs)) {
+            out.push(Piece::Joined(yours));
+            continue;
+        }
+        if let Some(Piece::Joined(text)) = out.last_mut() {
+            text.truncate(text.len() - before.len());
+        }
+        if let Some(Piece::Joined(text)) = rest.front_mut() {
+            text.drain(..after.len());
+        }
+        let some = |p: &Piece| !matches!(p, Piece::Joined(text) if text.is_empty());
+        out.retain(some);
+        rest.retain(some);
+        out.push(Piece::Clash {
+            yours: around(&yours),
+            theirs: around(&theirs),
+        });
+    }
+    out
+}
+
+/// The lines of each paragraph, without how they end.
+fn paragraphs(text: &str) -> Vec<Vec<&str>> {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    lines
+        .split(|l| l.is_empty())
+        .filter(|p| !p.is_empty())
+        .map(<[&str]>::to_vec)
         .collect()
 }
 
@@ -532,6 +713,43 @@ mod tests {
             let pieces = joined(base, ours, theirs);
             assert_eq!(all(&pieces, Keep::Yours), ours, "{pieces:?}");
             assert_eq!(all(&pieces, Keep::Theirs), theirs, "{pieces:?}");
+        }
+    }
+
+    #[test]
+    fn a_paragraph_break_is_never_dropped_unasked() {
+        for (base, ours, theirs) in [
+            ("Old\n", "A\nB\n", "A\n\nB\n"),
+            ("Old\n", "A\n\nB\n", "A\nB\n"),
+            ("Old\n", "A\nB\nC\n", "A\n\nB\nD\n"),
+            ("X\nOld\nY\n", "X\nA\nB\nY\n", "X\nA\n\nB\nY\n"),
+            ("X\nOld\nY\n", "X\nY\n", "X\n\nY\n"),
+            ("Old\r\n", "A\r\nB\r\n", "A\r\n\r\nB\r\n"),
+        ] {
+            let pieces = joined(base, ours, theirs);
+            assert_eq!(all(&pieces, Keep::Yours), ours, "{pieces:?}");
+            assert_eq!(all(&pieces, Keep::Theirs), theirs, "{pieces:?}");
+            // Each place shows words to choose by.
+            for piece in &pieces {
+                if let Piece::Clash { yours, theirs } = piece {
+                    assert!(!yours.trim().is_empty() && !theirs.trim().is_empty());
+                    assert_ne!(paragraphs(yours), paragraphs(theirs));
+                }
+            }
+        }
+        // Nothing to ask about: one empty line or two, and how a file ends.
+        for (base, ours, theirs) in [
+            ("Old\n", "A\n\nB\n", "A\n\n\nB\n"),
+            ("Old\n", "A\n", "A\n\n"),
+            ("Old\n", "A", "A\n"),
+            ("Old\n", "A\nB\n", "A \nB\r\n"),
+        ] {
+            let pieces = joined(base, ours, theirs);
+            assert!(
+                pieces.iter().all(|p| matches!(p, Piece::Joined(_))),
+                "{pieces:?}"
+            );
+            assert_eq!(all(&pieces, Keep::Yours), ours);
         }
     }
 

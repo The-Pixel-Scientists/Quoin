@@ -71,6 +71,9 @@ and **Choose what to keep** appears. It shows both texts for each place. Keep
 yours, theirs or both, then choose **Bring them in**. You can leave it and come
 back; nothing changes until you finish.
 
+If one of you renamed a file and the other changed it, the changes go into the
+file under its new name.
+
 ## Open one that is published
 
 To carry on with a published document on another computer, or to join someone

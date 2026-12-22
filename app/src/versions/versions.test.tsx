@@ -15,6 +15,7 @@ import type { Comparison } from './comparing.ts';
 import { OpenPublished } from './OpenPublished.tsx';
 import { differing, NotPublished, nameFrom } from './publishing.ts';
 import type { Clashes, Destination } from './publishing.ts';
+import { SettleDialog } from './SettleDialog.tsx';
 import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
@@ -490,6 +491,19 @@ describe('settling what two people changed', () => {
     );
     expect(box.value).toBe('= Settled\n');
     expect(section.queryByRole('button', { name: 'Choose what to keep' })).toBeNull();
+  });
+
+  it('says which side has an empty line, and what goes with a file that is left out', () => {
+    const places: Clashes['files'][number]['places'] = [
+      { kind: 'words', yours: 'One.\nTwo.\n', theirs: 'One.\n\nTwo.\n' },
+      { kind: 'words', yours: '- One\n', theirs: '  - One\n' },
+      { kind: 'file', yours: false, theirs: true },
+    ];
+    render(<SettleDialog clashes={{ yours: 'a', theirs: 'b', files: [{ path: 'main.typ', places }] }} open busy={false} onClose={() => {}} onSettle={() => {}} />);
+    const names = (place: number) => within(screen.getByRole('group', { name: `${place} of 3: main.typ` })).getAllByRole('radio').map((r) => (r as HTMLInputElement).labels![0]!.textContent);
+    expect(names(1)).toEqual(['Yours, without the empty lineOne.\nTwo.', 'Theirs, with an empty lineOne.\n\nTwo.']);
+    expect(names(2)).toEqual(['Yours- One', 'Theirs  - One']);
+    expect(names(3)).toEqual(['Leave it out, as you did, along with their changes', 'Their file']);
   });
 
   it('can take one side everywhere, and says why when that fails', async () => {

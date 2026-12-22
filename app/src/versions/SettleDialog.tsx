@@ -14,8 +14,22 @@ import { DialogBody } from '../ui/DialogBody.tsx';
 import { differing } from './publishing.ts';
 import type { ClashPlace, Clashes, Keep, Settled } from './publishing.ts';
 
+/** Without the empty lines around it. What a line starts with says how deep it is in a list. */
+const shown = (text: string) => text.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+
+const paragraphs = (text: string) => text.trim().split(/\n\s*\n/).length;
+
+const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+/** What a side is called. An empty line is hard to see, and says nothing in a screen reader, so a side that differs only by one says so. */
+function sideName(name: string, text: string, other: string) {
+  const more = paragraphs(text) - paragraphs(other);
+  if (more === 0 || !sameWords(text, other)) return name;
+  return more > 0 ? `${name}, with an empty line` : `${name}, without the empty line`;
+}
+
 function Words({ text, other }: { text: string; other: string }) {
-  const [before, own, after] = differing(text.trim(), other.trim());
+  const [before, own, after] = differing(shown(text), shown(other));
   return (
     <span className="block text-sm break-words whitespace-pre-wrap">
       {before}
@@ -29,14 +43,14 @@ function Words({ text, other }: { text: string; other: string }) {
 function choicesFor(place: ClashPlace): { keep: Keep; label: string; text?: string; other?: string }[] {
   if (place.kind === 'file')
     return [
-      { keep: 'yours', label: place.yours ? 'Your file' : 'Leave it out, as you did' },
-      { keep: 'theirs', label: place.theirs ? 'Their file' : 'Leave it out, as they did' },
+      { keep: 'yours', label: place.yours ? 'Your file' : 'Leave it out, as you did, along with their changes' },
+      { keep: 'theirs', label: place.theirs ? 'Their file' : 'Leave it out, as they did, along with your changes' },
     ];
   const { yours, theirs } = place;
   return [
-    yours.trim() ? { keep: 'yours', label: 'Yours', text: yours, other: theirs } : { keep: 'yours', label: 'Take it out, as you did' },
-    theirs.trim() ? { keep: 'theirs', label: 'Theirs', text: theirs, other: yours } : { keep: 'theirs', label: 'Take it out, as they did' },
-    ...(yours.trim() && theirs.trim() ? [{ keep: 'both' as const, label: 'Both, with yours first' }] : []),
+    yours.trim() ? { keep: 'yours', label: sideName('Yours', yours, theirs), text: yours, other: theirs } : { keep: 'yours', label: 'Take it out, as you did' },
+    theirs.trim() ? { keep: 'theirs', label: sideName('Theirs', theirs, yours), text: theirs, other: yours } : { keep: 'theirs', label: 'Take it out, as they did' },
+    ...(yours.trim() && theirs.trim() && !sameWords(yours, theirs) ? [{ keep: 'both' as const, label: 'Both, with yours first' }] : []),
   ];
 }
 

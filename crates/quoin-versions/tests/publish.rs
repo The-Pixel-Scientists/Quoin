@@ -341,6 +341,148 @@ fn a_picture_or_a_missing_file_is_settled_whole() {
     }
 }
 
+const CHAPTER: &str =
+    "= The pier\n\nIt opened in 1869.\n\nPeople walked there every Sunday.\n\nIt closed in 1978.\n";
+
+fn rename(dir: &Folder, old: &str, new: &str) {
+    std::fs::create_dir_all(dir.join(new).parent().unwrap()).unwrap();
+    std::fs::rename(dir.join(old), dir.join(new)).unwrap();
+}
+
+#[test]
+fn edits_follow_a_file_that_the_other_side_renamed() {
+    let by_ben = CHAPTER.replace("every Sunday", "on Sundays");
+    let comments = |dir: &Folder, near: u32| {
+        dir.write(
+            ".quoin/comments.json",
+            &format!(r#"{{"format":1,"threads":[{{"id":"a","near":{near},"messages":[]}}]}}"#),
+        );
+    };
+    let start = |ada_writes: &dyn Fn(&Folder), ben_writes: &dyn Fn(&Folder)| {
+        apart(
+            "renamed",
+            |dir| {
+                dir.write("chapter.typ", CHAPTER);
+                comments(dir, 1);
+            },
+            |ada| {
+                comments(ada, 2);
+                ada_writes(ada);
+            },
+            |ben| {
+                comments(ben, 3);
+                ben_writes(ben);
+            },
+        )
+    };
+
+    // Comments alone never bring a question about the file.
+    let (ada, a, ..) = start(
+        &|ada| rename(ada, "chapter.typ", "parts/intro.typ"),
+        &|ben| ben.write("chapter.typ", &by_ben),
+    );
+    a.join_published("Ada").unwrap();
+    assert_eq!(ada.read("parts/intro.typ"), by_ben);
+    assert!(!ada.join("chapter.typ").exists());
+
+    // Nor does a clash in another file, whichever side renamed this one.
+    let title = |dir: &Folder, by: &str| dir.write("main.typ", &format!("= {by}\n"));
+    let edits = |dir: &Folder, by: &str| {
+        title(dir, by);
+        dir.write("chapter.typ", &by_ben);
+    };
+    let renames = |dir: &Folder, by: &str| {
+        title(dir, by);
+        rename(dir, "chapter.typ", "parts/intro.typ");
+    };
+    for ada_renames in [true, false] {
+        let (ada, a, ..) = if ada_renames {
+            start(&|d| renames(d, "Ada"), &|d| edits(d, "Ben"))
+        } else {
+            start(&|d| edits(d, "Ada"), &|d| renames(d, "Ben"))
+        };
+        a.join_published("Ada").unwrap_err();
+        let clashes = a.clashes().unwrap();
+        let files: Vec<_> = clashes.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(files, ["main.typ"]);
+        let keep = [settled("main.typ", &[Keep::Yours])];
+        a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+            .unwrap();
+        assert_eq!(ada.read("parts/intro.typ"), by_ben);
+        assert!(!ada.join("chapter.typ").exists());
+    }
+
+    // The same words changed: asked about by the words, under the new name.
+    let (ada, a, ..) = start(
+        &|ada| {
+            rename(ada, "chapter.typ", "parts/intro.typ");
+            ada.write("parts/intro.typ", &CHAPTER.replace("every Sunday", "daily"));
+        },
+        &|ben| ben.write("chapter.typ", &by_ben),
+    );
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    assert_eq!(clashes.files.len(), 1);
+    assert_eq!(clashes.files[0].path, "parts/intro.typ");
+    assert!(matches!(
+        &clashes.files[0].places[..],
+        [Place::Words { .. }]
+    ));
+    let keep = [settled("parts/intro.typ", &[Keep::Theirs])];
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert_eq!(ada.read("parts/intro.typ"), by_ben);
+    assert!(!ada.join("chapter.typ").exists());
+}
+
+#[test]
+fn a_new_name_that_is_taken_loses_nothing() {
+    let (ada, a, ..) = apart(
+        "taken",
+        |dir| dir.write("chapter.typ", CHAPTER),
+        |ada| rename(ada, "chapter.typ", "intro.typ"),
+        |ben| {
+            ben.write("chapter.typ", &CHAPTER.replace("1869", "1870"));
+            ben.write("intro.typ", "Another file.\n");
+        },
+    );
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    let keep: Vec<_> = clashes
+        .files
+        .iter()
+        .map(|f| settled(&f.path, &vec![Keep::Theirs; f.places.len()]))
+        .collect();
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert!(ada.read("chapter.typ").contains("1870"));
+    assert_eq!(ada.read("intro.typ"), "Another file.\n");
+}
+
+#[test]
+fn an_empty_line_on_one_side_is_asked_about_and_two_are_not() {
+    let start = |theirs: &'static str| {
+        apart(
+            "breaks",
+            |_| {},
+            |ada| ada.write("main.typ", "A\nB\n"),
+            move |ben| ben.write("main.typ", theirs),
+        )
+    };
+    let (ada, a, ..) = start("A\n\nB\n");
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    assert_eq!(clashes.files[0].places.len(), 1);
+    let keep = [settled("main.typ", &[Keep::Theirs])];
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert_eq!(ada.read("main.typ"), "A\n\nB\n");
+    // No words and no paragraph to choose between, so no question.
+    let (ada, a, ..) = start("A\nB\n\n");
+    a.join_published("Ada").unwrap();
+    assert_eq!(ada.read("main.typ"), "A\nB\n");
+}
+
 #[test]
 fn comments_and_dictionary_words_never_clash() {
     let thread = |id: &str, near: u32| {
