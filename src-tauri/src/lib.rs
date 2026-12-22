@@ -4,6 +4,7 @@
 pub mod document;
 pub mod editor;
 pub mod files;
+pub mod guard;
 pub mod menu;
 pub mod presets;
 pub mod spell;
@@ -28,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .on_window_event(|window, event| {
+            guard::on_window_event(window, event);
             if let WindowEvent::Destroyed = event {
                 window.state::<document::Documents>().close(window.label());
             }
@@ -35,6 +37,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
+            app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
@@ -73,6 +76,8 @@ pub fn run() {
             menu::pick_folder_command,
             menu::pick_new_folder_command,
             menu::new_window_command,
+            guard::set_unsaved,
+            guard::close_window,
             files::recent_files,
             files::take_pending_opens,
             files::pick_save_path,
@@ -91,16 +96,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Quoin could not start");
 
-    app.run(|_app, _event| {
+    app.run(|app, event| match event {
+        // Quitting waits while a window holds unsaved writing.
+        tauri::RunEvent::ExitRequested { api, .. } if guard::hold_exit(app) => api.prevent_exit(),
         // macOS hands a double-clicked file over as an event, not an argument.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        if let tauri::RunEvent::Opened { urls } = _event {
+        tauri::RunEvent::Opened { urls } => {
             let paths = urls
                 .into_iter()
                 .filter_map(|u| u.to_file_path().ok())
                 .collect();
-            files::open_from_system(_app, paths);
+            files::open_from_system(app, paths);
         }
+        _ => {}
     });
 }
 

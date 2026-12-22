@@ -58,7 +58,8 @@ interface Store {
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
-  save: () => Promise<void>;
+  /** Writes every unsaved file. True when nothing is left unsaved. */
+  save: () => Promise<boolean>;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
@@ -259,7 +260,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     const pending = [...texts.current].filter(([, t]) => !t.saved);
     if (pending.length === 0) {
       say('Everything is saved.');
-      return;
+      return true;
     }
     try {
       await queue.current;
@@ -269,9 +270,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }
       markUnsaved();
       say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      return true;
     } catch (e) {
       markUnsaved();
       say(`Not saved: ${message(e)}`, 'danger');
+      return false;
     }
   }, [backend, say]);
 
