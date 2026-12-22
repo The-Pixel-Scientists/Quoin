@@ -321,6 +321,8 @@ describe('the visual editor (issue #12)', () => {
     });
     await user.click(page);
     const tools = await screen.findByRole('toolbar', { name: 'Table' });
+    // Over the writing only: the pages beside it have a bar of their own.
+    expect(tools.closest('[data-panel]')?.getAttribute('data-panel')).toBe('source');
     await user.click(within(tools).getByRole('button', { name: 'Add row below' }));
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'addRow', after: 0 }));
     expect(within(tools).getByRole('button', { name: 'Header row' }).getAttribute('aria-pressed')).toBe('true');
@@ -979,7 +981,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     // One writing page; the pages are a click away, in its place: Basic
     // shows one view at any window size.
     expect(order()).toEqual(['source']);
-    expect(document.querySelector('[data-panel="source"]')?.hasAttribute('data-page-mode')).toBe(true);
+    expect(document.querySelector('[data-panel="source"] [data-page-mode]')).toBeTruthy();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Pages', pressed: false }));
     expect(order()).toEqual(['preview']);

@@ -170,6 +170,17 @@ describe('the visual editor', () => {
     field.remove();
   });
 
+  it('keeps the cursor on its words when the text changes outside it', () => {
+    const { ref, rerender, send, onView, onRefused } = setup();
+    const place = at('#mystery');
+    act(() => ref.current!.reveal(place));
+    // The same document, with more before those words.
+    const more = '// Added above.\n';
+    const shift = <T,>(v: T): T => (Array.isArray(v) ? v.map(shift) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'start' || k === 'end') && typeof x === 'number' ? x + more.length : shift(x)])) : v) as T;
+    rerender(<VisualEditor ref={ref} file="main.typ" view={{ ...shift(view), source: more + view.source }} send={send} onView={onView} onRefused={onRefused} />);
+    expect(ref.current!.selection()).toMatchObject({ from: place + more.length, to: place + more.length });
+  });
+
   it('queues edits from the toolbar like any other', async () => {
     const { ref, edits } = setup();
     act(() => {
