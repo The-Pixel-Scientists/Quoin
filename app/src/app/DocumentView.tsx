@@ -96,6 +96,9 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
+/** Below this width, in rem, the writing and the pages take turns (#132). */
+const NARROW_REM = 56;
+
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -133,6 +136,28 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /**
+   * Too narrow for the writing and the pages side by side (#132): Expert
+   * then shows one at a time, as Basic always does. Measured in rem, so
+   * larger reading text switches sooner. Follows the window, never use.
+   */
+  const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  /** In a narrow Expert window, whether the pages are the view shown. */
+  const [narrowPages, setNarrowPages] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // Nothing laid out yet (or no layout at all, as in tests): not narrow.
+      setNarrow(el.clientWidth > 0 && el.clientWidth / rem < NARROW_REM);
+    };
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    check();
+    return () => watch.disconnect();
+  }, [doc, file]);
   /** Find and replace, under the Insert bar (#125). */
   const [finding, setFinding] = useState(false);
   const findKey = useRef('Mod+F');
@@ -348,9 +373,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   // Basic shows one view at any window size: Pages swaps the writing for
   // the pages exactly as they print, and back. Expert keeps them side by side.
-  const pagesOnly = !expert && layout.preview !== 'hidden';
+  const turns = expert && narrow;
+  const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
   const writing = visual && !pagesOnly;
-  const columns: (PanelId | 'source')[] = pagesOnly ? ['preview'] : [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
+  const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => !turns || p !== 'preview');
+  const columns: (PanelId | 'source')[] = pagesOnly ? ['preview'] : [...beside('start'), 'source', ...beside('end')];
+  const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -359,7 +387,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={box} className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-divider px-7 py-3">
         <div className="flex min-w-0 flex-col">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{doc.name}</p>
@@ -406,18 +434,19 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           )}
           {onTogglePreview && (
             <Button
-              aria-pressed={layout.preview !== 'hidden'}
+              aria-pressed={pagesShown}
               onClick={(e) => {
                 hintAfterClick('preview', e);
-                onTogglePreview();
+                if (turns) setNarrowPages((p) => !p);
+                else onTogglePreview();
               }}
               aria-keyshortcuts="Control+Backslash Meta+Backslash"
               title={
-                expert
-                  ? layout.preview === 'hidden'
+                expert && !narrow
+                  ? !pagesShown
                     ? 'Show the pages exactly as they print, beside what you write'
                     : 'Hide the pages and write on one page'
-                  : layout.preview === 'hidden'
+                  : !pagesShown
                     ? 'Show the pages exactly as they print'
                     : 'Back to writing'
               }
