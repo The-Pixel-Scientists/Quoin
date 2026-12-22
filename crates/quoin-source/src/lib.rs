@@ -1034,9 +1034,14 @@ impl Document {
         while end < block.range.end && src[end] == b' ' {
             end += 1;
         }
+        // "1. x" or "= x" from the middle of a line stays words at the
+        // start of the new one.
+        let rest = &self.src.text()[end..block.range.end.max(end)];
+        let mark = mark_at_start(rest).filter(|_| opens.is_empty());
+        let kept = mark.map_or(String::new(), |at| format!("{}\\", &rest[..at]));
         Ok(Patch {
-            range: start..end,
-            text: format!("{closes}{text}{opens}"),
+            range: start..end + mark.unwrap_or(0),
+            text: format!("{closes}{text}{opens}{kept}"),
         })
     }
 
@@ -1466,7 +1471,21 @@ impl Document {
         if touched > 1 {
             return self.delete_across(range);
         }
-        self.owned_block_for(&range)?;
+        let block = self.owned_block_for(&range)?;
+        // What follows may now start the line, where "1999. Then" would
+        // read as a list item. A backslash before the full stop keeps it words.
+        let s = self.src.text();
+        let line = s[..range.start].rfind('\n').map_or(0, |i| i + 1);
+        if !range.is_empty()
+            && nothing_but_a_marker(&s[line..range.start])
+            && let Some(at) = mark_at_start(&s[range.end..block.range.end.max(range.end)])
+        {
+            let kept = &s[range.end..range.end + at];
+            return Ok(Patch {
+                text: format!("{kept}\\"),
+                range: range.start..range.end + at,
+            });
+        }
         Ok(Patch {
             range,
             text: String::new(),
@@ -1860,6 +1879,22 @@ const ALWAYS_ESCAPE: &[char] = &[
     '\\', '*', '_', '`', '$', '#', '[', ']', '<', '>', '@', '~', '/', '=', '+',
 ];
 
+/// Every string written out in `source`, in order: among them the files it
+/// imports, includes and reads.
+pub fn strings_in(source: &str) -> Vec<String> {
+    let root = typst_syntax::parse(source);
+    let mut out = Vec::new();
+    let mut stack = vec![&root];
+    while let Some(node) = stack.pop() {
+        if let Some(s) = node.cast::<typst_syntax::ast::Str>() {
+            out.push(s.get().to_string());
+        }
+        let kids: Vec<_> = node.children().collect();
+        stack.extend(kids.into_iter().rev());
+    }
+    out
+}
+
 /// `text` as Typst markup that reads as exactly that text.
 pub fn escape_markup(text: &str) -> String {
     escape_text(text, None, None)
@@ -1886,6 +1921,35 @@ fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String 
         out.push(c);
     }
     out
+}
+
+/// Where `text` needs a backslash to read as words when it starts a line:
+/// at the mark that would make its first line a heading or a list item.
+/// Nothing when it has no such mark.
+pub(crate) fn mark_at_start(text: &str) -> Option<usize> {
+    let lead = text.len() - text.trim_start_matches([' ', '\t']).len();
+    let line = text[lead..].split(['\n', '\r']).next()?;
+    match typst_syntax::parse(line).children().next()?.kind() {
+        SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::TermItem => Some(lead),
+        SyntaxKind::EnumItem => {
+            Some(lead + line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len())
+        }
+        _ => None,
+    }
+}
+
+/// Whether `before`, the start of a line, holds no words yet: only spaces,
+/// or a list item's marker.
+fn nothing_but_a_marker(before: &str) -> bool {
+    let before = before.trim_start_matches([' ', '\t']);
+    let after = before.trim_start_matches(|c: char| c.is_ascii_digit());
+    let after = if after.len() < before.len() {
+        after.strip_prefix('.')
+    } else {
+        after.strip_prefix(['-', '+'])
+    };
+    before.is_empty()
+        || after.is_some_and(|a| !a.is_empty() && a.trim_matches([' ', '\t']).is_empty())
 }
 
 fn at_line_start(prefix: &[char], before: Option<char>) -> bool {

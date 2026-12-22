@@ -165,7 +165,7 @@ impl Documents {
             open.editors.remove(file);
             open.compiler.forget_source(file);
         }
-        open.compiler.refresh();
+        open.compiler.refresh_after(files);
         Ok(())
     }
 
@@ -403,7 +403,7 @@ pub(crate) async fn open_in<R: Runtime>(
         if let Ok(open) = handle.state::<Documents>().get(&label)
             && let Ok(mut open) = open.lock()
         {
-            open.compiler.refresh();
+            open.compiler.refresh_after(&changed.files);
         }
         let _ = handle.emit_to(label.as_str(), watch::CHANGED_EVENT, changed);
     })

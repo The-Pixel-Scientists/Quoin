@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use typst_syntax::ast::{self, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
-use crate::{BlockKind, Document, EditError, Patch, escape_text, string_literal};
+use crate::{BlockKind, Document, EditError, Patch, escape_text, mark_at_start, string_literal};
 
 /// The Typst file that holds the live data functions, at the top of the
 /// document's folder.
@@ -657,9 +657,12 @@ impl Document {
                 if end == paragraph.end {
                     return Ok(self.after(paragraph.end, markup));
                 }
+                // The rest now starts a paragraph, and stays words.
+                let mark = mark_at_start(&s[end..paragraph.end]);
+                let kept = mark.map_or(String::new(), |at| format!("{}\\", &s[end..end + at]));
                 Ok(Patch {
-                    range: start..end,
-                    text: format!("\n\n{markup}\n\n"),
+                    range: start..end + mark.unwrap_or(0),
+                    text: format!("\n\n{markup}\n\n{kept}"),
                 })
             }
             Spot::After(end) => Ok(self.after(end, markup)),

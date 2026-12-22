@@ -106,6 +106,46 @@ describe('filling slots in the app', () => {
     expect(await screen.findByText('Added to Summary.', {}, { timeout: 4000 })).toBeTruthy();
   });
 
+  it('says that nothing was added when the writing has gone from the screen', async () => {
+    const { edits, backend, user } = setup();
+    let choose!: (file: string) => void;
+    backend.addPicture = () => new Promise((r) => (choose = r));
+    await showSlots(user);
+    await user.click(screen.getByRole('button', { name: 'Add a picture to Summary' }));
+    // The file window is open, and the pages take the place of the writing.
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    choose('assets/quay.png');
+    expect(await screen.findByText(/Nothing was added/, {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByText(/^Added/)).toBeNull();
+    expect(edits).toEqual([]);
+  });
+
+  it('reads a dropped text file as it was written, or refuses it', async () => {
+    const { edits, user } = setup();
+    await showSlots(user);
+    const card = screen.getByRole('listitem', { name: 'Summary' });
+    const drop = (bytes: number[]) => fireEvent.drop(card, { dataTransfer: carried([new File([new Uint8Array(bytes)], 'notes.txt', { type: 'text/plain' })]) });
+    drop([0x63, 0x61, 0x66, 0xe9]);
+    expect(await screen.findByText(/notes.txt is in an old text encoding/, {}, { timeout: 4000 })).toBeTruthy();
+    expect(edits).toEqual([]);
+    drop([0xff, 0xfe, 0x63, 0, 0x61, 0, 0x66, 0, 0xe9, 0]);
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'textToSlot', name: 'summary', text: 'café' }));
+  });
+
+  it('keeps the window when a file or a link is dropped where nothing takes it', async () => {
+    const { user } = setup();
+    await showSlots(user);
+    const dropped = (on: Element, type: string) => !fireEvent.drop(on, { dataTransfer: { types: [type], files: [], getData: () => '', dropEffect: 'copy' } });
+    const header = document.querySelector('header')!;
+    expect(dropped(header, 'Files')).toBe(true);
+    expect(dropped(header, 'text/uri-list')).toBe(true);
+    expect(dropped(header, 'text/plain')).toBe(false);
+    const field = document.createElement('input');
+    document.body.append(field);
+    expect(dropped(field, 'text/uri-list')).toBe(false);
+    field.remove();
+  });
+
   it('asks for a selection before moving one', async () => {
     const { edits, user } = setup();
     await showSlots(user);

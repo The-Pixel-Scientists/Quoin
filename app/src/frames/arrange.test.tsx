@@ -14,6 +14,7 @@ import { sampleBackend } from '../app/backend.ts';
 import type { Backend, PlacedFrame } from '../app/backend.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 import { toPt } from './geometry.ts';
+import { LOOK_FILE } from './look.ts';
 import { frameWords } from './useArrange.ts';
 
 const FIRST = '#frame(x: 20mm, y: 30mm, width: 60mm, height: 40mm)[Sale now on]';
@@ -25,7 +26,7 @@ function placed(from: number, call: string, x: number, y: number, more: Partial<
   return { page: 0, x: toPt(x), y: toPt(y), width: toPt(60), height: toPt(40), rotate: 0, margins: { top: 50, right: 50, bottom: 50, left: 50 }, line: 0, file: 'main.typ', offset: from + call.indexOf('[') + 1, from, to: from + call.length, movable: true, over: false, ...more };
 }
 
-function shell(frames: PlacedFrame[]) {
+function shell(frames: PlacedFrame[], look?: string) {
   const edits: Edit[] = [];
   const puts: unknown[] = [];
   let source = SOURCE;
@@ -34,7 +35,8 @@ function shell(frames: PlacedFrame[]) {
   const backend: Backend = {
     ...sampleBackend(),
     visual: true,
-    read: async () => source,
+    read: async (f) => (look !== undefined && f === LOOK_FILE ? look : source),
+    ...(look === undefined ? {} : { files: async () => ['main.typ', LOOK_FILE], open: async () => ({ root: '/docs/poster', main: 'main.typ', name: 'poster', files: ['main.typ', LOOK_FILE] }) }),
     compile: async () => ({ diagnostics: [], millis: 1, frames: list, pages: [{ hash: source, width: 420, height: 595, svg: '<svg></svg>' }] }),
     editorView: async () => view(),
     editorEdit: async (_file, e) => {
@@ -60,10 +62,10 @@ function shell(frames: PlacedFrame[]) {
 
 const two = () => [placed(HEAD.length, FIRST, 20, 30), placed(HEAD.length + FIRST.length + 2, SECOND, 50, 50)];
 
-async function arranging(frames = two()) {
+async function arranging(frames = two(), look?: string) {
   localStorage.setItem('quoin.mode', 'expert');
   localStorage.setItem('quoin.editor', 'typst');
-  const s = shell(frames);
+  const s = shell(frames, look);
   render(<App backend={s.backend} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Arrange frames', pressed: false }));
@@ -121,6 +123,29 @@ describe('arranging frames', () => {
     expect(document.querySelector('[data-guide="x"]')).toBeNull();
     fireEvent.pointerUp(layer, { pointerId: 1 });
     expect(edits).toEqual([]);
+  });
+
+  it('snaps to a grid that has been changed and not yet saved', async () => {
+    const { user } = await arranging(two(), '[page]\npaper = "a4"\n\n[grid]\ncolumns = 1\nrows = 1\ngutter = 0\n');
+    const box = await frame(/^Frame 1/);
+    const layer = () => document.querySelector('[data-arrange="0"]')!;
+    const snaps = () => {
+      const scale = parseFloat((document.querySelector('.quoin-page[data-page]') as HTMLElement).style.width) / 420;
+      fireEvent.pointerDown(box, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      // Three points short of the third of five columns, and near nothing else.
+      fireEvent.pointerMove(layer(), { clientX: (50 + (2 * 320) / 5 - toPt(20) - 3) * scale, clientY: 0, pointerId: 1 });
+      const guide = document.querySelector('[data-guide="x"]') !== null;
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(layer(), { pointerId: 1 });
+      return guide;
+    };
+    expect(snaps()).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Template' }));
+    const columns = within(await screen.findByRole('group', { name: 'Grid' })).getByRole('spinbutton', { name: 'Columns' });
+    await user.clear(columns);
+    await user.type(columns, '5');
+    await user.tab();
+    await waitFor(() => expect(snaps()).toBe(true));
   });
 
   it('nudges with the arrow keys, many presses as one edit', async () => {

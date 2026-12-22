@@ -747,7 +747,8 @@ impl EditorDoc {
             // An empty item that ended its list leaves the cursor on the
             // empty line, after the second line break.
             Edit::SplitBlock { .. }
-                if !self.doc.source()[patch.range.clone()].trim().is_empty() =>
+                if !self.doc.source()[patch.range.clone()].trim().is_empty()
+                    && !patch.text.ends_with('\\') =>
             {
                 Some(patch.range.start + 1)
             }
@@ -756,10 +757,10 @@ impl EditorDoc {
             | Edit::InsertFootnote { .. }
             | Edit::InsertMath { .. }
             | Edit::InsertReference { .. }
-            | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
+            | Edit::MakeLink { .. } => Some(patch.range.start + before_rest(&patch.text).len()),
             Edit::DeleteRange { from, .. } => Some(*from),
             Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
-                Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+                Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
             Edit::OpenSlot { .. } => set_caret,
             _ => None,
@@ -835,6 +836,16 @@ impl EditorDoc {
 }
 
 /// Keeps where an edit says the cursor goes, and answers its patch.
+/// A patch that splits a paragraph may end with the mark the rest of it
+/// starts with, such as `1\`, so that the rest stays words. The cursor goes
+/// before that.
+fn before_rest(text: &str) -> &str {
+    match text.strip_suffix('\\') {
+        Some(t) => t.trim_end_matches(|c: char| c.is_ascii_digit()),
+        None => text,
+    }
+}
+
 fn with_caret(
     made: Result<(Patch, usize), EditError>,
     caret: &mut Option<usize>,

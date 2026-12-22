@@ -69,6 +69,7 @@ document, then keeps a copy of its files. It is listed under **Your templates**
 from then on. Comments are not copied.
 
 If the document has slots, Quoin offers to leave the writing and pictures out.
+Pictures and files that the layout itself uses, such as a logo, still go in.
 New documents then start with the look and empty slots.
 
 Each document has its own copy of its template, in its `template` folder.

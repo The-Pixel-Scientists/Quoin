@@ -1,6 +1,6 @@
 //! Edits become minimal patches that parse back as intended.
 
-use quoin_source::{BlockKind, Config, Document, EditError};
+use quoin_source::{BlockKind, BlockKindView, Config, Document, EditError, Patch};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -808,4 +808,54 @@ fn bold_turned_on_or_off_before_typing() {
     let (p, _) = doc.insert_unmarked(at, " plain", '*').unwrap();
     doc.apply(&p).unwrap();
     assert_eq!(doc.source(), "A *bold* plain* word* here.");
+}
+
+#[test]
+fn words_left_at_the_start_of_a_line_stay_words() {
+    let edited = |text: &str, patch: Patch| {
+        let mut doc = Document::open(text, Config::default());
+        let blocks = |d: &Document| {
+            let own = |k: &BlockKindView| !matches!(k, BlockKindView::Break);
+            d.view().iter().filter(|b| own(&b.kind)).count()
+        };
+        let before = blocks(&doc);
+        doc.apply(&patch).unwrap();
+        (doc.source().to_string(), blocks(&doc) - before)
+    };
+    let delete = |text: &str, what: &str| {
+        let at = text.find(what).unwrap();
+        let doc = Document::open(text, Config::default());
+        edited(text, doc.delete_range(at..at + what.len()).unwrap()).0
+    };
+    assert_eq!(
+        delete("Founded 1999. Then closed", "Founded "),
+        "1999\\. Then closed"
+    );
+    assert_eq!(delete("Total = 5\n", "Total"), " \\= 5\n");
+    assert_eq!(delete("One\nTwo - three\n", "Two "), "One\n\\- three\n");
+    assert_eq!(delete("- Say + this\n", "Say "), "- \\+ this\n");
+    // Nothing else is touched.
+    assert_eq!(delete("Say 1999, then", "Say "), "1999, then");
+    assert_eq!(delete("Say -- this", "Say "), "-- this");
+    assert_eq!(delete("We say 1. this", "say "), "We 1. this");
+    assert_eq!(delete("= Say 1. this", "Say "), "= 1. this");
+
+    let split = |text: &str, before: &str| {
+        let doc = Document::open(text, Config::default());
+        edited(text, doc.split_block(text.find(before).unwrap()).unwrap())
+    };
+    assert_eq!(split("Set a = b\n", "= b"), ("Set a\n\n\\= b\n".into(), 1));
+    assert_eq!(
+        split("In 1999. Then\n", "1999"),
+        ("In\n\n1999\\. Then\n".into(), 1)
+    );
+    assert_eq!(split("Set a b\n", "b\n"), ("Set a\n\nb\n".into(), 1));
+
+    let text = "In 1999. Then\n";
+    let doc = Document::open(text, Config::default());
+    let patch = doc.insert_block(3, "#image(\"a.png\")").unwrap();
+    assert_eq!(
+        edited(text, patch).0,
+        "In\n\n#image(\"a.png\")\n\n1999\\. Then\n"
+    );
 }
