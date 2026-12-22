@@ -744,6 +744,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_not_mistaken_for_one_that_cannot_be_read() {
         let dir = temp("if-there");
+        fs::create_dir_all(&dir).unwrap();
         assert_eq!(read_if_there(&dir, ".quoin/comments.json"), Ok(None));
         fs::write(dir.join("a.json"), "{}").unwrap();
         assert_eq!(read_if_there(&dir, "a.json"), Ok(Some("{}".into())));
@@ -758,6 +759,7 @@ mod tests {
     fn saving_keeps_a_link_and_who_may_read_the_file() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = temp("save-link");
+        fs::create_dir_all(&dir).unwrap();
         let shared = dir.join("shared.bib");
         fs::write(&shared, "old").unwrap();
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o640)).unwrap();
