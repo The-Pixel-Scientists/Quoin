@@ -5,6 +5,10 @@ The software in this repository is licensed under the GNU Affero General
 Public License, version 3 or (at your option) any later version (see
 LICENSE).
 
+One file is not: crates/quoin-source/typst/quoin-frames.typ, which Quoin
+copies into documents that have frames, is under MIT-0 (MIT No Attribution),
+so that it places no conditions on those documents.
+
 Documentation in the docs/ folder is licensed under the Creative Commons
 Attribution 4.0 International licence (see LICENSE-docs).
 

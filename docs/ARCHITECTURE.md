@@ -84,7 +84,8 @@ its own line:
 - `x` and `y` run from the page's top left corner to the frame's, before it
   is turned. The frame takes no room in the text.
 - `frame` comes from `quoin-frames.typ`, a small file Quoin copies into the
-  document's folder, so the document compiles the same without Quoin.
+  document's folder, so the document compiles the same without Quoin. It is
+  under MIT-0, so it places no conditions on the document it is copied into.
 - A frame is on the page its call falls on, and moves with the text around
   the call if the text grows. Its words are read at that place, by a screen
   reader too. That is why frames are not drawn in Typst's page foreground,
