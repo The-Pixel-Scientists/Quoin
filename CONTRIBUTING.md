@@ -17,6 +17,34 @@ Everything is open: there is no paid tier and no feature is held back.
   or issues. Test documents are written for the purpose or come from public
   sources with a compatible licence.
 
+## Build and run Quoin
+
+You need [Rust](https://rustup.rs/) 1.88 or later,
+[Node.js](https://nodejs.org/) 22.12 or later with
+[pnpm](https://pnpm.io/installation), and what
+[Tauri needs on your system](https://v2.tauri.app/start/prerequisites/). Then:
+
+```bash
+cargo install tauri-cli --version "^2" --locked
+git clone https://github.com/The-Pixel-Scientists/Quoin.git
+cd Quoin/app
+pnpm install --frozen-lockfile
+cd ../src-tauri
+cargo tauri dev
+```
+
+The first build takes a while. `cargo tauri build` makes an installer, which
+is not signed.
+
+Before you open a pull request, run the tests from the top folder:
+
+```bash
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check
+cd app && pnpm typecheck && pnpm test
+```
+
 ## Pull requests
 
 - Keep each pull request to one logical change.

@@ -82,8 +82,8 @@ shared by every product we build and each backed by published research.
 
 ## After v1.0
 
-Text wrap round shapes, tracked changes shown as a redline between two git
-versions, and a live Zotero link.
+Text wrap round shapes. Tracked changes shown as a redline between two git
+versions, and citing from Zotero, were on this list and came early.
 
 ## Out of scope on purpose
 
