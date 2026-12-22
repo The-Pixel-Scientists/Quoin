@@ -13,6 +13,8 @@ import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
+import { FindBar } from '../editor/visual/FindBar.tsx';
+import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
@@ -37,6 +39,7 @@ import { panelsAt } from '../layout/presets.ts';
 import type { Layout, PanelId } from '../layout/presets.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
+import { matches } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -95,6 +98,9 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
+/** Below this width, in rem, the writing and the pages take turns (#132). */
+const NARROW_REM = 56;
+
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -132,6 +138,47 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /**
+   * Too narrow for the writing and the pages side by side (#132): Expert
+   * then shows one at a time, as Basic always does. Measured in rem, so
+   * larger reading text switches sooner. Follows the window, never use.
+   */
+  const box = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  /** In a narrow Expert window, whether the pages are the view shown. */
+  const [narrowPages, setNarrowPages] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // Nothing laid out yet (or no layout at all, as in tests): not narrow.
+      setNarrow(el.clientWidth > 0 && el.clientWidth / rem < NARROW_REM);
+    };
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    check();
+    return () => watch.disconnect();
+  }, [doc, file]);
+  /** Find and replace, under the Insert bar (#125). */
+  const [finding, setFinding] = useState(false);
+  /** The document settings form (#124). */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const findKey = useRef('Mod+F');
+  findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
+  // A document just made: once its writing is on screen, the cursor goes in (#128).
+  const { made } = useStore();
+  const readyNew = useRef(false);
+  const seen = useRef(made);
+  useEffect(() => {
+    if (made !== seen.current) (seen.current = made), (readyNew.current = true);
+  }, [made]);
+  useEffect(() => {
+    // The first view drawn after the document was made is the new one.
+    if (!readyNew.current || !shown) return;
+    readyNew.current = false;
+    requestAnimationFrame(() => pane.current?.startWriting());
+  }, [shown]);
   /** The equation open in the maths editor (issue #20). */
   const [mathAt, setMathAt] = useState<MathTarget | null>(null);
   const doneMath = useCallback(() => {
@@ -325,9 +372,26 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     [backend, follow],
   );
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!matches(e, findKey.current) || !pane.current) return;
+      e.preventDefault();
+      setFinding(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   if (!doc || !file) return null;
 
-  const columns: (PanelId | 'source')[] = [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
+  // Basic shows one view at any window size: Pages swaps the writing for
+  // the pages exactly as they print, and back. Expert keeps them side by side.
+  const turns = expert && narrow;
+  const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
+  const writing = visual && !pagesOnly;
+  const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => !turns || p !== 'preview');
+  const columns: (PanelId | 'source')[] = pagesOnly ? ['preview'] : [...beside('start'), 'source', ...beside('end')];
+  const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -336,7 +400,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={box} className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-divider px-7 py-3">
         <div className="flex min-w-0 flex-col">
           <p className="text-xs font-semibold tracking-wide text-muted uppercase">{doc.name}</p>
@@ -361,7 +425,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ))}
             </div>
           )}
-          {visual && (
+          {writing && (
             <select
               aria-label="Kind of block"
               value={kindId(block) ?? ''}
@@ -381,15 +445,29 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ))}
             </select>
           )}
+          {writing && shown?.file === file && (
+            <Button onClick={() => setSettingsOpen(true)} title="Title, paper, margins, language and text size">
+              Settings
+            </Button>
+          )}
           {onTogglePreview && (
             <Button
-              aria-pressed={layout.preview !== 'hidden'}
+              aria-pressed={pagesShown}
               onClick={(e) => {
                 hintAfterClick('preview', e);
-                onTogglePreview();
+                if (turns) setNarrowPages((p) => !p);
+                else onTogglePreview();
               }}
               aria-keyshortcuts="Control+Backslash Meta+Backslash"
-              title={layout.preview === 'hidden' ? 'Show the pages exactly as they print, beside what you write' : 'Hide the pages and write on one page'}
+              title={
+                expert && !narrow
+                  ? !pagesShown
+                    ? 'Show the pages exactly as they print, beside what you write'
+                    : 'Hide the pages and write on one page'
+                  : !pagesShown
+                    ? 'Show the pages exactly as they print'
+                    : 'Back to writing'
+              }
             >
               <Icon name="page" />
               Pages
@@ -420,8 +498,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </div>
       </header>
 
-      {visual && shown?.file === file && (
+      {writing && shown?.file === file && (
         <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
+          {/* Bold and Italic come first, showing whether the cursor is in them (#123). */}
+          <Button variant="quiet" aria-pressed={place?.marks?.includes('strong') ?? false} onClick={() => pane.current?.toggleMark('strong')} aria-keyshortcuts="Control+B Meta+B" title="Bold (Ctrl+B)">
+            <span className="font-bold">Bold</span>
+          </Button>
+          <Button variant="quiet" aria-pressed={place?.marks?.includes('emph') ?? false} onClick={() => pane.current?.toggleMark('emph')} aria-keyshortcuts="Control+I Meta+I" title="Italic (Ctrl+I)">
+            <span className="italic">Italic</span>
+          </Button>
+          <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote
@@ -520,15 +606,19 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
-      {visual && place?.role === 'part' && place.frame && (
+      {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
+      {writing && place?.role === 'part' && place.frame && (
         <div className="border-b border-divider px-7 py-2">
           <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
         </div>
       )}
-      {visual && place?.role === 'cell' && place.cell && (
+      {writing && place?.role === 'cell' && place.cell && (
         <div className="border-b border-divider px-7 py-2">
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
         </div>
+      )}
+      {shown?.file === file && (
+        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer
@@ -551,9 +641,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="source" data-page-mode={expert ? undefined : ''} className={cx(edge, 'quoin-writing text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
                 {!visual ? (
-                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
+                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
@@ -585,6 +675,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
+          {visual && shown?.file === file && shown.view.counts && <span>{shown.view.counts.words === 1 ? '1 word' : `${shown.view.counts.words.toLocaleString()} words`}</span>}
           {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
           {bare.length > 0 && (

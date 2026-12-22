@@ -19,8 +19,10 @@ pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
 mod reading;
-pub use reading::PhraseError;
+mod settings;
 mod styles;
+pub use reading::PhraseError;
+pub use settings::{DocSettings, quote};
 pub use styles::{Style, Styles};
 mod table;
 mod view;
@@ -430,6 +432,32 @@ impl Document {
         if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
+        // A space after "-", "+" or "1." alone at the start of a paragraph
+        // starts a list, as in most word processors (#122).
+        if text == " " && block.kind == BlockKind::Paragraph && block.range.start < at {
+            let typed = &self.src.text()[block.range.start..at];
+            let marker = match typed {
+                "\\-" | "-" | "\\*" | "*" => Some("- "),
+                "\\+" | "+" => Some("+ "),
+                t if t
+                    .trim_end_matches('.')
+                    .trim_end_matches('\\')
+                    .bytes()
+                    .all(|c| c.is_ascii_digit())
+                    && t.ends_with('.')
+                    && t.len() > 1 =>
+                {
+                    Some("+ ")
+                }
+                _ => None,
+            };
+            if let Some(marker) = marker {
+                return Ok(Patch {
+                    range: block.range.start..at,
+                    text: marker.to_string(),
+                });
+            }
+        }
         let before = self.src.text()[..at].chars().next_back();
         let after = self.src.text()[at..].chars().next();
         Ok(Patch {
@@ -450,6 +478,51 @@ impl Document {
         text: &str,
     ) -> Result<Patch, EditError> {
         self.write_in_blank(blank, at, escape_text(text, Some('\n'), Some('\n')))
+    }
+
+    /// Pastes whole blocks at `at`: into the blank line Return leaves, or
+    /// splitting the block there.
+    fn paste_blocks(&self, at: usize, pieces: &[Pasted]) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        let mut written = String::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            if i > 0 {
+                let same_list = matches!(
+                    (&pieces[i - 1], piece),
+                    (Pasted::Item(_), Pasted::Item(_)) | (Pasted::Numbered(_), Pasted::Numbered(_))
+                );
+                written.push_str(if same_list { "\n" } else { "\n\n" });
+            }
+            written.push_str(&piece.typst());
+        }
+        if block.kind == BlockKind::Break {
+            return self.write_in_blank(block.range.clone(), at, written);
+        }
+        if matches!(block.kind, BlockKind::Comment | BlockKind::TermItem) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        if !s.is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        // The text before `at` stays in its block and the text after it
+        // follows the pasted blocks as a paragraph of its own.
+        let tail = s[at..block.range.end].trim();
+        let head_empty = s[block.range.start..at].trim().is_empty();
+        let mut text = String::new();
+        if !head_empty {
+            text.push_str("\n\n");
+        }
+        text.push_str(&written);
+        if !tail.is_empty() || block.range.end < s.len() {
+            text.push_str("\n\n");
+        }
+        // Pasted at the very start, the blocks go in before this one.
+        let start = if head_empty { block.range.start } else { at };
+        Ok(Patch {
+            range: start..at,
+            text,
+        })
     }
 
     /// Puts already escaped paragraphs into a blank line between blocks,
@@ -512,9 +585,15 @@ impl Document {
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
     /// (or new items, in a list); single line breaks are read as soft
-    /// wrapping and become spaces, as in Typst itself.
+    /// wrapping and become spaces, as in Typst itself. Text with no blank
+    /// lines keeps each line apart instead (#115): lines that start with a
+    /// list marker become list items, rows of tab-separated cells become a
+    /// table, and other lines become paragraphs.
     pub fn paste_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if let Some(pieces) = pasted_lines(&text) {
+            return self.paste_blocks(at, &pieces);
+        }
         let all: Vec<String> = text
             .split("\n\n")
             .map(|p| p.split('\n').map(str::trim).collect::<Vec<_>>().join(" "))
@@ -604,6 +683,7 @@ impl Document {
 
     /// Patch to make the text in `range` strong. Uses `*...*` where that
     /// parses cleanly, otherwise `#strong[...]`.
+    /// Text that is strong already, and nothing more, is made plain again.
     pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
         self.wrap(range, '*', "strong")
     }
@@ -705,9 +785,30 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         self.owned_block_for(&range)?;
-        let inner = &self.src.text()[range.clone()];
-        let before = self.src.text()[..range.start].chars().next_back();
-        let after = self.src.text()[range.end..].chars().next();
+        let s = self.src.text();
+        let inner = &s[range.clone()];
+        // Already wrapped exactly this way: take the markup off again, so a
+        // second Ctrl+B turns bold off (#119).
+        let opener = format!("#{func}[");
+        if s[..range.start].ends_with(&opener) && s[range.end..].starts_with(']') {
+            return Ok(Patch {
+                range: range.start - opener.len()..range.end + 1,
+                text: inner.to_string(),
+            });
+        }
+        let d = delim.len_utf8();
+        if s[..range.start].ends_with(delim)
+            && !s[..range.start - d].ends_with('\\')
+            && s[range.end..].starts_with(delim)
+            && !inner.contains(delim)
+        {
+            return Ok(Patch {
+                range: range.start - d..range.end + d,
+                text: inner.to_string(),
+            });
+        }
+        let before = s[..range.start].chars().next_back();
+        let after = s[range.end..].chars().next();
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let text =
             if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
@@ -718,10 +819,162 @@ impl Document {
         Ok(Patch { range, text })
     }
 
+    /// Patch to type `text` at `at` in bold (`delim` `*`) or italic (`_`),
+    /// as after Ctrl+B with nothing selected (#123). The cursor goes after
+    /// the text, inside the markup, so typing carries on in bold.
+    pub fn insert_marked(
+        &self,
+        at: usize,
+        text: &str,
+        delim: char,
+    ) -> Result<(Patch, usize), EditError> {
+        let func = match delim {
+            '*' => "strong",
+            '_' => "emph",
+            _ => return Err(EditError::WrongKind),
+        };
+        let plain = self.insert_text(at, text)?;
+        let inner = plain.text.trim_end_matches('\n');
+        let s = self.src.text();
+        let before = s[..at].chars().next_back();
+        let after = s[at..].chars().next();
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let (open, close) =
+            if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
+                (format!("#{func}["), "]".to_string())
+            } else {
+                (delim.to_string(), delim.to_string())
+            };
+        let tail = &plain.text[inner.len()..];
+        let caret = plain.range.start + open.len() + inner.len();
+        Ok((
+            Patch {
+                range: plain.range,
+                text: format!("{open}{inner}{close}{tail}"),
+            },
+            caret,
+        ))
+    }
+
+    /// Patch to type `text` at `at` outside the bold (`*`) or italic (`_`)
+    /// text around it, as after turning Ctrl+B off with nothing selected
+    /// (#123). In the middle of bold text, the bold is closed and opened
+    /// again around the new text. Answers where the cursor goes.
+    pub fn insert_unmarked(
+        &self,
+        at: usize,
+        text: &str,
+        delim: char,
+    ) -> Result<(Patch, usize), EditError> {
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        self.owned_block_for(&(at..at))?;
+        let (to, closes, opens) = self.split_markup(at, Some(delim));
+        let s = self.src.text();
+        let before = if closes.is_empty() {
+            s[..to].chars().next_back()
+        } else {
+            closes.chars().next_back()
+        };
+        let after = if opens.is_empty() {
+            s[to..].chars().next()
+        } else {
+            opens.chars().next()
+        };
+        let typed = escape_text(text, before, after);
+        // Shorthand bold must not touch a letter: `*big*s` is not bold. Next
+        // to a word, the bold it stepped out of is rewritten as a call.
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if closes.is_empty() {
+            let func = if delim == '*' { "strong" } else { "emph" };
+            if let Some(node) = self.shorthand_at(to, delim) {
+                let inner = &s[node.start + 1..node.end - 1];
+                let call = format!("#{func}[{inner}]");
+                if node.end == to && wordy(typed.chars().next()) {
+                    return Ok((
+                        Patch {
+                            range: node.clone(),
+                            text: format!("{call}{typed}"),
+                        },
+                        node.start + call.len() + typed.len(),
+                    ));
+                }
+                if node.start == to && wordy(typed.chars().next_back()) {
+                    return Ok((
+                        Patch {
+                            range: node.clone(),
+                            text: format!("{typed}{call}"),
+                        },
+                        node.start + typed.len(),
+                    ));
+                }
+            }
+        }
+        let caret = to + closes.len() + typed.len();
+        Ok((
+            Patch {
+                range: to..to,
+                text: format!("{closes}{typed}{opens}"),
+            },
+            caret,
+        ))
+    }
+
+    /// The `*...*` or `_..._` markup that starts or ends at `at`.
+    fn shorthand_at(&self, at: usize, delim: char) -> Option<Range<usize>> {
+        let kind = if delim == '*' {
+            SyntaxKind::Strong
+        } else {
+            SyntaxKind::Emph
+        };
+        fn walk(
+            node: &SyntaxNode,
+            offset: usize,
+            at: usize,
+            kind: SyntaxKind,
+        ) -> Option<Range<usize>> {
+            let mut here = offset;
+            for child in node.children() {
+                let r = here..here + child.len();
+                here = r.end;
+                if r.start > at || r.end < at {
+                    continue;
+                }
+                if child.kind() == kind && (r.start == at || r.end == at) {
+                    return Some(r);
+                }
+                if let Some(found) = walk(child, r.start, at, kind) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        walk(self.src.root(), 0, at, kind)
+    }
+
     /// Patch to split the block at `at`, as pressing Enter does: a paragraph
     /// becomes two, and a list item gets a new item after it.
     pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
+        // Return on an empty item ends the list: the item becomes the empty
+        // line after it (#122).
+        if is_item(&block.kind) {
+            let s = self.src.text();
+            let text = &s[block.range.clone()];
+            let body = text.split_once(' ').map_or("", |(_, b)| b);
+            if body.trim().is_empty() && !text.trim_end().contains('\n') {
+                let line_start = s[..block.range.start].rfind('\n').map_or(0, |i| i + 1);
+                let mut end = block.range.start + text.trim_end().len();
+                while s[end..].starts_with([' ', '\t']) {
+                    end += 1;
+                }
+                return Ok(Patch {
+                    range: line_start..end,
+                    text: "\n\n".into(),
+                });
+            }
+        }
         let text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
@@ -730,6 +983,10 @@ impl Document {
             BlockKind::Heading(_) => "\n\n".to_string(),
             _ => return Err(EditError::WrongKind),
         };
+        // Inside bold or italic text the split closes the markup on the old
+        // line and opens it again on the new one; at either end of it the
+        // split moves outside (#120).
+        let (at, closes, opens) = self.split_markup(at, None);
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
         let src = self.src.text().as_bytes();
@@ -743,8 +1000,71 @@ impl Document {
         }
         Ok(Patch {
             range: start..end,
-            text,
+            text: format!("{closes}{text}{opens}"),
         })
+    }
+
+    /// Where a split at `at` goes given the bold and italic markup around
+    /// it, with the markup to close before it and open again after it.
+    fn split_markup(&self, at: usize, only: Option<char>) -> (usize, String, String) {
+        // Markup around `at`, innermost first: (whole range, opener, closer).
+        let mut around: Vec<(Range<usize>, String, String)> = Vec::new();
+        let src = self.src.text();
+        fn walk(
+            node: &SyntaxNode,
+            offset: usize,
+            at: usize,
+            src: &str,
+            out: &mut Vec<(Range<usize>, String, String)>,
+        ) {
+            let mut here = offset;
+            for child in node.children() {
+                let r = here..here + child.len();
+                here = r.end;
+                if !(r.start < at && at < r.end) {
+                    continue;
+                }
+                match child.kind() {
+                    SyntaxKind::Strong | SyntaxKind::Emph => {
+                        let d = src[r.start..r.start + 1].to_string();
+                        out.insert(0, (r.clone(), d.clone(), d));
+                    }
+                    SyntaxKind::FuncCall => {
+                        let text = &src[r.clone()];
+                        for f in ["strong[", "emph["] {
+                            if text.starts_with(f)
+                                && text.ends_with(']')
+                                && src[..r.start].ends_with('#')
+                            {
+                                out.insert(0, (r.start - 1..r.end, format!("#{f}"), "]".into()));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                walk(child, r.start, at, src, out);
+            }
+        }
+        walk(self.src.root(), 0, at, src, &mut around);
+        if let Some(delim) = only {
+            let call = if delim == '*' { "#strong[" } else { "#emph[" };
+            around.retain(|(_, open, _)| open.starts_with(delim) || open == call);
+        }
+        let mut at = at;
+        let mut closes = String::new();
+        let mut opens = String::new();
+        for (whole, open, close) in around {
+            let inner = whole.start + open.len()..whole.end - close.len();
+            if !closes.is_empty() || (inner.start < at && at < inner.end) {
+                closes.push_str(&close);
+                opens.insert_str(0, &open);
+            } else if at <= inner.start {
+                at = whole.start;
+            } else {
+                at = whole.end;
+            }
+        }
+        (at, closes, opens)
     }
 
     /// The spaces between the start of the line and `at`.
@@ -924,6 +1244,25 @@ impl Document {
             }
         }
         Ok(patch)
+    }
+
+    /// Patch to start a heading or list item on the empty line Return
+    /// leaves (#122), with the cursor to go after its marker.
+    pub fn start_block(&self, at: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        if block.kind != BlockKind::Break {
+            return Err(EditError::WrongKind);
+        }
+        let marker = match kind {
+            BlockKind::Heading(level) if (1..=6).contains(&level) => {
+                format!("{} ", "=".repeat(level as usize))
+            }
+            BlockKind::Heading(_) => return Err(EditError::BadLevel),
+            BlockKind::ListItem => "- ".to_string(),
+            BlockKind::EnumItem => "+ ".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        self.write_in_blank(block.range.clone(), at, marker)
     }
 
     /// Patch to replace the maths at `range` (a whole `$...$`) with new
@@ -1389,9 +1728,102 @@ fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &m
 
 /// Characters that mean something in Typst markup and are always escaped
 /// in inserted text.
+/// One block of pasted text (#115).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pasted {
+    Paragraph(String),
+    Item(String),
+    Numbered(String),
+    Table(Vec<Vec<String>>),
+}
+
+impl Pasted {
+    fn typst(&self) -> String {
+        match self {
+            Pasted::Paragraph(t) => escape_text(t, Some('\n'), Some('\n')),
+            Pasted::Item(t) => format!("- {}", escape_text(t, Some(' '), Some('\n'))),
+            Pasted::Numbered(t) => format!("+ {}", escape_text(t, Some(' '), Some('\n'))),
+            Pasted::Table(rows) => {
+                let columns = rows.first().map_or(1, Vec::len);
+                let mut out = format!("#table(\n  columns: {columns},\n");
+                for row in rows {
+                    let cells: Vec<String> = row
+                        .iter()
+                        .map(|c| format!("[{}]", escape_text(c.trim(), Some('['), Some(']'))))
+                        .collect();
+                    out.push_str(&format!("  {},\n", cells.join(", ")));
+                }
+                out.push(')');
+                out
+            }
+        }
+    }
+}
+
+/// Pasted text read line by line, or `None` when it should be read as
+/// prose (one line, or blank lines between paragraphs and no lists).
+fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
+    let lines: Vec<&str> = text.split('\n').filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() < 2 {
+        return None;
+    }
+    let item = |l: &str| -> Option<String> {
+        let t = l.trim_start();
+        ["- ", "* ", "• ", "– "]
+            .iter()
+            .find_map(|m| t.strip_prefix(m))
+            .map(|r| r.trim().to_string())
+    };
+    let numbered = |l: &str| -> Option<String> {
+        let t = l.trim_start();
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        let rest = &t[digits..];
+        (digits > 0)
+            .then(|| rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")))
+            .flatten()
+            .map(|r| r.trim().to_string())
+    };
+    // Rows of cells: every line has a tab and the same number of cells.
+    let widths: Vec<usize> = lines.iter().map(|l| l.split('\t').count()).collect();
+    if widths[0] >= 2 && widths.iter().all(|w| *w == widths[0]) {
+        let rows = lines
+            .iter()
+            .map(|l| l.split('\t').map(str::to_string).collect())
+            .collect();
+        return Some(vec![Pasted::Table(rows)]);
+    }
+    // With blank lines between them, lines are prose unless every one is a
+    // list item.
+    let all_items = lines
+        .iter()
+        .all(|l| item(l).is_some() || numbered(l).is_some());
+    if text.contains("\n\n") && !all_items {
+        return None;
+    }
+    Some(
+        lines
+            .iter()
+            .map(|l| {
+                if let Some(t) = item(l) {
+                    Pasted::Item(t)
+                } else if let Some(t) = numbered(l) {
+                    Pasted::Numbered(t)
+                } else {
+                    Pasted::Paragraph(l.trim().replace('\t', " "))
+                }
+            })
+            .collect(),
+    )
+}
+
 const ALWAYS_ESCAPE: &[char] = &[
     '\\', '*', '_', '`', '$', '#', '[', ']', '<', '>', '@', '~', '/', '=', '+',
 ];
+
+/// `text` as Typst markup that reads as exactly that text.
+pub fn escape_markup(text: &str) -> String {
+    escape_text(text, None, None)
+}
 
 fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String {
     let chars: Vec<char> = text.chars().collect();

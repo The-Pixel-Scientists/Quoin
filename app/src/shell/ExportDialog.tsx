@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { DialogBody } from '../ui/DialogBody.tsx';
 import type { ExportFormat } from '../app/backend.ts';
 
 export interface ExportChoice {
@@ -21,7 +22,7 @@ export interface ExportChoice {
 
 export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'pdf', label: 'PDF', about: 'For reading, sharing and printing. Tagged, so screen readers can follow it.', format: { kind: 'pdf' }, ext: 'pdf' },
-  { id: 'ua-1', label: 'PDF/UA-1', about: 'Checked for people who use assistive technology. Needs a title, set with #set document(title: …).', format: { kind: 'pdf', standard: 'ua-1' }, ext: 'pdf' },
+  { id: 'ua-1', label: 'PDF/UA-1', about: 'Checked for people who use assistive technology. Needs a title: set one in Settings.', format: { kind: 'pdf', standard: 'ua-1' }, ext: 'pdf' },
   { id: 'a-2b', label: 'PDF/A-2b', about: 'For keeping: archives and repositories ask for this one.', format: { kind: 'pdf', standard: 'a-2b' }, ext: 'pdf' },
   { id: 'a-3b', label: 'PDF/A-3b', about: 'For keeping, with other files attached.', format: { kind: 'pdf', standard: 'a-3b' }, ext: 'pdf' },
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
@@ -111,30 +112,32 @@ export function ExportDialog({ open, onClose, onChoose, preset }: { open: boolea
         </>
       }
     >
-      <fieldset className="flex flex-col gap-1">
-        <legend className="sr-only">Export as</legend>
-        {EXPORT_CHOICES.map((c) => (
-          <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
-            <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
-            <span className="flex flex-col">
-              <span className="font-semibold">{c.label}</span>
-              <span className="text-sm text-muted">{c.about}</span>
-            </span>
+      <DialogBody>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="sr-only">Export as</legend>
+          {EXPORT_CHOICES.map((c) => (
+            <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
+              <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
+              <span className="flex flex-col">
+                <span className="font-semibold">{c.label}</span>
+                <span className="text-sm text-muted">{c.about}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {id === 'png' && (
+          <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+            Resolution
+            <select value={ppi} onChange={(e) => setPpi(Number(e.target.value))} className="rounded-md border border-divider bg-surface px-2 py-1 font-normal">
+              {PPI.map((p) => (
+                <option key={p} value={p}>
+                  {p} pixels per inch{p === 150 ? ', for screens' : p === 300 ? ', for print' : ''}
+                </option>
+              ))}
+            </select>
           </label>
-        ))}
-      </fieldset>
-      {id === 'png' && (
-        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
-          Resolution
-          <select value={ppi} onChange={(e) => setPpi(Number(e.target.value))} className="rounded-md border border-divider bg-surface px-2 py-1 font-normal">
-            {PPI.map((p) => (
-              <option key={p} value={p}>
-                {p} pixels per inch{p === 150 ? ', for screens' : p === 300 ? ', for print' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+        )}
+      </DialogBody>
     </Dialog>
   );
 }

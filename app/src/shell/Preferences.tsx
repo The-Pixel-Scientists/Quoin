@@ -11,6 +11,7 @@ import type { KeyboardEvent } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { DialogBody } from '../ui/DialogBody.tsx';
 import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
@@ -90,110 +91,112 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
       }
       wide
     >
-      <div className="flex flex-col gap-6">
-        <section aria-labelledby="pref-mode" className="flex flex-col gap-3">
-          <h3 id="pref-mode" className="font-semibold">
-            How much to show
-          </h3>
-          <ModeChoice
-            value={prefs.mode}
-            onChange={(next) => {
-              if (next === prefs.mode) return;
-              setPrefs({ mode: next });
-              say(next === 'basic' ? 'Basic: the writing tools most documents need.' : 'Expert: every file, the Typst behind each change and drawing times.', 'success');
-            }}
-            label="How much to show"
-          />
-        </section>
-        <section aria-labelledby="pref-look" className="flex flex-col gap-4">
-          <h3 id="pref-look" className="font-semibold">
-            Appearance
-          </h3>
-          <ColourSchemeSwitch className="[&_legend]:sr-only" />
-          <Choices<PageColour>
-            label="Pages, and the text you write in"
-            value={prefs.page}
-            options={[
-              { id: 'light', label: 'Dark text on a light page' },
-              { id: 'dark', label: 'Light text on a dark page' },
-            ]}
-            onChange={(page) => setPrefs({ page })}
-          />
-        </section>
-        <section aria-labelledby="pref-reading" className="flex flex-col gap-4">
-          <h3 id="pref-reading" className="font-semibold">
-            Reading font for editing
-          </h3>
-          <p className="-mt-2 text-sm text-muted">Only changes how text looks while you edit. The pages keep the document’s own fonts.</p>
-          <Choices<ReadingFont>
-            label="Font"
-            value={prefs.reading}
-            options={[
-              { id: 'sans', label: 'Sans serif' },
-              { id: 'serif', label: 'Serif' },
-              { id: 'mono', label: 'Monospace' },
-            ]}
-            onChange={(reading) => setPrefs({ reading })}
-          />
-          <Choices<number>
-            label="Size"
-            value={prefs.readingSize}
-            options={READING_SIZES.map((s) => ({ id: s, label: `${s} px` }))}
-            onChange={(readingSize) => setPrefs({ readingSize })}
-          />
-        </section>
-        {starters.length > 0 && (
-          <section aria-labelledby="pref-new" className="flex flex-col gap-3">
-            <h3 id="pref-new" className="font-semibold">
-              New documents
+      <DialogBody>
+        <div className="flex flex-col gap-6">
+          <section aria-labelledby="pref-mode" className="flex flex-col gap-3">
+            <h3 id="pref-mode" className="font-semibold">
+              How much to show
             </h3>
-            <label className="flex items-center justify-between gap-4 text-sm font-semibold">
-              Start from
-              <select value={starters.some((s) => s.id === prefs.template) ? prefs.template : 'plain'} onChange={(e) => setPrefs({ template: e.target.value })} className="rounded-md border border-divider bg-surface px-2 py-1 text-sm font-normal">
-                {starters.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.own ? `${s.name} (yours)` : s.name}
-                  </option>
-                ))}
-              </select>
+            <ModeChoice
+              value={prefs.mode}
+              onChange={(next) => {
+                if (next === prefs.mode) return;
+                setPrefs({ mode: next });
+                say(next === 'basic' ? 'Basic: the writing tools most documents need.' : 'Expert: every file, the Typst behind each change and drawing times.', 'success');
+              }}
+              label="How much to show"
+            />
+          </section>
+          <section aria-labelledby="pref-look" className="flex flex-col gap-4">
+            <h3 id="pref-look" className="font-semibold">
+              Appearance
+            </h3>
+            <ColourSchemeSwitch className="[&_legend]:sr-only" />
+            <Choices<PageColour>
+              label="Pages, and the text you write in"
+              value={prefs.page}
+              options={[
+                { id: 'light', label: 'Dark text on a light page' },
+                { id: 'dark', label: 'Light text on a dark page' },
+              ]}
+              onChange={(page) => setPrefs({ page })}
+            />
+          </section>
+          <section aria-labelledby="pref-reading" className="flex flex-col gap-4">
+            <h3 id="pref-reading" className="font-semibold">
+              Reading font for editing
+            </h3>
+            <p className="-mt-2 text-sm text-muted">Only changes how text looks while you edit. The pages keep the document’s own fonts.</p>
+            <Choices<ReadingFont>
+              label="Font"
+              value={prefs.reading}
+              options={[
+                { id: 'sans', label: 'Sans serif' },
+                { id: 'serif', label: 'Serif' },
+                { id: 'mono', label: 'Monospace' },
+              ]}
+              onChange={(reading) => setPrefs({ reading })}
+            />
+            <Choices<number>
+              label="Size"
+              value={prefs.readingSize}
+              options={READING_SIZES.map((s) => ({ id: s, label: `${s} px` }))}
+              onChange={(readingSize) => setPrefs({ readingSize })}
+            />
+          </section>
+          {starters.length > 0 && (
+            <section aria-labelledby="pref-new" className="flex flex-col gap-3">
+              <h3 id="pref-new" className="font-semibold">
+                New documents
+              </h3>
+              <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+                Start from
+                <select value={starters.some((s) => s.id === prefs.template) ? prefs.template : 'plain'} onChange={(e) => setPrefs({ template: e.target.value })} className="rounded-md border border-divider bg-surface px-2 py-1 text-sm font-normal">
+                  {starters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.own ? `${s.name} (yours)` : s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+          )}
+          <section aria-labelledby="pref-comments" className="flex flex-col gap-3">
+            <h3 id="pref-comments" className="font-semibold">
+              Comments
+            </h3>
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Your name on comments
+              <input
+                value={prefs.author}
+                maxLength={80}
+                onChange={(e) => setPrefs({ author: e.target.value })}
+                placeholder="Shown beside what you write"
+                className="min-h-control rounded-md border border-divider bg-surface px-2.5 text-sm font-normal"
+              />
             </label>
           </section>
-        )}
-        <section aria-labelledby="pref-comments" className="flex flex-col gap-3">
-          <h3 id="pref-comments" className="font-semibold">
-            Comments
-          </h3>
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
-            Your name on comments
-            <input
-              value={prefs.author}
-              maxLength={80}
-              onChange={(e) => setPrefs({ author: e.target.value })}
-              placeholder="Shown beside what you write"
-              className="min-h-control rounded-md border border-divider bg-surface px-2.5 text-sm font-normal"
+          <section aria-labelledby="pref-spelling" className="flex flex-col gap-4">
+            <h3 id="pref-spelling" className="font-semibold">
+              Spelling
+            </h3>
+            <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document.</p>
+            <Choices<Spelling>
+              label="Dictionary"
+              value={prefs.spelling}
+              options={[
+                { id: 'en-GB', label: 'British English' },
+                { id: 'en-US', label: 'American English' },
+                { id: 'off', label: 'Off' },
+              ]}
+              onChange={(spelling) => setPrefs({ spelling })}
             />
-          </label>
-        </section>
-        <section aria-labelledby="pref-spelling" className="flex flex-col gap-4">
-          <h3 id="pref-spelling" className="font-semibold">
-            Spelling
-          </h3>
-          <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document.</p>
-          <Choices<Spelling>
-            label="Dictionary"
-            value={prefs.spelling}
-            options={[
-              { id: 'en-GB', label: 'British English' },
-              { id: 'en-US', label: 'American English' },
-              { id: 'off', label: 'Off' },
-            ]}
-            onChange={(spelling) => setPrefs({ spelling })}
-          />
-        </section>
-        {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
-        <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
-        <AssistantSettings />
-      </div>
+          </section>
+          {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
+          <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
+          <AssistantSettings />
+        </div>
+      </DialogBody>
     </Dialog>
   );
 }

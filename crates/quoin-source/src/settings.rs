@@ -1,0 +1,323 @@
+//! A document's own settings as a form (#124): its title and author, paper
+//! and margins, language and text size. They live in `#set document(..)`,
+//! `#set page(..)` and `#set text(..)` rules at the top level, and changing
+//! one rewrites one argument of one rule, or adds the rule after the others.
+
+use std::ops::Range;
+
+use serde::Serialize;
+use typst_syntax::{SyntaxKind, SyntaxNode};
+
+use crate::{Document, EditError, Patch, count_errors};
+
+/// The settings the form shows, as written in the source. Strings are
+/// read out of their quotes; other values (sizes, margins) stay as Typst.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+}
+
+/// The arguments the form may change, by rule.
+const ALLOWED: &[(&str, &str)] = &[
+    ("document", "title"),
+    ("document", "author"),
+    ("page", "paper"),
+    ("page", "margin"),
+    ("text", "lang"),
+    ("text", "region"),
+    ("text", "size"),
+];
+
+/// A top-level set rule: where it is, its function, and its arguments.
+struct Rule {
+    /// From the `#` to the end of the rule.
+    range: Range<usize>,
+    func: String,
+    /// The argument list's `(` and `)`.
+    open: usize,
+    close: usize,
+    /// Named arguments: name, the whole `name: value` range, the value range.
+    named: Vec<(String, Range<usize>, Range<usize>)>,
+}
+
+impl Document {
+    fn top_rules(&self) -> Vec<Rule> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        let mut hash = None;
+        for child in self.src.root().children() {
+            let start = at;
+            at += child.len();
+            match child.kind() {
+                SyntaxKind::Hash => hash = Some(start),
+                SyntaxKind::SetRule => {
+                    if let Some(rule) = read_rule(child, start, hash.unwrap_or(start)) {
+                        out.push(rule);
+                    }
+                    hash = None;
+                }
+                _ => hash = None,
+            }
+        }
+        out
+    }
+
+    /// The document's settings, from its first rule of each kind that
+    /// names them.
+    pub fn doc_settings(&self) -> DocSettings {
+        let s = self.src.text();
+        let mut d = DocSettings::default();
+        for rule in self.top_rules() {
+            for (name, _, value) in &rule.named {
+                let raw = &s[value.clone()];
+                let text = unquote(raw);
+                let slot = match (rule.func.as_str(), name.as_str()) {
+                    ("document", "title") => (&mut d.title, text),
+                    ("document", "author") => (&mut d.author, text),
+                    ("page", "paper") => (&mut d.paper, text),
+                    ("page", "margin") => (&mut d.margin, Some(raw.to_string())),
+                    ("text", "lang") => (&mut d.lang, text),
+                    ("text", "region") => (&mut d.region, text),
+                    ("text", "size") => (&mut d.size, Some(raw.to_string())),
+                    _ => continue,
+                };
+                if slot.0.is_none() {
+                    *slot.0 = slot.1;
+                }
+            }
+        }
+        d
+    }
+
+    /// Patch to set `name` of `#set func(..)` to the Typst `value`, or take
+    /// it out with `None`. Apply it with [`Document::apply_locked`]: set
+    /// rules are locked in the visual editor.
+    pub fn set_doc_setting(
+        &self,
+        func: &str,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Patch, EditError> {
+        let patch = self.doc_setting_patch(func, name, value)?;
+        // A change inside a locked rule replaces the whole rule, as the
+        // locked-Typst panel does.
+        let s = self.src.text();
+        let whole = self.locked_ranges().into_iter().find(|r| {
+            r.start <= patch.range.start && patch.range.end <= r.end && r.start < patch.range.end
+        });
+        Ok(match whole {
+            Some(r) => Patch {
+                text: format!(
+                    "{}{}{}",
+                    &s[r.start..patch.range.start],
+                    patch.text,
+                    &s[patch.range.end..r.end]
+                ),
+                range: r,
+            },
+            None => patch,
+        })
+    }
+
+    fn doc_setting_patch(
+        &self,
+        func: &str,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Patch, EditError> {
+        if !ALLOWED.contains(&(func, name)) {
+            return Err(EditError::WrongKind);
+        }
+        if let Some(v) = value {
+            let code = typst_syntax::parse_code(v);
+            let exprs = code.children().filter(|c| !c.kind().is_trivia()).count();
+            if exprs != 1 || count_errors(&code) > 0 {
+                return Err(EditError::BreaksSyntax);
+            }
+        }
+        let s = self.src.text();
+        let rules = self.top_rules();
+        // The rule that already names it, else the first of that function.
+        let named = rules
+            .iter()
+            .find(|r| r.func == func && r.named.iter().any(|(n, ..)| n == name));
+        if let Some(rule) = named {
+            let (_, whole, value_range) = rule.named.iter().find(|(n, ..)| n == name).unwrap();
+            return Ok(match value {
+                Some(v) => Patch {
+                    range: value_range.clone(),
+                    text: v.to_string(),
+                },
+                None => {
+                    // Take the argument out with the comma and space after
+                    // it, or before it when it is the last.
+                    let after = &s[whole.end..rule.close];
+                    let trimmed = after.trim_start_matches([',', ' ', '\n']);
+                    if !trimmed.is_empty() {
+                        Patch {
+                            range: whole.start..rule.close - trimmed.len(),
+                            text: String::new(),
+                        }
+                    } else {
+                        let before =
+                            s[rule.open + 1..whole.start].trim_end_matches([',', ' ', '\n']);
+                        Patch {
+                            range: rule.open + 1 + before.len()..whole.end,
+                            text: String::new(),
+                        }
+                    }
+                }
+            });
+        }
+        let Some(v) = value else {
+            return Err(EditError::OutOfBounds);
+        };
+        if let Some(rule) = rules.iter().find(|r| r.func == func) {
+            let inside = s[rule.open + 1..rule.close].trim_end();
+            let sep = if inside.is_empty() {
+                ""
+            } else if inside.ends_with(',') {
+                " "
+            } else {
+                ", "
+            };
+            let at = rule.open + 1 + inside.len();
+            return Ok(Patch {
+                range: at..at,
+                text: format!("{sep}{name}: {v}"),
+            });
+        }
+        // A new rule, after the last top-level set rule, or at the start.
+        let line = format!("#set {func}({name}: {v})\n");
+        match rules.last() {
+            Some(last) => {
+                let end = s[last.range.end..]
+                    .find('\n')
+                    .map_or(s.len(), |i| last.range.end + i + 1);
+                let text = if end == s.len() && !s.ends_with('\n') {
+                    format!("\n{line}")
+                } else {
+                    line
+                };
+                Ok(Patch {
+                    range: end..end,
+                    text,
+                })
+            }
+            None => Ok(Patch {
+                range: 0..0,
+                text: format!("{line}\n"),
+            }),
+        }
+    }
+}
+
+fn read_rule(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
+    let mut at = start;
+    let mut func = None;
+    let mut rule = None;
+    for child in node.children() {
+        let here = at;
+        at += child.len();
+        match child.kind() {
+            SyntaxKind::Ident if func.is_none() => func = Some(child.leaf_text().to_string()),
+            SyntaxKind::Args => {
+                let mut open = None;
+                let mut close = None;
+                let mut named = Vec::new();
+                let mut a = here;
+                for arg in child.children() {
+                    let s = a;
+                    a += arg.len();
+                    match arg.kind() {
+                        SyntaxKind::LeftParen => open = Some(s),
+                        SyntaxKind::RightParen => close = Some(s),
+                        SyntaxKind::Named => {
+                            let mut b = s;
+                            let mut name = None;
+                            let mut value = None;
+                            for part in arg.children() {
+                                let p = b;
+                                b += part.len();
+                                match part.kind() {
+                                    SyntaxKind::Ident if name.is_none() => {
+                                        name = Some(part.leaf_text().to_string())
+                                    }
+                                    k if !k.is_trivia()
+                                        && k != SyntaxKind::Colon
+                                        && name.is_some() =>
+                                    {
+                                        value = Some(p..b)
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if let (Some(n), Some(v)) = (name, value) {
+                                named.push((n, s..a, v));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                rule = Some((open?, close?, named));
+            }
+            _ => {}
+        }
+    }
+    let (open, close, named) = rule?;
+    Some(Rule {
+        range: hash..at,
+        func: func?,
+        open,
+        close,
+        named,
+    })
+}
+
+/// The text of a plain string literal, or `None` for anything else.
+fn unquote(raw: &str) -> Option<String> {
+    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next()? {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
+}
+
+/// `text` as a Typst string literal.
+pub fn quote(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
