@@ -910,6 +910,8 @@ mod tests {
                 now["settings"] = s.into();
             }
             if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+                // In order, so that writing them again changes only what changed.
+                now.sort_all_objects();
                 let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
                 std::fs::write(&path, text).unwrap();
             } else {
