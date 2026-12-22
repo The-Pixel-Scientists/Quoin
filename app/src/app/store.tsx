@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
 import type { Backend, Diagnostic, DocumentInfo, ExportFormat, PlacedFrame } from './backend.ts';
+import { useAssistantEdits } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
@@ -31,6 +32,8 @@ export interface Toast {
    * are in the status line, not here, so what typing causes never jumps in.
    */
   urgent: boolean;
+  /** A button on the message, such as Undo. */
+  action?: { label: string; run: () => void };
 }
 
 /** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
@@ -74,7 +77,7 @@ interface Store {
   /** Counts changes made outside Quoin, so views of other files can read them again. */
   diskChanges: number;
   toasts: Toast[];
-  say: (text: string, tone?: Toast['tone'], urgent?: boolean) => void;
+  say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
   dismiss: (id: number) => void;
 }
 
@@ -114,6 +117,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const compiling = useRef(false);
   const again = useRef(false);
   const nextToast = useRef(1);
+  /** The file on screen, for work that outlives a render. */
+  const shownFile = useRef<string | null>(null);
+  shownFile.current = file;
 
   useEffect(() => applyPrefs(prefs), [prefs]);
 
@@ -125,9 +131,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     });
   }, []);
 
-  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger') => {
+  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger', action?: Toast['action']) => {
     const id = nextToast.current++;
-    setToasts((all) => [...all.slice(-3), { id, text: words, tone, urgent }]);
+    // Only the newest message keeps a button: an older Undo would undo the wrong step.
+    setToasts((all) => [...(action ? all.filter((t) => !t.action) : all).slice(-3), { id, text: words, tone, urgent, ...(action ? { action } : {}) }]);
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 
@@ -289,6 +296,26 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     },
     [backend, file, compile, say],
   );
+
+  /** Takes new text for any file of the document that the shell already has. */
+  const adopt = useCallback(
+    (target: string, next: string) => {
+      texts.current.set(target, { text: next, saved: false });
+      if (target === shownFile.current) setText(next);
+      markUnsaved();
+      return compile();
+    },
+    [compile],
+  );
+  const textOf = useCallback(
+    async (target: string) => {
+      const entry = texts.current.get(target) ?? { text: await backend.read(target), saved: true };
+      if (!texts.current.has(target)) texts.current.set(target, entry);
+      return entry.text;
+    },
+    [backend],
+  );
+  useAssistantEdits({ backend, queue, textOf, adopt, say });
 
   const [saves, setSaves] = useState(0);
   const save = useCallback(async (quiet = false) => {

@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Changes asked for by an assistant the person has connected (issue #50).
+// The shell holds what the change is and only tells this window that there
+// is one; the window has the shell make it, between the person's own edits,
+// and keeps it like any other unsaved change. If the person typed on in the
+// meantime their text wins and the assistant is told to read again.
+
+import { useEffect } from 'react';
+import type { RefObject } from 'react';
+
+import type { Backend } from '../app/backend.ts';
+import type { Toast } from '../app/store.tsx';
+import type { Edit } from '../editor/visual/model.ts';
+
+/** The visual editor on screen: its file, and its queue of edits. */
+interface VisualTarget {
+  file: string;
+  /** Answers why the edit was refused, or null. */
+  apply: (edit: Edit) => Promise<string | null>;
+}
+
+let visual: VisualTarget | null = null;
+
+/** The visual editor registers here while it shows a file. */
+export function setVisualTarget(target: VisualTarget | null) {
+  visual = target;
+}
+
+/**
+ * Where a cursor at source bytes `keep` belongs after a change somewhere
+ * else took `before` to `after`: on the same words.
+ */
+export function movedWith(before: string, after: string, keep: { from: number; to: number }): { from: number; to: number } {
+  const encoder = new TextEncoder();
+  const a = encoder.encode(before);
+  const b = encoder.encode(after);
+  const most = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < most && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const move = (at: number) => {
+    if (at <= head) return at;
+    if (at >= a.length - tail) return at + b.length - a.length;
+    return head;
+  };
+  return { from: move(keep.from), to: move(keep.to) };
+}
+
+interface Window {
+  backend: Backend;
+  /** Edits and compiles, one after another. */
+  queue: RefObject<Promise<unknown>>;
+  textOf: (file: string) => Promise<string>;
+  /** Takes new text the shell already has. */
+  adopt: (file: string, text: string) => Promise<void>;
+  say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
+}
+
+/** Makes the changes a connected assistant asks this window for. */
+export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window) {
+  useEffect(() => {
+    const link = backend.assistant;
+    if (!link) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+
+    /** Has the shell make `edit` on `file`. True when its answer is now this window's text. */
+    const make = async (file: string, edit: Edit): Promise<boolean> => {
+      if (visual?.file === file) return (await visual.apply(edit)) === null;
+      const done = queue.current.then(async () => {
+        const before = await textOf(file);
+        await backend.editorView(file, before);
+        const view = await backend.editorEdit(file, edit);
+        const now = await textOf(file);
+        if (now !== before) {
+          // Typed on meanwhile: the shell goes back to what the person has.
+          await backend.setSource(file, now);
+          return false;
+        }
+        await adopt(file, view.source);
+        return true;
+      });
+      queue.current = done.catch(() => undefined);
+      return done;
+    };
+
+    const undo = async (file: string, after: string) => {
+      if ((await textOf(file)) !== after) say(`${file} has changed since, so nothing was undone. Undo in the editor steps back through every change.`);
+      else if (await make(file, { op: 'undo' })) say('Your assistant’s change is undone.', 'success');
+    };
+
+    const asked = async ({ id, file }: { id: number; file: string }) => {
+      const kept = await make(file, { op: 'assistant', id }).catch(() => false);
+      await link.kept(id, kept);
+      if (!kept) return;
+      const after = await textOf(file);
+      say(`Your assistant changed ${file}. It is not saved yet.`, 'neutral', false, {
+        label: 'Undo',
+        run: () => void undo(file, after).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger')),
+      });
+    };
+
+    void link.onEdit((a) => void asked(a).catch(() => undefined)).then(
+      (s) => {
+        if (live) stop = s;
+        else s();
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [backend, queue, textOf, adopt, say]);
+}

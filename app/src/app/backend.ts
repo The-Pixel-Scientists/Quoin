@@ -112,6 +112,29 @@ export interface DocumentInfo {
   files: string[];
 }
 
+/** The assistant connection as Preferences shows it (issue #50). */
+export interface AssistantStatus {
+  /** An assistant may connect. */
+  enabled: boolean;
+  /** It may change documents too; only while `enabled`. */
+  changes: boolean;
+  /** What to paste into an assistant app's settings. */
+  config: unknown;
+  /** What it has asked for since Quoin opened, newest first. `at` is in milliseconds since 1970. */
+  calls: { at: number; tool: string; outcome: string }[];
+}
+
+export interface AssistantLink {
+  status(): Promise<AssistantStatus>;
+  set(change: { enabled?: boolean; changes?: boolean }): Promise<AssistantStatus>;
+  /** Says whether the change asked for with `id` was kept in this window's text. */
+  kept(id: number, kept: boolean): Promise<void>;
+  /** Follows changes asked of this window. Answers a function that stops. */
+  onEdit(then: (asked: { id: number; file: string }) => void): Promise<() => void>;
+  /** Follows calls as they are answered. Answers a function that stops. */
+  onCalled(then: () => void): Promise<() => void>;
+}
+
 /** A table in a data file: its columns, and its first rows as text (issue #27). */
 export interface DataTable {
   /** The way to it inside a JSON file; empty for the whole file. */
@@ -217,6 +240,8 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** The connection for an assistant the person brings, over MCP (issue #50). */
+  assistant?: AssistantLink;
   /** Saved versions of the open document (issue #29). */
   versions?: VersionsBackend;
 }
@@ -256,6 +281,20 @@ export const desktopBackend: Backend = {
   starters: () => call('starters'),
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
+  assistant: {
+    status: () => call('assistant_status'),
+    set: (change) => call('set_assistant', { enabled: change.enabled ?? null, changes: change.changes ?? null }),
+    kept: (id, kept) => call('assistant_kept', { id, kept }),
+    onEdit: async (then) => {
+      // Only this window's own: a plain `listen` hears every window's events.
+      const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      return getCurrentWebviewWindow().listen<{ id: number; file: string }>('assistant://edit', (e) => then(e.payload));
+    },
+    onCalled: async (then) => {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen('assistant://called', () => then());
+    },
+  },
   bibliography: () => call('bibliography'),
   versions: {
     status: () => call('versions_status'),

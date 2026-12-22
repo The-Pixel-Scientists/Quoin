@@ -177,6 +177,8 @@ export interface EditorView {
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
   caret?: number;
+  /** True when undo or redo has just stepped over a connected assistant's change (issue #50). */
+  assistant?: boolean;
   /** The call of the frame just placed, as byte offsets (issue #34). */
   frame?: [number, number];
   /** Words and characters in the text a reader sees. */
@@ -218,6 +220,7 @@ export type Edit =
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
+  | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
   | { op: 'layerFrame'; from: number; to: number; page: [number, number][]; layer: 'forward' | 'backward' | 'front' | 'back' }
   | { op: 'deleteFrame'; from: number; to: number }

@@ -449,6 +449,28 @@ impl Compiler {
         }
     }
 
+    /// Compiles the document without drawing it, and hands over its pages,
+    /// or nothing when it has errors. The pages stand alone, so they can be
+    /// drawn while the document is edited further.
+    pub fn pages(&mut self) -> (Option<Pages>, Vec<Diagnostic>) {
+        let warned = typst::compile::<PagedDocument>(&self.world);
+        let mut diagnostics: Vec<Diagnostic> =
+            warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
+        match warned.output {
+            Ok(document) => (Some(Pages(document)), diagnostics),
+            Err(errors) => {
+                diagnostics.splice(0..0, errors.iter().map(|d| self.diagnostic(d)));
+                (None, diagnostics)
+            }
+        }
+    }
+
+    /// The text set for the file at `path` and not yet saved, if any.
+    pub fn unsaved(&self, path: &str) -> Option<&str> {
+        let id = project_file(path).ok()?;
+        self.world.overlay.get(&id).map(Source::text)
+    }
+
     /// Compiles without drawing, to see where things land. Answers whether
     /// the document compiled.
     pub fn lay_out(&mut self) -> bool {
@@ -563,29 +585,21 @@ impl Compiler {
                     .map(|bytes| vec![bytes])
                     .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
             }
-            ExportFormat::Png { ppi } => {
-                let options = typst_render::RenderOptions {
-                    pixel_per_pt: typst::utils::Scalar::new(f64::from(*ppi) / 72.0),
-                    render_bleed: false,
-                };
-                document
-                    .pages()
-                    .iter()
-                    .map(|page| {
-                        typst_render::render(page, &options)
-                            .encode_png()
-                            .map_err(|e| {
-                                vec![Diagnostic {
-                                    severity: Level::Error,
-                                    message: format!("The picture could not be written: {e}"),
-                                    file: None,
-                                    range: None,
-                                    hints: vec![],
-                                }]
-                            })
+            ExportFormat::Png { ppi } => document
+                .pages()
+                .iter()
+                .map(|page| {
+                    png(page, *ppi).map_err(|e| {
+                        vec![Diagnostic {
+                            severity: Level::Error,
+                            message: format!("The picture could not be written: {e}"),
+                            file: None,
+                            range: None,
+                            hints: vec![],
+                        }]
                     })
-                    .collect()
-            }
+                })
+                .collect(),
             ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex => {
                 unreachable!("written above")
             }
@@ -688,6 +702,32 @@ impl Compiler {
             hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
         }
     }
+}
+
+/// The pages of one good compile.
+pub struct Pages(PagedDocument);
+
+impl Pages {
+    pub fn count(&self) -> usize {
+        self.0.pages().len()
+    }
+
+    /// Page `page` (from 0) as a PNG picture at `ppi` pixels per inch, or
+    /// nothing when there is no such page.
+    pub fn png(&self, page: usize, ppi: u32) -> Option<Result<Vec<u8>, String>> {
+        let page = self.0.pages().get(page)?;
+        Some(png(page, ppi))
+    }
+}
+
+fn png(page: &typst_layout::Page, ppi: u32) -> Result<Vec<u8>, String> {
+    let options = typst_render::RenderOptions {
+        pixel_per_pt: typst::utils::Scalar::new(f64::from(ppi) / 72.0),
+        render_bleed: false,
+    };
+    typst_render::render(page, &options)
+        .encode_png()
+        .map_err(|e| e.to_string())
 }
 
 /// The time now, in UTC.

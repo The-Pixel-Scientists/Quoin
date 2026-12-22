@@ -32,6 +32,7 @@ import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
+import { setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { useComments } from '../comments/useComments.ts';
@@ -364,9 +365,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       if (!file) return;
       setShown({ file, view });
       edit(view.source, true);
+      if (view.assistant) say('That step was your assistant’s change.');
     },
-    [file, edit],
+    [file, edit, say],
   );
+  // While this file is in the visual editor, an assistant's change to it goes
+  // through the editor's own queue, between the person's keystrokes (issue #50).
+  const inEditor = visual && shown?.file === file;
+  useEffect(() => {
+    if (!inEditor || !file) return;
+    setVisualTarget({ file, apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.') });
+    return () => setVisualTarget(null);
+  }, [inEditor, file]);
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
