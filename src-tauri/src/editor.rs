@@ -9,7 +9,9 @@
 
 use std::ops::Range;
 
-use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch, Styles, Target};
+use quoin_source::{
+    BlockKind, BlockView, Config, Document, EditError, Geometry, Layer, Patch, Styles, Target,
+};
 use serde::{Deserialize, Serialize};
 
 /// One edit the person made, at byte offsets in the file's source.
@@ -176,8 +178,54 @@ pub enum Edit {
     ClearCharacterStyle {
         at: usize,
     },
+    /// Moves, sizes or turns the frame at `from..to` (#34): points from
+    /// the page's top left corner, and degrees clockwise. What is left out
+    /// stays as it is.
+    SetFrame {
+        from: usize,
+        to: usize,
+        x: Option<f64>,
+        y: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        rotate: Option<f64>,
+    },
+    /// Draws the frame at `from..to` over or under others on its page,
+    /// whose calls `page` lists.
+    LayerFrame {
+        from: usize,
+        to: usize,
+        page: Vec<(usize, usize)>,
+        layer: LayerStep,
+    },
+    /// Takes away the frame at `from..to` and what it holds.
+    DeleteFrame {
+        from: usize,
+        to: usize,
+    },
     Undo,
     Redo,
+}
+
+/// Which way a frame moves among those on its page.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LayerStep {
+    Forward,
+    Backward,
+    Front,
+    Back,
+}
+
+impl From<LayerStep> for Layer {
+    fn from(l: LayerStep) -> Self {
+        match l {
+            LayerStep::Forward => Layer::Forward,
+            LayerStep::Backward => Layer::Backward,
+            LayerStep::Front => Layer::Front,
+            LayerStep::Back => Layer::Back,
+        }
+    }
 }
 
 /// Block kinds the interface may ask for.
@@ -219,6 +267,10 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// The call of the frame just added, moved or layered, as byte offsets,
+    /// so that it stays selected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<(usize, usize)>,
 }
 
 /// One file open in the visual editor.
@@ -257,6 +309,10 @@ impl EditorDoc {
         self.doc.source()
     }
 
+    pub fn document(&self) -> &Document {
+        &self.doc
+    }
+
     pub fn view(&self, caret: Option<usize>) -> View {
         View {
             source: self.doc.source().to_string(),
@@ -264,12 +320,14 @@ impl EditorDoc {
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             caret,
+            frame: None,
         }
     }
 
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
         let d = &self.doc;
+        let mut frame = None;
         let patch = match edit {
             Edit::Undo | Edit::Redo => {
                 let (from, to) = if matches!(edit, Edit::Undo) {
@@ -356,6 +414,40 @@ impl EditorDoc {
                 column,
             } => d.table_split_cell(range(*from, *to), *row, *column),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
+            Edit::SetFrame {
+                from,
+                to,
+                x,
+                y,
+                width,
+                height,
+                rotate,
+            } => {
+                let place = Geometry {
+                    x: *x,
+                    y: *y,
+                    width: *width,
+                    height: *height,
+                    rotate: *rotate,
+                };
+                d.set_frame(range(*from, *to), place).inspect(|patch| {
+                    frame = Some((*from, *to - patch.range.len() + patch.text.len()));
+                })
+            }
+            Edit::LayerFrame {
+                from,
+                to,
+                page,
+                layer,
+            } => {
+                let page: Vec<Range<usize>> = page.iter().map(|&(a, b)| range(a, b)).collect();
+                d.layer_frame(range(*from, *to), &page, (*layer).into())
+                    .map(|(patch, at)| {
+                        frame = Some((at.start, at.end));
+                        patch
+                    })
+            }
+            Edit::DeleteFrame { from, to } => d.delete_frame(range(*from, *to)),
         }
         .map_err(describe)?;
         let caret = match edit {
@@ -383,15 +475,29 @@ impl EditorDoc {
             self.doc.apply(&patch)
         }
         .map_err(describe)?;
-        self.undo.push(Step {
-            patch: back,
-            locked,
-        });
+        self.remember(back, locked);
+        let mut view = self.view(caret);
+        view.frame = frame;
+        Ok(view)
+    }
+
+    /// Adds a frame with a patch from [`Document::insert_frame`], whose call
+    /// is at `call` afterwards.
+    pub fn add_frame(&mut self, patch: &Patch, call: Range<usize>) -> Result<View, String> {
+        let back = self.doc.apply(patch).map_err(describe)?;
+        self.remember(back, false);
+        let mut view = self.view(None);
+        view.frame = Some((call.start, call.end));
+        Ok(view)
+    }
+
+    /// Keeps the patch that undoes an edit just made.
+    fn remember(&mut self, patch: Patch, locked: bool) {
+        self.undo.push(Step { patch, locked });
         if self.undo.len() > MOST_UNDO {
             self.undo.remove(0);
         }
         self.redo.clear();
-        Ok(self.view(caret))
     }
 }
 

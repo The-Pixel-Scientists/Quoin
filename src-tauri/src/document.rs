@@ -11,13 +11,12 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quoin_compile::{
-    Compiled, Compiler, Diagnostic, ExportFormat, Location, MAIN_FILE, PagePoint, Target,
-};
+use quoin_compile::{Compiler, Diagnostic, ExportFormat, Location, MAIN_FILE, PagePoint, Target};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::editor::{Edit, EditorDoc, View};
+use crate::frames::{self, Drawn};
 use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
@@ -44,17 +43,30 @@ pub struct DocumentInfo {
 
 pub(crate) struct Open {
     pub(crate) location: Location,
-    compiler: Compiler,
+    pub(crate) compiler: Compiler,
     /// Files this window has just written, so the watcher skips them.
     own: OwnWrites,
     /// Watches the folder for changes made outside Quoin while open.
     _watch: Option<Watch>,
     /// Files open in the visual editor, by path.
-    editors: HashMap<String, EditorDoc>,
+    pub(crate) editors: HashMap<String, EditorDoc>,
 }
 
 impl Open {
-    fn note_own_write(&self, path: &Path) {
+    /// The document in `root`, with no window.
+    #[cfg(test)]
+    pub(crate) fn for_test(root: &Path) -> Self {
+        let location = Location::find(root).unwrap();
+        Self {
+            compiler: Compiler::open(&location).unwrap(),
+            location,
+            own: OwnWrites::default(),
+            _watch: None,
+            editors: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn note_own_write(&self, path: &Path) {
         if let Ok(mut own) = self.own.lock() {
             own.retain(|_, at| at.elapsed() < std::time::Duration::from_secs(10));
             own.insert(path.to_path_buf(), std::time::Instant::now());
@@ -491,19 +503,19 @@ pub fn refresh_document<R: Runtime>(
     Ok(())
 }
 
-/// Compiles the open document. Pages whose hash is in `known` come back
+/// Compiles the open document, and says where its frames are. Pages whose hash is in `known` come back
 /// without their SVG.
 #[tauri::command]
 pub async fn compile<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     known: Vec<String>,
-) -> Result<Compiled, String> {
+) -> Result<Drawn, String> {
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         let known: HashSet<String> = known.into_iter().collect();
         let mut open = open.lock().map_err(|e| e.to_string())?;
-        Ok(open.compiler.compile(&known))
+        Ok(frames::draw(&mut open, &known))
     })
     .await
     .map_err(|e| e.to_string())?

@@ -1,0 +1,141 @@
+//! Where frames landed on the pages (#34).
+//!
+//! Quoin's frame function leaves a note in the document beside each frame
+//! it draws (see `quoin-frames.typ` in `quoin-source`): its place, and what
+//! the page around it looks like. Typst lays the document out and this
+//! reads the notes back, so the interface can draw handles exactly over the
+//! frames, wherever the text has carried them.
+
+use serde::Serialize;
+use typst::World;
+use typst::WorldExt;
+use typst::foundations::{Dict, Label, Selector, Smart, Value};
+use typst::introspection::MetadataElem;
+use typst::layout::{Abs, Length, Margin, Rel};
+use typst::utils::PicoStr;
+use typst_layout::PagedDocument;
+
+use crate::{Compiler, file_name};
+
+/// The label on each frame's note.
+const NOTE: &str = "quoin-frame";
+
+/// Typst's own page margin, as a share of the shorter side.
+const USUAL_MARGIN: f64 = 2.5 / 21.0;
+
+/// The space between the page's edges and its text, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Margins {
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+/// One frame as drawn. Lengths are points from the page's top left corner,
+/// before the frame is turned; `rotate` is degrees clockwise.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawnFrame {
+    /// The page it is on, from 0.
+    pub page: usize,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotate: f64,
+    pub margins: Margins,
+    /// From one line of the text around it to the next.
+    pub line: f64,
+    /// The file that holds the frame's content, relative to the document,
+    /// and a byte offset inside that content.
+    pub file: String,
+    pub offset: usize,
+}
+
+impl Compiler {
+    /// The frames on the pages of the last good compile, in the order they
+    /// are drawn.
+    pub fn frames(&self) -> Vec<DrawnFrame> {
+        self.last
+            .as_ref()
+            .map(|document| drawn(document, &self.world))
+            .unwrap_or_default()
+    }
+}
+
+fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
+    let Some(label) = Label::new(PicoStr::intern(NOTE)) else {
+        return Vec::new();
+    };
+    let introspector = document.introspector();
+    introspector
+        .elements()
+        .query(&Selector::Label(label))
+        .iter()
+        .filter_map(|note| {
+            let Value::Dict(note_of) = &note.to_packed::<MetadataElem>()?.value else {
+                return None;
+            };
+            let page = introspector.position(note.location()?)?.page.get() - 1;
+            let size = document.pages().get(page)?.frame.size();
+            let body = match note_of.get("body").ok()? {
+                Value::Content(body) => body.span(),
+                _ => return None,
+            };
+            Some(DrawnFrame {
+                page,
+                x: length(note_of, "x")?,
+                y: length(note_of, "y")?,
+                width: length(note_of, "width")?,
+                height: length(note_of, "height")?,
+                rotate: match note_of.get("rotate").ok()? {
+                    Value::Angle(a) => a.to_deg(),
+                    _ => return None,
+                },
+                margins: margins(note_of, page, size.x, size.y),
+                line: length(note_of, "line")?,
+                file: file_name(body.id()?),
+                offset: world.range(body)?.start,
+            })
+        })
+        .collect()
+}
+
+fn length(note: &Dict, key: &str) -> Option<f64> {
+    match note.get(key).ok()? {
+        Value::Length(l) => Some(l.abs.to_pt()),
+        _ => None,
+    }
+}
+
+/// The page's margins in points, as Typst works them out from `margin`.
+fn margins(note: &Dict, page: usize, width: Abs, height: Abs) -> Margins {
+    let usual = width.min(height).to_pt() * USUAL_MARGIN;
+    let set = note
+        .get("margin")
+        .ok()
+        .and_then(|v| v.clone().cast::<Smart<Margin<Smart<Rel<Length>>>>>().ok());
+    let Some(Smart::Custom(margin)) = set else {
+        return Margins {
+            top: usual,
+            right: usual,
+            bottom: usual,
+            left: usual,
+        };
+    };
+    let side = |value: Option<Smart<Rel<Length>>>, whole: Abs| match value {
+        Some(Smart::Custom(rel)) => rel.rel.get() * whole.to_pt() + rel.abs.abs.to_pt(),
+        _ => usual,
+    };
+    let left = side(margin.sides.left, width);
+    let right = side(margin.sides.right, width);
+    // Inside and outside margins trade sides on every other page.
+    let turned = margin.two_sided == Some(true) && page % 2 == 1;
+    Margins {
+        top: side(margin.sides.top, height),
+        bottom: side(margin.sides.bottom, height),
+        left: if turned { right } else { left },
+        right: if turned { left } else { right },
+    }
+}
