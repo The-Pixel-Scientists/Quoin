@@ -16,6 +16,10 @@ import type { Edit } from '../editor/visual/model.ts';
 /** The visual editor on screen: its file, and its queue of edits. */
 interface VisualTarget {
   file: string;
+  /** Whether it is drawn now: with only the pages shown it is not. */
+  ready: () => boolean;
+  /** Whether the person is part way through something there that remembers a place in the text: a dialog, or a word an input method is composing. */
+  busy: () => boolean;
   /** Answers why the edit was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
 }
@@ -68,7 +72,7 @@ export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window
 
     /** Has the shell make `edit` on `file`. True when its answer is now this window's text. */
     const make = async (file: string, edit: Edit): Promise<boolean> => {
-      if (visual?.file === file) return (await visual.apply(edit)) === null;
+      if (visual?.file === file && visual.ready()) return (await visual.apply(edit)) === null;
       const done = queue.current.then(async () => {
         const before = await textOf(file);
         await backend.editorView(file, before);
@@ -92,8 +96,9 @@ export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window
     };
 
     const asked = async ({ id, file }: { id: number; file: string }) => {
-      const kept = await make(file, { op: 'assistant', id }).catch(() => false);
-      await link.kept(id, kept);
+      const busy = () => visual?.file === file && visual.busy();
+      const kept = !busy() && (await make(file, { op: 'assistant', id }).catch(() => false));
+      await link.kept(id, kept, !kept && busy());
       if (!kept) return;
       const after = await textOf(file);
       say(`Your assistant changed ${file}. It is not saved yet.`, 'neutral', false, {

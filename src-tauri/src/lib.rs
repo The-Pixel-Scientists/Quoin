@@ -88,6 +88,7 @@ pub fn run() {
             spell::spelling_suggestions,
             spell::add_document_word,
             document::read_file,
+            document::read_file_if_there,
             document::write_file,
             document::set_source,
             document::editor_view,

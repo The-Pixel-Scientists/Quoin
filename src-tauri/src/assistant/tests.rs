@@ -195,7 +195,7 @@ fn a_change_is_made_by_the_window_and_is_one_step_of_undo() {
             .make(asked.id, label, &asked.file, &mut doc)
             .is_ok()
         {
-            desk.assistant.kept(asked.id, label, true);
+            desk.assistant.kept(asked.id, label, true, false);
         }
     };
     let r = desk.call_with(
@@ -273,8 +273,8 @@ fn a_change_the_person_typed_over_is_not_called_done() {
                 .make(asked.id, label, &asked.file, &mut held(&doc))
                 .unwrap();
             // Another window has no say in it.
-            desk.assistant.kept(asked.id, "main-2", true);
-            desk.assistant.kept(asked.id, label, false);
+            desk.assistant.kept(asked.id, "main-2", true, false);
+            desk.assistant.kept(asked.id, label, false, false);
         },
     );
     assert_eq!(why(&r), MOVED_ON);
@@ -325,7 +325,7 @@ fn an_assistant_fills_an_empty_slot() {
             desk.assistant
                 .make(asked.id, label, &asked.file, &mut doc)
                 .unwrap();
-            desk.assistant.kept(asked.id, label, true);
+            desk.assistant.kept(asked.id, label, true, false);
         },
     );
     assert_eq!(r["isError"], false, "{r}");

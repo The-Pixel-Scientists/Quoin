@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
@@ -38,7 +39,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -150,7 +151,7 @@ function Window() {
   const saveTemplate = useCallback(
     async (name: string, description: string, replace: boolean, blank: boolean) => {
       // The template is copied from disk, so unsaved typing goes there first.
-      await save();
+      if (!(await save())) throw new Error('The document could not be saved, so no template was made.');
       await backend.saveAsTemplate!(name, description, replace, blank);
       setSavingTemplate(false);
       refreshStarters();
@@ -403,7 +404,9 @@ function Window() {
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+          <Paused on={changing}>
+            <DocumentView key={doc.root} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+          </Paused>
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
@@ -450,6 +453,20 @@ function Window() {
       <FirstOpen />
       <Toasts hidden={focus} />
     </>
+  );
+}
+
+/** Holds the document still while another takes its place, then gives the cursor back if this one stays. */
+function Paused({ on, children }: { on: boolean; children: ReactNode }) {
+  const was = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (on) was.current = document.activeElement;
+    else if (was.current instanceof HTMLElement && was.current.isConnected && document.activeElement === document.body) was.current.focus();
+  }, [on]);
+  return (
+    <div inert={on} className="contents">
+      {children}
+    </div>
   );
 }
 

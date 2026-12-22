@@ -71,6 +71,8 @@ const TOO_LATE: &str = "Quoin's window did not answer in time. Read the text aga
 the change was made before you try once more.";
 const MOVED_ON: &str = "The text has changed since you read it, so nothing was changed. Read it \
 again, then try once more.";
+const BUSY: &str = "The person is in the middle of something in that text, such as adding a \
+footnote, so nothing was changed. Try once more in a little while.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -317,14 +319,15 @@ impl Assistant {
     }
 
     /// The window kept change `id`, or let it go because the person had
-    /// typed on.
-    fn kept(&self, id: u64, label: &str, kept: bool) {
+    /// typed on, or is `busy` in a dialog that remembers a place in the text.
+    fn kept(&self, id: u64, label: &str, kept: bool, busy: bool) {
         let all = held(&self.pending);
         let Some(pending) = all.get(&id).filter(|p| p.label == label) else {
             return;
         };
         let answer = match &pending.made {
             Some(now) if kept => Ok(now.clone()),
+            _ if busy => Err(BUSY.to_string()),
             _ => Err(MOVED_ON.to_string()),
         };
         let _ = pending.tell.send(answer);
@@ -424,8 +427,9 @@ pub fn assistant_kept<R: Runtime>(
     assistant: tauri::State<'_, Assistant>,
     id: u64,
     kept: bool,
+    busy: Option<bool>,
 ) {
-    assistant.kept(id, window.label(), kept);
+    assistant.kept(id, window.label(), kept, busy.unwrap_or(false));
 }
 
 /// `quoin --mcp`: serves an assistant's app over standard input and output

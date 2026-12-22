@@ -26,6 +26,9 @@ export interface Comments {
   remove: (id: string) => void;
 }
 
+/** What the comments file holds; nothing when there is none yet. */
+const sidecar = async (backend: Backend): Promise<string> => (backend.readIfThere ? ((await backend.readIfThere(COMMENTS_FILE)) ?? '') : backend.read(COMMENTS_FILE).catch(() => ''));
+
 export function useComments({
   backend,
   root,
@@ -59,27 +62,44 @@ export function useComments({
   useEffect(() => {
     if (root === null) return;
     let live = true;
-    backend.read(COMMENTS_FILE).then(
+    sidecar(backend).then(
       (json) => {
         if (!live) return;
         const got = readComments(json);
         for (const w of got.warnings) warned.current(w);
         setThreads(got.threads);
       },
-      // No sidecar yet: no comments.
-      () => live && setThreads([]),
+      (e: unknown) => {
+        if (!live) return;
+        setThreads([]);
+        warned.current(`The comments could not be read: ${e instanceof Error ? e.message : String(e)}`);
+      },
     );
     return () => {
       live = false;
     };
   }, [backend, root, diskChanges, setThreads]);
 
+  /** One change at a time, each made to what the file holds then. */
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const change = useCallback(
     (how: (all: CommentThread[]) => CommentThread[]) => {
       const t = latest.current;
-      const next = t.file ? reanchor(how(current.current), t.file, t.text) : how(current.current);
-      setThreads(next);
-      backend.write(COMMENTS_FILE, writeComments(next)).catch((e: unknown) => warned.current(`The comments could not be saved: ${e instanceof Error ? e.message : String(e)}`));
+      const made = (all: CommentThread[]) => (t.file ? reanchor(how(all), t.file, t.text) : how(all));
+      setThreads(made(current.current));
+      queue.current = queue.current.then(async () => {
+        // The file is hidden, so nothing says when a synced folder or a git
+        // pull brings in someone else's comments: read it again, or this
+        // change would be written over theirs.
+        const got = readComments(await sidecar(backend));
+        if (got.warnings.length > 0) {
+          setThreads(got.threads);
+          throw new Error(`${COMMENTS_FILE} has something in it that Quoin cannot read, and saving would lose that. Put it right or move it away first.`);
+        }
+        const next = made(got.threads);
+        setThreads(next);
+        await backend.write(COMMENTS_FILE, writeComments(next));
+      }).catch((e: unknown) => warned.current(`The comment was not saved: ${e instanceof Error ? e.message : String(e)}`));
     },
     [backend, setThreads],
   );

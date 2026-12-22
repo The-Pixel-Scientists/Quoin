@@ -137,8 +137,8 @@ export interface AssistantStatus {
 export interface AssistantLink {
   status(): Promise<AssistantStatus>;
   set(change: { enabled?: boolean; changes?: boolean }): Promise<AssistantStatus>;
-  /** Says whether the change asked for with `id` was kept in this window's text. */
-  kept(id: number, kept: boolean): Promise<void>;
+  /** Says whether the change asked for with `id` was kept in this window’s text, or could not be because the person is busy there. */
+  kept(id: number, kept: boolean, busy?: boolean): Promise<void>;
   /** Follows changes asked of this window. Answers a function that stops. */
   onEdit(then: (asked: { id: number; file: string }) => void): Promise<() => void>;
   /** Follows calls as they are answered. Answers a function that stops. */
@@ -202,6 +202,8 @@ export interface Backend {
   saveAs(path: string): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
+  /** The same, or null when there is no such file. */
+  readIfThere?(file: string): Promise<string | null>;
   write(file: string, text: string): Promise<void>;
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
@@ -299,6 +301,7 @@ export const desktopBackend: Backend = {
   saveAs: (path) => call('save_document_as', { path }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),
+  readIfThere: (file) => call('read_file_if_there', { path: file }),
   write: (file, text) => call('write_file', { path: file, text }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
@@ -322,7 +325,7 @@ export const desktopBackend: Backend = {
   assistant: {
     status: () => call('assistant_status'),
     set: (change) => call('set_assistant', { enabled: change.enabled ?? null, changes: change.changes ?? null }),
-    kept: (id, kept) => call('assistant_kept', { id, kept }),
+    kept: (id, kept, busy) => call('assistant_kept', { id, kept, busy }),
     onEdit: async (then) => {
       // Only this window's own: a plain `listen` hears every window's events.
       const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');

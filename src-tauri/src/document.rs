@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -242,16 +243,40 @@ pub fn list_files(root: &Path) -> Vec<String> {
 }
 
 /// Writes a file whole or not at all: to a temporary file beside it, then
-/// renamed over it.
+/// renamed over it. The bytes are on the disk before the rename, so a power
+/// cut leaves the old file or the new one, never an empty one. A link stays
+/// a link: the file it leads to is the one written.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
+    let linked = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink());
+    let target = if linked {
+        fs::canonicalize(path)?
+    } else {
+        path.to_path_buf()
+    };
+    if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
-    let mut tmp = path.as_os_str().to_owned();
+    let mut tmp = target.as_os_str().to_owned();
     tmp.push(".quoin-tmp");
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)
+    let written = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        // Who may read the file stays as it was.
+        #[cfg(unix)]
+        if let Ok(old) = fs::metadata(&target) {
+            file.set_permissions(old.permissions())?;
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, &target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Copies a document folder for Save As. The target may exist only if it
@@ -315,6 +340,16 @@ pub(crate) async fn open_in<R: Runtime>(
     window: &WebviewWindow<R>,
     location: Location,
 ) -> Result<DocumentInfo, String> {
+    // Read first: a window that left its document for one that cannot be
+    // read would have nothing true to show.
+    let main = fs::read(location.root.join(&location.main))
+        .map_err(|e| format!("{} cannot be read: {e}", location.main))?;
+    if std::str::from_utf8(&main).is_err() {
+        return Err(format!(
+            "{} is not saved as UTF-8 text, which Typst needs. Save it as UTF-8 in the program it came from, then open it again.",
+            location.main
+        ));
+    }
     let for_compiler = location.clone();
     let compiler = tauri::async_runtime::spawn_blocking(move || Compiler::open(&for_compiler))
         .await
@@ -517,6 +552,26 @@ pub fn read_file<R: Runtime>(
     fs::read_to_string(inside(&root, &path)?).map_err(|e| e.to_string())
 }
 
+/// Reads one text file of the open document, or answers nothing when there
+/// is no such file, so that a file which cannot be read is never taken for
+/// a missing one and written over.
+#[tauri::command]
+pub fn read_file_if_there<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+) -> Result<Option<String>, String> {
+    read_if_there(&documents.root(window.label())?, &path)
+}
+
+fn read_if_there(root: &Path, path: &str) -> Result<Option<String>, String> {
+    match fs::read_to_string(inside(root, path)?) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Saves one text file of the open document, then compiles from disk.
 #[tauri::command]
 pub fn write_file<R: Runtime>(
@@ -530,7 +585,7 @@ pub fn write_file<R: Runtime>(
     let target = inside(&open.location.root, &path)?;
     open.note_own_write(&target);
     write_atomic(&target, text.as_bytes()).map_err(|e| e.to_string())?;
-    open.compiler.forget_source(&path);
+    open.compiler.saved_source(&path, &text);
     Ok(())
 }
 
@@ -685,6 +740,40 @@ pub async fn export_document<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_file_is_not_mistaken_for_one_that_cannot_be_read() {
+        let dir = temp("if-there");
+        assert_eq!(read_if_there(&dir, ".quoin/comments.json"), Ok(None));
+        fs::write(dir.join("a.json"), "{}").unwrap();
+        assert_eq!(read_if_there(&dir, "a.json"), Ok(Some("{}".into())));
+        fs::write(dir.join("a.json"), b"caf\xe9").unwrap();
+        assert!(read_if_there(&dir, "a.json").is_err());
+        assert!(read_if_there(&dir, "../a.json").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_a_link_and_who_may_read_the_file() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = temp("save-link");
+        let shared = dir.join("shared.bib");
+        fs::write(&shared, "old").unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o640)).unwrap();
+        fs::create_dir(dir.join("doc")).unwrap();
+        let link = dir.join("doc/refs.bib");
+        symlink(&shared, &link).unwrap();
+        write_atomic(&link, b"new").unwrap();
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(&shared).unwrap(), "new");
+        let mode = fs::metadata(&shared).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        // A save that fails leaves nothing behind.
+        assert!(write_atomic(&dir.join("doc"), b"x").is_err());
+        assert!(!dir.join("doc.quoin-tmp").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn the_citation_picker_reads_every_bibliography_in_the_folder() {

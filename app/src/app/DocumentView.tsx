@@ -12,6 +12,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
+import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
@@ -186,11 +187,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made } = useStore();
-  const readyNew = useRef(false);
-  const seen = useRef(made);
-  useEffect(() => {
-    if (made !== seen.current) (seen.current = made), (readyNew.current = true);
-  }, [made]);
+  const readyNew = useRef(made !== null && made === doc?.root);
   useEffect(() => {
     // The first view drawn after the document was made is the new one.
     if (!readyNew.current || !shown) return;
@@ -380,12 +377,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       requestAnimationFrame(() => {
         const el = editor.current;
         if (!el) return;
-        const [a, b] = charRange(el.value, [from, to]);
-        el.focus();
-        el.setSelectionRange(a, b);
+        void textOf(target).then((source) => {
+          const [a, b] = charRange(source, [from, to]);
+          el.focus();
+          el.setSelectionRange(toBox(source, a), toBox(source, b));
+        });
       });
     },
-    [file, openFile, visual, shown],
+    [file, openFile, visual, shown, textOf],
   );
 
   /** Shows where a source byte offset lands on the pages. */
@@ -414,9 +413,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // While this file is in the visual editor, an assistant's change to it goes
   // through the editor's own queue, between the person's keystrokes (issue #50).
   const inEditor = visual && shown?.file === file;
+  /** A dialog is open that remembers where in the text it was asked for. */
+  const holding = useRef(false);
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null;
+  const isHeld = useCallback(() => holding.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
-    setVisualTarget({ file, apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.') });
+    setVisualTarget({
+      file,
+      ready: () => pane.current !== null,
+      busy: () => pane.current !== null && (pane.current.composing() || holding.current),
+      apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.'),
+    });
     return () => setVisualTarget(null);
   }, [inEditor, file]);
   const onRefused = useCallback((why: string) => say(why), [say]);
@@ -864,7 +872,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
