@@ -321,6 +321,9 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
         .title("Quoin")
         .inner_size(1360.0, 860.0)
         .min_inner_size(960.0, 600.0)
+        // The page takes drops itself (issue #31); Windows allows only one
+        // of the two. The first window says the same in tauri.conf.json.
+        .disable_drag_drop_handler()
         .build()
 }
 

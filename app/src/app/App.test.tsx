@@ -496,7 +496,7 @@ describe('changes made outside Quoin (issue #14)', () => {
   function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
     const store = useStore();
     onReady(store);
-    return <DocumentView layout={{ outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    return <DocumentView layout={{ outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden', slots: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
   }
 
   it('loads new text for a saved file and keeps unsaved edits', async () => {

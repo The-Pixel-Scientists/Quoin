@@ -3,7 +3,7 @@ name = "quoin-report"
 version = "1.0.0"
 entrypoint = "lib.typ"
 authors = ["The Quoin contributors"]
-license = "AGPL-3.0-or-later"
+license = "MIT-0"
 description = "A report with a title block, a summary panel, contents and numbered pages."
 
 [tool.quoin]

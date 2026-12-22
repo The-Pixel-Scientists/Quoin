@@ -45,6 +45,20 @@ Most people feel safe at work.
 - Training helps.
 ```
 
+In the visual editor each marker shows as the slot's name. The Slots panel
+lists every slot, with the first words of what is in it:
+
+- Drag writing from the page onto a slot to move it there. Drop a picture,
+  a text file or words from another app to add them. Pictures are copied
+  into the document's `assets` folder.
+- Without a mouse, choose the slot to put the cursor in it, **Move selection
+  here** or **Add picture…**.
+- What is already in the slot stays, with the new arrival after it. A picture
+  put in a picture slot takes the place of the one there.
+- Clicking an empty slot on the page puts the cursor in it.
+
+How it works:
+
 - Slots can come in any order. The template decides where each one goes.
 - Writing before the first marker, and writing in a slot the template does
   not have, goes in the main slot, so changing template never loses words.
@@ -179,3 +193,10 @@ Every template Quoin ships passes these, and yours should too:
 - The title uses Typst's `title`, and headings start at level 1.
 - Text, headings and accent have a contrast of at least 4.5 to 1 on white
   and on the tint.
+
+## Licence
+
+The template files Quoin puts in a document are under MIT-0 (MIT No
+Attribution). Your document, and any template you make from one of these, is
+yours to share, sell or keep as you like, with no credit needed. The rest of
+Quoin is under the GNU AGPL.

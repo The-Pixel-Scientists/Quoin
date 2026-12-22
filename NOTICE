@@ -11,6 +11,11 @@ page, and crates/quoin-compile/typst/quoin-data.typ into those that use live
 data. Both are under MIT-0 (MIT No Attribution), so that they place no
 conditions on those documents.
 
+The files Quoin copies into a document made from a template are under MIT-0 too:
+kit.typ, and each template's main.typ and template/ folder, in
+src-tauri/starters/, with the quoin.toml that goes beside them (see
+src-tauri/starters/LICENSE).
+
 Documentation in the docs/ folder is licensed under the Creative Commons
 Attribution 4.0 International licence (see LICENSE-docs).
 

@@ -325,7 +325,13 @@ pub enum Target {
     Url { url: String },
     /// Another place in the document, such as a cross-reference's target.
     Page { page: usize, x: f64, y: f64 },
+    /// One of the template's empty slots, which the preview shows as a box
+    /// linking to [`SLOT_LINK`] and its name (issue #31).
+    Slot { name: String },
 }
+
+/// What the link on an empty slot in the preview starts with.
+pub const SLOT_LINK: &str = "quoin:slot/";
 
 /// A point on a page: the page from 0, and points from its top left.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -638,8 +644,11 @@ impl Compiler {
                 // person's to show.
                 VirtualRoot::Package(_) => None,
             },
-            Jump::Url(url) => Some(Target::Url {
-                url: url.as_str().to_string(),
+            Jump::Url(url) => Some(match url.as_str().strip_prefix(SLOT_LINK) {
+                Some(name) => Target::Slot { name: name.into() },
+                None => Target::Url {
+                    url: url.as_str().to_string(),
+                },
             }),
             Jump::Position(p) => {
                 let p = PagePoint::from(p);

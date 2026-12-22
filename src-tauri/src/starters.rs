@@ -555,6 +555,18 @@ mod tests {
                 assert!(!web.contains(hint.as_str()), "{}: {hint} exported", s.id);
             }
 
+            // A click on an empty slot says which one it is.
+            let empty = mapped(s).slots().into_iter().filter(|x| x.empty);
+            for name in empty.map(|x| x.name) {
+                let hit = (0..85)
+                    .flat_map(|y| (0..60).map(move |x| (x, y)))
+                    .any(|(x, y)| {
+                        compiler.jump_from_click(0, f64::from(x) * 10.0, f64::from(y) * 10.0)
+                            == Some(quoin_compile::Target::Slot { name: name.clone() })
+                    });
+                assert!(hit, "{}: a click on {name} goes nowhere", s.id);
+            }
+
             // Filled, every slot's words are on the pages, in the web page
             // and in Word once each.
             let text = filled(s);
