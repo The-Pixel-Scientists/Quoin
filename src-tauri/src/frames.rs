@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Frames on the page, between the compiler and the source mapper (issue
+//! #34). The compiler knows where each frame landed and which words it
+//! holds; the mapper knows which call in the source that is, and how to
+//! change it. This joins the two, and finds a place in the source for a new
+//! frame, so that it lands on the page the person drew it on.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use quoin_compile::frames::DrawnFrame;
+use quoin_compile::{Compiled, Compiler};
+use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry};
+use serde::Serialize;
+use tauri::{Runtime, WebviewWindow};
+
+use crate::document::{Documents, Open, write_atomic};
+use crate::editor::{EditorDoc, View};
+
+/// What marks a [`FRAMES_FILE`] as Quoin's own.
+const OURS: &str = "// Quoin frames, version ";
+
+/// Places in the source tried for a new frame before giving up.
+const MOST_TRIES: usize = 6;
+
+/// A frame on a page and its call in the source.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedFrame {
+    #[serde(flatten)]
+    pub drawn: DrawnFrame,
+    /// The call's byte range in the frame's file.
+    pub from: usize,
+    pub to: usize,
+    /// False when code sets the frame's place, so it cannot be dragged.
+    pub movable: bool,
+}
+
+/// The pages, and the frames on them.
+#[derive(Debug, Clone, Serialize)]
+pub struct Drawn {
+    #[serde(flatten)]
+    pub compiled: Compiled,
+    /// Missing when the pages are, so the interface keeps the last ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<Vec<PlacedFrame>>,
+}
+
+/// The frames of the last compile with their calls. `source` gives the text
+/// a file was compiled from. A frame drawn more than once, such as by a
+/// loop, is listed each time but cannot be moved.
+pub fn placed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Vec<PlacedFrame> {
+    let drawn = compiler.frames();
+    let mut calls = HashMap::new();
+    for frame in &drawn {
+        if calls.contains_key(&frame.file) {
+            continue;
+        }
+        let Some(text) = compiler.source(&frame.file) else {
+            continue;
+        };
+        let found = match editors.get(&frame.file) {
+            Some(open) if open.source() == text => open.document().frames(),
+            _ => Document::open(text, Default::default()).frames(),
+        };
+        calls.insert(frame.file.clone(), found);
+    }
+    let mut out: Vec<PlacedFrame> = drawn
+        .into_iter()
+        .filter_map(|drawn| {
+            let call = calls
+                .get(&drawn.file)?
+                .iter()
+                .find(|c| c.range.contains(&drawn.offset))?;
+            Some(PlacedFrame {
+                from: call.range.start,
+                to: call.range.end,
+                movable: call.movable,
+                drawn,
+            })
+        })
+        .collect();
+    let mut times: HashMap<(String, usize), usize> = HashMap::new();
+    for f in &out {
+        *times.entry((f.drawn.file.clone(), f.from)).or_default() += 1;
+    }
+    for f in &mut out {
+        f.movable &= times[&(f.drawn.file.clone(), f.from)] == 1;
+    }
+    out
+}
+
+/// Puts Quoin's frames file in the document, or replaces an older version
+/// of it. Answers whether it wrote one.
+fn bring_file(root: &Path) -> Result<bool, String> {
+    let path = root.join(FRAMES_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(text) if text == FRAMES_TYPST => Ok(false),
+        Ok(text) if !text.contains(OURS) => Err(format!(
+            "This document has a {FRAMES_FILE} that is not Quoin's. Rename it, then add the frame again."
+        )),
+        _ => {
+            write_atomic(&path, FRAMES_TYPST.as_bytes()).map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    }
+}
+
+/// Blocks after which a frame's call would fall on `page`, likeliest first.
+fn anchors(doc: &Document, compiler: &Compiler, path: &str, page: usize) -> Vec<Option<usize>> {
+    let blocks = doc.blocks();
+    let page_of = |at: usize| compiler.jump_from_cursor(path, at).first().map(|p| p.page);
+    let mut best = Vec::new();
+    let mut fair = Vec::new();
+    // Beside a frame already on that page, so the new one is drawn over it.
+    for frame in placed(compiler, &HashMap::new()).iter().rev() {
+        if frame.drawn.page == page && frame.drawn.file == path {
+            best.extend(
+                blocks
+                    .iter()
+                    .position(|b| b.range == (frame.from..frame.to))
+                    .map(Some),
+            );
+        }
+    }
+    let frames = doc.frames();
+    for i in paragraph_ends(doc) {
+        let b = &blocks[i];
+        if frames.iter().any(|f| f.range.start == b.range.start) {
+            continue;
+        }
+        let Some(first) = page_of(b.range.start + 1) else {
+            continue;
+        };
+        if first > page {
+            break;
+        }
+        let last = page_of(b.range.end - 1).unwrap_or(first);
+        if last == page {
+            fair.push(Some(i));
+        }
+    }
+    // The last ones on the page keep the frame's words, which a screen
+    // reader meets in this order, after the page's own.
+    fair.reverse();
+    best.truncate(1);
+    best.extend(fair);
+    best.truncate(MOST_TRIES - 2);
+    best.push(blocks.len().checked_sub(1));
+    // The top of the page's text, for a page with one long paragraph.
+    let set_up = blocks
+        .iter()
+        .take_while(|b| {
+            matches!(
+                b.kind,
+                BlockKind::Locked | BlockKind::Break | BlockKind::Comment
+            )
+        })
+        .count();
+    best.push(set_up.checked_sub(1));
+    best
+}
+
+/// Adds an empty frame at `at` on `page` of the file `path`, open in the
+/// visual editor. Each place it might go in the source is compiled to see
+/// that the frame does land on that page.
+pub(crate) fn add_frame(
+    open: &mut Open,
+    path: &str,
+    page: usize,
+    at: Geometry,
+) -> Result<View, String> {
+    let editor = open
+        .editors
+        .get(path)
+        .ok_or("The visual editor is not open on that file.")?;
+    if bring_file(&open.location.root)? {
+        open.note_own_write(&open.location.root.join(FRAMES_FILE));
+        open.compiler.refresh();
+    }
+    let import = if path.contains('/') {
+        format!("/{FRAMES_FILE}")
+    } else {
+        FRAMES_FILE.to_string()
+    };
+    let doc = editor.document().clone();
+    let mut tried = Trial {
+        compiler: &mut open.compiler,
+        doc: &doc,
+        path,
+        import: &import,
+        at,
+    };
+    let mut found = anchors(&doc, tried.compiler, path, page)
+        .into_iter()
+        .find(|&after| tried.lands(after) == Some(page));
+    if found.is_none() {
+        // Words made by code have no place in the source to look up, so
+        // look by halves for where in the file the page is.
+        let ends = paragraph_ends(&doc);
+        let at = ends.partition_point(|&i| tried.lands(Some(i)).is_none_or(|p| p < page));
+        found = ends
+            .get(at)
+            .map(|&i| Some(i))
+            .filter(|&after| tried.lands(after) == Some(page));
+    }
+    let placed = found.and_then(|after| doc.insert_frame(after, at, &import).ok());
+    if let Some((patch, call)) = placed
+        && let Some(editor) = open.editors.get_mut(path)
+    {
+        let view = editor.add_frame(&patch, call)?;
+        open.compiler
+            .set_source(path, &view.source)
+            .map_err(|e| e.to_string())?;
+        return Ok(view);
+    }
+    open.compiler
+        .set_source(path, doc.source())
+        .map_err(|e| e.to_string())?;
+    open.compiler.lay_out();
+    Err("No paragraph in this file ends on that page, so a frame has nowhere to go in the text. End a paragraph there first.".into())
+}
+
+/// A new frame, tried in one place after another.
+struct Trial<'a> {
+    compiler: &'a mut Compiler,
+    doc: &'a Document,
+    path: &'a str,
+    import: &'a str,
+    at: Geometry,
+}
+
+impl Trial<'_> {
+    /// The page the frame falls on when it is written after `after`.
+    fn lands(&mut self, after: Option<usize>) -> Option<usize> {
+        let (patch, call) = self.doc.insert_frame(after, self.at, self.import).ok()?;
+        let mut doc = self.doc.clone();
+        doc.apply(&patch).ok()?;
+        self.compiler.set_source(self.path, doc.source()).ok()?;
+        self.compiler.lay_out().then_some(())?;
+        self.compiler
+            .frames()
+            .iter()
+            .find(|f| f.file == self.path && call.contains(&f.offset))
+            .map(|f| f.page)
+    }
+}
+
+/// Paragraphs, the places a frame can follow without parting a heading from
+/// its text or a list from itself.
+fn paragraph_ends(doc: &Document) -> Vec<usize> {
+    doc.blocks()
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.kind == BlockKind::Paragraph)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Adds an empty frame to `page` (from 0) of the open document. Lengths are
+/// points from the page's top left corner.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_frame<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    page: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<View, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        crate::document::inside(&open.location.root, &path)?;
+        let at = Geometry {
+            x: Some(x),
+            y: Some(y),
+            width: Some(width),
+            height: Some(height),
+            rotate: None,
+        };
+        add_frame(&mut open, &path, page, at)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Compiles, and says where the frames are.
+pub(crate) fn draw(open: &mut Open, known: &HashSet<String>) -> Drawn {
+    let compiled = open.compiler.compile(known);
+    let frames = compiled
+        .pages
+        .is_some()
+        .then(|| placed(&open.compiler, &open.editors));
+    Drawn { compiled, frames }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::{Edit, LayerStep};
+    use quoin_compile::ExportFormat;
+
+    const MM: f64 = 72.0 / 25.4;
+
+    /// A document folder open in the visual editor, removed when dropped.
+    struct Folder {
+        root: std::path::PathBuf,
+        open: Open,
+    }
+
+    impl Folder {
+        fn new(name: &str, main: &str) -> Self {
+            let root = std::env::temp_dir() // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+                .join(format!("quoin-frames-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join("main.typ"), main).unwrap();
+            let mut open = Open::for_test(&root);
+            open.editors
+                .insert("main.typ".into(), EditorDoc::open(main, None));
+            open.compiler.lay_out();
+            Self { root, open }
+        }
+
+        fn draw(&mut self) -> Vec<PlacedFrame> {
+            let drawn = draw(&mut self.open, &HashSet::new());
+            assert!(
+                drawn.compiled.diagnostics.is_empty(),
+                "{:?}",
+                drawn.compiled.diagnostics
+            );
+            drawn.frames.unwrap()
+        }
+
+        fn edit(&mut self, edit: Edit) -> View {
+            let view = self
+                .open
+                .editors
+                .get_mut("main.typ")
+                .unwrap()
+                .edit(&edit)
+                .unwrap();
+            self.open
+                .compiler
+                .set_source("main.typ", &view.source)
+                .unwrap();
+            view
+        }
+
+        fn add(&mut self, page: usize) -> Result<View, String> {
+            add_frame(&mut self.open, "main.typ", page, somewhere())
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn somewhere() -> Geometry {
+        Geometry {
+            x: Some(20.0 * MM),
+            y: Some(35.0 * MM),
+            width: Some(60.0 * MM),
+            height: Some(40.0 * MM),
+            rotate: None,
+        }
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    const PAGES: &str = "#set page(paper: \"a5\", margin: (x: 2cm, y: 10%))\n\n= One\n\n#lorem(120)\n\nShort end.\n\n#lorem(300)\n\n== Two\n\n#lorem(150) last\n\nThe very end.\n";
+
+    #[test]
+    fn a_new_frame_lands_on_the_page_it_was_drawn_on() {
+        let mut folder = Folder::new("lands", PAGES);
+        let pages = folder.open.compiler.compile(&HashSet::new()).pages.unwrap();
+        assert_eq!(pages.len(), 3);
+        for page in 0..3 {
+            let view = folder.add(page).unwrap_or_else(|e| panic!("{page}: {e}"));
+            let (from, to) = view.frame.unwrap();
+            assert!(view.source[from..to].starts_with("#frame(x: 20mm, y: 35mm"));
+            let frames = folder.draw();
+            let frame = frames.iter().find(|f| f.from == from).unwrap();
+            assert_eq!((frame.drawn.page, frame.to), (page, to));
+            assert!(frame.movable);
+            assert!(near(frame.drawn.x, 20.0 * MM) && near(frame.drawn.y, 35.0 * MM));
+            assert!(near(frame.drawn.margins.left, 20.0 * MM));
+            assert!(near(frame.drawn.margins.top, 21.0 * MM));
+            assert!(frame.drawn.line > 10.0 && frame.drawn.line < 16.0);
+        }
+        assert!(folder.root.join(FRAMES_FILE).is_file());
+        // The frames take no room: there are still three pages.
+        let pages = folder.open.compiler.compile(&HashSet::new()).pages.unwrap();
+        assert_eq!(pages.len(), 3);
+        // A second frame on a page is drawn over the first.
+        let view = folder.add(1).unwrap();
+        let on_page: Vec<_> = folder
+            .draw()
+            .into_iter()
+            .filter(|f| f.drawn.page == 1)
+            .collect();
+        assert_eq!(on_page.last().unwrap().from, view.frame.unwrap().0);
+        assert!(folder.add(7).is_err());
+        for _ in 0..4 {
+            folder.edit(Edit::Undo);
+        }
+        assert_eq!(folder.open.editors["main.typ"].source(), PAGES);
+    }
+
+    #[test]
+    fn a_nearly_empty_document_takes_a_frame() {
+        for main in ["", "= Title\n", "#set page(paper: \"a4\")\n"] {
+            let mut folder = Folder::new("empty", main);
+            let view = folder.add(0).unwrap();
+            assert_eq!(folder.draw().len(), 1, "{}", view.source);
+        }
+    }
+
+    #[test]
+    fn moving_turning_and_layering_show_on_the_page() {
+        let mut folder = Folder::new("moves", PAGES);
+        folder.add(0).unwrap();
+        folder.add(0).unwrap();
+        let first = folder.draw()[0].clone();
+        let view = folder.edit(Edit::SetFrame {
+            from: first.from,
+            to: first.to,
+            x: Some(0.0),
+            y: None,
+            width: None,
+            height: Some(100.0),
+            rotate: Some(12.0),
+        });
+        let moved = folder.draw()[0].clone();
+        assert_eq!(view.frame, Some((moved.from, moved.to)));
+        assert!(near(moved.drawn.x, 0.0) && near(moved.drawn.y, first.drawn.y));
+        assert!((moved.drawn.height - 100.0).abs() < 0.02, "{moved:?}");
+        assert!(near(moved.drawn.rotate, 12.0));
+
+        let page = folder.draw().iter().map(|f| (f.from, f.to)).collect();
+        let view = folder.edit(Edit::LayerFrame {
+            from: moved.from,
+            to: moved.to,
+            page,
+            layer: LayerStep::Front,
+        });
+        let frames = folder.draw();
+        assert!(near(frames[1].drawn.rotate, 12.0));
+        assert_eq!(view.frame, Some((frames[1].from, frames[1].to)));
+
+        folder.edit(Edit::DeleteFrame {
+            from: frames[1].from,
+            to: frames[1].to,
+        });
+        assert_eq!(folder.draw().len(), 1);
+    }
+
+    #[test]
+    fn frames_drawn_by_a_loop_or_a_chapter_are_told_apart() {
+        let mut folder = Folder::new(
+            "loop",
+            "#import \"quoin-frames.typ\": frame\n#for i in (10mm, 50mm) [#frame(x: i)[Twice]]\n\n#include \"chapter.typ\"\n",
+        );
+        std::fs::write(folder.root.join(FRAMES_FILE), FRAMES_TYPST).unwrap();
+        std::fs::write(
+            folder.root.join("chapter.typ"),
+            "#import \"/quoin-frames.typ\": frame\n#frame(x: 5mm, y: 5mm)[In a chapter]\n",
+        )
+        .unwrap();
+        folder.open.compiler.refresh();
+        let frames = folder.draw();
+        let seen: Vec<_> = frames
+            .iter()
+            .map(|f| (f.drawn.file.as_str(), f.movable))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("main.typ", false),
+                ("main.typ", false),
+                ("chapter.typ", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn someone_elses_frames_file_is_left_alone() {
+        let mut folder = Folder::new("theirs", "Hello\n");
+        let path = folder.root.join(FRAMES_FILE);
+        std::fs::write(&path, "#let mine = 1\n").unwrap();
+        assert!(folder.add(0).unwrap_err().contains("not Quoin's"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "#let mine = 1\n");
+        // An older version of Quoin's own is brought up to date.
+        std::fs::write(&path, "// Quoin frames, version 0.\n").unwrap();
+        folder.add(0).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), FRAMES_TYPST);
+    }
+
+    #[test]
+    fn a_frames_words_reach_a_tagged_pdf_and_a_web_page() {
+        let mut folder = Folder::new(
+            "export",
+            "#set document(title: \"T\")\n#set text(lang: \"en\")\n= Title\n\nWords before.\n",
+        );
+        let view = folder.add(0).unwrap();
+        let at = view.frame.unwrap().1 - 1;
+        folder.edit(Edit::InsertText {
+            at,
+            text: "Framed words".into(),
+        });
+        assert!(folder.open.compiler.lay_out());
+        let text = folder.open.compiler.page_text(0).unwrap();
+        assert!(text.contains("Framed words"), "{text}");
+        let html = folder.open.compiler.export(&ExportFormat::Html).unwrap();
+        let html = String::from_utf8(html[0].clone()).unwrap();
+        assert!(html.contains("Framed words"), "{html}");
+        for standard in [quoin_compile::PdfKind::Ua1, quoin_compile::PdfKind::A2b] {
+            folder
+                .open
+                .compiler
+                .export(&ExportFormat::Pdf {
+                    standard: Some(standard),
+                })
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
+    }
+}
