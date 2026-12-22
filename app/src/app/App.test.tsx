@@ -70,6 +70,11 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-reading');
 });
 
+/** Basic opens on the writing page alone; these tests also need the pages beside it. */
+async function showPages() {
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Pages', pressed: false }));
+}
+
 async function startIn(mode: 'Basic' | 'Expert') {
   const user = userEvent.setup();
   await user.click(await screen.findByRole('radio', { name: new RegExp(mode) })); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp (test names from a fixed list)
@@ -94,6 +99,7 @@ describe('the document', () => {
   it('shows the source beside its page', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={sampleBackend()} />);
+    await showPages();
     const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     expect(editor.value).toContain('= A short report');
     const pages = screen.getByRole('region', { name: 'Pages' });
@@ -105,6 +111,7 @@ describe('the document', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Hello' });
     render(<App backend={backend} />);
+    await showPages();
     const user = userEvent.setup();
     const editor = await screen.findByRole('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(calls.compile).toHaveLength(1));
@@ -234,6 +241,7 @@ describe('the visual editor (issue #12)', () => {
     const ann = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('[Ann]'))).length + 2;
     backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: ann });
     render(<App backend={backend} />);
+    await showPages();
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     expect(screen.queryByRole('toolbar', { name: 'Table' })).toBeNull();
@@ -259,6 +267,7 @@ describe('the visual editor (issue #12)', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, calls } = visualBackend();
     render(<App backend={backend} />);
+    await showPages();
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     const page = await waitFor(() => {
@@ -284,6 +293,7 @@ describe('the visual editor (issue #12)', () => {
     const end = bytes(sample.source.slice(0, sample.source.indexOf(' here.')));
     backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: start });
     render(<App backend={backend} />);
+    await showPages();
     const user = userEvent.setup();
     const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     const page = await waitFor(() => {
@@ -417,6 +427,7 @@ describe('page and source (issue #13)', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
     render(<App backend={backend} />);
+    await showPages();
     const user = userEvent.setup();
     const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     const page = await waitFor(() => {
@@ -434,6 +445,7 @@ describe('page and source (issue #13)', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
     render(<App backend={backend} />);
+    await showPages();
     const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(document.querySelector('[data-page="0"]')).toBeTruthy());
     editor.focus();
@@ -833,7 +845,12 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     localStorage.setItem('quoin.presets', JSON.stringify({ current: 'designer', own: [] }));
     render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
     await screen.findByRole('textbox', { name: 'Text of main.typ' });
+    // One writing page; the pages are a click away.
+    expect(order()).toEqual(['source']);
+    expect(document.querySelector('[data-panel="source"]')?.hasAttribute('data-page-mode')).toBe(true);
+    await showPages();
     expect(order()).toEqual(['source', 'preview']);
+    expect(screen.getByRole('button', { name: 'Pages' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).toBeNull();
   });
 });

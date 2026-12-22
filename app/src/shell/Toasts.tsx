@@ -36,7 +36,7 @@ function One({ toast, onDone }: { toast: Toast; onDone: () => void }) {
         toast.tone === 'danger' ? 'border-danger/40' : 'border-divider',
       )}
     >
-      <Icon name={toast.tone === 'danger' ? 'close' : 'check'} className={cx('mt-0.5', toast.tone === 'danger' ? 'text-danger' : toast.tone === 'success' ? 'text-success' : 'text-muted')} />
+      <Icon name={toast.tone === 'danger' ? 'close' : toast.tone === 'success' ? 'check' : 'info'} className={cx('mt-0.5', toast.tone === 'danger' ? 'text-danger' : toast.tone === 'success' ? 'text-success' : 'text-muted')} />
       <p className="flex-1">{toast.text}</p>
       <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
         <Icon name="close" className="size-3.5" />

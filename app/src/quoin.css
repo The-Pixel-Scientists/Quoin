@@ -200,6 +200,21 @@
 .q-visual .q-chip-cite::after {
   content: ')';
 }
+/* An escaped or shorthand character (\*, \#, --) is text to the reader:
+   it reads as the character, and only the cursor treats it as one piece. */
+.q-visual .q-chip-fixed-text {
+  /* Not clipped: a clipped inline-block sits on its bottom edge, which
+     lifts the character above the line. */
+  overflow: visible;
+  line-height: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  vertical-align: baseline;
+}
 .q-visual .q-chip-label {
   font-size: 0.6em;
   vertical-align: middle;

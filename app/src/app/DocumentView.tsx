@@ -96,7 +96,7 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -375,6 +375,20 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ))}
             </select>
           )}
+          {onTogglePreview && (
+            <Button
+              aria-pressed={layout.preview !== 'hidden'}
+              onClick={(e) => {
+                hintAfterClick('preview', e);
+                onTogglePreview();
+              }}
+              aria-keyshortcuts="Control+Backslash Meta+Backslash"
+              title={layout.preview === 'hidden' ? 'Show the pages exactly as they print, beside what you write' : 'Hide the pages and write on one page'}
+            >
+              <Icon name="page" />
+              Pages
+            </Button>
+          )}
           <Button
             onClick={(e) => {
               hintAfterClick('save', e);
@@ -535,7 +549,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
             return (
-              <div key={c} data-panel="source" className={cx(edge, 'quoin-writing bg-surface text-ink')}>
+              <div key={c} data-panel="source" data-page-mode={expert ? undefined : ''} className={cx(edge, 'quoin-writing text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
                 ) : shown?.file === file ? (

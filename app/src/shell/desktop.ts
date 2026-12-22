@@ -4,7 +4,7 @@
 // menu actions, recent documents and files the system asks Quoin to open.
 // In a plain browser none of it is there.
 
-export type MenuAction = 'undo' | 'redo' | 'new-from-template' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
