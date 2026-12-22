@@ -539,15 +539,29 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     dragged.current = range;
   }, []);
 
+  // Basic shows one view at any window size: Pages swaps the writing for
+  // the pages exactly as they print, and back. Expert keeps them side by side.
+  const turns = expert && narrow;
+  const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
+  /** Where the cursor goes when the writing comes back in place of the pages. */
+  const leftAt = useRef<{ file: string; offset: number } | null>(null);
+
   const follow = useCallback(
     (target: Target | null) => {
       if (!target) return;
+      // The writing is behind the pages, so the cursor waits there.
+      if (target.kind === 'source' && pagesOnly) {
+        leftAt.current = target;
+        if (target.file === file) caretAt(target.offset);
+        else void openFile(target.file);
+        return;
+      }
       if (target.kind === 'slot') openSlot(target.name);
       else if (target.kind === 'source') void select(target.file, target.offset, target.offset);
       else if (target.kind === 'page') document.querySelector(`[data-page="${target.page}"]`)?.scrollIntoView({ block: 'start' });
       else say(`That is a link to ${target.url}.`);
     },
-    [select, say, openSlot],
+    [select, say, openSlot, pagesOnly, file, caretAt, openFile],
   );
 
   const onPoint = useCallback(
@@ -576,13 +590,63 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // The view that had the keyboard goes when they swap, so the one that
+  // takes its place gets it, the writing with its cursor where it was (#168).
+  const swapped = useRef(pagesOnly);
+  useEffect(() => {
+    if (swapped.current === pagesOnly) return;
+    swapped.current = pagesOnly;
+    const now = document.activeElement;
+    const loose = !now || now === document.body || now.closest('[data-palette]') !== null;
+    if (pagesOnly) {
+      leftAt.current = caretWas.current;
+      if (loose) box.current?.querySelector<HTMLElement>('[data-pages]')?.focus({ preventScroll: true });
+      return;
+    }
+    const at = leftAt.current?.file === file ? leftAt.current.offset : null;
+    if (visual) {
+      if (at !== null) pane.current?.reveal(at, !loose);
+      else if (loose) pane.current?.focus();
+    } else if (loose && file) void select(file, at ?? 0, at ?? 0);
+  }, [pagesOnly, file, visual, select]);
+
+  // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
+  // Someone who pressed it out of habit and types on finds the words go
+  // where they were going, not nowhere (#172).
+  const tabbedOut = useRef(false);
+  const toldOfTab = useRef(false);
+  const onTabOut = useCallback(
+    (back: boolean) => {
+      tabbedOut.current = true;
+      if (toldOfTab.current) return;
+      toldOfTab.current = true;
+      say(`${back ? 'Shift+Tab' : 'Tab'} moved on from the writing. Type, or press ${back ? 'Tab' : 'Shift+Tab'}, to go back to it.`);
+    },
+    [say],
+  );
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!tabbedOut.current || !pane.current || e.defaultPrevented || e.isComposing) return;
+      // A space presses a button or turns a page, so it is not typing here.
+      if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const on = e.target instanceof Element ? e.target : null;
+      if (on?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return;
+      // Given the keyboard now, the writing takes this very letter.
+      pane.current.focus();
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.matches('.ProseMirror')) tabbedOut.current = false;
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('focusin', onFocus);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('focusin', onFocus);
+    };
+  }, []);
+
   if (!doc || !file) return null;
   const hasLook = doc.files.includes(LOOK_FILE);
-
-  // Basic shows one view at any window size: Pages swaps the writing for
-  // the pages exactly as they print, and back. Expert keeps them side by side.
-  const turns = expert && narrow;
-  const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
   const writing = visual && !pagesOnly;
   // Versions need the shell, and the template editor a template, so without
   // them their panels have no place.
@@ -681,6 +745,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               className={pagesShown ? PRESSED : undefined}
               onClick={(e) => {
                 hintAfterClick('preview', e);
+                // Clicked, not pressed: the keyboard goes with the view.
+                if (e.detail > 0) e.currentTarget.blur();
                 if (turns) setNarrowPages((p) => !p);
                 else onTogglePreview();
               }}
@@ -910,7 +976,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

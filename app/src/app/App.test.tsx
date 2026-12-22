@@ -510,6 +510,69 @@ describe('the visual editor (issue #12)', () => {
     }
   });
 
+  it('gives the keyboard back to the writing after Find anything (issue #168)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => writing.focus());
+    await user.keyboard('{Control>}k{/Control}');
+    expect(document.activeElement).toBe(await screen.findByRole('combobox', { name: 'Find a file or an action' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(writing));
+  });
+
+  it('gives the keyboard to the pages, then back to the writing where the cursor was (issue #168)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = () => screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => window.document.querySelector<HTMLElement>('.ProseMirror')?.focus());
+    (await box()).focus();
+    await user.keyboard('{Control>}\\{/Control}');
+    await waitFor(() => expect(document.activeElement?.closest('[aria-label="Pages"]')).toBeTruthy());
+    await user.keyboard('{Control>}\\{/Control}');
+    const writing = await box();
+    await waitFor(() => expect(document.activeElement).toBe(writing));
+    // The button does the same when it is clicked, and keeps the keyboard when it is pressed.
+    const pages = () => screen.getByRole('button', { name: 'Pages' });
+    await user.click(pages());
+    await user.click(pages());
+    await waitFor(() => expect(document.activeElement?.className).toContain('ProseMirror'));
+    act(() => pages().focus());
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await box();
+    expect(document.activeElement).toBe(pages());
+    expect(edits).toEqual([]);
+  });
+
+  it('says when Tab leaves the writing, and takes typing back to it (issue #172)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => writing.focus());
+    await user.tab();
+    expect(document.activeElement).not.toBe(writing);
+    expect(await screen.findByText(/^Tab moved on from the writing\./)).toBeTruthy();
+    // Past the picture's own button, and out of the writing.
+    while (writing.contains(document.activeElement)) await user.tab();
+    // A space would press a button, so it is left alone.
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    expect(document.activeElement).not.toBe(writing);
+    fireEvent.keyDown(document.activeElement!, { key: 'w' });
+    expect(document.activeElement).toBe(writing);
+    // Typing elsewhere is left alone.
+    await user.tab();
+    const kind = screen.getByRole('combobox', { name: 'Kind of block' });
+    act(() => kind.focus());
+    fireEvent.keyDown(kind, { key: 'h' });
+    expect(document.activeElement).toBe(kind);
+  });
+
   it('trims the Insert bar and pastes a snippet, both kept in the preset (issue #42)', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();
@@ -572,6 +635,26 @@ describe('page and source (issue #13)', () => {
     await user.click(page);
     await waitFor(() => expect(calls.clicks).toHaveLength(1));
     // Byte 6 is after "Café " (é is two bytes), so index 5 in the text.
+    await waitFor(() => expect(editor.selectionStart).toBe(5));
+  });
+
+  it('in Basic, a click on a page is where the writing carries on from', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
+    render(<App backend={backend} />);
+    await showPages();
+    const user = userEvent.setup();
+    const page = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-page="0"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    await user.click(page);
+    await waitFor(() => expect(calls.clicks).toHaveLength(1));
+    await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 6]));
+    await user.keyboard('{Control>}\\{/Control}');
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    await waitFor(() => expect(document.activeElement).toBe(editor));
     await waitFor(() => expect(editor.selectionStart).toBe(5));
   });
 

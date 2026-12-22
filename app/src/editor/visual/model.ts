@@ -490,6 +490,8 @@ export interface BlockMap {
   /** The block's index in the shell's view, for block edits. */
   index: number;
   kind: BlockKind;
+  /** How deep a list item is nested, from 0. */
+  depth?: number;
   role: 'block' | 'caption' | 'cell' | 'part';
   /** ProseMirror positions of the content. */
   pmFrom: number;
@@ -1002,6 +1004,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       index: b.index,
       kind: b.kind,
       role: 'block',
+      depth: b.depth,
       pmFrom: pos + 1,
       pmTo: end,
       src: styled ? styled.range : b.range,

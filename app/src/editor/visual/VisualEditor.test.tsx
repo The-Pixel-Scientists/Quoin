@@ -73,12 +73,27 @@ describe('the visual editor', () => {
     expect(edits[1]).toEqual({ op: 'deleteRange', from: 30, to: 31 });
   });
 
-  it('joins with the block before when Backspace is pressed at the start', async () => {
+  it('takes an item out of its list with Backspace at its start (issue #174)', async () => {
     const { ref, box, edits } = setup();
     // Byte 117 is the start of "second", the second numbered item.
     act(() => ref.current!.reveal(117));
     fireEvent.keyDown(box, { key: 'Backspace' });
-    await waitFor(() => expect(edits).toEqual([{ op: 'joinWithNext', block: 8 }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 10, kind: { type: 'paragraph' } }]));
+  });
+
+  it('brings a nested item out a level with Backspace at its start (issue #174)', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(103));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'outdentItem', block: 6 }]));
+  });
+
+  it('knows Shift+Tab when WebKit on Linux does not name the key (issue #171)', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(103));
+    fireEvent.keyDown(box, { key: 'Unidentified', code: 'Tab', shiftKey: true });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    expect(edits[0]).toMatchObject({ op: 'outdentItem' });
   });
 
   it('indents a list item with Tab and leaves Tab alone elsewhere', async () => {
