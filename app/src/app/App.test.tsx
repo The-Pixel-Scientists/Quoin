@@ -690,6 +690,29 @@ describe('quiet while typing (issue #49)', () => {
     expect(screen.getByText('Saved main.typ.')).toBeTruthy();
   });
 
+  it('closes a message in its own time while the document keeps changing', () => {
+    vi.useFakeTimers();
+    let store!: ReturnType<typeof useStore>;
+    function Probe() {
+      store = useStore();
+      return null;
+    }
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts />
+      </StoreProvider>,
+    );
+    act(() => store.say('Saved main.typ.', 'success'));
+    expect(screen.getByText('Saved main.typ.')).toBeTruthy();
+    for (let i = 0; i < 6; i += 1) {
+      act(() => vi.advanceTimersByTime(1000));
+      // Any change to the store draws the messages again.
+      act(() => store.dismiss(-1));
+    }
+    expect(screen.queryByText('Saved main.typ.')).toBeNull();
+  });
+
   it('shows a failure at once, even mid-sentence and in focus view', () => {
     vi.useFakeTimers();
     let store!: ReturnType<typeof useStore>;
