@@ -102,6 +102,36 @@ wins, and it is one step of undo. It is not saved until they save.
 Preferences lists each call by tool, time and outcome. The list stays in
 memory and holds no words from a document.
 
+## Frames on the page
+
+A frame is a box at a fixed place on a page. In the source it is one call on
+its own line:
+
+```typst
+#import "quoin-frames.typ": frame
+
+#frame(x: 20mm, y: 35mm, width: 60mm, height: 40mm, rotate: 5deg)[Words]
+```
+
+- `x` and `y` run from the page's top left corner to the frame's, before it
+  is turned. The frame takes no room in the text.
+- `frame` comes from `quoin-frames.typ`, a small file Quoin copies into the
+  document's folder, so the document compiles the same without Quoin.
+- A frame is on the page its call falls on, and moves with the text around
+  the call if the text grows. Its words are read at that place, by a screen
+  reader too. That is why frames are not drawn in Typst's page foreground,
+  which a tagged PDF marks as decoration.
+- A frame is drawn over the frames before it in the source. Changing its
+  layer makes calls trade places.
+- In a web page, Word or LaTeX export, a frame's words go in line, since
+  there are no fixed pages.
+
+Beside each frame the function leaves a note (Typst metadata) of where it
+is. After each compile `quoin-compile` reads the notes back, and the shell
+matches each to its call, so the interface knows which source to change when
+a frame is dragged. A frame whose place is worked out by code, or drawn by a
+loop, is shown but cannot be dragged.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,
