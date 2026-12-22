@@ -270,6 +270,32 @@ impl Document {
         }
     }
 
+    /// The document with its slots emptied: what a template made from it
+    /// starts with. The markers, settings and imports stay. Nothing when it
+    /// has no slots.
+    pub fn with_empty_slots(&self) -> Option<String> {
+        let slots = self.slots();
+        if slots.is_empty() {
+            return None;
+        }
+        let s = self.src.text();
+        let mut places: Vec<&Range<usize>> = slots
+            .iter()
+            .filter(|x| x.marker.is_some() || !x.empty)
+            .map(|x| &x.content)
+            .collect();
+        places.sort_by_key(|r| r.start);
+        let mut out = String::new();
+        let mut at = 0;
+        for place in places {
+            out.push_str(&s[at..place.start]);
+            out.push_str("\n\n\n\n");
+            at = place.end;
+        }
+        out.push_str(&s[at..]);
+        Some(format!("{}\n", out.trim_end()))
+    }
+
     /// Patch to make room to write in the empty slot `name`: a blank line
     /// after its marker, and the marker too when the document has none.
     /// Answers the patch and where the cursor goes once it is applied. A

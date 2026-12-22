@@ -75,6 +75,7 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            document::font_families,
             data::data_files,
             data::draw_data,
             files::add_file,

@@ -360,6 +360,25 @@ impl From<PagedPosition> for PagePoint {
     }
 }
 
+/// A font family a document can use.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FontFamily {
+    pub name: String,
+    pub from: FontHome,
+}
+
+/// Where a font comes from, which says who else has it.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FontHome {
+    /// Comes with Quoin, so it is on every computer Quoin is on.
+    Quoin,
+    /// In the document's folder, so it goes wherever the document goes.
+    Document,
+    /// On this computer only.
+    Computer,
+}
+
 /// One open document.
 pub struct Compiler {
     world: QuoinWorld,
@@ -381,6 +400,7 @@ impl Compiler {
             return Err(OpenError::NoMainFile(main_path));
         }
         let settings = Settings::read(&location.root)?;
+        let (fonts, own_fonts) = font_store(&location.root, &settings.font_folders());
         let main = RootedPath::new(VirtualRoot::Project, vpath).intern();
         Ok(Self {
             world: QuoinWorld {
@@ -394,7 +414,8 @@ impl Compiler {
                         .with_features([Feature::Html].into_iter().collect())
                         .build(),
                 ),
-                fonts: font_store(&location.root, &settings.font_folders()),
+                fonts,
+                own_fonts,
                 files: FileStore::new(FolderLoader {
                     root: FsRoot::new(location.root.clone()),
                     packages: package_folders(),
@@ -404,6 +425,30 @@ impl Compiler {
             },
             last: None,
         })
+    }
+
+    /// The font families the document can use for text, by name.
+    pub fn font_families(&self) -> Vec<FontFamily> {
+        let shipped = shipped_families();
+        let mut all: Vec<FontFamily> = self
+            .world
+            .fonts
+            .book()
+            .families()
+            .filter(|(name, _)| !name.starts_with('.') && !name.ends_with(" Math"))
+            .map(|(name, mut fonts)| FontFamily {
+                name: name.to_string(),
+                from: if shipped.contains(name) {
+                    FontHome::Quoin
+                } else if fonts.any(|i| i < self.world.own_fonts) {
+                    FontHome::Document
+                } else {
+                    FontHome::Computer
+                },
+            })
+            .collect();
+        all.sort_by_key(|f| f.name.to_lowercase());
+        all
     }
 
     /// Uses `text` for the file at `path` (relative to the folder) in place
@@ -842,6 +887,8 @@ struct QuoinWorld {
     /// The same library with Typst's HTML features, for web pages.
     html_library: LazyHash<Library>,
     fonts: Arc<FontStore>,
+    /// How many of them, from the first, are in the document's folder.
+    own_fonts: usize,
     files: FileStore<FolderLoader>,
     /// Text being edited and not yet saved, parsed in place so Typst can
     /// reuse what it knew about the old text.
@@ -1001,13 +1048,14 @@ const TEMPLATE_FONTS: &[&[u8]] = &[
 /// The document's own font folders first (`fonts/` unless `quoin.toml`
 /// names others), then the computer's fonts, then the templates' fonts and
 /// the fonts built into Typst, so a document always has a text, maths and
-/// code face.
-fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
+/// code face. Answers how many are the document's own, too.
+fn font_store(root: &Path, folders: &[String]) -> (Arc<FontStore>, usize) {
     let mut store = FontStore::new();
+    let mut own_fonts = 0;
     for folder in folders {
         let own = root.join(folder);
         if own.is_dir() {
-            store.extend(fonts::scan(&own));
+            store.extend(fonts::scan(&own).inspect(|_| own_fonts += 1));
         }
     }
     store.extend(
@@ -1024,14 +1072,27 @@ fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
             })
             .collect::<Vec<_>>(),
     );
-    for data in TEMPLATE_FONTS {
-        store.extend(Font::iter(Bytes::new(*data)).map(|font| {
+    store.extend(template_fonts());
+    store.extend(fonts::embedded());
+    (Arc::new(store), own_fonts)
+}
+
+fn template_fonts() -> impl Iterator<Item = (Font, FontInfo)> {
+    TEMPLATE_FONTS
+        .iter()
+        .flat_map(|data| Font::iter(Bytes::new(*data)))
+        .map(|font| {
             let info = font.info().clone();
             (font, info)
-        }));
-    }
-    store.extend(fonts::embedded());
-    Arc::new(store)
+        })
+}
+
+/// The families that come with Quoin.
+fn shipped_families() -> HashSet<String> {
+    template_fonts()
+        .chain(fonts::embedded())
+        .map(|(_, info)| info.family.as_str().to_string())
+        .collect()
 }
 
 #[cfg(test)]

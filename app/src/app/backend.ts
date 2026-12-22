@@ -179,6 +179,12 @@ export interface ZoteroAdded {
   elsewhere: { file: string; reads: boolean } | null;
 }
 
+/** A font family and who else has it: everyone with Quoin, whoever has the document, or only this computer. */
+export interface FontFamily {
+  name: string;
+  from: 'quoin' | 'document' | 'computer';
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -232,6 +238,8 @@ export interface Backend {
     /** Reads the document's Zotero entries again; whether any changed. Asks Zotero nothing when there are none. */
     refresh(): Promise<boolean>;
   };
+  /** The font families the document can use, for the template editor (issue #32). */
+  fontFamilies?(): Promise<FontFamily[]>;
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
     /** The words, of these, to underline. */
@@ -244,8 +252,8 @@ export interface Backend {
   documentPresets?(): Promise<PresetFile[]>;
   /** What a new document can start from: shipped starters, then the person's own templates. */
   starters?(): Promise<Starter[]>;
-  /** Keeps the open document as one of the person's templates; answers its id. */
-  saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
+  /** Keeps the open document as one of the person's templates, without its writing when `blank`; answers its id. */
+  saveAsTemplate?(name: string, description: string, replace: boolean, blank: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
   /** The connection for an assistant the person brings, over MCP (issue #50). */
   assistant?: AssistantLink;
@@ -294,7 +302,7 @@ export const desktopBackend: Backend = {
   addDroppedPicture: async (file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': 'picture', 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),
-  saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
+  saveAsTemplate: (name, description, replace, blank) => call('save_as_template', { name, description, replace, blank }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   assistant: {
     status: () => call('assistant_status'),
@@ -341,6 +349,7 @@ export const desktopBackend: Backend = {
     add: ({ library, item }, writing) => call('zotero_add', { library, item, writing }),
     refresh: () => call('zotero_refresh'),
   },
+  fontFamilies: () => call('font_families'),
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),

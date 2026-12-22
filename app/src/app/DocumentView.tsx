@@ -48,6 +48,8 @@ import type { Layout, PanelId } from '../layout/presets.ts';
 import { ArrangeLayer } from '../frames/ArrangeLayer.tsx';
 import { FrameBar } from '../frames/FrameBar.tsx';
 import { useArrange } from '../frames/useArrange.ts';
+import { LOOK_FILE } from '../template/look.ts';
+import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { matches } from '../shell/shortcuts.ts';
@@ -112,13 +114,13 @@ function kindId(kind: BlockKind | null): string | null {
 }
 
 /** A header button that is on. */
-const PRESSED = 'bg-accent-soft hover:bg-accent-soft';
+const PRESSED = 'bg-accent-soft! font-semibold';
 
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
-  const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
+  const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Only the newest caret question counts; older answers are dropped. */
@@ -522,7 +524,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     [select],
   );
   const sayPlain = useCallback((words: string) => say(words), [say]);
-  const arrange = useArrange({ backend, file, text, pages, frames, stale, expert, docRoot: doc?.root ?? null, files: doc?.files ?? NO_FILES, diskChanges, onView, onWrite: writeAt, say: sayPlain });
+  const arrange = useArrange({ backend, textOf, file, text, pages, frames, stale, expert, docRoot: doc?.root ?? null, files: doc?.files ?? NO_FILES, diskChanges, onView, onWrite: writeAt, say: sayPlain });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -535,17 +537,27 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, []);
 
   if (!doc || !file) return null;
+  const hasLook = doc.files.includes(LOOK_FILE);
 
   // Basic shows one view at any window size: Pages swaps the writing for
   // the pages exactly as they print, and back. Expert keeps them side by side.
   const turns = expert && narrow;
   const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
   const writing = visual && !pagesOnly;
-  // Versions need the shell, so without it their panel has no place.
-  const has = (p: PanelId) => p !== 'versions' || versions !== undefined;
+  // Versions need the shell, and the template editor a template, so without
+  // them their panels have no place.
+  const has = (p: PanelId) => (p !== 'versions' || versions !== undefined) && (p !== 'template' || hasLook);
   const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => has(p) && (!turns || p !== 'preview'));
-  const columns: (PanelId | 'source')[] = pagesOnly ? (expert && versions?.shown ? ['preview', 'versions'] : ['preview']) : [...beside('start'), 'source', ...beside('end')];
+  // The template editor changes the pages, so it stays beside them.
+  const beyond = (side: 'start' | 'end') => (hasLook && layout.template === side ? (['template'] as const) : []);
+  const columns: (PanelId | 'source')[] = pagesOnly ? [...beyond('start'), 'preview', ...(expert && versions?.shown ? (['versions'] as const) : []), ...beyond('end')] : [...beside('start'), 'source', ...beside('end')];
   const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
+  const showPages = () => (turns ? setNarrowPages(true) : onTogglePreview?.());
+  const toggleTemplate = () => {
+    // Its changes can only be seen on the pages, so opening it shows them.
+    if (layout.template === 'hidden' && !pagesShown) showPages();
+    onToggleTemplate?.();
+  };
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -607,6 +619,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {onToggleSlots && !pagesOnly && (shown?.view.slots?.length ?? 0) > 0 && (
             <Button aria-pressed={layout.slots !== 'hidden'} className={layout.slots !== 'hidden' ? PRESSED : undefined} onClick={onToggleSlots} title="The places this document’s template has for writing and pictures">
               Slots
+            </Button>
+          )}
+          {onToggleTemplate && hasLook && (
+            <Button aria-pressed={layout.template !== 'hidden'} className={layout.template !== 'hidden' ? PRESSED : undefined} onClick={toggleTemplate} title="Colours, fonts, margins and grid">
+              Template
             </Button>
           )}
           {onTogglePreview && (
@@ -822,7 +839,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </div>
       )}
       {shown?.file === file && (
-        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer
@@ -838,7 +855,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' || c === 'slots' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' || c === 'slots' || c === 'template' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -879,6 +896,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                         : undefined
                   }
                 />
+              </div>
+            );
+          if (c === 'template')
+            return (
+              <div key={c} data-panel="template" className={cx(edge, 'bg-canvas/40')}>
+                <TemplateEditor expert={expert} onSaveTemplate={onSaveTemplate} />
               </div>
             );
           if (c === 'outline')

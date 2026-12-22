@@ -13,9 +13,10 @@
 
 import { parse } from 'smol-toml';
 
+import { LOOK_FILE } from '../template/look.ts';
 import { toPt } from './geometry.ts';
 
-export const LOOK_FILE = 'template/look.toml';
+export { LOOK_FILE };
 
 export interface Grid {
   columns: number;

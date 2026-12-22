@@ -100,7 +100,7 @@ function Choice({ label, value, onChange, options, none }: { label: string; valu
   );
 }
 
-export function SettingsDialog({ open, settings, onClose, apply }: { open: boolean; settings: DocSettings; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, settings, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; /** The document's template sets its title, paper, margins and text size. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -147,20 +147,22 @@ export function SettingsDialog({ open, settings, onClose, apply }: { open: boole
     >
       <DialogBody>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm font-semibold">
-            Title
-            <input value={form.title} onChange={(e) => put('title')(e.target.value)} className={field} data-autofocus />
-          </label>
+          {!templated && (
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Title
+              <input value={form.title} onChange={(e) => put('title')(e.target.value)} className={field} data-autofocus />
+            </label>
+          )}
           <label className="flex flex-col gap-1 text-sm font-semibold">
             Author
-            <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} />
+            <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
           </label>
-          <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none="Typst’s default (A4)" />
-          <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none="Typst’s default (by paper size)" />
+          {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none="Typst’s default (A4)" />}
+          {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none="Typst’s default (by paper size)" />}
           <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none="Typst’s default (English)" />
-          <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none="Typst’s default (11 pt)" />
+          {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none="Typst’s default (11 pt)" />}
         </div>
-        <p className="mt-3 text-sm text-muted">The title is what PDF readers and screen readers announce, and PDF/UA-1 export needs one.</p>
+        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins and text size, choose Template.' : <>The title is what PDF readers and screen readers announce, and PDF/UA-1 export needs one.</>}</p>
       </DialogBody>
       {refused && (
         <p role="alert" className="text-sm text-danger">
