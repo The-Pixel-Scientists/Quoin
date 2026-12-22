@@ -5,7 +5,7 @@
 // the document can go back to one. Git is named only where it matters, to
 // someone whose document is already part of a git repository.
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
@@ -87,10 +87,15 @@ function SaveForm({ state, asked }: { state: VersionsState; asked: number }) {
   const author = useAuthor(status?.gitAuthor ?? null);
   const [note, setNote] = useState('');
   const box = useId();
-  // Save version in the menu puts the cursor here.
+  // Save version in the menu puts the cursor here, once the box is drawn:
+  // the first time, the versions are still being read when it is chosen.
+  const drawn = status?.kept === 'yes';
+  const answered = useRef(0);
   useEffect(() => {
-    if (asked > 0) document.getElementById(box)?.focus();
-  }, [asked, box]);
+    if (!drawn || asked === answered.current) return;
+    answered.current = asked;
+    document.getElementById(box)?.focus();
+  }, [asked, box, drawn]);
   if (status?.kept !== 'yes') return null;
   // Text not yet saved to disk is saved with the version, so it counts too.
   const changes = [...status.changes, ...unsaved.filter((f) => !status.changes.some((c) => c.path === f)).map((path): Change => ({ path, kind: 'changed' }))];

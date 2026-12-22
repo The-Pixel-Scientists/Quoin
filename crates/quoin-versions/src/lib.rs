@@ -42,6 +42,11 @@ const ON_SAVE: &str = "quoin.versiononsave";
 /// git's private list, so no new file appears in the person's folder.
 const NEVER_KEPT: &str = "\n# Added by Quoin\n.DS_Store\nThumbs.db\ndesktop.ini\n*.quoin-tmp\n";
 
+/// What git's private list of file rules says in a repository Quoin makes.
+/// It outranks any `.gitattributes`, which a folder may bring with it and
+/// which could otherwise have line endings changed on the way in and out.
+const AS_THEY_ARE: &str = "\n# Added by Quoin: files are kept exactly as they are\n* -text -ident -working-tree-encoding\n";
+
 /// The address on versions by someone who has not set git up. `.invalid` is
 /// kept free for this, so it can never be somebody's.
 const NO_EMAIL: &str = "versions@quoin.invalid";
@@ -236,16 +241,19 @@ impl Versions {
             .external_template(false);
         let repo = Repository::init_opts(root, &options)?;
         // Every version holds the files exactly as they are, whatever this
-        // computer's git does with line endings.
+        // computer's git does with line endings. A repository made elsewhere
+        // keeps its own rules, since other people's git follows them too.
         repo.config()?
             .open_level(git2::ConfigLevel::Local)?
             .set_bool("core.autocrlf", false)?;
         let info = repo.path().join("info");
         fs::create_dir_all(&info)?;
-        let exclude = info.join("exclude");
-        let mut text = fs::read_to_string(&exclude).unwrap_or_default();
-        text.push_str(NEVER_KEPT);
-        fs::write(&exclude, text)?;
+        for (list, rules) in [("exclude", NEVER_KEPT), ("attributes", AS_THEY_ARE)] {
+            let list = info.join(list);
+            let mut text = fs::read_to_string(&list).unwrap_or_default();
+            text.push_str(rules);
+            fs::write(&list, text)?;
+        }
         Ok(Self {
             repo,
             prefix: String::new(),
@@ -394,19 +402,79 @@ impl Versions {
         }
         self.refuse_filters(&changes)?;
         self.keep_ignored(&changes)?;
-        let mut checkout = CheckoutBuilder::new();
-        checkout.force().disable_pathspec_match(true);
-        if !self.prefix.is_empty() {
-            checkout.path(&self.prefix)?;
-        }
-        self.repo
-            .checkout_tree(target.as_object(), Some(&mut checkout))?;
         let note = format!("Went back to: {}", version_of(&commit).note);
-        self.commit(target.id(), &note, author)?;
+        self.move_folder(&head, &target, &changes, || {
+            self.commit(target.id(), &note, author).map(drop)
+        })?;
         Ok(Restored {
             files: changes.into_iter().map(|c| c.path).collect(),
             saved_first,
         })
+    }
+
+    /// Makes the folder match `to`, then has `record` note it as the newest
+    /// version. The folder must match `from`, which is the newest version
+    /// now, and `changes` is what differs between the two. When any of it
+    /// fails, the folder goes back to `from`, and the reason says so.
+    pub(crate) fn move_folder(
+        &self,
+        from: &Tree<'_>,
+        to: &Tree<'_>,
+        changes: &[Change],
+        record: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let mut checkout = CheckoutBuilder::new();
+        // Safe, not forced: a file another program has just written is in
+        // no version, so it stops here before anything is touched.
+        checkout.safe().disable_pathspec_match(true);
+        if !self.prefix.is_empty() {
+            checkout.path(&self.prefix)?;
+        }
+        let why = match self.repo.checkout_tree(to.as_object(), Some(&mut checkout)) {
+            Ok(()) => match record() {
+                Ok(()) => return Ok(()),
+                Err(why) => why,
+            },
+            Err(e) if e.code() == ErrorCode::Conflict => {
+                return refuse(
+                    "Another program changed a file here at the same moment, so nothing was done. Try again.",
+                );
+            }
+            Err(e) => e.into(),
+        };
+        if self.put_back(from, changes).is_ok() && self.changes().is_ok_and(|c| c.is_empty()) {
+            return Err(Error(format!("{why} The document is as it was.")));
+        }
+        let left: Vec<String> = self
+            .changes()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| c.path)
+            .collect();
+        Err(Error(format!(
+            "{why} Some files could not be put back as they were{}{}. Your latest version holds them all: go back to it once the cause is dealt with.",
+            if left.is_empty() { "" } else { ": " },
+            left.join(", ")
+        )))
+    }
+
+    /// Writes the files in `changes` again as they are in `from`.
+    fn put_back(&self, from: &Tree<'_>, changes: &[Change]) -> Result<()> {
+        let mut checkout = CheckoutBuilder::new();
+        checkout.force().disable_pathspec_match(true);
+        for change in changes {
+            let path = self.in_repo(&change.path);
+            if change.kind == ChangeKind::Added {
+                // It was not in the folder before, so it only came with this.
+                if let Some(work) = self.repo.workdir() {
+                    let _ = fs::remove_file(work.join(&path));
+                }
+            }
+            checkout.path(path)?;
+        }
+        Ok(self
+            .repo
+            .checkout_tree(from.as_object(), Some(&mut checkout))?)
     }
 
     /// The newest version's commit, or nothing before the first.

@@ -29,6 +29,17 @@ function TokenField({ value, onChange, again }: { value: string; onChange: (v: s
   );
 }
 
+/** What publishing gives away, for the person to read before it does. */
+function WhatIsSent({ larger, withEmail }: { larger: boolean; withEmail: boolean }) {
+  return (
+    <p className="text-sm">
+      {larger
+        ? 'This document is part of a larger git repository. Publishing sends the whole of its current branch, other files included.'
+        : `Publishing sends every version, with its note and the name${withEmail ? ' and email address git put' : ''} on it. Anyone who can open the repository can read them all, along with anything you have since taken out.`}
+    </p>
+  );
+}
+
 function Setup({ publishing, larger, withEmail, onDone, onCancel }: { publishing: Publishing; larger: boolean; withEmail: boolean; onDone: () => void; onCancel: () => void }) {
   const old = publishing.destination ?? null;
   const [address, setAddress] = useState(old?.address ?? '');
@@ -50,11 +61,7 @@ function Setup({ publishing, larger, withEmail, onDone, onCancel }: { publishing
         </p>
       </div>
       {isWeb(address) && <TokenField value={token} onChange={setToken} again={old !== null && old.address === address.trim()} />}
-      <p className="text-sm">
-        {larger
-          ? 'This document is part of a larger git repository. Publishing sends the whole of its current branch, other files included.'
-          : `Publishing sends every version, with its note and the name${withEmail ? ' and email address git put' : ''} on it. Anyone who can open the repository can read them all, along with anything you have since taken out.`}
-      </p>
+      <WhatIsSent larger={larger} withEmail={withEmail} />
       <Problem publishing={publishing} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={publishing.doing !== null || !address.trim()}>
@@ -82,7 +89,7 @@ function Problem({ publishing }: { publishing: Publishing }) {
 
 const waiting = (d: Destination) => (d.waiting === null ? 'Nothing has been published there from this computer yet.' : d.waiting === 0 ? 'Every version is published.' : `${versionsOf(d.waiting)} to publish.`);
 
-function Published({ publishing, destination, larger, onChange }: { publishing: Publishing; destination: Destination; larger: boolean; onChange: () => void }) {
+function Published({ publishing, destination, larger, withEmail, onChange }: { publishing: Publishing; destination: Destination; larger: boolean; withEmail: boolean; onChange: () => void }) {
   const [token, setToken] = useState('');
   const needsToken = publishing.problem?.why === 'token' && destination.kind === 'web';
   const busy = publishing.doing !== null;
@@ -99,6 +106,8 @@ function Published({ publishing, destination, larger, onChange }: { publishing: 
         <span className="break-all">{destination.address}</span>
         <span className="block text-muted">{waiting(destination)}</span>
       </p>
+      {/* A folder that came with an address never went through the form above. */}
+      {(larger || destination.waiting === null) && <WhatIsSent larger={larger} withEmail={withEmail} />}
       <Problem publishing={publishing} />
       {needsToken && <TokenField value={token} onChange={setToken} again={false} />}
       <div className="flex flex-wrap gap-2">
@@ -136,7 +145,7 @@ export function PublishSection({ publishing, larger, withEmail }: { publishing: 
       {editing ? (
         <Setup publishing={publishing} larger={larger} withEmail={withEmail} onDone={() => setEditing(false)} onCancel={() => change(false)} />
       ) : destination ? (
-        <Published publishing={publishing} destination={destination} larger={larger} onChange={() => change(true)} />
+        <Published publishing={publishing} destination={destination} larger={larger} withEmail={withEmail} onChange={() => change(true)} />
       ) : (
         <>
           <p className="text-sm text-muted">Send your versions to a git website or a shared folder, as a copy to fall back on or to work on with other people.</p>

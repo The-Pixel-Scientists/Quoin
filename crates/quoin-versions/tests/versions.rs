@@ -316,6 +316,95 @@ fn files_come_back_byte_for_byte() {
 }
 
 #[test]
+fn rules_in_the_folder_do_not_change_what_is_kept() {
+    let dir = Folder::new("rules");
+    dir.write(
+        ".gitattributes",
+        "* text=auto\n*.typ text eol=lf\n*.bib ident\n",
+    );
+    let v = Versions::start(&dir).unwrap();
+    let mixed = "One\r\nTwo\nThree\r\n";
+    dir.write("main.typ", mixed);
+    dir.write("notes.txt", mixed);
+    dir.write("refs.bib", "% $Id$\r\n");
+    let first = v.save("Mixed line ends", "Ada").unwrap().unwrap();
+    assert!(v.changes().unwrap().is_empty());
+    for file in ["main.typ", "notes.txt", "refs.bib"] {
+        dir.write(file, "Other");
+    }
+    v.restore(&first.id, "Ada").unwrap();
+    assert_eq!(dir.read("main.typ"), mixed);
+    assert_eq!(dir.read("notes.txt"), mixed);
+    assert_eq!(dir.read("refs.bib"), "% $Id$\r\n");
+    assert!(v.changes().unwrap().is_empty());
+}
+
+#[test]
+fn a_repository_made_elsewhere_keeps_its_own_line_endings() {
+    let (outer, doc) = larger("endings");
+    let repo = Repository::open(&*outer).unwrap();
+    repo.config()
+        .unwrap()
+        .set_bool("core.autocrlf", true)
+        .unwrap();
+    let main = "papers/[draft] report/main.typ";
+    let v = Versions::open(&doc).unwrap().unwrap();
+    outer.write(main, "= One\r\n\r\nWords.\r\n");
+    let first = v.save("Windows", "Ada").unwrap().unwrap();
+    // Everyone else's git sees the endings it expects.
+    let tree = repo.head().unwrap().peel_to_tree().unwrap();
+    let blob = tree.get_path(Path::new(main)).unwrap().id();
+    assert_eq!(
+        repo.find_blob(blob).unwrap().content(),
+        b"= One\n\nWords.\n"
+    );
+    assert!(v.changes().unwrap().is_empty());
+    outer.write(main, "= Two\r\n");
+    v.restore(&first.id, "Ada").unwrap();
+    assert_eq!(outer.read(main), "= One\r\n\r\nWords.\r\n");
+    assert!(v.changes().unwrap().is_empty());
+}
+
+#[test]
+fn going_back_part_way_puts_everything_back() {
+    let dir = Folder::new("part-way");
+    let v = Versions::start(&dir).unwrap();
+    dir.write("main.typ", "Old");
+    dir.write("old.typ", "Old");
+    let first = v.save("Old", "Ada").unwrap().unwrap();
+
+    // A version with a file no disk can hold, after ones it can.
+    let repo = Repository::open(&*dir).unwrap();
+    let old = repo.head().unwrap().peel_to_commit().unwrap();
+    let mut tree = repo.treebuilder(Some(&old.tree().unwrap())).unwrap();
+    let blob = repo.blob(b"x").unwrap();
+    tree.insert("z".repeat(300), blob, 0o100_644).unwrap();
+    let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+    let who = Signature::now("Sam", "sam@example.org").unwrap();
+    let bad = repo
+        .commit(Some("HEAD"), &who, &who, "Too long", &tree, &[&old])
+        .unwrap();
+
+    fs::remove_file(dir.join("old.typ")).unwrap();
+    dir.write("main.typ", "New");
+    dir.write("new.typ", "New");
+    v.save("New", "Ada").unwrap().unwrap();
+    dir.write("main.typ", "Newest");
+    let why = v.restore(&bad.to_string(), "Ada").unwrap_err().to_string();
+    assert!(why.ends_with("The document is as it was."), "{why}");
+    assert_eq!(dir.read("main.typ"), "Newest");
+    assert_eq!(dir.read("new.typ"), "New");
+    assert!(!dir.join("old.typ").exists());
+    assert!(v.changes().unwrap().is_empty());
+    assert!(!notes(&v).iter().any(|n| n.starts_with("Went back")));
+
+    v.restore(&first.id, "Ada").unwrap();
+    assert_eq!(dir.read("main.typ"), "Old");
+    assert_eq!(dir.read("old.typ"), "Old");
+    assert!(!dir.join("new.typ").exists());
+}
+
+#[test]
 fn versions_carry_the_name_given_unless_git_has_one() {
     let dir = Folder::new("author");
     let v = Versions::start(&dir).unwrap();

@@ -27,7 +27,7 @@ const told = (e: unknown) => ({ why: e instanceof NotPublished ? e.why : ('other
 
 /** `kept` changes with each version, so what is waiting is counted again. */
 export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: string | null; reread: () => Promise<void> }): Publishing | null {
-  const { backend, doc, unsaved, save, changedOnDisk, prefs, say } = useStore();
+  const { backend, doc, replaceOnDisk, prefs, say } = useStore();
   const api = backend.publishing;
   const root = doc?.root ?? null;
   const author = prefs.author;
@@ -97,13 +97,15 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
   const bringIn = useCallback(
     () =>
       attempt('Bringing in versions…', async () => {
-        if (unsaved.length > 0 && !(await save(true))) throw new Error('Your latest changes could not be saved, so nothing was brought in.');
-        const came = await api!.bringIn(author);
-        if (came.files.length > 0) await changedOnDisk(came.files);
+        // Fetching can take a while and changes nothing, so writing goes on.
+        // What is typed meanwhile is saved before the two are joined.
+        await api!.fetch();
+        const came = await replaceOnDisk(() => api!.join(author));
+        if (!came) throw new Error('Your latest changes could not be saved, so nothing was brought in.');
         await reread();
         return came.versions === 0 ? 'There are no new versions there.' : `Brought in ${versionsOf(came.versions)}.`;
       }),
-    [api, attempt, author, changedOnDisk, reread, save, unsaved],
+    [api, attempt, author, replaceOnDisk, reread],
   );
   const forgetToken = useCallback(
     () =>

@@ -88,6 +88,13 @@ interface Store {
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
+  /**
+   * For work that replaces files on disk with other versions of them. Saves
+   * the text, holds the writing still until the new files are on screen, and
+   * loads them whether or not the work went well. Null when the text could
+   * not be saved, which has been said, and then the work is not started.
+   */
+  replaceOnDisk: <T extends { files: string[] }>(work: () => Promise<T>) => Promise<T | null>;
   /** Counts changes made outside Quoin, so views of other files can read them again. */
   diskChanges: number;
   toasts: Toast[];
@@ -497,9 +504,35 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, doc, compile, say],
   );
 
+  const replaceOnDisk = useCallback(
+    async <T extends { files: string[] }>(work: () => Promise<T>): Promise<T | null> => {
+      setChanging(true);
+      try {
+        if (!(await save(true))) return null;
+        const working = queue.current.then(work);
+        queue.current = working.then(
+          () => undefined,
+          () => undefined,
+        );
+        // Work that fails may still have reached some of the files.
+        let files = [...texts.current.keys()];
+        try {
+          const done = await working;
+          files = done.files;
+          return done;
+        } finally {
+          if (files.length > 0) await changedOnDisk(files);
+        }
+      } finally {
+        setChanging(false);
+      }
+    },
+    [save, changedOnDisk],
+  );
+
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

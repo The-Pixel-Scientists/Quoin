@@ -355,7 +355,8 @@ export const desktopBackend: Backend = {
     setDestination: (address, token) => call('publish_set_destination', { address, token }),
     forgetToken: () => call('publish_forget_token'),
     publish: () => call('publish_versions'),
-    bringIn: (author) => call('publish_bring_in', { author }),
+    fetch: () => call('publish_fetch'),
+    join: (author) => call('publish_join', { author }),
   },
   data: {
     files: () => call('data_files'),

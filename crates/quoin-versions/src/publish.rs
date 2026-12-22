@@ -8,7 +8,6 @@
 use std::fmt;
 use std::path::Path;
 
-use git2::build::CheckoutBuilder;
 use git2::{
     BranchType, ErrorCode, FetchOptions, Oid, PushOptions, RemoteCallbacks, Repository,
     RepositoryInitOptions,
@@ -220,7 +219,10 @@ impl Versions {
         let (name, branch, job) = self.prepare(login)?;
         let mut options = FetchOptions::new();
         options.download_tags(git2::AutotagOption::None);
-        let mut remote = self.repo.find_remote(&name)?;
+        // A remote can have one address to send to and another to fetch from.
+        // The one that was shown and checked is the one to use, and the
+        // access token was given for no other.
+        let mut remote = self.repo.remote_anonymous(&self.remote_address(&name)?)?;
         let target = self.published_branch(&name, &branch);
         let spec = format!("+refs/heads/{target}:refs/remotes/{name}/{target}");
         with_job(&job, || {
@@ -299,23 +301,24 @@ impl Versions {
         let changes = self.changes_in(&diff);
         self.refuse_filters(&changes)?;
         self.keep_ignored(&changes)?;
-        self.repo
-            .checkout_tree(tree.as_object(), Some(CheckoutBuilder::new().safe()))?;
-        if only_theirs {
-            self.repo
-                .find_reference(&format!("refs/heads/{branch}"))?
-                .set_target(theirs, "quoin: bring in published versions")?;
-        } else {
-            let who = self.signature(author)?;
-            self.repo.commit(
-                Some("HEAD"),
-                &who,
-                &who,
-                "Brought in published versions",
-                &tree,
-                &[&mine, &other],
-            )?;
-        }
+        self.move_folder(&mine.tree()?, &tree, &changes, || {
+            if only_theirs {
+                self.repo
+                    .find_reference(&format!("refs/heads/{branch}"))?
+                    .set_target(theirs, "quoin: bring in published versions")?;
+            } else {
+                let who = self.signature(author)?;
+                self.repo.commit(
+                    Some("HEAD"),
+                    &who,
+                    &who,
+                    "Brought in published versions",
+                    &tree,
+                    &[&mine, &other],
+                )?;
+            }
+            Ok(())
+        })?;
         Ok(changes.into_iter().map(|c| c.path).collect())
     }
 
