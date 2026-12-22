@@ -335,3 +335,53 @@ fn the_dialog_is_told_what_is_in_each_file() {
             .contains("UTF-8")
     );
 }
+
+/// One part of a .docx or .zip.
+fn part(file: &[u8], name: &str) -> Vec<u8> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn word_and_latex_get_the_chart_as_a_picture_with_its_alt_text() {
+    let main = r#"#import "/quoin-data.typ": data-value, data-table, data-chart
+
+#figure(
+  data-chart("/data/survey.csv", x: "region", y: "share"),
+  caption: [Trust by region],
+  alt: "The North East leads.",
+)
+
+#data-table("/data/survey.csv")
+
+#data-chart("/data/survey.csv", x: "region", y: "n")
+"#;
+    let folder = Folder::new("written", main).with_library();
+    let mut c = folder.compiler();
+
+    let word = c.export(&ExportFormat::Docx).unwrap().remove(0);
+    let doc = String::from_utf8(part(&word, "word/document.xml")).unwrap();
+    assert!(!doc.contains("drawn element"), "{doc}");
+    assert!(doc.contains("descr=\"The North East leads.\""), "{doc}");
+    // The second chart has no alt text, and does not borrow the first's.
+    assert_eq!(doc.matches("The North East leads.").count(), 2, "{doc}");
+    assert!(doc.contains(">Wales</w:t>"), "{doc}");
+    let png = part(&word, "word/media/picture1.png");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    // 15 cm at three pixels to the point.
+    assert_eq!(width, 1276);
+    assert!(!part(&word, "word/media/picture2.png").is_empty());
+
+    let zip = c.export(&ExportFormat::Latex).unwrap().remove(0);
+    let tex = String::from_utf8(part(&zip, "main.tex")).unwrap();
+    assert!(
+        tex.contains("{pictures/picture1.png}% The North East leads."),
+        "{tex}"
+    );
+    assert!(tex.contains("\\caption*{"), "{tex}");
+    assert!(!part(&zip, "pictures/picture2.png").is_empty());
+}
