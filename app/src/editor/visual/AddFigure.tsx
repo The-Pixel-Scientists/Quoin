@@ -101,7 +101,7 @@ export function TableDialog({ open, at, refused, send, onClose }: Bits) {
   const number = (label: string, value: string, set: (v: string) => void, first = false) => (
     <label className="flex flex-col gap-1.5 text-sm font-semibold">
       {label}
-      <input {...(first ? { 'data-autofocus': true } : {})} inputMode="numeric" value={value} onChange={(e) => set(e.target.value)} onKeyDown={enter} className={`${field} w-24`} />
+      <input {...(first ? { 'data-autofocus': true } : {})} inputMode="numeric" value={value} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={enter} className={`${field} w-24`} />
     </label>
   );
   return (

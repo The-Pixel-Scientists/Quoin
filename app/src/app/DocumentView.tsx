@@ -307,7 +307,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, []);
   const sendAdd = useCallback(
     async (e: Edit) => {
-      const why = (await pane.current?.apply(e, true)) ?? 'The visual editor is not open.';
+      const applying = pane.current?.apply(e, true);
+      const why = applying ? await applying : 'The visual editor is not open.';
       if (why) setAddRefused(why);
       else doneAdding();
     },
