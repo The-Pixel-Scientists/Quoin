@@ -11,6 +11,7 @@ import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { CompareView } from './CompareView.tsx';
 import { PublishSection } from './PublishSection.tsx';
 import type { VersionsState } from './useVersions.ts';
 import { filesOf, sizeOf, when } from './versions.ts';
@@ -135,8 +136,8 @@ function SaveForm({ state, asked }: { state: VersionsState; asked: number }) {
 }
 
 /** The versions, newest first, with what to do with each. */
-function List({ state, onRestore }: { state: VersionsState; onRestore: (v: Version) => void }) {
-  const { prefs, unsaved } = useStore();
+function List({ state, onRestore, onCompare }: { state: VersionsState; onRestore: (v: Version) => void; onCompare: (v: Version) => void }) {
+  const { backend, prefs, unsaved } = useStore();
   // Going back to the latest version only means something once there are changes to drop.
   const changed = unsaved.length > 0 || (state.status?.kept === 'yes' && state.status.changes.length > 0);
   const expert = prefs.mode === 'expert';
@@ -153,6 +154,11 @@ function List({ state, onRestore }: { state: VersionsState; onRestore: (v: Versi
             {i === 0 && <p className="text-xs text-muted">Latest version</p>}
             {(i > 0 || changed) && (
               <div className="-ml-control-x flex flex-wrap gap-1.5">
+                {backend.comparing && (
+                  <Button variant="quiet" onClick={() => onCompare(v)} aria-label={`What changed since ${v.note || 'this version'}, ${when(v.at)}`}>
+                    What changed since
+                  </Button>
+                )}
                 <Button variant="quiet" onClick={() => onRestore(v)} disabled={state.busy} aria-label={`Go back to ${v.note || 'this version'}, ${when(v.at)}`}>
                   Go back to this
                 </Button>
@@ -174,6 +180,7 @@ function List({ state, onRestore }: { state: VersionsState; onRestore: (v: Versi
 export function VersionsView({ state, asked }: { state: VersionsState; asked: number }) {
   const { doc } = useStore();
   const [backTo, setBackTo] = useState<Version | null>(null);
+  const [compare, setCompare] = useState<Version | null>(null);
   const { status } = state;
   return (
     <div className="flex flex-col gap-4">
@@ -187,7 +194,8 @@ export function VersionsView({ state, asked }: { state: VersionsState; asked: nu
       <SaveForm state={state} asked={asked} />
       {status?.kept === 'yes' && status.largerFolder && <p className="text-sm text-muted">This document is part of the git repository in {status.largerFolder}. Versions saved here are commits on its current branch and hold this document’s files only.</p>}
       {status?.kept === 'yes' && state.publishing && <PublishSection key={doc?.root} publishing={state.publishing} larger={status.largerFolder !== null} withEmail={status.gitAuthor !== null} />}
-      {status?.kept === 'yes' && <List state={state} onRestore={setBackTo} />}
+      {status?.kept === 'yes' && <List state={state} onRestore={setBackTo} onCompare={setCompare} />}
+      {compare && <CompareView from={compare} versions={state.versions} onClose={() => setCompare(null)} />}
       <Dialog
         open={backTo !== null}
         onOpenChange={(o) => !o && setBackTo(null)}

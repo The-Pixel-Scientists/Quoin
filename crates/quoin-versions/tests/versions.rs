@@ -341,3 +341,35 @@ fn versions_carry_the_name_given_unless_git_has_one() {
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(head.author().email().unwrap(), "grace@example.org");
 }
+
+#[test]
+fn versions_can_be_read_without_going_back() {
+    let outer = Folder::new("compare");
+    Repository::init(&*outer).unwrap();
+    outer.write("elsewhere.txt", "not ours");
+    outer.write("report/main.typ", "One");
+    outer.write("report/parts/a.typ", "A");
+    let v = Versions::open(&outer.join("report")).unwrap().unwrap();
+    let first = v.save("First", "Ada").unwrap().unwrap();
+    outer.write("report/main.typ", "Two");
+    outer.write("report/b.typ", "B");
+    let second = v.save("Second", "Ada").unwrap().unwrap();
+    outer.write("report/main.typ", "Three");
+
+    let paths = |to: Option<&str>| {
+        let all = v.difference(&first.id, to).unwrap();
+        all.into_iter().map(|c| c.path).collect::<Vec<_>>()
+    };
+    assert_eq!(paths(Some(&second.id)), ["b.typ", "main.typ"]);
+    assert_eq!(paths(None), ["b.typ", "main.typ"]);
+    assert!(paths(Some(&first.id)).is_empty());
+    assert_eq!(v.file(&first.id, "main.typ").unwrap().unwrap(), b"One");
+    assert_eq!(v.file(&first.id, "b.typ").unwrap(), None);
+
+    let out = Folder::new("compare-out");
+    v.take_out(&first.id, &out).unwrap();
+    assert_eq!(out.read("parts/a.typ"), "A");
+    assert_eq!(out.read("main.typ"), "One");
+    assert!(!out.join("elsewhere.txt").exists() && !out.join("b.typ").exists());
+    assert_eq!(outer.read("report/main.typ"), "Three");
+}

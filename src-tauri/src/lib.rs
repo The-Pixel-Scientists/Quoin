@@ -2,6 +2,7 @@
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
 pub mod assistant;
+pub mod compare;
 pub mod data;
 pub mod document;
 pub mod editor;
@@ -39,11 +40,13 @@ pub fn run() {
             guard::on_window_event(window, event);
             if let WindowEvent::Destroyed = event {
                 window.state::<document::Documents>().close(window.label());
+                window.state::<compare::Comparisons>().close(window.label());
             }
         })
         .setup(|app| {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
+            app.manage(compare::Comparisons::default());
             app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
             app.manage(assistant::Assistant::load(app.handle()));
@@ -118,6 +121,9 @@ pub fn run() {
             versions::versions_list,
             versions::versions_restore,
             versions::versions_on_save,
+            compare::compare_versions,
+            compare::export_comparison,
+            compare::close_comparison,
             publish::publish_destination,
             publish::publish_set_destination,
             publish::publish_forget_token,

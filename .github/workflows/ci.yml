@@ -175,6 +175,7 @@ jobs:
         run: |
           cargo test --profile speed --locked -p quoin-compile --test export_corpus -- --ignored --nocapture
           cargo test --profile speed --locked -p quoin-compile --test writers_corpus -- --ignored
+          cargo test --profile speed --locked -p quoin-compile --test redline_corpus -- --ignored
           echo "### PDF/UA-1 refused by Typst" >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/- /' "$QUOIN_EXPORT_DIR/refused.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Every PDF written passes veraPDF

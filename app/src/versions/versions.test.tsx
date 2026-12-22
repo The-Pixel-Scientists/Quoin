@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
+import { shorten } from './comparing.ts';
+import type { Comparison } from './comparing.ts';
 import { NotPublished } from './publishing.ts';
 import type { Destination } from './publishing.ts';
 import { sizeOf } from './versions.ts';
@@ -281,5 +283,74 @@ describe('publishing', () => {
     expect(bringIn).toHaveBeenCalledOnce();
     await user.click(dialog.getByRole('button', { name: 'Close' }));
     await waitFor(async () => expect((await editor()).value).toContain('Joined by Ben'));
+  });
+});
+
+describe('comparing versions', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  const page = { hash: 'a', width: 100, height: 100, svg: '<svg xmlns="http://www.w3.org/2000/svg"><title>marked</title></svg>' };
+  const found: Comparison = {
+    pages: [page],
+    changes: [
+      { file: 'main.typ', did: 'changed', what: 'paragraph', drawn: true, at: { page: 0, x: 10, y: 20 }, parts: [{ did: 'kept', text: 'We planted ' }, { did: 'removed', text: 'ten' }, { did: 'added', text: 'twelve' }, { did: 'kept', text: ' trees.' }] },
+      { file: 'main.typ', did: 'added', what: 'code', drawn: false, parts: [{ did: 'added', text: '#set text(lang: "cy")' }] },
+    ],
+    files: [{ path: 'figures/map.png', kind: 'added' }],
+  };
+
+  async function open(answer: Comparison = found) {
+    const { backend, save, history } = versioned({ kept: true, gitAuthor: 'Ada' });
+    await save('First', 'Ada');
+    await backend.write('main.typ', '= Second\n');
+    await save('Second', 'Ada');
+    await backend.write('main.typ', '= Third\n');
+    const compare = vi.fn(async () => answer);
+    const close = vi.fn(async () => {});
+    backend.comparing = { compare, close, exportPdf: async () => {} };
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor();
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    await user.click(await screen.findByRole('button', { name: /^What changed since First/ }));
+    return { user, compare, close, history, view: within(await screen.findByRole('dialog', { name: 'What changed' })) };
+  }
+
+  it('lists every change, marks the place on the page, and passes axe', async () => {
+    const { user, compare, close, history, view } = await open();
+    const first = history[1]!.version.id;
+    expect(compare).toHaveBeenLastCalledWith(first, null, true);
+    const change = await view.findByRole('button', { name: /Paragraph changed.*removed:\s*ten.*added:\s*twelve/ });
+    expect(view.getByText(/Settings or code added, not marked on the pages/)).toBeTruthy();
+    expect(view.getByText('figures/map.png')).toBeTruthy();
+    await user.click(change);
+    expect(change.getAttribute('aria-current')).toBe('true');
+    expect(document.querySelector('[data-caret]')).toBeTruthy();
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+
+    // Only versions after the first of the two can be the second.
+    expect([...view.getByLabelText<HTMLSelectElement>('To').options].map((o) => o.text.split(',')[0])).toEqual(['The document now', 'Second']);
+    await user.selectOptions(view.getByLabelText('To'), history[0]!.version.id);
+    await user.click(view.getByRole('checkbox', { name: 'Mark the changes' }));
+    await waitFor(() => expect(compare).toHaveBeenLastCalledWith(first, history[0]!.version.id, false));
+    await user.selectOptions(view.getByLabelText('From'), history[0]!.version.id);
+    await waitFor(() => expect(compare).toHaveBeenLastCalledWith(history[0]!.version.id, null, false));
+
+    await user.click(view.getByRole('button', { name: 'Close' }));
+    expect(close).toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Versions' })).toBeTruthy();
+  });
+
+  it('says when the pages cannot be drawn, or nothing differs', async () => {
+    const { view } = await open({ ...found, pages: null });
+    expect(await view.findByText(/has a mistake in it/)).toBeTruthy();
+    expect(view.getByRole<HTMLButtonElement>('button', { name: 'Save as PDF' }).disabled).toBe(true);
+  });
+
+  it('shortens long stretches that stayed the same', () => {
+    const long = 'word '.repeat(60);
+    const [before, , after] = shorten([{ did: 'kept', text: long }, { did: 'added', text: 'new' }, { did: 'kept', text: long }]);
+    expect(before!.text).toMatch(/^… ?word.{20,50}$/);
+    expect(after!.text).toMatch(/^word.{20,50}…$/);
   });
 });

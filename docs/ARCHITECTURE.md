@@ -150,6 +150,15 @@ SSH server or a shared folder. Bringing in versions is a fetch and a merge.
 - **The page never reads a token.** It can hand one to the shell
   (`src-tauri/src/publish.rs`) or have it removed, and nothing more.
 
+### What changed
+
+Comparing two versions draws the later one's pages with the changes marked,
+and lists every change beside them. `quoin-source` compares the two texts of
+each file, block by block and then word by word, and writes a marked copy for
+one compile. `docs/adr/0002-redline.md` says why. An older version is taken
+out into a private temporary folder that goes when the comparison closes, so
+the document's own folder is never touched.
+
 ## Live data
 
 A document can take numbers, tables and charts from CSV, TSV and JSON files

@@ -11,6 +11,7 @@
 //! staged there is left exactly as it was.
 
 mod address;
+mod compare;
 mod net;
 mod publish;
 
