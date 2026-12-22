@@ -322,7 +322,7 @@ function Window() {
     if (desktop) {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
-        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter report article letter', run: chooseStarter },
+        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster', run: chooseStarter },
         { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'markdown md convert', run: () => void importFile() },
@@ -401,6 +401,7 @@ function Window() {
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
       <StarterDialog
         open={choosingStarter}
+        picture={backend.starterPicture}
         starters={starters}
         initial={usualStarter}
         onClose={() => setChoosingStarter(false)}

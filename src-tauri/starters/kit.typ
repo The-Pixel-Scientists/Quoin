@@ -85,24 +85,28 @@
 
 /// A slot's content. An empty one shows its name and hint in the preview,
 /// and nothing anywhere else. The link there tells Quoin which slot was
-/// clicked.
+/// clicked. The box grows with the page, so a poster's can be read too.
 #let put(slots, name) = {
   let s = slots.at(name)
   if s.content != none { return s.content }
   if not previewing { return none }
-  link("quoin:slot/" + name, box(
-    stroke: (paint: rgb("#6b6b6b"), thickness: 0.6pt, dash: "dashed"),
-    radius: 2pt,
-    inset: (x: 5pt, y: 3.5pt),
-    text(
-      font: "Source Sans 3",
-      size: 9pt,
-      weight: "regular",
-      style: "normal",
-      fill: rgb("#595959"),
-      [*#s.label*#if s.hint != "" [: #s.hint]],
-    ),
-  ))
+  context {
+    let by = if type(page.width) == length { calc.max(1, page.width / 210mm) } else { 1 }
+    link("quoin:slot/" + name, box(
+      stroke: (paint: rgb("#6b6b6b"), thickness: 0.6pt * by, dash: "dashed"),
+      fill: white,
+      radius: 2pt * by,
+      inset: (x: 5pt * by, y: 3.5pt * by),
+      text(
+        font: "Source Sans 3",
+        size: 9pt * by,
+        weight: "regular",
+        style: "normal",
+        fill: rgb("#595959"),
+        [*#s.label*#if s.hint != "" [: #s.hint]],
+      ),
+    ))
+  }
 }
 
 /// Lays a document out on pages with `pages`, or as one plain run of text

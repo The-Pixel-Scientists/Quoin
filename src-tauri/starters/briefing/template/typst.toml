@@ -1,0 +1,50 @@
+[package]
+name = "quoin-briefing"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A short briefing with the key points and what is needed at the top."
+
+[tool.quoin]
+title = "Briefing"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the briefing is about"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "details"
+label = "Details"
+hint = "who it is for, who it is from and the date"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "points"
+label = "Key points"
+hint = "the three or four things to remember"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "ask"
+label = "What is needed"
+hint = "what you want the reader to decide or do, and by when"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Briefing"
+hint = "the background and the detail"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "Contact"
+hint = "who to ask, and how to reach them"
+kind = "line"

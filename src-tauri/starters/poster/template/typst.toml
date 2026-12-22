@@ -1,0 +1,50 @@
+[package]
+name = "quoin-poster"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A large poster in columns, with its main message readable from across the room."
+
+[tool.quoin]
+title = "Poster"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the poster is about, in a few words"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "authors"
+label = "Authors"
+hint = "names and organisations"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "message"
+label = "Main message"
+hint = "the one sentence people should read from across the room"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "picture"
+label = "Picture"
+hint = "a large picture or chart"
+kind = "picture"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Poster"
+hint = "the story in short sections, each with a heading"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "Contact"
+hint = "where to find out more"
+kind = "line"

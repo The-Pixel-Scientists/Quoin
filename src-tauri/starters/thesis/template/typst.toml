@@ -1,0 +1,56 @@
+[package]
+name = "quoin-thesis"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A thesis with a title page, abstract, contents and numbered chapters, with room to bind."
+
+[tool.quoin]
+title = "Thesis"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the thesis is called"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "author"
+label = "Author"
+hint = "your full name"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "degree"
+label = "Degree"
+hint = "the degree it is for, and your department and university"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "date"
+label = "Date"
+hint = "the month and year you submit"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "abstract"
+label = "Abstract"
+hint = "the whole thesis in about 300 words"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "acknowledgements"
+label = "Acknowledgements"
+hint = "the people and funders you want to thank"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Thesis"
+hint = "the chapters, each starting with a level 1 heading"
+kind = "text"
+main = true

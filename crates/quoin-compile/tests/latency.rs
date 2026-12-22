@@ -17,7 +17,7 @@ use std::time::Instant;
 use quoin_compile::{Compiler, Location};
 
 mod common;
-use common::{corpus, stand_alone};
+use common::{corpus, stand_alone, templates};
 
 const TYPICAL_MS: f64 = 100.0;
 const WORST_MS: f64 = 500.0;
@@ -131,6 +131,16 @@ fn every_corpus_document_redraws_within_budget() {
         times.push(ms);
         everything.push_str(&text);
         everything.push_str("\n#pagebreak()\n");
+    }
+
+    // The templates Quoin ships do more on each page than most documents.
+    for (name, dir, text) in templates(&root) {
+        let (ms, pages) = time_typing(&dir, &text);
+        eprintln!("{ms:7.1} ms  {pages:>4} pages  the {name} template");
+        assert!(
+            ms < TYPICAL_MS,
+            "typing in the {name} template took {ms:.0} ms"
+        );
     }
 
     // The worst case: every document above as one long book, larger than

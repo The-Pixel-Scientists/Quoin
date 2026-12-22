@@ -38,6 +38,22 @@ describe('starting a document from a template (issue #42)', () => {
     expect(onChoose).toHaveBeenCalledWith('own-thesis');
   });
 
+  it('shows each one’s first page, and draws shipped ones once', async () => {
+    const picture = vi.fn((id: string) => (id === 'report' ? Promise.reject(new Error('no')) : Promise.resolve(`<svg id="${id}"/>`)));
+    const props = { starters: STARTERS, picture, initial: 'plain', onClose: () => {}, onChoose: () => {} };
+    const { rerender } = render(<StarterDialog open {...props} />);
+    await waitFor(() => expect(document.querySelectorAll('img')).toHaveLength(2));
+    // Decoration: the name and description say what it is.
+    expect([...document.querySelectorAll('img')].map((i) => [i.alt, decodeURIComponent(i.src)])[0]).toEqual(['', 'data:image/svg+xml,<svg id="plain"/>']);
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    rerender(<StarterDialog open={false} {...props} />);
+    picture.mockClear();
+    rerender(<StarterDialog open {...props} />);
+    // The person's own may have been replaced since, and Report gets another try.
+    await waitFor(() => expect(picture.mock.calls.map(([id]) => id)).toEqual(['report', 'own-thesis']));
+  });
+
   it('says how to make a template when there are none', () => {
     render(<StarterDialog open starters={STARTERS.slice(0, 2)} initial="plain" onClose={() => {}} onChoose={() => {}} />);
     expect(screen.getByRole('group', { name: 'Your templates' }).textContent).toContain('Save as template');

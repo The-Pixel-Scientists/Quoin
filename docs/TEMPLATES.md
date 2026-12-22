@@ -19,8 +19,9 @@ my-report/
     kit.typ            Quoin's helper, the same in every template
 ```
 
-`template/` is an ordinary Typst package folder. Report, Article and Letter
-in `src-tauri/starters/` are complete examples.
+`template/` is an ordinary Typst package folder. Quoin comes
+with seven, in `src-tauri/starters/`, each a complete example: Report,
+Article, Letter, Thesis, Briefing, Newsletter and Poster.
 
 ## Filling slots
 
@@ -209,10 +210,20 @@ do not belong there.
 
 Every template Quoin ships passes these, and yours should too:
 
-- With its slots filled it exports to PDF/UA-1 with no errors.
+- With its slots filled it exports to PDF/UA-1 and PDF/A-2b with no errors,
+  and veraPDF finds nothing wrong with either.
 - The title uses Typst's `title`, and headings start at level 1.
 - Text, headings and accent have a contrast of at least 4.5 to 1 on white
   and on the tint.
+
+## Adding a template to Quoin
+
+Put `template/`, `main.typ` and `example.typ` in a folder under
+`src-tauri/starters/`, and list it in `SHIPPED` in `src-tauri/src/starters.rs`.
+`main.typ` is what a new document starts with: every slot marked, and the
+body sketched. `example.typ` is the same document filled in, for its picture
+in **New from template**. Use only fonts that come with Quoin. The tests check
+the slots, the contrast, both PDF standards and the typing speed.
 
 ## Licence
 

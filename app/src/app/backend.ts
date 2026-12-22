@@ -252,6 +252,8 @@ export interface Backend {
   documentPresets?(): Promise<PresetFile[]>;
   /** What a new document can start from: shipped starters, then the person's own templates. */
   starters?(): Promise<Starter[]>;
+  /** A starter's first page as SVG, for the gallery (issue #33). */
+  starterPicture?(id: string): Promise<string>;
   /** Keeps the open document as one of the person's templates, without its writing when `blank`; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean, blank: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
@@ -302,6 +304,7 @@ export const desktopBackend: Backend = {
   addDroppedPicture: async (file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': 'picture', 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),
+  starterPicture: (id) => call('starter_picture', { id }),
   saveAsTemplate: (name, description, replace, blank) => call('save_as_template', { name, description, replace, blank }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   assistant: {
