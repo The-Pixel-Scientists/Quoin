@@ -57,6 +57,10 @@ export interface PlacedFrame {
   to: number;
   /** False when code sets its place, so it cannot be dragged. */
   movable: boolean;
+  /** The story it shares with other frames, whose text runs on from one to the next (issue #39). */
+  link?: string;
+  /** Its words are too many for it, or for the last frame of its story. */
+  over: boolean;
 }
 
 export interface Compiled {

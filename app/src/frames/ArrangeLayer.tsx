@@ -50,8 +50,10 @@ export interface Arranged {
   frame: PlacedFrame;
   /** Where it is now, or is about to be. */
   box: Box;
-  /** The start of its words, or "Empty". */
+  /** The start of its words, or "empty". */
   words: string;
+  /** Its place in a chain of linked frames, from 1, and how long that is (issue #39). */
+  chain: { at: number; of: number } | null;
 }
 
 export function ArrangeLayer({ page, frames, chosen, grid, snap, scale, busy, actions }: { page: number; frames: Arranged[]; chosen: number | null; grid: PageGrid; snap: boolean; scale: number; busy: boolean; actions: ArrangeActions }) {
@@ -190,7 +192,7 @@ export function ArrangeLayer({ page, frames, chosen, grid, snap, scale, busy, ac
                   type="button"
                   data-frame={item.index}
                   aria-pressed={on}
-                  aria-label={`Frame ${order + 1}, ${item.words}. ${mmText(box.x)} mm across, ${mmText(box.y)} mm down, ${mmText(box.width)} by ${mmText(box.height)} mm${box.rotate ? `, turned ${box.rotate} degrees` : ''}${item.frame.movable ? '' : '. Set by code'}`}
+                  aria-label={`Frame ${order + 1}, ${item.words}. ${mmText(box.x)} mm across, ${mmText(box.y)} mm down, ${mmText(box.width)} by ${mmText(box.height)} mm${box.rotate ? `, turned ${box.rotate} degrees` : ''}${item.chain ? `. Linked, ${item.chain.at} of ${item.chain.of}` : ''}${item.frame.over ? '. The text doesn’t fit' : ''}${item.frame.movable ? '' : '. Set by code'}`}
                   title={item.frame.movable ? undefined : 'Code sets this frame’s place, so it is changed in the Typst view.'}
                   className={cx('q-frame-box absolute inset-0', on && 'q-frame-on', item.frame.movable ? 'cursor-move' : 'cursor-default')}
                   onFocus={() => {
@@ -205,6 +207,16 @@ export function ArrangeLayer({ page, frames, chosen, grid, snap, scale, busy, ac
                     else e.stopPropagation();
                   }}
                 />
+                {item.chain && (
+                  <span aria-hidden="true" className="q-frame-chain">
+                    {item.chain.at} of {item.chain.of}
+                  </span>
+                )}
+                {item.frame.over && (
+                  <span aria-hidden="true" className="q-frame-over">
+                    Text doesn’t fit
+                  </span>
+                )}
                 {on && item.frame.movable && (
                   <>
                     {/* Handles are for the pointer; the bar's boxes do the same from the keyboard. */}

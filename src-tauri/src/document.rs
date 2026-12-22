@@ -774,6 +774,9 @@ pub fn editor_edit<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut guard = open.lock().map_err(|e| e.to_string())?;
     let open = &mut *guard;
+    if matches!(edit, Edit::LinkFrame { .. }) {
+        crate::frames::bring(open)?;
+    }
     let doc = open
         .editors
         .get_mut(&path)

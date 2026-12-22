@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{Config, Document, EditError, Geometry, Layer};
+use quoin_source::{Config, Document, EditError, Geometry, Layer, Patch};
 
 const MM: f64 = 72.0 / 25.4;
 
@@ -196,4 +196,118 @@ fn deleting_a_frame_leaves_no_gap() {
     let patch = doc.delete_frame(call).unwrap();
     doc.apply(&patch).unwrap();
     assert!(doc.source().contains("= Title\n\nWords"));
+}
+
+/// The frames as `link:words`, in order.
+fn stories(doc: &Document) -> String {
+    doc.frames()
+        .iter()
+        .map(|f| {
+            let call = text(doc, &f.range);
+            let words = &call[call.find('[').unwrap() + 1..call.len() - 1];
+            format!("{}:{words}", f.link.as_deref().unwrap_or("-"))
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+fn chain() -> Document {
+    open(
+        "#import \"quoin-frames.typ\": frame\n#frame(x: 1mm)[]\n\nWords #sym.arrow.\n\n#frame(link: \"story-1\", x: 2mm)[]\n\n#frame(x: 3mm)[A #odd(1)\n\n- B]\n",
+    )
+}
+
+fn call(doc: &Document, n: usize) -> std::ops::Range<usize> {
+    doc.frames()[n].range.clone()
+}
+
+#[test]
+fn linking_writes_a_name_and_keeps_the_text_in_order() {
+    // On one page, the frame linked to comes just after the one before it.
+    let mut doc = chain();
+    let page = [call(&doc, 0), call(&doc, 1), call(&doc, 2)];
+    let (patch, at) = doc
+        .link_frame(page[2].clone(), page[0].clone(), &page)
+        .unwrap();
+    let undo = doc.apply(&patch).unwrap();
+    assert_eq!(
+        stories(&doc),
+        "story-1: / story-2:A #odd(1)\n\n- B / story-2:"
+    );
+    assert_eq!(text(&doc, &at), "#frame(x: 1mm, link: \"story-2\")[]");
+    doc.apply(&undo).unwrap();
+    assert_eq!(doc.source(), chain().source());
+
+    // On another page it stays where it is.
+    let (patch, at) = doc
+        .link_frame(page[1].clone(), page[2].clone(), &page[..2])
+        .unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(stories(&doc), "-: / story-1: / story-1:A #odd(1)\n\n- B");
+    assert_eq!(at, call(&doc, 2));
+    // A frame has one chain at most.
+    assert_eq!(
+        doc.link_frame(call(&doc, 0), call(&doc, 2), &[]),
+        Err(EditError::WrongKind)
+    );
+}
+
+#[test]
+fn leaving_a_chain_never_takes_words_away() {
+    let source = "#import \"quoin-frames.typ\": frame\n#frame(link: \"s\", x: 1mm)[One\n\nTwo]\n\n#frame(x: 2mm, link: \"s\")[Three]\n\n#frame(link: \"s\")[]\n";
+    let after = |edit: &dyn Fn(&Document) -> Result<Patch, EditError>| {
+        let mut doc = open(source);
+        let undo = {
+            let patch = edit(&doc).unwrap();
+            doc.apply(&patch).unwrap()
+        };
+        let made = (doc.source().to_string(), stories(&doc));
+        doc.apply(&undo).unwrap();
+        assert_eq!(doc.source(), source);
+        made
+    };
+    let (text, all) = after(&|d| d.unlink_frame(call(d, 0), false));
+    assert_eq!(all, "-: / s:One\n\nTwo\n\nThree / s:");
+    assert!(text.contains("#frame(x: 1mm)[]"));
+    let (text, all) = after(&|d| d.unlink_frame(call(d, 0), true));
+    assert_eq!(all, "-:One\n\nTwo\n\nThree / -: / -:");
+    assert!(text.ends_with("#frame(x: 2mm)[]\n\n#frame()[]\n"), "{text}");
+    let (_, all) = after(&|d| d.unlink_frame(call(d, 2), false));
+    assert_eq!(all, "s:One\n\nTwo / s:Three / -:");
+
+    let (_, all) = after(&|d| d.delete_frame(call(d, 0)));
+    assert_eq!(all, "s:One\n\nTwo\n\nThree / s:");
+    let (_, all) = after(&|d| d.delete_frame(call(d, 1)));
+    assert_eq!(all, "s:One\n\nTwo / s:Three");
+    // Moving to another page takes the frame just as it is.
+    let (_, all) = after(&|d| d.cut_frame(call(d, 0)));
+    assert_eq!(all, "s:Three / s:");
+
+    let doc = open(source);
+    assert_eq!(
+        doc.unlink_frame(call(&doc, 2), true),
+        Err(EditError::NoNeighbour)
+    );
+}
+
+#[test]
+fn layers_keep_linked_text_in_order() {
+    let doc = open(
+        "#import \"quoin-frames.typ\": frame\n#frame()[Z]\n#frame(link: \"s\")[A]\n#frame(link: \"s\")[B]\n#frame()[Y]\n#frame()[X]\n",
+    );
+    let page: Vec<_> = doc.frames().into_iter().map(|f| f.range).collect();
+    let order = |n: usize, to| {
+        let (patch, at) = doc.layer_frame(page[n].clone(), &page, to).unwrap();
+        let mut doc = doc.clone();
+        doc.apply(&patch).unwrap();
+        let word = |r: &std::ops::Range<usize>| text(&doc, r).chars().rev().nth(1).unwrap();
+        let all: String = doc.frames().iter().map(|f| word(&f.range)).collect();
+        format!("{all} {}", word(&at))
+    };
+    assert_eq!(order(1, Layer::Forward), "ZYABX A");
+    assert_eq!(order(1, Layer::Front), "ZYXAB A");
+    assert_eq!(order(2, Layer::Backward), "ABZYX B");
+    assert_eq!(order(2, Layer::Back), "ABZYX B");
+    assert_eq!(order(4, Layer::Back), "XZABY X");
+    assert_eq!(order(0, Layer::Front), "ABYXZ Z");
 }

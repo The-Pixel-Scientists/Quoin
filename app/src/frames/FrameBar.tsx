@@ -15,7 +15,7 @@ import type { Box } from './geometry.ts';
 
 export type LayerStep = 'forward' | 'backward' | 'front' | 'back';
 
-export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd, onPlace, onLayer, onRemove, onWrite }: {
+export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts, overs, busy, onAdd, onPlace, onLayer, onRemove, onWrite, onRunOn, onUnlink }: {
   on: boolean;
   setOn: (on: boolean) => void;
   snap: boolean;
@@ -23,12 +23,20 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd
   chosen: Arranged | null;
   /** How many frames on the chosen one's page are drawn under and over it. */
   layers: { under: number; over: number };
+  /** The frame the chosen one's text runs on into (issue #39), or null. */
+  next: number | null;
+  /** The frames it could run on into, the present one among them. */
+  nexts: { index: number; label: string }[];
+  /** How many frames hold more text than fits. */
+  overs: number;
   busy: boolean;
   onAdd: () => void;
   onPlace: (box: Box) => void;
   onLayer: (step: LayerStep) => void;
   onRemove: () => void;
   onWrite: () => void;
+  onRunOn: (index: number | null) => void;
+  onUnlink: () => void;
 }) {
   const movable = chosen?.frame.movable ?? false;
   const box = movable ? chosen!.box : null;
@@ -38,6 +46,7 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd
       <Button variant="quiet" aria-pressed={on} onClick={() => setOn(!on)} className={on ? 'bg-accent-soft font-semibold' : undefined} title={on ? 'Go back to clicking on words to find them' : 'Drag, size and turn boxes anywhere on the page'}>
         Arrange frames
       </Button>
+      {!on && overs > 0 && <span className="px-2 text-sm text-muted">{overs === 1 ? 'The text doesn’t fit in one frame.' : `The text doesn’t fit in ${overs} frames.`}</span>}
       {on && (
         <>
           <Button variant="quiet" onClick={onAdd} disabled={busy} title="Or drag on an empty part of a page to draw one">
@@ -55,6 +64,22 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd
             <Measure label="Width" unit="mm" least={1} value={box && mmText(box.width)} onSet={(v) => set({ width: toPt(v) })} />
             <Measure label="Height" unit="mm" least={1} value={box && mmText(box.height)} onSet={(v) => set({ height: toPt(v) })} />
             <Measure label="Turn" unit="°" value={box && String(box.rotate)} onSet={(v) => set({ rotate: tidyAngle(v) })} />
+            <label className="flex items-center gap-1 text-sm">
+              <span className="text-muted">Text runs on into</span>
+              <select
+                value={next ?? ''}
+                disabled={!movable || nexts.length === 0}
+                onChange={(e) => onRunOn(e.target.value === '' ? null : Number(e.target.value))}
+                className="max-w-56 rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50"
+              >
+                <option value="">Nothing</option>
+                {nexts.map((n) => (
+                  <option key={n.index} value={n.index}>
+                    {n.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <span className="flex flex-wrap items-center">
               <Small onClick={() => onLayer('front')} disabled={!movable || layers.over === 0}>
                 To front
@@ -68,6 +93,9 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd
               <Small onClick={() => onLayer('back')} disabled={!movable || layers.under === 0}>
                 To back
               </Small>
+              <Small onClick={onUnlink} disabled={!movable || !chosen?.chain}>
+                Unlink
+              </Small>
               <Small onClick={onWrite} disabled={!chosen}>
                 Edit words
               </Small>
@@ -76,7 +104,13 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, busy, onAdd
               </Small>
             </span>
             <p role="status" className="basis-full text-sm text-muted">
-              {!chosen ? 'Choose a frame, or drag on an empty part of a page to draw one.' : movable ? 'Arrow keys move it 1 mm, with Shift 10 mm, with Alt 0.1 mm.' : 'Code sets this frame’s place. Change it in the Typst view.'}
+              {!chosen
+                ? 'Choose a frame, or drag on an empty part of a page to draw one.'
+                : chosen.frame.over
+                  ? 'The text doesn’t fit. Make the frame larger, or run the text on into another frame.'
+                  : movable
+                    ? 'Arrow keys move it 1 mm, with Shift 10 mm, with Alt 0.1 mm.'
+                    : 'Code sets this frame’s place. Change it in the Typst view.'}
             </p>
           </div>
         </>

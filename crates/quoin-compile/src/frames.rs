@@ -17,6 +17,9 @@ use typst_layout::PagedDocument;
 
 use crate::{Compiler, file_name};
 
+/// The file that draws the frames, which `quoin-source` holds.
+pub(crate) const HELPER: &str = "quoin-frames.typ";
+
 /// The label on each frame's note.
 const NOTE: &str = "quoin-frame";
 
@@ -51,6 +54,13 @@ pub struct DrawnFrame {
     /// and a byte offset inside that content.
     pub file: String,
     pub offset: usize,
+    /// The story it shares with other frames, whose text runs on from one
+    /// to the next.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Whether the words are too many for the frame, or for the last frame
+    /// of its story.
+    pub over: bool,
 }
 
 impl Compiler {
@@ -64,7 +74,8 @@ impl Compiler {
     }
 }
 
-fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
+/// Every frame's note and the page it is on, in the order they are drawn.
+pub(crate) fn notes(document: &PagedDocument) -> Vec<(usize, Dict)> {
     let Some(label) = Label::new(PicoStr::intern(NOTE)) else {
         return Vec::new();
     };
@@ -78,6 +89,16 @@ fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
                 return None;
             };
             let page = introspector.position(note.location()?)?.page.get() - 1;
+            Some((page, note_of.clone()))
+        })
+        .collect()
+}
+
+fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
+    notes(document)
+        .iter()
+        .filter_map(|(page, note_of)| {
+            let page = *page;
             let size = document.pages().get(page)?.frame.size();
             let body = match note_of.get("body").ok()? {
                 Value::Content(body) => body.span(),
@@ -97,6 +118,11 @@ fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
                 line: length(note_of, "line")?,
                 file: file_name(body.id()?),
                 offset: world.range(body)?.start,
+                link: match note_of.get("link") {
+                    Ok(Value::Str(link)) => Some(link.as_str().to_string()),
+                    _ => None,
+                },
+                over: note_of.get("over") == Ok(&Value::Bool(true)),
             })
         })
         .collect()

@@ -271,7 +271,8 @@ impl Walker<'_> {
             .chars()
             .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
             .collect();
-        let label = if label.is_empty() {
+        // Anything but a name, such as a list item, shows how it starts.
+        let label = if !label.starts_with(char::is_alphabetic) {
             s.chars().take(24).collect()
         } else {
             label

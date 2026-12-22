@@ -30,8 +30,7 @@ each cover one slice: writing only, or templates on one system.
    into slots from a panel.
 3. **Lay out.** Free frames dragged, sized and rotated on the page, snapping
    to the template's grid.
-4. **Linked text frames.** Text that flows from one box into another. Parked
-   until steps 1 to 3 have users.
+4. **Linked text frames.** Text that flows from one box into another.
 
 ## How it looks and works
 
@@ -82,7 +81,7 @@ shared by every product we build and each backed by published research.
 
 ## After v1.0
 
-Linked text frames, text wrap round shapes, tracked changes shown as a
+Text wrap round shapes, tracked changes shown as a
 redline between two git versions, EPUB and slides, a live Zotero link, and
 LaTeX import.
 

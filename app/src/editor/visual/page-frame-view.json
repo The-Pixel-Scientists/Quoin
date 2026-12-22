@@ -1,0 +1,363 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "import",
+          "range": {
+            "end": 33,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 33,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 35,
+        "start": 33
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "x",
+              "range": {
+                "end": 49,
+                "start": 45
+              },
+              "source": "20mm",
+              "type": "value"
+            },
+            {
+              "name": "y",
+              "range": {
+                "end": 58,
+                "start": 54
+              },
+              "source": "30mm",
+              "type": "value"
+            },
+            {
+              "name": "width",
+              "range": {
+                "end": 71,
+                "start": 67
+              },
+              "source": "60mm",
+              "type": "value"
+            },
+            {
+              "name": "height",
+              "range": {
+                "end": 85,
+                "start": 81
+              },
+              "source": "40mm",
+              "type": "value"
+            },
+            {
+              "name": "link",
+              "range": {
+                "end": 102,
+                "start": 93
+              },
+              "source": "\"story-1\"",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 115,
+                    "start": 104
+                  },
+                  "text": "First words",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 118,
+                    "start": 115
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 125,
+                    "start": 118
+                  },
+                  "text": "Second ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 130,
+                    "start": 126
+                  },
+                  "text": "bold",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 135,
+                    "start": 131
+                  },
+                  "text": " one",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 139,
+                    "start": 135
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 144,
+                    "start": 139
+                  },
+                  "text": "Third",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 146,
+                    "start": 144
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "label": "= Heading",
+                  "range": {
+                    "end": 155,
+                    "start": 146
+                  },
+                  "type": "chip"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 157,
+                    "start": 155
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "label": "- Item",
+                  "range": {
+                    "end": 163,
+                    "start": 157
+                  },
+                  "type": "chip"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 164,
+                    "start": 163
+                  },
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "label": "- Other",
+                  "range": {
+                    "end": 171,
+                    "start": 164
+                  },
+                  "type": "chip"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 173,
+                    "start": 171
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 174,
+                "start": 103
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "frame",
+          "range": {
+            "end": 174,
+            "start": 35
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 174,
+        "start": 35
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 176,
+        "start": 174
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 182,
+            "start": 176
+          },
+          "text": "After.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 182,
+        "start": 176
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 184,
+        "start": 182
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "link",
+              "range": {
+                "end": 206,
+                "start": 197
+              },
+              "source": "\"story-1\"",
+              "type": "value"
+            },
+            {
+              "inlines": [],
+              "name": null,
+              "range": {
+                "end": 209,
+                "start": 207
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "frame",
+          "range": {
+            "end": 209,
+            "start": 184
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 210,
+            "start": 209
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 210,
+        "start": 184
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 3,
+    "characters": 41,
+    "words": 7
+  },
+  "settings": {},
+  "source": "#import \"quoin-frames.typ\": frame\n\n#frame(x: 20mm, y: 30mm, width: 60mm, height: 40mm, link: \"story-1\")[First words \n\nSecond *bold* one\n\n\n\nThird\n\n= Heading\n\n- Item\n- Other\n\n]\n\nAfter.\n\n#frame(link: \"story-1\")[]\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

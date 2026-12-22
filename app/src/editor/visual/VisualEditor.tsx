@@ -550,8 +550,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const here = blockAt(built.current, sel.head);
           // An empty paragraph is already the new line Enter would make.
           if (here?.blank) return true;
-          if (here?.role === 'part') latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
-          if (here && here.role !== 'block') return true;
+          // A frame on the page holds as many paragraphs as fit (issue #39).
+          const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
+          if (here?.role === 'part' && !onPage) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
+          if (here && here.role !== 'block' && !onPage) return true;
+          // An empty paragraph there is already the new line, too.
+          if (onPage && here.runs.length === 0) return true;
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             if (!r) return [];
@@ -570,6 +574,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!sel.empty) return replaceSelection(null)(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
+            // Paragraphs in a frame on the page join by losing the break between them.
+            const joint = key === 'Backspace' && sel.head === block.pmFrom ? block : key === 'Delete' && sel.head === block.pmTo ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
+            if (block.role === 'part' && joint?.breakBefore && joint.index === block.index) return [{ op: 'deleteRange', from: joint.breakBefore.start, to: joint.breakBefore.end }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // An empty paragraph goes as a whole, and so does one next to the cursor.
             // The one line of an empty slot stays, so there is somewhere to write.

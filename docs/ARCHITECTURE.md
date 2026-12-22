@@ -166,6 +166,41 @@ let go over another page has its call moved to a paragraph on that page.
 Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
 Basic mode a frame's words are edited like any others, with no handles.
 
+### Linked frames
+
+Frames with the same `link` share their text. It fills the first, runs on
+into the next, and so on, in the order the calls are written, which is the
+order of the pages:
+
+```typst
+#frame(x: 20mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[All the
+words, as long as they are.]
+
+#frame(x: 90mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[]
+```
+
+Typst cannot carry text from one box to another, so `quoin-frames.typ`
+measures how much each frame holds and cuts the text there. The first frame
+measures for the whole chain and leaves the pieces in a note for the others.
+
+- Paragraphs are cut between words, and lists between or inside items. A
+  heading is never left at the end of a frame.
+- Tables, pictures, equations and calls move whole, so one taller than its
+  frame runs past the frame's edge.
+- A single line of a paragraph can be left at the top or the end of a frame.
+- Text with no room left runs past the edge of the last frame, and the page
+  preview says so.
+- Set and show rules among the words apply to the rest of the story, as they
+  do in other text.
+
+Words that were cut are written anew by the helper, so Typst no longer knows
+where they came from. `quoin-compile` finds them again by the words around
+them (`stories.rs`), so a click on the page still lands on the right word.
+
+Taking a frame out of a chain, or deleting it, leaves its words in the
+chain. Linked frames keep their order when layers change, since the order of
+the calls is also the order of the text.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,
