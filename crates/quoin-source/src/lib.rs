@@ -301,7 +301,8 @@ impl Document {
                 }
             }
         }
-        let blocks = map_blocks(root, &effective);
+        let mut blocks = map_blocks(root, &effective);
+        give_trailing_spaces(&mut blocks, src.text());
         Self {
             src,
             blocks,
@@ -1472,6 +1473,39 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
         }
     }
     blocks
+}
+
+/// Typst counts the spaces at the end of a line as part of the break after
+/// it, so a space typed at the end of a paragraph would vanish from the
+/// paragraph and the next word would land before it. Give those spaces to
+/// the block they follow, so the editor shows them and types after them.
+fn give_trailing_spaces(blocks: &mut Vec<Block>, text: &str) {
+    let mut i = 0;
+    while i + 1 < blocks.len() {
+        let takes = matches!(
+            blocks[i].kind,
+            BlockKind::Paragraph
+                | BlockKind::Heading(_)
+                | BlockKind::ListItem
+                | BlockKind::EnumItem
+                | BlockKind::TermItem
+        );
+        let next = &blocks[i + 1];
+        if takes && next.kind == BlockKind::Break && blocks[i].range.end == next.range.start {
+            let gap = &text[next.range.clone()];
+            let n = gap.len() - gap.trim_start_matches([' ', '\t']).len();
+            if n > 0 {
+                blocks[i].range.end += n;
+                if n == gap.len() {
+                    blocks.remove(i + 1);
+                    continue;
+                } else {
+                    blocks[i + 1].range.start += n;
+                }
+            }
+        }
+        i += 1;
+    }
 }
 
 fn is_item(kind: &BlockKind) -> bool {

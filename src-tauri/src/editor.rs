@@ -492,6 +492,42 @@ mod tests {
     }
 
     #[test]
+    fn spaces_typed_at_the_end_of_a_paragraph_stay_between_the_words() {
+        // Found testing through WSL: Typst gives a line's last spaces to the
+        // break after it, so "words. more" came out as "words.more ".
+        for text in [
+            "One.\n\nNext\n",
+            "= Title\n\nNext\n",
+            "- Item\n- Two\n",
+            "Last.",
+        ] {
+            let mut doc = EditorDoc::open(text, None);
+            let mut at = text.find(['\n']).unwrap_or(text.len());
+            for word in [" ", "m", "o", "r", "e", " ", " ", "x"] {
+                let v = edit(
+                    &mut doc,
+                    Edit::InsertText {
+                        at,
+                        text: word.into(),
+                    },
+                );
+                at = v.caret.unwrap();
+                // The cursor is always inside the block the editor shows.
+                let shown = v
+                    .blocks
+                    .iter()
+                    .find(|b| b.range.start <= at && at <= b.range.end);
+                assert!(
+                    shown.is_some_and(|b| !b.inlines.is_empty()),
+                    "{text:?} {at}"
+                );
+            }
+            let first = text.find(['\n']).unwrap_or(text.len());
+            assert_eq!(&doc.doc.source()[first..first + 8], " more  x", "{text:?}");
+        }
+    }
+
+    #[test]
     fn backspace_after_a_heading_joins_with_the_cursor_before_the_joined_text() {
         let text = "= Untitled\n\nStart here.\n";
         let mut doc = EditorDoc::open(text, None);
