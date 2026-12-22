@@ -52,3 +52,15 @@ export function runEditCommand(command: EditCommand, now = Date.now()) {
   if (active?.closest('[role="dialog"], [role="alertdialog"]')) return;
   visual?.(command);
 }
+
+/**
+ * Keeps a selection inside the dialog that is open. Selecting the page
+ * behind it is of no use to anyone, and with a screen reader running on
+ * Linux it ends WebKitGTK's page process, unsaved writing and all (#118).
+ */
+export function keepInDialog(e: Event) {
+  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].at(-1);
+  if (dialog && !(e.target instanceof Node && dialog.contains(e.target))) e.preventDefault();
+}
+
+if (typeof document !== 'undefined') document.addEventListener('selectstart', keepInDialog, true);
