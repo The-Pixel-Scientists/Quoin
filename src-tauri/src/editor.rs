@@ -23,6 +23,13 @@ pub enum Edit {
         at: usize,
         text: String,
     },
+    /// Typing with bold or italic turned on, or off, before the text (#123).
+    InsertMarked {
+        at: usize,
+        text: String,
+        mark: MarkKind,
+        on: bool,
+    },
     PasteText {
         at: usize,
         text: String,
@@ -33,6 +40,19 @@ pub enum Edit {
         from: usize,
         to: usize,
         text: String,
+    },
+    /// One of the document's settings in its form (#124): an argument of
+    /// `#set document`, `#set page` or `#set text`, as Typst, or none.
+    SetDocSetting {
+        rule: String,
+        name: String,
+        value: Option<String>,
+    },
+    /// Every match of `query` in the document's own text, as one edit (#125).
+    ReplaceAll {
+        query: String,
+        text: String,
+        match_case: bool,
     },
     DeleteRange {
         from: usize,
@@ -50,6 +70,11 @@ pub enum Edit {
     },
     SetBlockKind {
         block: usize,
+        kind: Kind,
+    },
+    /// A heading or list item on the empty line Return leaves.
+    StartBlock {
+        at: usize,
         kind: Kind,
     },
     MakeStrong {
@@ -295,10 +320,26 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// The document's settings for its form (#124).
+    pub settings: quoin_source::DocSettings,
+    /// Words and characters in the text a reader sees, for the status line.
+    pub counts: quoin_source::Counts,
+    /// What stays selected after an edit that keeps a selection, such as
+    /// bold or italic, as byte offsets `[from, to]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<[usize; 2]>,
     /// The call of the frame just added, moved or layered, as byte offsets,
     /// so that it stays selected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<(usize, usize)>,
+}
+
+/// Bold or italic, for [`Edit::InsertMarked`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MarkKind {
+    Strong,
+    Emph,
 }
 
 /// One file open in the visual editor.
@@ -351,6 +392,9 @@ impl EditorDoc {
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             caret,
+            counts: self.doc.counts(),
+            settings: self.doc.doc_settings(),
+            selection: None,
             frame: None,
         }
     }
@@ -358,8 +402,24 @@ impl EditorDoc {
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
         let d = &self.doc;
+        let mut marked_caret = None;
         let mut frame = None;
         let patch = match edit {
+            Edit::InsertMarked { at, text, mark, on } => {
+                let delim = match mark {
+                    MarkKind::Strong => '*',
+                    MarkKind::Emph => '_',
+                };
+                let made = if *on {
+                    d.insert_marked(*at, text, delim)
+                } else {
+                    d.insert_unmarked(*at, text, delim)
+                };
+                made.map(|(patch, caret)| {
+                    marked_caret = Some(caret);
+                    patch
+                })
+            }
             Edit::Undo | Edit::Redo => {
                 let (from, to) = if matches!(edit, Edit::Undo) {
                     (&mut self.undo, &mut self.redo)
@@ -385,11 +445,20 @@ impl EditorDoc {
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
+            Edit::SetDocSetting { rule, name, value } => {
+                d.set_doc_setting(rule, name, value.as_deref())
+            }
+            Edit::ReplaceAll {
+                query,
+                text,
+                match_case,
+            } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
             Edit::JoinWithNext { block } => d.join_with_next(*block),
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
+            Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
             Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
             Edit::IndentItem { block } => d.indent_item(*block),
@@ -482,15 +551,22 @@ impl EditorDoc {
             Edit::DeleteFrame { from, to } => d.delete_frame(range(*from, *to)),
         }
         .map_err(describe)?;
-        let caret = match edit {
+        let caret = marked_caret.or(match edit {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } | Edit::PasteText { .. } => {
+            Edit::InsertText { .. } | Edit::PasteText { .. } | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
             Edit::JoinWithNext { .. } => Some(patch.range.start + patch.text.len()),
+            // An empty item that ended its list leaves the cursor on the
+            // empty line, after the second line break.
+            Edit::SplitBlock { .. }
+                if !self.doc.source()[patch.range.clone()].trim().is_empty() =>
+            {
+                Some(patch.range.start + 1)
+            }
             Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
@@ -502,8 +578,23 @@ impl EditorDoc {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             _ => None,
+        });
+        // Bold and italic keep the same words selected, wherever the
+        // markup moved them (#119).
+        let selection = match edit {
+            Edit::MakeStrong { from, to } | Edit::MakeEmph { from, to } => {
+                let inner = &self.doc.source()[range(*from, *to)];
+                patch.text.find(inner).map(|i| {
+                    let start = patch.range.start + i;
+                    [start, start + inner.len()]
+                })
+            }
+            _ => None,
         };
-        let locked = matches!(edit, Edit::ReplaceLocked { .. });
+        let locked = matches!(
+            edit,
+            Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. }
+        );
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         let mut caret = caret;
@@ -528,6 +619,7 @@ impl EditorDoc {
         self.remember(back);
         let mut view = self.view(caret);
         view.frame = frame;
+        view.selection = selection;
         Ok(view)
     }
 
@@ -1179,5 +1271,24 @@ mod tests {
             doc.edit(&refused).unwrap_err(),
             "The document's settings do not offer that style. Check quoin.toml."
         );
+    }
+
+    #[test]
+    fn bold_keeps_the_same_words_selected_and_a_second_press_undoes_it() {
+        // #119.
+        let mut doc = EditorDoc::open("One two three four.", None);
+        let at = doc.source().find("four").unwrap();
+        let v = doc
+            .edit(&Edit::MakeStrong {
+                from: at,
+                to: at + 4,
+            })
+            .unwrap();
+        let [a, b] = v.selection.unwrap();
+        assert_eq!(&v.source[a..b], "four");
+        let v = doc.edit(&Edit::MakeStrong { from: a, to: b }).unwrap();
+        assert_eq!(v.source, "One two three four.");
+        let [a, b] = v.selection.unwrap();
+        assert_eq!(&v.source[a..b], "four");
     }
 }

@@ -408,6 +408,11 @@
       }
     }
   ],
+  "counts": {
+    "blocks": 5,
+    "characters": 66,
+    "words": 14
+  },
   "data": [
     {
       "item": {
@@ -478,6 +483,7 @@
       "source": "data-value(\"/data/\" + \"survey.csv\", column: \"share\", row: 1)"
     }
   ],
+  "settings": {},
   "source": "#import \"/quoin-data.typ\": data-value, data-table, data-chart\n\n= Trust in 2026\n\nIn Wales, #data-value(\"/data/survey.csv\", column: \"share\", row: \"Wales\", percent: true) of people agreed.\n\n#figure(\n  data-chart(\"/data/survey.csv\", kind: \"column\", x: \"nation\", y: (\"share\",)),\n  alt: \"Wales leads.\",\n  caption: [Trust by nation],\n)\n\n#data-table(\"/data/survey.csv\", columns: (\"nation\", \"share\"))\n\nBy hand, #data-value(\"/data/\" + \"survey.csv\", column: \"share\", row: 1).\n",
   "styles": {
     "character": [],

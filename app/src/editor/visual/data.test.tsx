@@ -199,6 +199,11 @@ describe('live data in the text', () => {
     expect(built.pictures).toEqual([expect.objectContaining({ alt: 'Wales leads.' })]);
   });
 
+  it('marks the import Quoin added as a setting, which Basic hides', () => {
+    const first = build(view, [], drawings).doc.firstChild!;
+    expect([first.type.name, first.attrs['label'], first.attrs['setting']]).toEqual(['fixed', 'Uses /quoin-data.typ', true]);
+  });
+
   it('says so where the file no longer has it', () => {
     const built = build(view, [], new Map([[share.source, { text: '', width: 0, height: 0, problem: 'There is no column "share".' }]]));
     const found: string[] = [];

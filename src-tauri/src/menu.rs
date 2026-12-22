@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::Serialize;
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
+#[cfg(target_os = "macos")]
+use tauri::menu::PredefinedMenuItem;
+use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -56,6 +58,10 @@ const NEW_DOCUMENT: &str = "new-document";
 const NEW_WINDOW: &str = "new-window";
 const SAVE_AS: &str = "save-as";
 const CLEAR_RECENT: &str = "clear-recent";
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const CLOSE_WINDOW: &str = "close-window";
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const QUIT: &str = "quit";
 const RECENT_PREFIX: &str = "recent:";
 
 #[derive(Clone, Debug, Serialize)]
@@ -137,15 +143,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
         .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
         .item(&item("export-pdf", "Export…", Some("CmdOrCtrl+E"))?)
-        .separator()
-        .item(&PredefinedMenuItem::close_window(
-            app,
-            Some("Close Window"),
-        )?);
+        .separator();
+    // The system's own Close Window and Quit items are drawn disabled on
+    // Linux, so outside macOS they are Quoin's own. Both still ask first
+    // about unsaved writing (see guard.rs).
+    #[cfg(target_os = "macos")]
+    let file = file.item(&PredefinedMenuItem::close_window(
+        app,
+        Some("Close Window"),
+    )?);
     #[cfg(not(target_os = "macos"))]
     let file = file
+        .item(&item(CLOSE_WINDOW, "Close Window", Some("CmdOrCtrl+W"))?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("Quit Quoin"))?);
+        .item(&item(QUIT, "Quit Quoin", Some("CmdOrCtrl+Q"))?);
 
     // Undo and Redo are Quoin's own items, not the system's: the visual
     // editor keeps its undo in the shell, and on Windows the system items
@@ -241,6 +252,18 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             send(&handle, SAVE_AS_EVENT, p)
         }),
         CLEAR_RECENT => crate::files::clear_recent(app),
+        // Closing goes through CloseRequested, so unsaved writing is asked
+        // about first.
+        CLOSE_WINDOW => {
+            if let Some(window) = front {
+                let _ = window.close();
+            }
+        }
+        QUIT => {
+            if !crate::guard::hold_exit(app) {
+                app.exit(0);
+            }
+        }
         other if other.starts_with(RECENT_PREFIX) => {
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();

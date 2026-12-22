@@ -71,8 +71,11 @@ beforeEach(() => {
 });
 
 /** Basic opens on the writing page alone; these tests also need the pages beside it. */
+/** Puts the pages beside the writing: Expert, where they sit side by side. */
 async function showPages() {
-  await userEvent.setup().click(await screen.findByRole('button', { name: 'Pages', pressed: false }));
+  await screen.findByRole('button', { name: 'Pages' });
+  const hidden = screen.queryByRole('button', { name: 'Pages', pressed: false });
+  if (hidden) await userEvent.setup().click(hidden);
 }
 
 async function startIn(mode: 'Basic' | 'Expert') {
@@ -97,7 +100,7 @@ describe('first open', () => {
 
 describe('the document', () => {
   it('shows the source beside its page', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     render(<App backend={sampleBackend()} />);
     await showPages();
     const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
@@ -108,7 +111,7 @@ describe('the document', () => {
   });
 
   it('sends each edit and asks only for pages it does not hold', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Hello' });
     render(<App backend={backend} />);
     await showPages();
@@ -235,7 +238,7 @@ describe('the visual editor (issue #12)', () => {
   });
 
   it('shows table controls while the cursor is in a cell (issue #18)', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();
     // A click on the page lands in the "Ann" cell.
     const ann = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('[Ann]'))).length + 2;
@@ -264,7 +267,7 @@ describe('the visual editor (issue #12)', () => {
   });
 
   it('a click on a page puts the visual cursor at the text that drew it (issue #13)', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, calls } = visualBackend();
     render(<App backend={backend} />);
     await showPages();
@@ -286,7 +289,7 @@ describe('the visual editor (issue #12)', () => {
   });
 
   it('edits locked Typst in the drawer and nowhere else (issue #15)', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();
     const bytes = (s: string) => new TextEncoder().encode(s).length;
     const start = bytes(sample.source.slice(0, sample.source.indexOf('#mystery')));
@@ -424,7 +427,7 @@ describe('the visual editor (issue #12)', () => {
 
 describe('page and source (issue #13)', () => {
   it('a click on a page selects the text that drew it', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
     render(<App backend={backend} />);
     await showPages();
@@ -442,7 +445,7 @@ describe('page and source (issue #13)', () => {
   });
 
   it('marks where the caret is on the page, counting bytes as Typst does', async () => {
-    localStorage.setItem('quoin.mode', 'basic');
+    localStorage.setItem('quoin.mode', 'expert');
     const { backend, calls } = fakeBackend({ 'main.typ': 'Café au lait' });
     render(<App backend={backend} />);
     await showPages();
@@ -493,7 +496,7 @@ describe('changes made outside Quoin (issue #14)', () => {
   function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
     const store = useStore();
     onReady(store);
-    return <DocumentView layout={{ outline: 'hidden', preview: 'end', comments: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    return <DocumentView layout={{ outline: 'hidden', preview: 'hidden', comments: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
   }
 
   it('loads new text for a saved file and keeps unsaved edits', async () => {
@@ -845,12 +848,16 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     localStorage.setItem('quoin.presets', JSON.stringify({ current: 'designer', own: [] }));
     render(<App backend={fakeBackend({ 'main.typ': 'Hi' }).backend} />);
     await screen.findByRole('textbox', { name: 'Text of main.typ' });
-    // One writing page; the pages are a click away.
+    // One writing page; the pages are a click away, in its place: Basic
+    // shows one view at any window size.
     expect(order()).toEqual(['source']);
     expect(document.querySelector('[data-panel="source"]')?.hasAttribute('data-page-mode')).toBe(true);
-    await showPages();
-    expect(order()).toEqual(['source', 'preview']);
-    expect(screen.getByRole('button', { name: 'Pages' }).getAttribute('aria-pressed')).toBe('true');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Pages', pressed: false }));
+    expect(order()).toEqual(['preview']);
+    expect(screen.queryByRole('toolbar', { name: 'Insert' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Pages', pressed: true }));
+    expect(order()).toEqual(['source']);
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).toBeNull();
   });
 });

@@ -51,3 +51,8 @@
     padding: 2em 1.5em;
   }
 }
+
+/* Basic keeps the document's settings in a form, not on the page (#124). */
+.quoin-writing[data-page-mode] .q-fixed[data-setting] {
+  display: none;
+}

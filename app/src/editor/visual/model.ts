@@ -132,6 +132,17 @@ export function citationLabel(c: Citation): string {
 }
 
 /** What the shell answers: the file's text, its blocks, its labels, and where the cursor goes. */
+/** A document's settings as its form shows them; strings without quotes, sizes as Typst. */
+export interface DocSettings {
+  title?: string;
+  author?: string;
+  paper?: string;
+  margin?: string;
+  lang?: string;
+  region?: string;
+  size?: string;
+}
+
 export interface EditorView {
   source: string;
   blocks: BlockView[];
@@ -141,6 +152,12 @@ export interface EditorView {
   /** Numbers, tables and charts taken from data files. */
   data?: DataUse[];
   caret?: number;
+  /** Words and characters in the text a reader sees. */
+  counts?: { words: number; characters: number; blocks: number };
+  /** The document's settings for its form (#124). */
+  settings?: DocSettings;
+  /** What stays selected after the edit, as source bytes [from, to]. */
+  selection?: [number, number];
 }
 
 /** Block kinds the person can choose for a one-line block. */
@@ -151,11 +168,15 @@ export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
   | { op: 'replaceText'; from: number; to: number; text: string }
+  | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
+  | { op: 'startBlock'; at: number; kind: ChosenKind }
+  | { op: 'insertMarked'; at: number; text: string; mark: Mark; on: boolean }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }
@@ -263,10 +284,10 @@ export const schema = new Schema({
       group: 'block',
       atom: true,
       selectable: true,
-      attrs: { ...blockAttrs, label: { default: '' }, comment: { default: false } },
+      attrs: { ...blockAttrs, label: { default: '' }, comment: { default: false }, setting: { default: false } },
       toDOM: (n) => [
         'div',
-        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
+        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', 'data-setting': n.attrs['setting'] ? '' : undefined, contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
@@ -718,8 +739,12 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const attrs = { index: b.index, from: b.range.start, to: b.range.end };
     if (b.kind.type === 'locked' || b.kind.type === 'comment') {
       const first = b.inlines[0];
-      const label = describeLocked(new TextDecoder().decode(raw.subarray(b.range.start, b.range.end))) ?? (first ? chipLabel(first).label : '');
-      nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment' }));
+      const text = new TextDecoder().decode(raw.subarray(b.range.start, b.range.end));
+      const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
+      // The settings the Document settings form covers (#124), and the import
+      // Quoin adds for live data; Basic hides them.
+      const setting = /^#(set (document|page|text)\(|import "\/quoin-data\.typ")/.test(text.trim());
+      nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;
       continue;
