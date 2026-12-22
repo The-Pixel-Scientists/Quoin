@@ -38,6 +38,13 @@ pub enum Edit {
         to: usize,
         text: String,
     },
+    /// One of the document's settings in its form (#124): an argument of
+    /// `#set document`, `#set page` or `#set text`, as Typst, or none.
+    SetDocSetting {
+        rule: String,
+        name: String,
+        value: Option<String>,
+    },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
         query: String,
@@ -237,6 +244,8 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// The document's settings for its form (#124).
+    pub settings: quoin_source::DocSettings,
     /// Words and characters in the text a reader sees, for the status line.
     pub counts: quoin_source::Counts,
     /// What stays selected after an edit that keeps a selection, such as
@@ -297,6 +306,7 @@ impl EditorDoc {
             styles: self.doc.styles(),
             caret,
             counts: self.doc.counts(),
+            settings: self.doc.doc_settings(),
             selection: None,
         }
     }
@@ -352,6 +362,9 @@ impl EditorDoc {
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
+            Edit::SetDocSetting { rule, name, value } => {
+                d.set_doc_setting(rule, name, value.as_deref())
+            }
             Edit::ReplaceAll {
                 query,
                 text,
@@ -451,7 +464,10 @@ impl EditorDoc {
             }
             _ => None,
         };
-        let locked = matches!(edit, Edit::ReplaceLocked { .. });
+        let locked = matches!(
+            edit,
+            Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. }
+        );
         let back = if locked {
             self.doc.apply_locked(&patch)
         } else {

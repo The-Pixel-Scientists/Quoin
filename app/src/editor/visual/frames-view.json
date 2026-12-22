@@ -364,6 +364,7 @@
     "characters": 35,
     "words": 7
   },
+  "settings": {},
   "source": "#block(fill: luma(230), inset: 8pt)[Hello *world*\n\nSecond part]\n\n#grid(columns: 2, gutter: 1em, [Left], grid.cell[Right])\n\n#place(top + right, dx: 1cm)[Note]\n\n#box(baseline: mystery())[Odd]\n",
   "styles": {
     "character": [],

@@ -141,6 +141,12 @@
     "characters": 8,
     "words": 1
   },
+  "settings": {
+    "lang": "en",
+    "paper": "a4",
+    "region": "gb",
+    "title": "Untitled"
+  },
   "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\n\n",
   "styles": {
     "character": [],

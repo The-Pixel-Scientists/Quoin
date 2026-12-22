@@ -14,6 +14,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
+import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
@@ -160,6 +161,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, [doc, file]);
   /** Find and replace, under the Insert bar (#125). */
   const [finding, setFinding] = useState(false);
+  /** The document settings form (#124). */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const findKey = useRef('Mod+F');
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
@@ -432,6 +435,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ))}
             </select>
           )}
+          {writing && shown?.file === file && (
+            <Button onClick={() => setSettingsOpen(true)} title="Title, paper, margins, language and text size">
+              Settings
+            </Button>
+          )}
           {onTogglePreview && (
             <Button
               aria-pressed={pagesShown}
@@ -599,6 +607,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
         </div>
       )}
+      {shown?.file === file && (
+        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+      )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer
         source={lockedText}
@@ -622,7 +633,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

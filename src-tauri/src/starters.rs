@@ -216,12 +216,21 @@ fn named(main: &str, folder: &Path) -> String {
         return main.to_string();
     }
     let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
-    main.replacen("title: \"Untitled\"", &format!("title: \"{quoted}\""), 1)
-        .replacen(
-            "\n= Untitled\n",
-            &format!("\n= {}\n", quoin_source::escape_markup(name)),
-            1,
-        )
+    let main = main.replacen("title: \"Untitled\"", &format!("title: \"{quoted}\""), 1);
+    // The first heading reading exactly "Untitled", whatever the line
+    // endings (a Windows checkout may give the starters CRLF).
+    let heading = main
+        .match_indices("\n= Untitled")
+        .find(|(i, m)| matches!(main.as_bytes().get(i + m.len()), Some(b'\n' | b'\r') | None));
+    match heading {
+        Some((i, m)) => format!(
+            "{}\n= {}{}",
+            &main[..i],
+            quoin_source::escape_markup(name),
+            &main[i + m.len()..]
+        ),
+        None => main,
+    }
 }
 
 /// A folder name for a template: lower case letters, digits and dashes.
@@ -485,7 +494,8 @@ mod tests {
         let _ = location;
         let text = fs::read_to_string(doc.join(MAIN_FILE)).unwrap();
         assert!(text.contains("title: \"Annual report #2\""), "{text}");
-        assert!(text.contains("\n= Annual report \\#2\n"), "{text}");
+        assert!(text.contains("\n= Annual report \\#2"), "{text}");
+        assert!(!text.contains("Untitled"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

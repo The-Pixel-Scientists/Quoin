@@ -22,7 +22,7 @@ export interface ExportChoice {
 
 export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'pdf', label: 'PDF', about: 'For reading, sharing and printing. Tagged, so screen readers can follow it.', format: { kind: 'pdf' }, ext: 'pdf' },
-  { id: 'ua-1', label: 'PDF/UA-1', about: 'Checked for people who use assistive technology. Needs a title, set with #set document(title: …).', format: { kind: 'pdf', standard: 'ua-1' }, ext: 'pdf' },
+  { id: 'ua-1', label: 'PDF/UA-1', about: 'Checked for people who use assistive technology. Needs a title: set one in Settings.', format: { kind: 'pdf', standard: 'ua-1' }, ext: 'pdf' },
   { id: 'a-2b', label: 'PDF/A-2b', about: 'For keeping: archives and repositories ask for this one.', format: { kind: 'pdf', standard: 'a-2b' }, ext: 'pdf' },
   { id: 'a-3b', label: 'PDF/A-3b', about: 'For keeping, with other files attached.', format: { kind: 'pdf', standard: 'a-3b' }, ext: 'pdf' },
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },

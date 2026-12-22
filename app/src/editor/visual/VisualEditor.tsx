@@ -70,6 +70,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
 interface Props {
   file: string;
   view: EditorView;
+  /** Basic hides the document's settings (#124); the cursor steps past them. */
+  hideSettings?: boolean;
   /** Sends one edit; answers the new view, or throws with why it was refused. */
   send: (edit: Edit) => Promise<EditorView>;
   /** The new view after an edit, for the store and the preview. */
@@ -154,6 +156,22 @@ const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
+/**
+ * In Basic the document's settings are hidden (#124), so the cursor never
+ * rests on one: it moves on to the text after, or before at the end.
+ */
+function pastHidden(state: EditorState, hide: boolean, back = false): Selection | null {
+  if (!hide) return null;
+  const sel = state.selection;
+  const hidden = (n: PMNode | null | undefined) => n?.type.name === 'fixed' && n.attrs['setting'] === true;
+  if (sel instanceof NodeSelection && hidden(sel.node)) {
+    const $at = state.doc.resolve(back ? sel.from : sel.to);
+    return Selection.findFrom($at, back ? -1 : 1, true) ?? Selection.findFrom($at, back ? 1 : -1, true);
+  }
+  if (sel instanceof AllSelection || !sel.empty) return null;
+  return null;
+}
+
 /** Bold and italic at the cursor, or over all of the selection. */
 function marksAt(state: EditorState): Mark[] {
   const out: Mark[] = [];
@@ -186,7 +204,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -198,7 +216,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts, hideSettings });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -207,7 +225,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onMath({ range, source });
     return true;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts, hideSettings };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -262,7 +280,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       } else if (keep) {
         selection = range(b.doc, toPm(b, keep.from), toPm(b, keep.to));
       }
-      v.updateState(selection ? state.apply(state.tr.setSelection(selection)) : state);
+      let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
+      const skip = pastHidden(drawn, latest.current.hideSettings === true);
+      if (skip) drawn = drawn.apply(drawn.tr.setSelection(skip));
+      v.updateState(drawn);
       tellCaret(v.state);
     },
     [tellCaret],
@@ -348,7 +369,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     built.current = b;
     shownSource.current = view.source;
     const v = new PMView(host.current, {
-      state: EditorState.create({ doc: b.doc }),
+      state: (() => {
+        const first = EditorState.create({ doc: b.doc });
+        const skip = pastHidden(first, latest.current.hideSettings === true);
+        return skip ? first.apply(first.tr.setSelection(skip)) : first;
+      })(),
       // Quoin checks spelling itself, with the dictionary the person chose.
       attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'false' },
       decorations(state) {
@@ -363,7 +388,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       // Nothing changes the document but the shell's answers.
       dispatchTransaction(tr) {
         if (tr.docChanged) return;
-        v.updateState(v.state.apply(tr));
+        const before = v.state.selection.from;
+        let next = v.state.apply(tr);
+        const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
+        if (skip) next = next.apply(next.tr.setSelection(skip));
+        v.updateState(next);
         if (tr.selectionSet) tellCaret(v.state);
       },
       handleTextInput(view, _from, _to, text) {
