@@ -33,17 +33,39 @@ You can also drag writing, a picture or a text file onto a slot. What is already
 there stays, and the new part goes after it. A slot made for one picture swaps
 the old picture for the new one.
 
+## Change how it looks
+
+Choose **Template** at the top of a document that has one. The template editor
+opens beside the pages, and each change shows on them straight away. You can
+change:
+
+- the colours. Quoin warns you when words would be hard to read.
+- the fonts for text and headings, and the text size. The list says which fonts
+  come with Quoin, which are in the document's folder, and which are only on
+  your computer, so other people may not have them.
+- the paper, the margins and the page numbers.
+
+Expert adds the space between lines, the size of each heading level, columns and
+the grid. A template can leave some of these out, and then they are not offered.
+
+**Undo** and **Redo** in the panel step through these changes. They are separate
+from the ones for your writing. The changes save with the document and belong to
+it alone.
+
 ## Keep a document as a template
 
 Press Ctrl+K, choose **Save as template…** and give it a name. Quoin saves the
 document, then keeps a copy of its files. It is listed under **Your templates**
 from then on. Comments are not copied.
 
+If the document has slots, Quoin offers to leave the writing and pictures out.
+New documents then start with the look and empty slots.
+
 Each document has its own copy of its template, in its `template` folder.
 Changing one document never changes another, and the document still opens on a
 computer that does not have the template.
 
-## Make one by hand
+## Make one from scratch
 
 A template is a few text files. [The template format](../TEMPLATES.md)
 describes them, for people who know some Typst.
