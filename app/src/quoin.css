@@ -76,6 +76,33 @@
   tab-size: 2;
 }
 
+/* The Typst view's line numbers (#129): each line carries its number in
+   the gutter, so a long line that wraps keeps one number. The text box over
+   it starts at the same place. */
+.q-source-lines {
+  counter-reset: q-line;
+}
+
+.q-source-lines,
+.q-source-text {
+  padding-left: 4.5rem;
+}
+
+.q-source-line {
+  position: relative;
+  counter-increment: q-line;
+}
+
+.q-source-line::before {
+  content: counter(q-line);
+  position: absolute;
+  right: calc(100% + 1rem);
+  color: var(--color-muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
 /* The visual editor (issue #12): the same reading font, with headings,
    list markers and chips for the Typst it leaves alone. */
 .q-visual {
@@ -309,6 +336,12 @@
   line-height: 1.55;
   tab-size: 2;
 }
+/* The Typst view takes the colours but keeps the person's reading font. */
+.quoin-code.quoin-source {
+  font-family: var(--font-reading);
+  font-size: var(--reading-size);
+  line-height: 1.6;
+}
 .quoin-code textarea::selection {
   color: transparent;
   background: color-mix(in srgb, var(--color-focus) 30%, transparent);
@@ -387,6 +420,25 @@
 }
 
 /* Spelling (issue #22): a wavy line that survives forced colours. */
+/* Find and replace (#125): every match, and the current one more strongly. */
+.q-visual .q-found {
+  background: color-mix(in oklab, var(--color-accent) 18%, transparent);
+  border-radius: 2px;
+}
+
+.q-visual .q-found-current {
+  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+  outline: 1px solid var(--color-accent);
+}
+
+/* A new document's hint (#128): drawn, never part of the text. */
+.q-visual .q-start-hint::before {
+  content: attr(data-hint);
+  position: absolute;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
 .q-visual .q-misspelt {
   text-decoration: underline wavy var(--color-danger);
   text-decoration-skip-ink: none;

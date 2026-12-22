@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
-import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
+import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { inDesktop, listenToShell, newWindow, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
 import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
@@ -35,7 +36,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs } = useStore();
+  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -94,6 +95,12 @@ function Window() {
   }, [canVersion, versionsShown, toggleVersions]);
   const versionActions = useRef({ askVersion, toggleVersions });
   versionActions.current = { askVersion, toggleVersions };
+  /** Set while asking about unsaved writing as the window closes (true when quitting). */
+  const [closing, setClosing] = useState<boolean | null>(null);
+  const isUnsaved = unsaved.length > 0;
+  useEffect(() => {
+    if (desktop) void setWindowUnsaved(isUnsaved).catch(report(say));
+  }, [desktop, isUnsaved, say]);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
@@ -190,6 +197,7 @@ function Window() {
       saveAs: (path) => void saveAsAt(path),
       pending: openPending,
       changed: (files) => void changedOnDisk(files),
+      closeRequested: (quitting) => setClosing(quitting),
       menu: (action) => {
         if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();
@@ -366,6 +374,16 @@ function Window() {
       <SaveTemplateDialog open={savingTemplate} starters={starters} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
+      <CloseAsk
+        quitting={closing}
+        files={unsaved}
+        onSave={save}
+        onAnswer={(close) => {
+          const quit = closing === true;
+          setClosing(null);
+          if (close) void closeWindow(quit).catch(report(say));
+        }}
+      />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

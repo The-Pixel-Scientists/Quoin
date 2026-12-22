@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -41,8 +41,9 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   'zoom-out': { chord: 'Mod+-', does: 'Zoom out' },
   'zoom-reset': { chord: 'Mod+0', does: 'Fit the page to the pane' },
   preview: { chord: 'Mod+\\', does: 'Show or hide the preview' },
-  bold: { chord: 'Mod+B', does: 'Make the selection bold', inEditor: true },
-  italic: { chord: 'Mod+I', does: 'Make the selection italic', inEditor: true },
+  bold: { chord: 'Mod+B', does: 'Bold, for the selection or what you type next', inEditor: true },
+  italic: { chord: 'Mod+I', does: 'Italic, for the selection or what you type next', inEditor: true },
+  'find-text': { chord: 'Mod+F', does: 'Find and replace in the text', inEditor: true },
   footnote: { chord: 'Mod+Alt+F', does: 'Add a footnote', inEditor: true },
   reference: { chord: 'Mod+Alt+R', does: 'Add a cross-reference', inEditor: true },
   citation: { chord: 'Mod+Alt+C', does: 'Add a citation', inEditor: true },
@@ -62,7 +63,7 @@ const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'M
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'save', 'save-version', 'focus', 'preferences', 'shortcuts'] },
-  { title: 'Visual editor', commands: ['bold', 'italic', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 
