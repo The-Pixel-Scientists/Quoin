@@ -12,6 +12,7 @@
 //! reported as an error in the document, like any other.
 
 pub mod bibliography;
+mod caret;
 pub mod data;
 mod docx;
 mod dom;
@@ -22,6 +23,7 @@ mod latex;
 mod maths;
 mod pptx;
 mod stories;
+mod web;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -629,15 +631,7 @@ impl Compiler {
     fn export_text(&self, format: &ExportFormat) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
         type Writer = fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
         let (what, write): (&str, Writer) = match format {
-            ExportFormat::Html => ("web page", |document, _| {
-                let options = typst_html::HtmlOptions { pretty: true };
-                typst_html::html(document, &options)
-                    .map(String::into_bytes)
-                    .map_err(|e| {
-                        let all: Vec<&str> = e.iter().map(|d| d.message.as_str()).collect();
-                        all.join("; ")
-                    })
-            }),
+            ExportFormat::Html => ("web page", |document, _| web::web_page(document)),
             ExportFormat::Docx => ("Word document", docx::docx),
             ExportFormat::Pptx => ("slides", pptx::pptx),
             ExportFormat::Epub => ("EPUB", |document, _| epub::epub(document, now_utc())),
@@ -782,10 +776,11 @@ impl Compiler {
         let Ok(source) = self.world.source(id) else {
             return vec![];
         };
-        let mut points: Vec<PagePoint> = typst_ide::jump_from_cursor(document, &source, offset)
-            .into_iter()
-            .map(PagePoint::from)
-            .collect();
+        let mut points = caret::on_pages(document, &source, offset);
+        if points.is_empty() {
+            let near = typst_ide::jump_from_cursor(document, &source, offset);
+            points.extend(near.into_iter().map(PagePoint::from));
+        }
         if points.is_empty() {
             points.extend(stories::cursor(document, &self.world, file, offset));
         }

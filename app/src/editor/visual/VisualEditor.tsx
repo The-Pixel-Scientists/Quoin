@@ -743,10 +743,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     return () => setVisualEditCommands(null);
   }, [run]);
 
-  // A view from outside (the Typst view, a change on disk) replaces this one.
+  // A view from outside (a frame moved on the page, a change on disk)
+  // replaces this one. The cursor stays with the words it was in, or the
+  // next ones typed would go in at the top.
   useEffect(() => {
-    if (!pm.current || view.source === shownSource.current) return;
-    show(view, { from: 0, to: 0 });
+    const v = pm.current;
+    const was = shownSource.current;
+    if (!v || view.source === was) return;
+    const at = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
+    show(view, at ? movedWith(was, view.source, at) : { from: 0, to: 0 });
   }, [view, show]);
 
   useImperativeHandle(

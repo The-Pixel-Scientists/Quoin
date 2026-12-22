@@ -1,7 +1,8 @@
 # Quoin
 
-A friendly writer and page layout app for Windows, macOS and Linux, made by
-The Pixel Scientists.
+Quoin is a free writing and page layout app for Windows, macOS and Linux, for
+anyone who makes reports, articles, newsletters, letters or slides and wants
+them to look properly made. It is built by The Pixel Scientists.
 
 Quoin feels like a word processor and grows into page layout. Underneath,
 every document is plain [Typst](https://typst.app/docs/) source in a folder,
@@ -13,12 +14,16 @@ A quoin (said "coin") is the wedge a printer uses to lock type into a page.
 
 ## Status
 
-Quoin is at the planning stage. There is nothing to install yet. The
-[plan](docs/PLAN.md) says what it will be and the [roadmap](docs/ROADMAP.md)
-says when, with a beta planned for 14 May 2027 and v1.0 for 10 September
-2027.
+Quoin is in active development and has no release yet. Most of what is planned
+for v1.0 is built and in `main`; what is left is mainly signed installers, the
+independent accessibility and security audits, and testing by people who did
+not write it. The [roadmap](docs/ROADMAP.md) has the detail, with a beta
+planned for 14 May 2027 and v1.0 for 10 September 2027.
 
-## What it will do
+To try it now, [build it from source](CONTRIBUTING.md#build-and-run-quoin).
+Keep a copy of anything you care about: this is unreleased software.
+
+## What it does
 
 - **Write.** Styles, headings, lists, tables, figures, footnotes, maths,
   citations from BibTeX or Zotero, and cross-references, with the finished

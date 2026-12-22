@@ -8,7 +8,7 @@ use std::path::Path;
 
 use common::Folder;
 use git2::Repository;
-use quoin_versions::{Kind, Versions, Why};
+use quoin_versions::{Address, Keep, Kind, Place, Settled, Versions, Why, copy_published};
 
 /// A document with one version, in a folder of its own.
 fn document(name: &str) -> (Folder, Versions) {
@@ -173,8 +173,348 @@ fn clashing_words_leave_the_document_alone() {
     ada.write("main.typ", "= Ada's title\n");
     a.save("Ada's", "Ada").unwrap();
     let why = a.bring_in(None, "Ada").unwrap_err();
+    assert_eq!(why.why, Why::Clash);
     assert!(why.message.contains("main.typ"), "{why}");
     assert_eq!(ada.read("main.typ"), "= Ada's title\n");
+    assert!(a.changes().unwrap().is_empty());
+}
+
+/// Ada and Ben, who have both changed the document since it was published.
+/// Ada has fetched Ben's version. Each function writes one of the two.
+fn apart(
+    name: &str,
+    before: impl Fn(&Folder),
+    ada_writes: impl Fn(&Folder),
+    ben_writes: impl Fn(&Folder),
+) -> (Folder, Versions, Folder, Versions, Folder) {
+    let (ada, a) = document(&format!("{name}-ada"));
+    before(&ada);
+    a.save("Before", "Ada").unwrap();
+    let shared = Folder::new(&format!("{name}-shared"));
+    a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let (ben, b) = colleague(&format!("{name}-ben"), &shared);
+    ben_writes(&ben);
+    b.save("Ben's", "Ben").unwrap();
+    b.publish(None).unwrap();
+    ada_writes(&ada);
+    a.fetch(None).unwrap();
+    (ada, a, ben, b, shared)
+}
+
+fn settled(path: &str, keep: &[Keep]) -> Settled {
+    Settled {
+        path: path.into(),
+        keep: keep.to_vec(),
+    }
+}
+
+#[test]
+fn clashing_words_are_settled_one_by_one() {
+    let (ada, a, _ben, b, _shared) = apart(
+        "settle",
+        |dir| dir.write("notes.typ", "Bring a torch.\n"),
+        |ada| {
+            ada.write("main.typ", "= Ada\n\nOne.\n\nTwo by Ada.\n\nThree.\n");
+            ada.write("notes.typ", "Bring two torches.\n");
+        },
+        |ben| {
+            ben.write("main.typ", "= Ben\n\nOne.\n\nTwo by Ben.\n\nThree!\n");
+            ben.write("notes.typ", "Bring a lamp.\n");
+        },
+    );
+    assert_eq!(a.join_published("Ada").unwrap_err().why, Why::Clash);
+    let clashes = a.clashes().unwrap();
+    let words = |yours: &str, theirs: &str| Place::Words {
+        yours: yours.into(),
+        theirs: theirs.into(),
+    };
+    let files: Vec<_> = clashes.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files, ["main.typ", "notes.typ"]);
+    assert_eq!(
+        clashes.files[0].places,
+        [
+            words("= Ada\n", "= Ben\n"),
+            words("Two by Ada.\n", "Two by Ben.\n")
+        ]
+    );
+
+    let before = ada.read("main.typ");
+    let settle = |settled: &[Settled]| a.settle(&clashes.yours, &clashes.theirs, settled, "Ada");
+    // Nothing happens until every place has an answer.
+    let main = settled("main.typ", &[Keep::Theirs, Keep::Both]);
+    for unfinished in [
+        vec![main.clone()],
+        vec![main.clone(), settled("notes.typ", &[])],
+        vec![
+            settled("main.typ", &[Keep::Yours]),
+            settled("notes.typ", &[Keep::Yours]),
+        ],
+    ] {
+        let why = settle(&unfinished).unwrap_err();
+        assert!(why.message.contains("not settled"), "{why}");
+        assert_eq!(ada.read("main.typ"), before);
+    }
+    let came = settle(&[main, settled("notes.typ", &[Keep::Yours])]).unwrap();
+    assert_eq!((came.versions, &*came.files), (1, &["main.typ".into()][..]));
+    assert_eq!(
+        ada.read("main.typ"),
+        "= Ben\n\nOne.\n\nTwo by Ada.\n\nTwo by Ben.\n\nThree!\n"
+    );
+    assert_eq!(ada.read("notes.typ"), "Bring two torches.\n");
+    assert!(a.changes().unwrap().is_empty());
+    a.publish(None).unwrap();
+    assert_eq!(b.bring_in(None, "Ben").unwrap().versions, 2);
+}
+
+#[test]
+fn an_answer_is_never_used_on_another_version() {
+    let (ada, a, ben, b, _shared) = apart(
+        "stale",
+        |_| {},
+        |ada| ada.write("main.typ", "= Ada\n"),
+        |ben| ben.write("main.typ", "= Ben\n"),
+    );
+    a.join_published("Ada").unwrap_err();
+    let old = a.clashes().unwrap();
+    let keep = [settled("main.typ", &[Keep::Theirs])];
+    let settle = || a.settle(&old.yours, &old.theirs, &keep, "Ada").unwrap_err();
+    ada.write("main.typ", "= Ada again\n");
+    assert!(settle().message.contains("has changed since"));
+    assert_eq!(ada.read("main.typ"), "= Ada again\n");
+    // Nor when it is the other side that has moved on.
+    ben.write("main.typ", "= Ben again\n");
+    b.save("More", "Ben").unwrap();
+    b.publish(None).unwrap();
+    let new = a.clashes().unwrap();
+    a.fetch(None).unwrap();
+    let why = a.settle(&new.yours, &new.theirs, &keep, "Ada").unwrap_err();
+    assert!(why.message.contains("has changed since"), "{why}");
+    assert_eq!(ada.read("main.typ"), "= Ada again\n");
+}
+
+#[test]
+fn a_picture_or_a_missing_file_is_settled_whole() {
+    let picture = |dir: &Folder, last: u8| {
+        std::fs::write(dir.join("pier.png"), [0x89, b'P', 0, last]).unwrap();
+    };
+    let gone = |dir: &Folder, name: &str| std::fs::remove_file(dir.join(name)).unwrap();
+    let start = || {
+        apart(
+            "whole",
+            |dir| {
+                picture(dir, 0);
+                dir.write("old.typ", "Old\n");
+                dir.write("older.typ", "Older\n");
+            },
+            |ada| {
+                picture(ada, 1);
+                gone(ada, "old.typ");
+                ada.write("older.typ", "Older, by Ada\n");
+            },
+            |ben| {
+                picture(ben, 2);
+                ben.write("old.typ", "Old, by Ben\n");
+                gone(ben, "older.typ");
+            },
+        )
+    };
+    let files = ["old.typ", "older.typ", "pier.png"];
+    for (keep, last) in [(Keep::Yours, 1), (Keep::Theirs, 2)] {
+        let (ada, a, ..) = start();
+        a.join_published("Ada").unwrap_err();
+        let clashes = a.clashes().unwrap();
+        let places: Vec<_> = clashes.files.iter().map(|f| f.places.clone()).collect();
+        let whole = |yours, theirs| vec![Place::File { yours, theirs }];
+        assert_eq!(
+            places,
+            [whole(false, true), whole(true, false), whole(true, true)]
+        );
+        let answers = |keep| files.map(|f| settled(f, &[keep]));
+        let settle = |keep| a.settle(&clashes.yours, &clashes.theirs, &answers(keep), "Ada");
+        assert!(settle(Keep::Both).is_err());
+        settle(keep).unwrap();
+        assert_eq!(std::fs::read(ada.join("pier.png")).unwrap()[3], last);
+        assert_eq!(ada.join("old.typ").exists(), keep == Keep::Theirs);
+        assert_eq!(ada.join("older.typ").exists(), keep == Keep::Yours);
+        assert!(a.changes().unwrap().is_empty());
+    }
+}
+
+const CHAPTER: &str =
+    "= The pier\n\nIt opened in 1869.\n\nPeople walked there every Sunday.\n\nIt closed in 1978.\n";
+
+fn rename(dir: &Folder, old: &str, new: &str) {
+    std::fs::create_dir_all(dir.join(new).parent().unwrap()).unwrap();
+    std::fs::rename(dir.join(old), dir.join(new)).unwrap();
+}
+
+#[test]
+fn edits_follow_a_file_that_the_other_side_renamed() {
+    let by_ben = CHAPTER.replace("every Sunday", "on Sundays");
+    let comments = |dir: &Folder, near: u32| {
+        dir.write(
+            ".quoin/comments.json",
+            &format!(r#"{{"format":1,"threads":[{{"id":"a","near":{near},"messages":[]}}]}}"#),
+        );
+    };
+    let start = |ada_writes: &dyn Fn(&Folder), ben_writes: &dyn Fn(&Folder)| {
+        apart(
+            "renamed",
+            |dir| {
+                dir.write("chapter.typ", CHAPTER);
+                comments(dir, 1);
+            },
+            |ada| {
+                comments(ada, 2);
+                ada_writes(ada);
+            },
+            |ben| {
+                comments(ben, 3);
+                ben_writes(ben);
+            },
+        )
+    };
+
+    // Comments alone never bring a question about the file.
+    let (ada, a, ..) = start(
+        &|ada| rename(ada, "chapter.typ", "parts/intro.typ"),
+        &|ben| ben.write("chapter.typ", &by_ben),
+    );
+    a.join_published("Ada").unwrap();
+    assert_eq!(ada.read("parts/intro.typ"), by_ben);
+    assert!(!ada.join("chapter.typ").exists());
+
+    // Nor does a clash in another file, whichever side renamed this one.
+    let title = |dir: &Folder, by: &str| dir.write("main.typ", &format!("= {by}\n"));
+    let edits = |dir: &Folder, by: &str| {
+        title(dir, by);
+        dir.write("chapter.typ", &by_ben);
+    };
+    let renames = |dir: &Folder, by: &str| {
+        title(dir, by);
+        rename(dir, "chapter.typ", "parts/intro.typ");
+    };
+    for ada_renames in [true, false] {
+        let (ada, a, ..) = if ada_renames {
+            start(&|d| renames(d, "Ada"), &|d| edits(d, "Ben"))
+        } else {
+            start(&|d| edits(d, "Ada"), &|d| renames(d, "Ben"))
+        };
+        a.join_published("Ada").unwrap_err();
+        let clashes = a.clashes().unwrap();
+        let files: Vec<_> = clashes.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(files, ["main.typ"]);
+        let keep = [settled("main.typ", &[Keep::Yours])];
+        a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+            .unwrap();
+        assert_eq!(ada.read("parts/intro.typ"), by_ben);
+        assert!(!ada.join("chapter.typ").exists());
+    }
+
+    // The same words changed: asked about by the words, under the new name.
+    let (ada, a, ..) = start(
+        &|ada| {
+            rename(ada, "chapter.typ", "parts/intro.typ");
+            ada.write("parts/intro.typ", &CHAPTER.replace("every Sunday", "daily"));
+        },
+        &|ben| ben.write("chapter.typ", &by_ben),
+    );
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    assert_eq!(clashes.files.len(), 1);
+    assert_eq!(clashes.files[0].path, "parts/intro.typ");
+    assert!(matches!(
+        &clashes.files[0].places[..],
+        [Place::Words { .. }]
+    ));
+    let keep = [settled("parts/intro.typ", &[Keep::Theirs])];
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert_eq!(ada.read("parts/intro.typ"), by_ben);
+    assert!(!ada.join("chapter.typ").exists());
+}
+
+#[test]
+fn a_new_name_that_is_taken_loses_nothing() {
+    let (ada, a, ..) = apart(
+        "taken",
+        |dir| dir.write("chapter.typ", CHAPTER),
+        |ada| rename(ada, "chapter.typ", "intro.typ"),
+        |ben| {
+            ben.write("chapter.typ", &CHAPTER.replace("1869", "1870"));
+            ben.write("intro.typ", "Another file.\n");
+        },
+    );
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    let keep: Vec<_> = clashes
+        .files
+        .iter()
+        .map(|f| settled(&f.path, &vec![Keep::Theirs; f.places.len()]))
+        .collect();
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert!(ada.read("chapter.typ").contains("1870"));
+    assert_eq!(ada.read("intro.typ"), "Another file.\n");
+}
+
+#[test]
+fn an_empty_line_on_one_side_is_asked_about_and_two_are_not() {
+    let start = |theirs: &'static str| {
+        apart(
+            "breaks",
+            |_| {},
+            |ada| ada.write("main.typ", "A\nB\n"),
+            move |ben| ben.write("main.typ", theirs),
+        )
+    };
+    let (ada, a, ..) = start("A\n\nB\n");
+    a.join_published("Ada").unwrap_err();
+    let clashes = a.clashes().unwrap();
+    assert_eq!(clashes.files[0].places.len(), 1);
+    let keep = [settled("main.typ", &[Keep::Theirs])];
+    a.settle(&clashes.yours, &clashes.theirs, &keep, "Ada")
+        .unwrap();
+    assert_eq!(ada.read("main.typ"), "A\n\nB\n");
+    // No words and no paragraph to choose between, so no question.
+    let (ada, a, ..) = start("A\nB\n\n");
+    a.join_published("Ada").unwrap();
+    assert_eq!(ada.read("main.typ"), "A\nB\n");
+}
+
+#[test]
+fn comments_and_dictionary_words_never_clash() {
+    let thread = |id: &str, near: u32| {
+        format!(
+            r#"{{"id":"{id}","file":"main.typ","quote":"One","prefix":"","suffix":"","near":{near},"messages":[{{"author":"A","at":"1","text":"{id}"}}]}}"#
+        )
+    };
+    let comments = |dir: &Folder, threads: &[String]| {
+        let text = format!(r#"{{"format":1,"threads":[{}]}}"#, threads.join(","));
+        dir.write(".quoin/comments.json", &text);
+    };
+    let (ada, a, ..) = apart(
+        "lists",
+        |dir| {
+            comments(dir, &[thread("first", 1)]);
+            dir.write(".quoin/words.txt", "pier\n");
+        },
+        |ada| {
+            comments(ada, &[thread("first", 5), thread("by-ada", 9)]);
+            ada.write(".quoin/words.txt", "pier\nquoin\n");
+        },
+        |ben| {
+            comments(ben, &[thread("first", 7), thread("by-ben", 2)]);
+            ben.write(".quoin/words.txt", "pier\ngrit\n");
+        },
+    );
+    a.join_published("Ada").unwrap();
+    let joined = ada.read(".quoin/comments.json");
+    for id in ["first", "by-ada", "by-ben"] {
+        assert_eq!(joined.matches(&format!("\"id\": \"{id}\"")).count(), 1);
+    }
+    assert_eq!(ada.read(".quoin/words.txt"), "pier\nquoin\ngrit\n");
     assert!(a.changes().unwrap().is_empty());
 }
 
@@ -192,6 +532,168 @@ fn a_different_document_is_not_joined() {
     assert_eq!(b.publish(None).unwrap_err().why, Why::Behind);
     let why = b.bring_in(None, "Ben").unwrap_err();
     assert!(why.message.contains("different document"), "{why}");
+}
+
+/// The names in a folder, hidden ones too.
+fn names(at: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(at)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_published_document_opens_somewhere_else() {
+    let (ada, a) = document("copy-ada");
+    ada.write("notes.typ", "One\r\nTwo\n");
+    ada.write(".gitattributes", "* text eol=crlf\n");
+    a.save("Second", "Ada").unwrap();
+    let shared = Folder::new("copy-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    let desk = Folder::new("copy-desk");
+
+    // Nothing is there yet, and nothing is left behind by trying.
+    for nowhere in [desk.to_path_buf(), desk.join("missing")] {
+        let nowhere = Address::parse(nowhere.to_str().unwrap()).unwrap();
+        let why = copy_published(&nowhere, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+        assert_eq!(why.message, "Nothing has been published to that folder.");
+    }
+    let why = copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("Nothing has been published"), "{why}");
+    assert!(names(&desk).is_empty());
+
+    a.publish(None).unwrap();
+    copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap();
+    assert_eq!(names(&desk), ["Report"]);
+    assert_eq!(desk.read("Report/notes.typ"), "One\r\nTwo\n");
+    let b = Versions::open(&desk.join("Report")).unwrap().unwrap();
+    assert!(b.changes().unwrap().is_empty());
+    let notes: Vec<_> = b.list(None, 10).unwrap().versions;
+    let notes: Vec<_> = notes.iter().map(|v| v.note.as_str()).collect();
+    assert_eq!(notes, ["Second", "First"]);
+    let there = b.destination().unwrap().unwrap();
+    assert_eq!(
+        (there.address, there.waiting),
+        (address.text.clone(), Some(0))
+    );
+
+    // From here on the two work together.
+    desk.write("Report/main.typ", "= Report by Ben\n");
+    b.save("Ben's", "Ben").unwrap();
+    b.publish(None).unwrap();
+    assert_eq!(a.bring_in(None, "Ada").unwrap().files, ["main.typ"]);
+}
+
+#[test]
+fn a_copy_never_takes_the_place_of_anything() {
+    let (_ada, a) = document("place-ada");
+    let shared = Folder::new("place-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let desk = Folder::new("place-desk");
+    desk.write("Full/holiday.jpg", "x");
+    desk.write("file", "x");
+    for bad in ["Full", "file"] {
+        assert!(copy_published(&address, &desk.join(bad), None, |_| Ok(())).is_err());
+    }
+    // Something put there while the copy was arriving.
+    let late = desk.join("Late");
+    let why = copy_published(&address, &late, None, |_| {
+        desk.write("Late/notes.txt", "mine");
+        Ok(())
+    });
+    assert!(why.is_err());
+    assert_eq!(desk.read("Late/notes.txt"), "mine");
+    // Turned down by whoever asked for it.
+    let empty = desk.join("Empty");
+    std::fs::create_dir(&empty).unwrap();
+    let why = copy_published(&address, &empty, None, |copy| {
+        assert!(copy.join("main.typ").is_file());
+        Err("Not a document.".into())
+    });
+    assert_eq!(why.unwrap_err().message, "Not a document.");
+    assert!(names(&empty).is_empty());
+    assert_eq!(names(&desk), ["Empty", "Full", "Late", "file"]);
+    // An empty folder is taken.
+    copy_published(&address, &empty, None, |_| Ok(())).unwrap();
+    assert_eq!(names(&empty), [".git", "main.typ"]);
+}
+
+#[test]
+fn a_document_on_a_branch_of_another_name_is_found() {
+    let (_ada, a) = document("branch-ada");
+    let shared = Folder::new("branch-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let there = Repository::open(&*shared).unwrap();
+    let mut main = there.find_branch("main", git2::BranchType::Local).unwrap();
+    main.rename("trunk", true).unwrap();
+    there.set_head("refs/heads/gone").unwrap();
+    let desk = Folder::new("branch-desk");
+    // The only branch there is, though the main one is said to be another.
+    copy_published(&address, &desk.join("One"), None, |_| Ok(())).unwrap();
+    let one = Versions::open(&desk.join("One")).unwrap().unwrap();
+    assert_eq!(one.destination().unwrap().unwrap().waiting, Some(0));
+
+    let tip = there
+        .find_reference("refs/heads/trunk")
+        .unwrap()
+        .peel_to_commit()
+        .unwrap();
+    there.branch("draft", &tip, false).unwrap();
+    let why = copy_published(&address, &desk.join("Two"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("several branches"), "{why}");
+    there.set_head("refs/heads/trunk").unwrap();
+    copy_published(&address, &desk.join("Two"), None, |_| Ok(())).unwrap();
+}
+
+/// Puts one more version on `main` in the bare repository `at`, whose file
+/// `name` has the given mode.
+fn add_entry(at: &Path, name: &str, mode: i32, bytes: &[u8]) {
+    let repo = Repository::open(at).unwrap();
+    let tip = repo
+        .find_reference("refs/heads/main")
+        .unwrap()
+        .peel_to_commit()
+        .unwrap();
+    let mut tree = repo.treebuilder(Some(&tip.tree().unwrap())).unwrap();
+    tree.insert(name, repo.blob(bytes).unwrap(), mode).unwrap();
+    let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+    let who = git2::Signature::now("Eve", "eve@example.org").unwrap();
+    repo.commit(Some("refs/heads/main"), &who, &who, name, &tree, &[&tip])
+        .unwrap();
+}
+
+#[test]
+fn a_link_in_a_published_document_leads_nowhere() {
+    let (_ada, a) = document("link-ada");
+    let shared = Folder::new("link-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    add_entry(&shared, "secrets.typ", 0o120_000, b"/etc/passwd");
+    let desk = Folder::new("link-desk");
+    copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap();
+    let link = desk.join("Report/secrets.typ");
+    assert!(link.symlink_metadata().unwrap().is_file());
+    assert_eq!(desk.read("Report/secrets.typ"), "/etc/passwd");
+    let b = Versions::open(&desk.join("Report")).unwrap().unwrap();
+    assert!(b.changes().unwrap().is_empty());
+}
+
+#[test]
+fn files_kept_with_a_git_add_on_are_not_taken_for_the_real_thing() {
+    let (_ada, a) = document("lfs-ada");
+    let shared = Folder::new("lfs-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    add_entry(&shared, ".gitattributes", 0o100_644, b"*.png filter=lfs\n");
+    add_entry(&shared, "pier.png", 0o100_644, b"version https://git-lfs");
+    let desk = Folder::new("lfs-desk");
+    let why = copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("pier.png"), "{why}");
+    assert!(names(&desk).is_empty());
 }
 
 #[cfg(unix)]
@@ -352,6 +854,29 @@ mod servers {
         let why = c.bring_in(Some(&login("good")), "Ben").unwrap_err();
         assert!(why.message.contains("different document"), "{why}");
         assert_eq!(copy.read("main.typ"), "x");
+    }
+
+    #[test]
+    fn a_website_gives_a_copy_with_a_token() {
+        let (_dir, v) = document("web-copy-doc");
+        let repo = bare("web-copy-repo");
+        let server = serve(&repo);
+        let address = v
+            .set_destination(&format!("{}/ada/report.git", server.address))
+            .unwrap();
+        let desk = Folder::new("web-copy-desk");
+        let to = desk.join("Report");
+        for wrong in [None, Some(login("bad"))] {
+            let why = copy_published(&address, &to, wrong.as_ref(), |_| Ok(())).unwrap_err();
+            assert_eq!(why.why, Why::Token);
+        }
+        let good = login("good");
+        let why = copy_published(&address, &to, Some(&good), |_| Ok(())).unwrap_err();
+        assert!(why.message.contains("Nothing has been published"), "{why}");
+        assert!(names(&desk).is_empty());
+        v.publish(Some(&good)).unwrap();
+        copy_published(&address, &to, Some(&good), |_| Ok(())).unwrap();
+        assert!(desk.read("Report/main.typ").starts_with("= Report"));
     }
 
     #[test]

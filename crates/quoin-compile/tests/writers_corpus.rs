@@ -1,6 +1,7 @@
 //! Every corpus document makes a Word file whose parts are well-formed
-//! XML (#24), LaTeX whose braces balance (#25), and slides and a book
-//! whose links all lead somewhere. Office, TeX and reading apps refuse a file over one
+//! XML (#24), LaTeX whose braces balance (#25), slides and a book
+//! whose links all lead somewhere, and a web page a screen reader can find
+//! its way about. Office, TeX and reading apps refuse a file over one
 //! stray character, so this checks the writers against real documents
 //! rather than tidy examples. CI runs it with
 //! `cargo test --test writers_corpus -- --ignored`, and gives the books
@@ -17,7 +18,7 @@ use common::{corpus, stand_alone};
 
 #[test]
 #[ignore = "compiles the whole corpus; CI runs it in the export job"]
-fn the_corpus_exports_to_well_formed_word_slides_latex_and_books() {
+fn the_corpus_exports_to_well_formed_word_slides_latex_web_pages_and_books() {
     let work = std::env::temp_dir().join(format!("quoin-word-corpus-{}", std::process::id()));
     let mut written = 0;
     for (name, text) in &corpus() {
@@ -52,6 +53,16 @@ fn the_corpus_exports_to_well_formed_word_slides_latex_and_books() {
             Ok(files) => files,
             Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
         };
+        let web = match compiler.export(&ExportFormat::Html) {
+            Ok(files) => String::from_utf8(files.into_iter().next().unwrap()).unwrap(),
+            Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
+        };
+        assert_eq!(web.matches("<main").count(), 1, "{name}: one main part");
+        assert!(web.contains("<title>"), "{name}: a title");
+        assert!(
+            web.contains("<h1") || !(2..7).any(|n| web.contains(&format!("<h{n}"))),
+            "{name}: headings start at the first level"
+        );
         if let Some(out) = std::env::var_os("QUOIN_EXPORT_DIR") {
             let out = std::path::Path::new(&out).join("word");
             fs::create_dir_all(&out).unwrap();
@@ -65,6 +76,9 @@ fn the_corpus_exports_to_well_formed_word_slides_latex_and_books() {
             let out = out.with_file_name("slides");
             fs::create_dir_all(&out).unwrap();
             fs::write(out.join(name.replace(".typ", ".pptx")), &slides).unwrap();
+            let out = out.with_file_name("web");
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join(name.replace(".typ", ".html")), &web).unwrap();
         }
         check_book(name, &book);
         check_slides(name, &slides);

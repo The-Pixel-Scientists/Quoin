@@ -146,6 +146,9 @@ pub fn close_window<R: Runtime>(
     quit: Option<bool>,
 ) {
     guard.release(window.label());
+    if let Some(unsaved) = app.try_state::<crate::unsaved::Unsaved>() {
+        unsaved.closing(window.label());
+    }
     if quit.unwrap_or(false) {
         if let Some(next) = guard.held(None).first() {
             let _ = window.close();

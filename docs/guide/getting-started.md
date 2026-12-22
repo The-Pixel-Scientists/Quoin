@@ -62,6 +62,12 @@ Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
 menu makes a copy of the whole document and opens it. To keep earlier copies to
 go back to, use [versions](versions.md).
 
+If Quoin stops before you save, because of a power cut for example, open the
+document again. Quoin offers to bring back what you had written, up to the last
+few seconds. It comes back unsaved, so look it over and press Ctrl+S. The copy
+is kept in Quoin's own folder on your computer, and is deleted when you save or
+when you close without saving.
+
 ## Find anything
 
 Press Ctrl+K and type a few letters of what you want: a file, or an action

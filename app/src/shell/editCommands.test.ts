@@ -34,3 +34,20 @@ describe('Select All from the Edit menu (#114)', () => {
     expect(visual).not.toHaveBeenCalled();
   });
 });
+
+describe('selecting while a dialog is open (#118)', () => {
+  /** Whether a selection beginning in `at` goes ahead. */
+  const starts = (at: Node) => at.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+
+  it('stays inside the dialog', () => {
+    document.body.innerHTML = '<p>Writing</p>';
+    expect(starts(document.body)).toBe(true);
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><p>One</p></div><div role="alertdialog"><p>Two</p></div>');
+    const [writing, one, two] = document.querySelectorAll('p');
+    expect(starts(document.body)).toBe(false);
+    expect(starts(writing!.firstChild!)).toBe(false);
+    // The one opened last is the one on top.
+    expect(starts(one!)).toBe(false);
+    expect(starts(two!.firstChild!)).toBe(true);
+  });
+});

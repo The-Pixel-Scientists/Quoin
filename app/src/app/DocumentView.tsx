@@ -125,6 +125,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
+  /** Where the caret last was, as source bytes. */
+  const caretWas = useRef<{ file: string; offset: number } | null>(null);
   /** Only the newest caret question counts; older answers are dropped. */
   const asked = useRef(0);
   const expert = prefs.mode === 'expert';
@@ -189,6 +191,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made } = useStore();
   const readyNew = useRef(made !== null && made === doc?.root);
+  // It is there to be written in, so Basic opens it on the writing even when
+  // the last document was left on its pages or in the template editor.
+  const turnBack = useRef(readyNew.current && !expert);
+  useEffect(() => {
+    if (!turnBack.current) return;
+    turnBack.current = false;
+    if (layout.preview !== 'hidden') onTogglePreview?.();
+    if (layout.template !== 'hidden') onToggleTemplate?.();
+  }, [layout, onTogglePreview, onToggleTemplate]);
   useEffect(() => {
     // The first view drawn after the document was made is the new one.
     if (!readyNew.current || !shown) return;
@@ -406,6 +417,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const caretAt = useCallback(
     (offset: number) => {
       if (!file) return;
+      caretWas.current = { file, offset };
       const n = ++asked.current;
       void backend.jumpFromCursor(file, offset).then(
         (points) => n === asked.current && setCarets(points),
@@ -414,6 +426,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, file],
   );
+  // The answer after a keystroke is about the pages before it, so ask again
+  // once they are drawn.
+  useEffect(() => {
+    if (caretWas.current?.file === file) caretAt(caretWas.current.offset);
+  }, [pages, file, caretAt]);
   const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
 
   const onView = useCallback(
@@ -584,6 +601,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
+  /** What can be done to the table or frame the cursor is in. */
+  const tools = !writing ? null : place?.role === 'part' && place.frame ? (
+    <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+  ) : place?.role === 'cell' && place.cell ? (
+    <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+  ) : null;
+
   const goTo = (d: Diagnostic) => {
     if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);
   };
@@ -592,11 +616,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-divider px-7 py-3">
         <div className="flex min-w-0 flex-col">
-          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{doc.name}</p>
-          <h1 className="flex items-center gap-2 truncate text-xl font-semibold tracking-tight">
-            {file}
-            {unsaved.includes(file) && <span className="text-sm font-normal text-muted">Not saved</span>}
-          </h1>
+          {/* The mark keeps its place while there is nothing to say, so the
+              first letter typed cannot push the buttons onto another line. */}
+          <p className="flex items-baseline gap-2 text-xs text-muted">
+            <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+            {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
+          </p>
+          <h1 className="truncate text-xl font-semibold tracking-tight">{file}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {backend.visual && (
@@ -849,24 +875,6 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
-      {writing && place?.role === 'part' && place.frame && (
-        // Floats over the top of the writing, so opening it never moves the
-        // text under the pointer (#144).
-        <div className="relative z-10 h-0">
-          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
-            <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
-          </div>
-        </div>
-      )}
-      {writing && place?.role === 'cell' && place.cell && (
-        // Floats over the top of the writing, so opening it never moves the
-        // text under the pointer (#144).
-        <div className="relative z-10 h-0">
-          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
-            <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
-          </div>
-        </div>
-      )}
       {shown?.file === file && (
         <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}
@@ -889,14 +897,24 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
             return (
-              <div key={c} data-panel="source" data-page-mode={expert ? undefined : ''} className={cx(edge, 'quoin-writing text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
-                {!visual ? (
-                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
-                ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} />
-                ) : (
-                  <p className="px-10 py-8 text-muted">Opening {file}…</p>
+              <div key={c} data-panel="source" className={edge}>
+                {tools && (
+                  // Floats over the top of the writing, so opening it never
+                  // moves the text under the pointer (#144), and over nothing
+                  // beside it.
+                  <div className="relative z-10 h-0">
+                    <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">{tools}</div>
+                  </div>
                 )}
+                <div data-page-mode={expert ? undefined : ''} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
+                  {!visual ? (
+                    <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
+                  ) : shown?.file === file ? (
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} />
+                  ) : (
+                    <p className="px-10 py-8 text-muted">Opening {file}…</p>
+                  )}
+                </div>
               </div>
             );
           if (c === 'comments')

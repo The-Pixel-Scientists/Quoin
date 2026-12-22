@@ -8,6 +8,7 @@ import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
@@ -33,6 +34,7 @@ import { useWorkspace } from '../layout/useWorkspace.ts';
 import { runEditCommand } from '../shell/editCommands.ts';
 import { LOOK_FILE } from '../template/look.ts';
 import { VersionsDialog } from '../versions/VersionsView.tsx';
+import { OpenPublished } from '../versions/OpenPublished.tsx';
 import { useVersions } from '../versions/useVersions.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
@@ -142,6 +144,7 @@ function Window() {
   const usualStarter = starterFor(starters, expert ? workspace.template : undefined, prefs.template);
   const [choosingStarter, setChoosingStarter] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [openingPublished, setOpeningPublished] = useState(false);
   const createFrom = useCallback((starter: string) => void pickNewFolder('New document', 'Untitled').then((p) => (p ? createAt(p, starter) : undefined), failed), [createAt, failed]);
   const create = useCallback(() => createFrom(usualStarter), [createFrom, usualStarter]);
   const chooseStarter = useCallback(() => {
@@ -233,6 +236,7 @@ function Window() {
       menu: (action) => {
         if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();
+        else if (action === 'open-published') setOpeningPublished(true);
         else if (action === 'import') void importRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
@@ -340,6 +344,7 @@ function Window() {
         { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster', run: chooseStarter },
         { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
+        ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
         { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'markdown md convert', run: () => void importFile() },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
       );
@@ -396,7 +401,7 @@ function Window() {
     }
     all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
-      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
+      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling ai assistant connect mcp workspace', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
@@ -411,7 +416,7 @@ function Window() {
             <DocumentView key={doc.root} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
-          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
+          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
@@ -430,6 +435,7 @@ function Window() {
         onRemove={removeStarter}
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
+      <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
@@ -453,6 +459,7 @@ function Window() {
           setReplacing(null);
         }}
       />
+      <BringBack />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>
@@ -474,7 +481,7 @@ function Paused({ on, children }: { on: boolean; children: ReactNode }) {
 }
 
 /** What a window shows before a document is open. */
-function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onImport, onRecent, onSample }: { loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
+function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onOpenPublished, onImport, onRecent, onSample }: { loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onOpenPublished?: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
@@ -501,6 +508,12 @@ function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFold
           <Icon name="text" />
           Open a .typ file
         </Button>
+        {onOpenPublished && (
+          <Button onClick={onOpenPublished}>
+            <Icon name="open" />
+            Open published
+          </Button>
+        )}
         {onImport && (
           <Button onClick={onImport}>
             <Icon name="import" />

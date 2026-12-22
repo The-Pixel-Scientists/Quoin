@@ -11,7 +11,7 @@
 // exception is an urgent message (see Toast in store.tsx): a failure, or
 // work at risk, shows at once wherever the person is.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
@@ -20,11 +20,18 @@ import { Icon } from '../ui/icons.tsx';
 
 function One({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   const [held, setHeld] = useState(false);
+  // The page is drawn again on every change to the document; that must not
+  // start the wait over, or a message never closes while someone types.
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
+  const wait = toast.tone === 'danger' || toast.action ? 9000 : 5000;
   useEffect(() => {
     if (held) return;
-    const t = setTimeout(onDone, toast.tone === 'danger' || toast.action ? 9000 : 5000);
+    const t = setTimeout(() => done.current(), wait);
     return () => clearTimeout(t);
-  }, [held, onDone, toast.tone, toast.action]);
+  }, [held, wait]);
   return (
     <li
       onMouseEnter={() => setHeld(true)}

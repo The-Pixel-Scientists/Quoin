@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
 import { StoreProvider, useStore } from './store.tsx';
 import { DocumentView } from './DocumentView.tsx';
+import { useWorkspace } from '../layout/useWorkspace.ts';
 import type { Backend, Compiled, DocumentInfo, ExportFormat } from './backend.ts';
 import { ExportFailed, sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
@@ -321,6 +322,8 @@ describe('the visual editor (issue #12)', () => {
     });
     await user.click(page);
     const tools = await screen.findByRole('toolbar', { name: 'Table' });
+    // Over the writing only: the pages beside it have a bar of their own.
+    expect(tools.closest('[data-panel]')?.getAttribute('data-panel')).toBe('source');
     await user.click(within(tools).getByRole('button', { name: 'Add row below' }));
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'addRow', after: 0 }));
     expect(within(tools).getByRole('button', { name: 'Header row' }).getAttribute('aria-pressed')).toBe('true');
@@ -688,6 +691,29 @@ describe('quiet while typing (issue #49)', () => {
     expect(screen.getByText('Saved main.typ.')).toBeTruthy();
   });
 
+  it('closes a message in its own time while the document keeps changing', () => {
+    vi.useFakeTimers();
+    let store!: ReturnType<typeof useStore>;
+    function Probe() {
+      store = useStore();
+      return null;
+    }
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <Probe />
+        <Toasts />
+      </StoreProvider>,
+    );
+    act(() => store.say('Saved main.typ.', 'success'));
+    expect(screen.getByText('Saved main.typ.')).toBeTruthy();
+    for (let i = 0; i < 6; i += 1) {
+      act(() => vi.advanceTimersByTime(1000));
+      // Any change to the store draws the messages again.
+      act(() => store.dismiss(-1));
+    }
+    expect(screen.queryByText('Saved main.typ.')).toBeNull();
+  });
+
   it('shows a failure at once, even mid-sentence and in focus view', () => {
     vi.useFakeTimers();
     let store!: ReturnType<typeof useStore>;
@@ -979,7 +1005,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     // One writing page; the pages are a click away, in its place: Basic
     // shows one view at any window size.
     expect(order()).toEqual(['source']);
-    expect(document.querySelector('[data-panel="source"]')?.hasAttribute('data-page-mode')).toBe(true);
+    expect(document.querySelector('[data-panel="source"] [data-page-mode]')).toBeTruthy();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Pages', pressed: false }));
     expect(order()).toEqual(['preview']);
@@ -1074,3 +1100,35 @@ describe('charRange', () => {
   });
 });
 
+describe('a document just made, in Basic', () => {
+  it('opens on the writing, though the last one was left on its pages', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const user = userEvent.setup();
+    let store!: ReturnType<typeof useStore>;
+    function Desk() {
+      store = useStore();
+      const { layout, toggle } = useWorkspace(false);
+      return store.doc && <DocumentView key={store.doc.root} layout={layout} onTogglePreview={() => toggle('preview')} onToggleTemplate={() => toggle('template')} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    }
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    const made = { root: '/docs/next', main: 'main.typ', name: 'next', files: ['main.typ'] };
+    render(
+      <StoreProvider backend={{ ...backend, create: async () => made }}>
+        <Desk />
+      </StoreProvider>,
+    );
+    await act(async () => {
+      await store.openPath('/docs/report');
+    });
+    await user.click(await screen.findByRole('button', { name: 'Pages', pressed: false }));
+    expect(screen.getByRole('button', { name: 'Pages', pressed: true })).toBeTruthy();
+    await act(async () => {
+      await store.createAt('/docs/next');
+    });
+    await screen.findByText('next', { selector: 'header p span' });
+    expect(await screen.findByRole('button', { name: 'Pages', pressed: false })).toBeTruthy();
+    // After that the choice is the person's again.
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(screen.getByRole('button', { name: 'Pages', pressed: true })).toBeTruthy();
+  });
+});

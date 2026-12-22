@@ -291,6 +291,40 @@ fn page_and_source_point_at_each_other() {
     );
 }
 
+#[test]
+fn the_cursor_is_found_to_the_letter() {
+    let main = concat!(
+        "#set page(width: 6cm, height: 6cm, margin: 1cm)\n",
+        "#set text(12pt)\n",
+        "#outline()\n",
+        "= One\n",
+        "Wide  words\\# go on over more than one line of it. \n",
+    );
+    let folder = Folder::new("letter", &[("main.typ", main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let points = |at: usize| compiler.jump_from_cursor("main.typ", at);
+    let one = |piece: &str| {
+        let found = points(main.find(piece).unwrap());
+        assert_eq!(found.len(), 1, "{piece}: {found:?}");
+        found[0]
+    };
+    // Letter by letter along a line, over spaces and escapes.
+    let line: Vec<_> = ["Wide", "ide", "words", "ords", "\\#", " go on", "go on"]
+        .map(one)
+        .into();
+    assert!(line.is_sorted_by(|a, b| a.x < b.x), "{line:?}");
+    assert!(line.iter().all(|p| p.y == line[0].y), "{line:?}");
+    // On to the next lines, and after the last letter.
+    let late = one("it. ");
+    assert!(late.y > line[0].y, "{late:?}");
+    let end = points(main.len() - 2)[0];
+    assert!(end.y == late.y && end.x > late.x, "{end:?}");
+    assert_eq!(points(main.len() - 1), [end], "a space not drawn yet");
+    // A heading is in the list of contents too.
+    assert_eq!(points(main.find("ne\n").unwrap()).len(), 2);
+}
+
 /// Issue #13: a click on a figure's picture, its caption or a table cell
 /// leads to the source that drew it.
 #[test]
@@ -501,15 +535,54 @@ mod export {
         let html = std::str::from_utf8(&pages[0]).unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
         assert!(html.contains("<title>Notes</title>"), "{html}");
-        assert!(
-            html.contains("<h2>Notes</h2>") || html.contains("<h1>Notes</h1>"),
-            "{html}"
-        );
+        assert!(html.contains("<h1>Notes</h1>"), "{html}");
         assert!(html.contains("<strong>bold</strong>"), "{html}");
         assert!(html.contains("<li>second</li>"), "{html}");
         assert!(html.contains("alt=\"A dot\""), "{html}");
         // The picture is in the page, so the file stands alone.
         assert!(html.contains("src=\"data:image/svg+xml;base64,"), "{html}");
+    }
+
+    #[test]
+    fn a_web_page_has_a_main_part_a_first_heading_and_marked_notes() {
+        let page = |name: &str, text: &str| {
+            let folder = Folder::new(name, &[("main.typ", text)]);
+            let file = open(&folder).export(&ExportFormat::Html).unwrap().remove(0);
+            String::from_utf8(file).unwrap()
+        };
+        let html = page(
+            "web-plain",
+            "= One\nText#footnote[A note.]\n== Two\n====== Six\n======= Seven\n= Three",
+        );
+        assert_eq!(html.matches("<main").count(), 1, "{html}");
+        assert!(html.contains("<h1>One</h1>"), "{html}");
+        assert!(html.contains("<h2>Two</h2>"), "{html}");
+        assert!(html.contains("<h1>Three</h1>"), "{html}");
+        assert!(html.contains("aria-level=\"6\""), "{html}");
+        assert!(html.contains("aria-level=\"7\""), "{html}");
+        assert!(!html.contains("aria-level=\"8\""), "{html}");
+        for role in ["doc-noteref", "doc-backlink"] {
+            let mark = html.find(&format!("role=\"{role}\"")).unwrap();
+            let before = &html[..mark];
+            assert!(before.rfind("<a ") > before.rfind("<sup"), "{html}");
+        }
+        // With no title in the settings, the first heading names the page.
+        assert!(html.contains("<title>One</title>"), "{html}");
+        let html = page("web-wordless", "Only words.");
+        assert!(html.contains("<title>Untitled</title>"), "{html}");
+        let html = page("web-styled", "#show link: underline\nA#footnote[B]");
+        assert!(html.contains("<sup id"), "{html}");
+        assert!(!html.contains("<sup id=\"loc-1\" role"), "{html}");
+        // A printed title is the first heading already.
+        let html = page("web-title", "#set document(title: [T])\n#title()\n= One");
+        assert!(html.contains("<h1>T</h1>"), "{html}");
+        assert!(html.contains("<h2>One</h2>"), "{html}");
+        let html = page("web-lower", "=== Three\n== Two");
+        assert!(html.contains("<h2>Three</h2>"), "{html}");
+        assert!(html.contains("<h1>Two</h1>"), "{html}");
+        // A main part of the writer's own is left as it is.
+        let html = page("web-main", "#html.elem(\"main\")[Own words]");
+        assert_eq!(html.matches("<main").count(), 1, "{html}");
     }
 
     /// One part of a .docx, as text.

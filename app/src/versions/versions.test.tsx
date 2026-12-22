@@ -3,16 +3,20 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
 import { StoreProvider, useStore } from '../app/store.tsx';
+import { Toasts } from '../shell/Toasts.tsx';
 import { shorten } from './comparing.ts';
 import type { Comparison } from './comparing.ts';
-import { NotPublished } from './publishing.ts';
-import type { Destination } from './publishing.ts';
+import { OpenPublished } from './OpenPublished.tsx';
+import { differing, NotPublished, nameFrom } from './publishing.ts';
+import type { Clashes, Destination } from './publishing.ts';
+import { SettleDialog } from './SettleDialog.tsx';
 import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
@@ -237,6 +241,9 @@ describe('publishing', () => {
       forgetToken,
       fetch,
       join,
+      copy: async () => null,
+      clashes: async () => ({ yours: 'a', theirs: 'b', files: [] }),
+      settle: async () => ({ versions: 0, files: [] }),
       publish: async () => {
         if (token !== 'good') throw new NotPublished(token ? 'The server did not accept the access token.' : 'The server needs an access token.', 'token');
         if (behind) throw new NotPublished('The published copy has versions this one does not.', 'behind');
@@ -403,6 +410,211 @@ describe('publishing', () => {
     await user.click(section.getByRole('button', { name: 'Publish' }));
     expect(await section.findByText('Every version is published.')).toBeTruthy();
     expect(section.getByText(/the whole of its current branch, other files included/)).toBeTruthy();
+  });
+});
+
+describe('settling what two people changed', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  const clashes: Clashes = {
+    yours: 'a',
+    theirs: 'b',
+    files: [
+      {
+        path: 'main.typ',
+        places: [
+          { kind: 'words', yours: 'We met at the north pier.\n', theirs: 'We met at the south pier.\n' },
+          { kind: 'words', yours: '', theirs: 'Bring a torch.\n' },
+        ],
+      },
+      { path: 'pier.png', places: [{ kind: 'file', yours: true, theirs: true }] },
+    ],
+  };
+
+  async function open() {
+    const { backend, save } = versioned({ kept: true, gitAuthor: 'Ada' });
+    await save('First', 'Ada');
+    const settle = vi.fn(async () => {
+      await backend.write('main.typ', '= Settled\n');
+      return { versions: 1, files: ['main.typ'] };
+    });
+    backend.publishing = {
+      destination: async () => ({ address: '/shared', kind: 'folder', waiting: 0 }),
+      fetch: async () => {},
+      join: async () => {
+        throw new NotPublished('You and someone else have both changed the same words in main.typ, pier.png. Your document is as you left it.', 'clash');
+      },
+      clashes: async () => clashes,
+      settle,
+    } as unknown as Backend['publishing'];
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await editor();
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    const section = within(await screen.findByRole('region', { name: 'Publish' }));
+    await user.click(await section.findByRole('button', { name: 'Bring in new versions' }));
+    await user.click(await section.findByRole('button', { name: 'Choose what to keep' }));
+    const dialog = () => within(screen.getByRole('dialog', { name: 'Settle what you both changed' }));
+    return { user, section, dialog, settle, box, before: box.value };
+  }
+
+  it('shows both sides of each place, and brings them in once every one has an answer', async () => {
+    const { user, section, dialog, settle, box } = await open();
+    const finish = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Bring them in' });
+    const first = within(dialog().getByRole('group', { name: '1 of 3: main.typ' }));
+    expect(first.getByText('north').tagName).toBe('MARK');
+    expect(first.getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    await user.click(first.getByRole('radio', { name: 'Both, with yours first' }));
+    const second = within(dialog().getByRole('group', { name: '2 of 3: main.typ' }));
+    expect(second.queryByRole('radio', { name: /Both/ })).toBeNull();
+    await user.click(second.getByRole('radio', { name: 'Take it out, as you did' }));
+    expect(dialog().getByText('2 of 3 settled')).toBeTruthy();
+    expect(finish().disabled).toBe(true);
+
+    // Leaving changes nothing, and what was answered is still there.
+    await user.keyboard('{Escape}');
+    expect(settle).not.toHaveBeenCalled();
+    await user.click(section.getByRole('button', { name: 'Choose what to keep' }));
+    expect(dialog().getByText('2 of 3 settled')).toBeTruthy();
+
+    await user.click(within(dialog().getByRole('group', { name: '3 of 3: pier.png' })).getByRole('radio', { name: 'Their file' }));
+    await user.click(finish());
+    expect(await section.findByText('Brought in 1 version.')).toBeTruthy();
+    expect(settle).toHaveBeenCalledWith(
+      'a',
+      'b',
+      [
+        { path: 'main.typ', keep: ['both', 'yours'] },
+        { path: 'pier.png', keep: ['theirs'] },
+      ],
+      expect.any(String),
+    );
+    expect(box.value).toBe('= Settled\n');
+    expect(section.queryByRole('button', { name: 'Choose what to keep' })).toBeNull();
+  });
+
+  it('says how sides that differ only by spaces differ, and what goes with a file that is left out', () => {
+    const places: Clashes['files'][number]['places'] = [
+      { kind: 'words', yours: 'One.\nTwo.\n', theirs: 'One.\n\nTwo.\n' },
+      { kind: 'words', yours: '- One\n', theirs: '  - One\n' },
+      { kind: 'words', yours: 'One.\nTwo.\n', theirs: 'One.  \nTwo.\n' },
+      { kind: 'file', yours: false, theirs: true },
+    ];
+    render(<SettleDialog clashes={{ yours: 'a', theirs: 'b', files: [{ path: 'main.typ', places }] }} open busy={false} onClose={() => {}} onSettle={() => {}} />);
+    const names = (place: number) => within(screen.getByRole('group', { name: `${place} of 4: main.typ` })).getAllByRole('radio').map((r) => (r as HTMLInputElement).labels![0]!.textContent);
+    expect(names(1)).toEqual(['Yours, with no empty lineOne.\nTwo.', 'Theirs, with one empty lineOne.\n\nTwo.']);
+    expect(names(2)).toEqual(['Yours- One', 'Theirs  - One']);
+    expect(names(3)).toEqual(['Yours, with fewer spaces at the ends of linesOne.\nTwo.', 'Theirs, with more spaces at the ends of linesOne.  \nTwo.']);
+    expect(names(4)).toEqual(['Leave it out, as you did, along with their changes', 'Their file']);
+  });
+
+  it('can take one side everywhere, and says why when that fails', async () => {
+    const { user, section, dialog, settle, box, before } = await open();
+    settle.mockRejectedValueOnce(new NotPublished('The document has changed since these choices were shown.', 'other'));
+    await user.click(dialog().getByRole('button', { name: 'Choose theirs everywhere' }));
+    await user.click(dialog().getByRole('button', { name: 'Bring them in' }));
+    expect((await section.findByRole('alert')).textContent).toMatch(/has changed since/);
+    expect(settle).toHaveBeenCalledWith('a', 'b', [{ path: 'main.typ', keep: ['theirs', 'theirs'] }, { path: 'pier.png', keep: ['theirs'] }], expect.any(String));
+    expect(box.value).toBe(before);
+
+    // The answers are still there to try again with.
+    await user.click(section.getByRole('button', { name: 'Choose what to keep' }));
+    expect(dialog().getByText('3 of 3 settled')).toBeTruthy();
+    await user.click(dialog().getByRole('button', { name: 'Bring them in' }));
+    expect(await section.findByText('Brought in 1 version.')).toBeTruthy();
+    expect(section.queryByRole('button', { name: 'Choose what to keep' })).toBeNull();
+  });
+
+  it('finds the words that differ', () => {
+    expect(differing('We met at the north pier.', 'We met at the south pier.')).toEqual(['We met at the ', 'north', ' pier.']);
+    expect(differing('One two', 'One')).toEqual(['One', ' two', '']);
+    expect(differing('Same', 'Same')).toEqual(['Same', '', '']);
+  });
+});
+
+describe('opening a published document', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  function setUp(folder: string | null = '/home/ada/report') {
+    const backend = sampleBackend();
+    const copy = vi.fn(async (address: string, token: string): Promise<'keychain' | 'memory' | null> => {
+      if (address.startsWith('https:') && token !== 'good') throw new NotPublished('The server needs an access token.', 'token');
+      return token ? 'keychain' : null;
+    });
+    backend.publishing = { copy } as unknown as Backend['publishing'];
+    const opened = vi.spyOn(backend, 'open');
+    const onClose = vi.fn();
+    const pick = vi.fn(async (_name: string) => folder);
+    render(
+      <StoreProvider backend={backend}>
+        <OpenPublished open onClose={onClose} pickFolder={pick} />
+        <Toasts />
+      </StoreProvider>,
+    );
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a published document' }));
+    return { user: userEvent.setup(), dialog, copy, opened, onClose, pick };
+  }
+
+  it('makes a copy where the person says, and opens that', async () => {
+    const { user, dialog, copy, opened, onClose, pick } = setUp();
+    const go = dialog.getByRole<HTMLButtonElement>('button', { name: 'Choose where to keep it' });
+    expect(go.disabled).toBe(true);
+    expect(dialog.queryByLabelText(/Access token/)).toBeNull();
+    await user.type(dialog.getByLabelText('Address'), 'https://example.org/ada/report.git');
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    await user.click(go);
+    // What was typed stays, so only the token has to be put right.
+    expect((await dialog.findByRole('alert')).textContent).toBe('The server needs an access token.');
+    expect(opened).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.type(dialog.getByLabelText(/Access token/), 'good');
+    await user.click(go);
+    await waitFor(() => expect(opened).toHaveBeenCalledWith('/home/ada/report'));
+    expect(copy).toHaveBeenLastCalledWith('https://example.org/ada/report.git', 'good', '/home/ada/report');
+    expect(pick).toHaveBeenLastCalledWith('report');
+    expect(onClose).toHaveBeenCalled();
+    expect(await screen.findByText('The document is now in /home/ada/report, with all its versions.', undefined, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it.each([true, false])('can be closed while a copy is on its way, and then only says how it went (%s)', async (works) => {
+    const backend = sampleBackend();
+    let end: () => void = () => {};
+    const copy = () => new Promise<null>((done, fail) => (end = () => (works ? done(null) : fail(new Error('The server went quiet.')))));
+    backend.publishing = { copy } as unknown as Backend['publishing'];
+    const opened = vi.spyOn(backend, 'open');
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return <OpenPublished open={open} onClose={() => setOpen(false)} pickFolder={async () => '/home/ada/report'} />;
+    }
+    render(
+      <StoreProvider backend={backend}>
+        <Host />
+        <Toasts />
+      </StoreProvider>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Address'), '/shared/report');
+    await user.click(screen.getByRole('button', { name: 'Choose where to keep it' }));
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => end());
+    expect(await screen.findByText(works ? 'The document is now in /home/ada/report, with all its versions.' : 'The published document could not be copied: The server went quiet.', undefined, { timeout: 3000 })).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when no folder is chosen', async () => {
+    const { user, dialog, copy, onClose } = setUp(null);
+    await user.type(dialog.getByLabelText('Address'), '/shared/report');
+    await user.click(dialog.getByRole('button', { name: 'Choose where to keep it' }));
+    expect(copy).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('names the folder after the address', () => {
+    const names = ['https://example.org/ada/report.git', 'git@example.org:ada/report', 'git@example.org:report.git', 'C:\\Shared\\report\\', ' /mnt/report/ '].map(nameFrom);
+    expect(names).toEqual(['report', 'report', 'report', 'report', 'report']);
+    expect(nameFrom('/')).toBe('Untitled');
   });
 });
 

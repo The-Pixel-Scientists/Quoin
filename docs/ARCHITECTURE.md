@@ -103,6 +103,16 @@ wins, and it is one step of undo. It is not saved until they save.
 Preferences lists each call by tool, time and outcome. The list stays in
 memory and holds no words from a document.
 
+## Unsaved writing
+
+Files change only when the person saves. Until then the page sends the shell
+a copy of what is unsaved, at most two seconds behind the typing, and
+`src-tauri/src/unsaved.rs` keeps one file per window in `unsaved` in the app's
+local data folder, which only the person's account can read. It goes when the
+writing is saved or the window closes with the person's say. One still there
+when its document is opened again was left by a crash, and the page offers it
+back as unsaved text, saying so if the saved file has changed since.
+
 ## Versions
 
 A version is a git commit, made by `crates/quoin-versions` with libgit2
@@ -133,8 +143,11 @@ SSH server or a shared folder. Bringing in versions is a fetch and a merge.
 
 - **Nothing is forced.** When the published copy has versions this one does
   not, publishing stops and offers to bring them in. They are joined when no
-  lines clash. When some do, the document is left as it was and the message
-  names the files.
+  lines clash. When some do, the document is left as it was until the person
+  has said what to keep in each place (`crates/quoin-versions/src/settle.rs`).
+  The answers name the two versions they are for, and are used on no others.
+- **Quoin's own lists never clash.** Comments and dictionary words are joined
+  entry by entry, since lines joined by git could leave a list nobody can read.
 - **libgit2's own network code is not built in.** A website is reached with
   the HTTP client the updater already uses, and an SSH server with the
   computer's own `ssh`, so the person's keys and settings work. Addresses
@@ -149,6 +162,10 @@ SSH server or a shared folder. Bringing in versions is a fetch and a merge.
   place for the token to go.
 - **The page never reads a token.** It can hand one to the shell
   (`src-tauri/src/publish.rs`) or have it removed, and nothing more.
+- **A first copy arrives whole or not at all.** Opening a published document
+  puts it together in a folder beside the one chosen and renames that at the
+  end, so nothing is ever written among files already there. Links inside it
+  arrive as small text files, since one could lead anywhere on the computer.
 
 ### What changed
 

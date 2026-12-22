@@ -31,6 +31,9 @@ export function setVisualTarget(target: VisualTarget | null) {
   visual = target;
 }
 
+/** How many bytes on each side of a cursor say which words it was in. */
+const AROUND = 24;
+
 /**
  * Where a cursor at source bytes `keep` belongs after a change somewhere
  * else took `before` to `after`: on the same words.
@@ -44,10 +47,20 @@ export function movedWith(before: string, after: string, keep: { from: number; t
   while (head < most && a[head] === b[head]) head++;
   let tail = 0;
   while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  // A character for each byte, for finding what was around the cursor where
+  // more than one place changed.
+  const bytes = new TextDecoder('latin1');
   const move = (at: number) => {
     if (at <= head) return at;
     if (at >= a.length - tail) return at + b.length - a.length;
-    return head;
+    const start = Math.max(0, at - AROUND);
+    const around = bytes.decode(a.subarray(start, at + AROUND));
+    const after = bytes.decode(b);
+    let nearest = -1;
+    for (let i = after.indexOf(around); i >= 0; i = after.indexOf(around, i + 1)) {
+      if (nearest < 0 || Math.abs(i - start) < Math.abs(nearest - start)) nearest = i;
+    }
+    return nearest < 0 ? head : nearest + at - start;
   };
   return { from: move(keep.from), to: move(keep.to) };
 }

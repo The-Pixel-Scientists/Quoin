@@ -41,6 +41,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("select-all", "Select All"),
     ("new-from-template", "New from Template…"),
     ("import", "Import…"),
+    ("open-published", "Open Published…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
@@ -141,6 +142,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             "Open Folder…",
             Some("CmdOrCtrl+Shift+O"),
         )?)
+        .item(&item("open-published", "Open Published…", None)?)
         .item(&recent)
         .item(&item("import", "Import…", None)?)
         .separator()

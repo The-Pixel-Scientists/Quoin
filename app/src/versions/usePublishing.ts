@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { NotPublished, versionsOf } from './publishing.ts';
-import type { Destination, Why } from './publishing.ts';
+import type { Clashes, Destination, Settled, Why } from './publishing.ts';
 
 export interface Publishing {
   /** Undefined until it has been read. */
@@ -19,6 +19,9 @@ export interface Publishing {
   publishTo: (address: string, token: string) => Promise<boolean>;
   publish: () => Promise<boolean>;
   bringIn: () => Promise<boolean>;
+  /** What has to be settled before their versions can come in, if anything. */
+  clashes: Clashes | null;
+  settle: (settled: Settled[]) => Promise<boolean>;
   forgetToken: () => void;
   dismiss: () => void;
 }
@@ -37,11 +40,13 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
   const [doing, setDoing] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<Publishing['problem']>(null);
+  const [clashes, setClashes] = useState<Clashes | null>(null);
 
   useEffect(() => {
     setDestination(undefined);
     setDone(null);
     setProblem(null);
+    setClashes(null);
   }, [root]);
 
   const read = useCallback(async () => {
@@ -96,6 +101,16 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
     },
     [api, attempt, send],
   );
+  /** Has the shell join the two while the writing is held still. */
+  const joined = useCallback(
+    async (work: () => Promise<{ versions: number; files: string[] }>) => {
+      const came = await replaceOnDisk(work);
+      if (!came) throw new Error('Your latest changes could not be saved, so nothing was brought in.');
+      await reread();
+      return came.versions === 0 ? 'There are no new versions there.' : `Brought in ${versionsOf(came.versions)}.`;
+    },
+    [replaceOnDisk, reread],
+  );
   const bringIn = useCallback(
     () =>
       attempt('Bringing in versions…', async () => {
@@ -105,12 +120,27 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
         await api!.fetch();
         // So does opening another document, which these are not for.
         if (!from || open.current !== from) throw new Error('Another document was opened while versions were on their way, so nothing was brought in. Open the first one again to bring them in.');
-        const came = await replaceOnDisk(() => api!.join(from, author));
-        if (!came) throw new Error('Your latest changes could not be saved, so nothing was brought in.');
-        await reread();
-        return came.versions === 0 ? 'There are no new versions there.' : `Brought in ${versionsOf(came.versions)}.`;
+        setClashes(null);
+        try {
+          return await joined(() => api!.join(from, author));
+        } catch (e) {
+          if (told(e).why === 'clash') setClashes(await api!.clashes());
+          throw e;
+        }
       }),
-    [api, attempt, author, replaceOnDisk, reread],
+    [api, attempt, author, joined],
+  );
+  const settle = useCallback(
+    (settled: Settled[]) =>
+      attempt('Bringing in versions…', async () => {
+        const { yours, theirs } = clashes!;
+        const came = await joined(() => api!.settle(yours, theirs, settled, author));
+        // Until it has worked the answers stay, to be tried again. The shell
+        // refuses them once either side has another version.
+        setClashes(null);
+        return came;
+      }),
+    [api, attempt, author, clashes, joined],
   );
   const forgetToken = useCallback(
     () =>
@@ -125,5 +155,5 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
     setProblem(null);
   }, []);
 
-  return api ? { destination, doing, done, problem, publishTo, publish, bringIn, forgetToken, dismiss } : null;
+  return api ? { destination, doing, done, problem, publishTo, publish, bringIn, clashes, settle, forgetToken, dismiss } : null;
 }

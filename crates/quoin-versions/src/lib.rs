@@ -11,9 +11,12 @@
 //! staged there is left exactly as it was.
 
 mod address;
+mod comments;
 mod compare;
+mod copy;
 mod net;
 mod publish;
+mod settle;
 
 use std::fmt;
 use std::fs;
@@ -28,8 +31,10 @@ use git2::{
 use serde::Serialize;
 
 pub use address::{Address, Kind};
+pub use copy::copy_published;
 pub use net::Login;
 pub use publish::{BroughtIn, Destination, PublishError, Published, Why};
+pub use settle::{Clashes, Clashing, Keep, Place, Settled};
 
 /// How many versions a list holds before the person asks for older ones.
 pub const PAGE: usize = 50;
@@ -229,9 +234,14 @@ impl Versions {
 
     /// Starts keeping versions of the document in `root`.
     pub fn start(root: &Path) -> Result<Self> {
-        if let Some(found) = Self::open(root)? {
-            return Ok(found);
+        match Self::open(root)? {
+            Some(found) => Ok(found),
+            None => Self::begin(root),
         }
+    }
+
+    /// Makes the repository versions are kept in, in `root` itself.
+    pub(crate) fn begin(root: &Path) -> Result<Self> {
         let mut options = RepositoryInitOptions::new();
         options
             .initial_head("main")?

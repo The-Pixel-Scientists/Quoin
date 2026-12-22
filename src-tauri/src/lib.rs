@@ -16,6 +16,7 @@ pub mod publish;
 pub mod samples;
 pub mod spell;
 pub mod starters;
+pub mod unsaved;
 pub mod update;
 pub mod versions;
 pub mod watch;
@@ -42,6 +43,15 @@ pub fn run() {
             if let WindowEvent::Destroyed = event {
                 window.state::<document::Documents>().close(window.label());
                 window.state::<compare::Comparisons>().close(window.label());
+                window.state::<unsaved::Unsaved>().forget(window.label());
+            }
+        })
+        // A page that starts again has lost what was being written in it.
+        .on_page_load(|webview, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Started
+                && let Some(unsaved) = webview.try_state::<unsaved::Unsaved>()
+            {
+                unsaved.forget(webview.label());
             }
         })
         .setup(|app| {
@@ -49,6 +59,7 @@ pub fn run() {
             app.manage(document::Documents::default());
             app.manage(compare::Comparisons::default());
             app.manage(guard::Guard::default());
+            app.manage(unsaved::Unsaved::load(app.handle()));
             app.manage(update::Updates::load(app.handle()));
             app.manage(assistant::Assistant::load(app.handle()));
             if let Err(e) = assistant::follow_switch(app.handle()) {
@@ -136,6 +147,12 @@ pub fn run() {
             publish::publish_versions,
             publish::publish_fetch,
             publish::publish_join,
+            publish::publish_copy,
+            publish::publish_clashes,
+            publish::publish_settle,
+            unsaved::unsaved_keep,
+            unsaved::unsaved_left,
+            unsaved::unsaved_done,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

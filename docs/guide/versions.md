@@ -63,6 +63,30 @@ open the repository can read them all, including anything you have since taken
 out. Check who can open it before you publish.
 
 After that, choose **Publish** whenever you have new versions to send, and
-**Bring in new versions** for those that other people have sent. If two people
-changed the same lines, Quoin leaves your document as it was and names the
-files, so you can settle it between you.
+**Bring in new versions** for those that other people have sent. Changes in
+different places are joined for you, and so are comments.
+
+If you and someone else changed the same words, your document stays as it was
+and **Choose what to keep** appears. It shows both texts for each place. Keep
+yours, theirs or both, then choose **Bring them in**. You can leave it and come
+back; nothing changes until you finish.
+
+If one of you renamed a file and the other changed it, the changes go into the
+file under its new name.
+
+## Open one that is published
+
+To carry on with a published document on another computer, or to join someone
+else in theirs:
+
+1. Choose **Open Published** in the **File** menu.
+2. Paste the address it was published to. If it is private, give an access
+   token for that website too.
+3. Choose where to keep it. Quoin makes the folder, or fills an empty one, and
+   never writes into a folder that has files in it.
+
+A long document can take a few minutes. You can close the dialog and carry on
+with what you have open; Quoin tells you when the copy is ready.
+
+The copy comes with every version. **Publish** and **Bring in new versions** use
+the same address from then on.

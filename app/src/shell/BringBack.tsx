@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Asked when a document is opened that Quoin stopped in the middle of, with
+// writing not yet saved (#165). Closing the dialog decides nothing: the copy
+// stays, and is offered again next time.
+
+import { useStore } from '../app/store.tsx';
+import { Button } from '../fairfold/Button.tsx';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { when } from '../versions/versions.ts';
+
+export function BringBack() {
+  const { left, answerLeft } = useStore();
+  const names = (left?.files ?? []).map((f) => f.file);
+  const changed = (left?.files ?? []).filter((f) => f.changed).map((f) => f.file);
+  const listed = (all: string[]) => (all.length > 3 ? `${all.length} files` : new Intl.ListFormat('en-GB').format(all));
+  return (
+    <Dialog
+      open={left !== null}
+      onOpenChange={(open) => !open && answerLeft('later')}
+      title="Bring back your unsaved writing?"
+      description={left ? `Quoin stopped before ${listed(names)} could be saved. It has a copy from ${when(left.at)}. Bringing it back changes nothing on disk until you save.` : undefined}
+      actions={
+        <>
+          <Button onClick={() => answerLeft('drop')}>Delete the copy</Button>
+          <Button variant="primary" data-autofocus onClick={() => answerLeft('back')}>
+            Bring it back
+          </Button>
+        </>
+      }
+    >
+      {changed.length > 0 && (
+        <p className="text-sm">
+          The saved version of {listed(changed)} has changed since then. If you bring your writing back, saving it will replace that version.
+        </p>
+      )}
+    </Dialog>
+  );
+}

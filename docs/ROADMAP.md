@@ -7,20 +7,23 @@ every planned piece of work is an
 each phase. This page is the summary. These are plans, and dates can move.
 When one does, the milestone changes first and this page follows.
 
-Last updated 20 December 2026.
+Last updated 22 December 2026.
 
 ## In one minute
 
-- **Done:** the [plan](PLAN.md).
-- **Now:** the repository is set up and the issues are filed.
-- **Next:** a five-week spike on the editing model, from 4 January 2027.
+- **Done:** the [plan](PLAN.md), and most of the features planned up to v1.0,
+  built ahead of the dates below.
+- **Now:** using the app on real documents and fixing what that finds.
+- **Next:** signed installers and updates, then the independent accessibility
+  and security audits.
 - **Beta:** 14 May 2027, with v0.5.
 - **v1.0:** 10 September 2027.
 
 ## Phases
 
-Each phase ends at a gate. The next phase does not start until the gate is
-passed.
+Each phase ends at a gate, and its release waits until the gate is passed.
+Features have been built early. The gates, the releases and their dates have
+not moved, and nothing has been released yet.
 
 | Phase | Dates | What it delivers | Release | Gate |
 | --- | --- | --- | --- | --- |
@@ -30,17 +33,12 @@ passed.
 | Templates | 17 May to 18 June 2027 | The template format with slots, the slot panel, the starter gallery and the template editor | v0.8 | A template made without writing code |
 | Free frames and release | 21 June to 10 September 2027 | Frames dragged on the page with snapping, accessibility and security testing, guides, signed installers | v1.0 | Accessibility and security audits pass |
 
-If the spike fails its gate, Quoin starts as a template-and-form editor
-instead, the visual editor waits for a second attempt, and the dates after
-the spike move.
-
-The dates leave room for what does not speed up with the code: the spike's
-answer itself, a beta of about eight weeks, booking and fixing after the
-independent accessibility and security tests, and identity checks for the
-signing certificates.
+The dates leave room for what does not speed up with the code: a beta of
+about eight weeks, booking and fixing after the independent accessibility and
+security tests, and identity checks for the signing certificates.
 
 ## After v1.0
 
-Tracked changes as a redline between git versions, and a live Zotero link.
-These are parked until v1.0 ships. LaTeX import was on this list and came
-early.
+Three things were parked until after v1.0 and came early instead: tracked
+changes as a redline between versions, citing from Zotero, and LaTeX import.
+Text that wraps round shapes is still parked until v1.0 ships.

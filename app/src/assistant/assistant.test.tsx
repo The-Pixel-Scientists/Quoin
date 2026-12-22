@@ -189,5 +189,8 @@ describe('the cursor', () => {
     expect(movedWith('é May end', 'é June end', at(10))).toEqual(at(11));
     expect(movedWith('é May end', 'é June end', at(4))).toEqual(at(3));
     expect(movedWith('same', 'same', at(2))).toEqual(at(2));
+    // Two changes, one on each side of the cursor: a frame and its import.
+    const words = 'We counted the café twice over the summer, and wrote it down here.';
+    expect(movedWith(`${words}\n\nEnd.\n`, `#import "x"\n${words}\n\n#frame()\n\nEnd.\n`, at(40))).toEqual(at(52));
   });
 });
