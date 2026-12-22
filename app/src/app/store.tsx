@@ -56,11 +56,14 @@ interface Store {
   stale: boolean;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
+  /** Counts documents made in this window, so the newest can be made ready to type in. */
+  made: number;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
-  save: () => Promise<void>;
+  /** Writes every unsaved file. True when nothing is left unsaved. */
+  save: () => Promise<boolean>;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
@@ -200,7 +203,16 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
-  const createAt = useCallback((path: string, starter?: string) => run(() => backend.create(path, starter), 'The new document could not be made'), [backend, run]);
+  const [made, setMade] = useState(0);
+  const createAt = useCallback(
+    (path: string, starter?: string) =>
+      run(async () => {
+        const info = await backend.create(path, starter);
+        setMade((n) => n + 1);
+        return info;
+      }, 'The new document could not be made'),
+    [backend, run],
+  );
 
   const saveAsAt = useCallback(
     async (path: string) => {
@@ -265,7 +277,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     const pending = [...texts.current].filter(([, t]) => !t.saved);
     if (pending.length === 0) {
       say('Everything is saved.');
-      return;
+      return true;
     }
     try {
       await queue.current;
@@ -275,9 +287,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }
       markUnsaved();
       say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      return true;
     } catch (e) {
       markUnsaved();
       say(`Not saved: ${message(e)}`, 'danger');
+      return false;
     }
   }, [backend, say]);
 
@@ -335,8 +349,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
