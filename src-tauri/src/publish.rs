@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Publishing the open document's versions to a git remote (issue #29).
+//!
+//! An access token goes into the computer's own keychain, under the exact
+//! address it was given for. It is never written to the document's folder,
+//! to Quoin's settings or to a log, and the page can hand one over but
+//! never read one back. A computer with no keychain keeps it in memory
+//! until Quoin closes, and the interface says so.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use quoin_versions::{Address, BroughtIn, Destination, Kind, Login, PublishError, Published};
+use serde::Serialize;
+use tauri::{Manager, Runtime, WebviewWindow};
+
+use crate::document::Documents;
+use crate::versions::{kept, on_folder, one_at_a_time};
+
+/// What the keychain lists the tokens under.
+const SERVICE: &str = "org.thepixelscientists.quoin.publish";
+
+/// Where a token is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptIn {
+    Keychain,
+    /// Only until Quoin closes.
+    Memory,
+}
+
+/// Somewhere to keep a secret under a name.
+trait Safe {
+    /// Whether it was kept.
+    fn put(&self, name: &str, secret: &str) -> bool;
+    fn get(&self, name: &str) -> Option<String>;
+    fn remove(&self, name: &str);
+}
+
+/// Keychain Access on a Mac, Credential Manager on Windows, and the Secret
+/// Service (GNOME Keyring, KWallet) on Linux.
+struct Keychain;
+
+impl Safe for Keychain {
+    fn put(&self, name: &str, secret: &str) -> bool {
+        keyring::Entry::new(SERVICE, name).is_ok_and(|e| e.set_password(secret).is_ok())
+    }
+    fn get(&self, name: &str) -> Option<String> {
+        keyring::Entry::new(SERVICE, name).ok()?.get_password().ok()
+    }
+    fn remove(&self, name: &str) {
+        if let Ok(entry) = keyring::Entry::new(SERVICE, name) {
+            let _ = entry.delete_credential();
+        }
+    }
+}
+
+/// Tokens by address: in `safe` where it works, or in memory.
+struct Tokens<S> {
+    safe: S,
+    memory: Mutex<Option<HashMap<String, String>>>,
+}
+
+static TOKENS: Tokens<Keychain> = Tokens {
+    safe: Keychain,
+    memory: Mutex::new(None),
+};
+
+impl<S: Safe> Tokens<S> {
+    fn held<T>(&self, work: impl FnOnce(&mut HashMap<String, String>) -> T) -> T {
+        let mut memory = self.memory.lock().unwrap_or_else(|p| p.into_inner());
+        work(memory.get_or_insert_default())
+    }
+
+    fn keep(&self, address: &Address, token: &str) -> KeptIn {
+        if self.safe.put(&address.text, token) {
+            self.held(|m| m.remove(&address.text));
+            return KeptIn::Keychain;
+        }
+        self.held(|m| m.insert(address.text.clone(), token.to_string()));
+        KeptIn::Memory
+    }
+
+    fn forget(&self, address: &str) {
+        self.held(|m| m.remove(address));
+        self.safe.remove(address);
+    }
+
+    fn login(&self, address: &str) -> Option<Login> {
+        let address = Address::parse(address).ok()?;
+        if address.kind != Kind::Web {
+            return None;
+        }
+        let token = self
+            .held(|m| m.get(&address.text).cloned())
+            .or_else(|| self.safe.get(&address.text))?;
+        // Git websites that sign in with a token take any name with it. One
+        // that wants a certain name has it in the address.
+        let user = address.user().unwrap_or_else(|| "git".into());
+        Some(Login { user, token })
+    }
+}
+
+/// A token as pasted, without the spaces that come along with it.
+fn tidy(token: &str) -> Result<Option<&str>, String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Ok(None);
+    }
+    if token.len() > 2000 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("That does not look like an access token. A token has no spaces or accents in it. Copy it again from your git website.".into());
+    }
+    Ok(Some(token))
+}
+
+/// Where the document is published, or nothing when that is not set or no
+/// versions are kept.
+#[tauri::command]
+pub async fn publish_destination<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Option<Destination>, String> {
+    on_folder(&window, |root| {
+        match quoin_versions::Versions::open(root).map_err(|e| e.to_string())? {
+            Some(v) => v.destination().map_err(|e| e.to_string()),
+            None => Ok(None),
+        }
+    })
+    .await
+}
+
+/// Sets where to publish, and keeps `token` for that address if one is
+/// given. Answers where the token went.
+#[tauri::command]
+pub async fn publish_set_destination<R: Runtime>(
+    window: WebviewWindow<R>,
+    address: String,
+    token: String,
+) -> Result<Option<KeptIn>, String> {
+    on_folder(&window, move |root| {
+        let token = tidy(&token)?;
+        let versions = kept(root)?;
+        let _turn = one_at_a_time();
+        let before = versions.destination().map_err(|e| e.to_string())?;
+        let address = versions
+            .set_destination(&address)
+            .map_err(|e| e.to_string())?;
+        if let Some(before) = before
+            && before.kind == Kind::Web
+            && before.address != address.text
+        {
+            TOKENS.forget(&before.address);
+        }
+        Ok(token
+            .filter(|_| address.kind == Kind::Web)
+            .map(|t| TOKENS.keep(&address, t)))
+    })
+    .await
+}
+
+/// Removes the token for the document's address from this computer.
+#[tauri::command]
+pub async fn publish_forget_token<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
+    on_folder(&window, |root| {
+        if let Some(there) = kept(root)?.destination().map_err(|e| e.to_string())? {
+            TOKENS.forget(&there.address);
+        }
+        Ok(())
+    })
+    .await
+}
+
+fn login(versions: &quoin_versions::Versions) -> Result<Option<Login>, PublishError> {
+    Ok(versions
+        .destination()?
+        .and_then(|there| TOKENS.login(&there.address)))
+}
+
+/// Sends the versions not yet published. Saving goes on meanwhile.
+#[tauri::command]
+pub async fn publish_versions<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Published, PublishError> {
+    on_folder(&window, |root| {
+        let versions = kept(root).map_err(PublishError::from)?;
+        versions.publish(login(&versions)?.as_ref())
+    })
+    .await
+}
+
+/// Brings in versions other people have published. The interface has saved
+/// its text before it asks.
+#[tauri::command]
+pub async fn publish_bring_in<R: Runtime>(
+    window: WebviewWindow<R>,
+    author: String,
+) -> Result<BroughtIn, PublishError> {
+    let done = on_folder(&window, move |root| {
+        let versions = kept(root).map_err(PublishError::from)?;
+        versions.fetch(login(&versions)?.as_ref())?;
+        let _turn = one_at_a_time();
+        versions.join_published(&author)
+    })
+    .await?;
+    window
+        .state::<Documents>()
+        .read_again(window.label(), &done.files)
+        .map_err(PublishError::from)?;
+    Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Drawer {
+        broken: bool,
+        held: Mutex<HashMap<String, String>>,
+    }
+
+    impl Safe for Drawer {
+        fn put(&self, name: &str, secret: &str) -> bool {
+            if !self.broken {
+                self.held.lock().unwrap().insert(name.into(), secret.into());
+            }
+            !self.broken
+        }
+        fn get(&self, name: &str) -> Option<String> {
+            self.held.lock().unwrap().get(name).cloned()
+        }
+        fn remove(&self, name: &str) {
+            self.held.lock().unwrap().remove(name);
+        }
+    }
+
+    fn tokens(broken: bool) -> Tokens<Drawer> {
+        Tokens {
+            safe: Drawer {
+                broken,
+                ..Drawer::default()
+            },
+            memory: Mutex::new(None),
+        }
+    }
+
+    const HERE: &str = "https://example.org/ada/report.git";
+
+    #[test]
+    fn a_token_is_kept_for_one_address() {
+        for (broken, place) in [(false, KeptIn::Keychain), (true, KeptIn::Memory)] {
+            let t = tokens(broken);
+            assert!(t.login(HERE).is_none());
+            assert_eq!(t.keep(&Address::parse(HERE).unwrap(), "abc"), place);
+            let login = t.login(HERE).unwrap();
+            assert_eq!((&*login.user, &*login.token), ("git", "abc"));
+            // Same site, another repository: asked for again.
+            assert!(t.login("https://example.org/eve/report.git").is_none());
+            assert!(t.login("git@example.org:ada/report.git").is_none());
+            t.forget(HERE);
+            assert!(t.login(HERE).is_none());
+        }
+    }
+
+    #[test]
+    fn a_name_in_the_address_signs_in() {
+        let t = tokens(false);
+        let named = "https://ada@example.org/report.git";
+        t.keep(&Address::parse(named).unwrap(), "abc");
+        assert_eq!(t.login(named).unwrap().user, "ada");
+    }
+
+    #[test]
+    fn a_pasted_token_is_tidied() {
+        assert_eq!(tidy("  abc_123\n"), Ok(Some("abc_123")));
+        assert_eq!(tidy("  "), Ok(None));
+        assert!(tidy("my pass phrase").is_err());
+    }
+}

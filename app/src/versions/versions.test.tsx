@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
+import { NotPublished } from './publishing.ts';
+import type { Destination } from './publishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
 
@@ -166,4 +168,118 @@ it('has no versions without the shell', async () => {
 
 it('writes sizes a person can read', () => {
   expect([1, 999, 1500, 2_000_000, 34_000_000, 5.2e9].map(sizeOf)).toEqual(['1 byte', '999 bytes', '1.5 KB', '2 MB', '34 MB', '5.2 GB']);
+});
+
+describe('publishing', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  /** A git website that takes the token `good`, where someone else may have published. */
+  function published({ behind = false } = {}) {
+    const made = versioned({ kept: true, gitAuthor: 'Ada' });
+    let there: Destination | null = null;
+    let token = '';
+    let sent = 0;
+    const set = vi.fn(async (address: string, given: string) => {
+      if (address.startsWith('ftp:')) throw new NotPublished('Quoin cannot publish to an address that starts with ftp.', 'other');
+      there = { address, kind: 'web', waiting: null };
+      if (!given) return null;
+      token = given;
+      return 'keychain' as const;
+    });
+    const bringIn = vi.fn(async () => {
+      behind = false;
+      await made.backend.write('main.typ', '= Joined by Ben\n');
+      await made.save('Brought in', 'Ada');
+      return { versions: 2, files: ['main.typ'] };
+    });
+    const forgetToken = vi.fn(async () => {
+      token = '';
+    });
+    made.backend.publishing = {
+      destination: async () => there && { ...there, waiting: sent === 0 ? null : made.history.length - sent },
+      setDestination: set,
+      forgetToken,
+      bringIn,
+      publish: async () => {
+        if (token !== 'good') throw new NotPublished(token ? 'The server did not accept the access token.' : 'The server needs an access token.', 'token');
+        if (behind) throw new NotPublished('The published copy has versions this one does not.', 'behind');
+        const fresh = made.history.length > sent;
+        sent = made.history.length;
+        return { sent: fresh };
+      },
+    };
+    return { ...made, set, bringIn, forgetToken };
+  }
+
+  async function open(backend: Backend) {
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor();
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Versions' }));
+    await user.click(await dialog.findByRole('button', { name: 'Save version' }));
+    return { user, dialog, section: within(await dialog.findByRole('region', { name: 'Publish' })) };
+  }
+
+  it('asks for an address and a token, says what is sent, and counts what is waiting', async () => {
+    const { backend, set } = published();
+    const { user, section, dialog } = await open(backend);
+    await user.click(section.getByRole('button', { name: 'Set up publishing' }));
+    expect(section.getByText(/email address git put on it.*anything you have since taken out/)).toBeTruthy();
+    expect(section.queryByLabelText('Access token')).toBeNull();
+
+    await user.type(section.getByLabelText('Address'), 'ftp://example.org/r');
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect((await section.findByRole('alert')).textContent).toMatch(/ftp/);
+
+    await user.clear(section.getByLabelText('Address'));
+    await user.type(section.getByLabelText('Address'), 'https://example.org/ada/r.git');
+    const token = section.getByLabelText<HTMLInputElement>('Access token');
+    expect(token.type).toBe('password');
+    await user.type(token, 'good');
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect(await section.findByText('Every version is published.')).toBeTruthy();
+    expect(set).toHaveBeenLastCalledWith('https://example.org/ada/r.git', 'good');
+
+    await backend.write('main.typ', '= Changed\n');
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    const again = within(await screen.findByRole('dialog', { name: 'Versions' }));
+    await waitFor(() => expect(again.getByRole<HTMLButtonElement>('button', { name: 'Save version' }).disabled).toBe(false));
+    await user.click(again.getByRole('button', { name: 'Save version' }));
+    expect(await again.findByText('1 version to publish.')).toBeTruthy();
+  });
+
+  it('asks again for a token the website does not take', async () => {
+    const { backend, forgetToken } = published();
+    const { user, section } = await open(backend);
+    await user.click(section.getByRole('button', { name: 'Set up publishing' }));
+    await user.type(section.getByLabelText('Address'), 'https://example.org/ada/r.git');
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect((await section.findByRole('alert')).textContent).toMatch(/needs an access token/);
+    await user.type(await section.findByLabelText('Access token'), 'good');
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect(await section.findByText('Every version is published.')).toBeTruthy();
+    expect(section.queryByLabelText('Access token')).toBeNull();
+
+    await user.click(section.getByRole('button', { name: 'Change address' }));
+    await user.click(section.getByRole('button', { name: 'Remove the token from this computer' }));
+    expect(forgetToken).toHaveBeenCalledOnce();
+  });
+
+  it('brings in what someone else has published, and shows it', async () => {
+    const { backend, bringIn } = published({ behind: true });
+    const { user, section, dialog } = await open(backend);
+    await user.click(section.getByRole('button', { name: 'Set up publishing' }));
+    await user.type(section.getByLabelText('Address'), 'https://example.org/ada/r.git');
+    await user.type(section.getByLabelText('Access token'), 'good');
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect((await section.findByRole('alert')).textContent).toMatch(/versions this one does not/);
+    await user.click(await section.findByRole('button', { name: 'Bring in new versions' }));
+    expect(await section.findByText('Brought in 2 versions.')).toBeTruthy();
+    expect(bringIn).toHaveBeenCalledOnce();
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(async () => expect((await editor()).value).toContain('Joined by Ben'));
+  });
 });
