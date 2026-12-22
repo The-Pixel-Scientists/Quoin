@@ -6,7 +6,7 @@ use roxmltree::Node;
 
 use super::styles::Look;
 use super::{MAX_DEPTH, Word};
-use crate::model::{Inline, Mark, Picture, plain};
+use crate::model::{Inline, Mark, Picture, Width, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -479,7 +479,11 @@ impl Word<'_> {
                 .and_then(|b| self.pictures.add(&name, b));
             match path {
                 Some(path) => {
-                    line.push(Inline::Picture(Picture { path, alt, width }));
+                    line.push(Inline::Picture(Picture {
+                        path,
+                        alt,
+                        width: width.map(Width::Cm),
+                    }));
                     return;
                 }
                 None => missed = Some(name),

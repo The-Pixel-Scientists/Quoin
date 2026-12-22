@@ -10,9 +10,11 @@ publish = false
 
 [dependencies]
 base64 = "0.22.1"
+hayagriva = { version = "=0.10.1", default-features = false, features = ["biblatex"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 roxmltree = "0.21.3"
 typst-syntax = "=0.15.1"
+unicode-normalization = "0.1.26"
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]

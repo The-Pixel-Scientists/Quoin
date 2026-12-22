@@ -1,0 +1,77 @@
+#set document(title: "Harbour safety review", author: ("Ann Lee", "Bo Reyes"))
+#set page(paper: "a4", margin: (x: 2cm, y: 2cm), numbering: "1")
+#set text(lang: "en", region: "gb", size: 11pt)
+#set par(justify: true)
+#set heading(numbering: (_, ..n) => numbering("1.1", ..n))
+#show heading.where(level: 1): set heading(numbering: none)
+#set math.equation(numbering: "(1)")
+#show math.equation.where(block: true): it => if it.numbering == none or it.has("label") { it } else { counter(math.equation).update(n => n - 1); math.equation(block: true, numbering: none, it.body) }
+
+= Harbour safety review
+
+Ann Lee, Bo Reyes, May 2026
+
+Funded by the port.
+
+*Abstract*
+
+We counted bollards.
+
+#outline()
+
+== Summary <sec:sum>
+
+We walked the _north_ quay (12 berths) and the _south_ quay (9). It costs £5 – or 10 % more — in the “worst” case.#footnote[See #link("https://example.org/a_b").] See #ref(<sec:find>), #ref(<fig:q>), #ref(<tab:b>) and Eq.~(#ref(<eq:v>, supplement: none)). As #cite(<lee2020>, form: "prose") and others see #cite(<lee2020>)#cite(<reyes>, supplement: [p.~3]) say. *Bold _both_ on*.
+
+#heading(level: 2, numbering: none)[Not numbered]
+
+Café, naïve, Škoda, Øre, #smallcaps[Small], `a_b`, `x_1 % y`.
+
+=== Findings <sec:find>
+
+$ op("Var") (X) = frac(1, n) sum_(i = 1)^n (x_i - macron(x))^2, quad x in RR $ <eq:v>
+
+$ a = b $
+
+$ a & = b \ & = c $
+
+#figure(
+  image("assets/quay.png", width: 80%),
+  caption: [The quay at *low* tide.],
+) <fig:q>
+
+#figure(
+  table(
+    columns: 3,
+    align: (auto, right, right),
+    table.header([Berth], table.cell(colspan: 2, align: center)[Bollards], [], [All], [Loose]),
+    table.cell(rowspan: 2)[North], [12], [3],
+    [9], [1],
+    [South], [5.2 × 10³~kg/m²], [3%],
+  ),
+  caption: [Bollards by berth],
+) <tab:b>
+
++ Close the gate.
++ Call:
+  - the office
+  - \+ the pilot
+
+Step~1 first. Words stay.
+
+*Lemma 1* (Lee). All quays end.
+
+_Proof_. By walking. ∎
+
+By Lemma~1, ??.
+
+```python
+def f(x): % not a comment
+    return x
+```
+
+#quote(block: true)[Nobody has fallen in.]
+
+#text(fill: rgb("#ff0000"))[Red] done.
+
+#bibliography("references.bib", style: "apa")

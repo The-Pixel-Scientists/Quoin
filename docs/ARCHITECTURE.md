@@ -25,7 +25,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
 | Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word, PowerPoint, EPUB and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, PowerPoint, EPUB, LaTeX |
 | Assistant connection | Rust, JSON-RPC over stdio | An optional MCP server for an assistant the person brings, off by default |
-| Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
+| Importers | Rust (`crates/quoin-import`), `pulldown-cmark`, `hayagriva` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
 ## Interface patterns
@@ -310,7 +310,15 @@ colour of headings come across; fonts, headers, footers and columns do not.
 Tracked changes are taken as accepted. `.docx`, `.docm` and `.dotx` files
 open; macros are never read.
 
-TeX maths in Markdown becomes Typst maths. A command the converter does not
+From LaTeX it takes the document described, not the page TeX would make.
+Macros and environments the document defines unfold as they are read;
+packages are not run, so a command only a package knows leaves its words
+behind and is in the list. Sections, labels and references, citations and
+their BibTeX file, theorems, units, tables and figures come across, and so
+do the files it includes. Only LaTeX's own kinds of file are read that way,
+and never by an absolute path.
+
+TeX maths in Markdown and LaTeX becomes Typst maths. A command the converter does not
 know shows as its own name in the equation, and is in that list.
 
 Quoin has its own readers rather than bundling Pandoc (decided 22 December

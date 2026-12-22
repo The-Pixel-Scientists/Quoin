@@ -1,0 +1,51 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[british]{babel}
+\usepackage[margin=2cm]{geometry}
+\newcommand{\quay}[2][north]{the \emph{#1} quay (#2)}
+\newtheorem{thm}{Theorem}
+\newtheorem{lem}[thm]{Lemma}
+\DeclareMathOperator{\Var}{Var}
+\newcommand{\R}{\mathbb{R}}
+\graphicspath{{figures/}}
+\title{Harbour safety review\thanks{Funded by the port.}}
+\author{Ann Lee \and Bo Reyes\\ Harbour Office}
+\date{May 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We counted bollards.
+\end{abstract}
+\tableofcontents
+\section{Summary}\label{sec:sum}
+We walked \quay{12 berths} and \quay[south]{9}. It costs \pounds 5 -- or 10\,\% more --- in the ``worst'' case.\footnote{See \url{https://example.org/a_b}.}
+See Section~\ref{sec:find}, Figure~\ref{fig:q}, Table~\ref{tab:b} and Eq.~\eqref{eq:v}. % gone
+As \citet{lee2020} and others \citep[see][p.~3]{lee2020,reyes} say. {\bfseries Bold {\itshape both} on}.
+
+\section*{Not numbered}
+Caf\'e, na\"{\i}ve, \v{S}koda, \O re, \textsc{Small}, \texttt{a\_b}, \verb|x_1 % y|.
+\subsection{Findings}\label{sec:find}
+\begin{equation}\label{eq:v}
+  \Var(X) = \frac{1}{n}\sum_{i=1}^n (x_i - \bar{x})^2, \quad x \in \R
+\end{equation}
+\[ a = b \]
+\begin{align*} a &= b \\ &= c \end{align*}
+\input{chapters/berths}
+\begin{enumerate}
+  \item Close the gate.\label{it:one}
+  \item Call:
+    \begin{itemize} \item the office \item[+] the pilot \end{itemize}
+\end{enumerate}
+Step~\ref{it:one} first. \unknowncmd{Words stay}.
+\begin{lem}[Lee]\label{l:one} All quays end. \end{lem}
+\begin{proof} By walking. \end{proof}
+By Lemma~\ref{l:one}, \ref{nope}.
+\begin{lstlisting}[language=Python]
+def f(x): % not a comment
+    return x
+\end{lstlisting}
+\begin{quote}Nobody has fallen in.\end{quote}
+\textcolor{red}{Red} \hfill done.
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}
+ignored

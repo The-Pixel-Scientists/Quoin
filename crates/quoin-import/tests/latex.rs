@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! LaTeX documents become Typst that compiles and the visual editor can
+//! edit (#26). `latex/harbour.tex` is a whole report in three files.
+
+mod common;
+
+use std::path::Path;
+
+use common::{Folder, check};
+use quoin_import::{Imported, import};
+
+/// Reads `body` as the inside of a document, with `setup` before it.
+fn with(setup: &str, body: &str) -> Imported {
+    let folder = Folder::new();
+    let text = format!(
+        "\\documentclass{{article}}\n{setup}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+    );
+    folder.write("paper.tex", text.as_bytes());
+    let imported = import(&folder.path("paper.tex")).unwrap();
+    check(&imported);
+    imported
+}
+
+/// What `body` becomes, past the settings at the top.
+fn body(setup: &str, body: &str) -> (String, Vec<String>) {
+    let imported = with(setup, body);
+    let text = imported
+        .main
+        .lines()
+        .skip_while(|l| l.starts_with("#set ") || l.starts_with("#show "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (text.trim().to_string(), imported.notes)
+}
+
+#[test]
+fn a_report_in_three_files() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/latex/harbour.tex");
+    let imported = import(&path).unwrap();
+    check(&imported);
+    if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+        std::fs::write(path.with_extension("typ"), &imported.main).unwrap();
+    }
+    assert_eq!(imported.main, include_str!("latex/harbour.typ"));
+    let files: Vec<&str> = imported.files.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(files, ["assets/quay.png", "references.bib"]);
+    assert_eq!(
+        imported.notes,
+        [
+            "Quoin does not know \\unknowncmd, so only the words in it came across.",
+            "Nothing in the document is labelled “nope”, so references there show as ??.",
+            "Theorems and the like are numbered as written, so their numbers do not change when you add one.",
+        ]
+    );
+}
+
+#[test]
+fn macros_unfold() {
+    let (text, notes) = body(
+        "\\newcommand{\\port}{Port Ann}\n\\newcommand{\\by}[2][noon]{by #1 on #2}\n\\def\\pair#1#2{#2 then #1}\n\\newenvironment{note}{\\textbf{Note:} }{ (end)}\n\\usepackage{xspace}\\newcommand{\\mma}{MMA\\xspace}",
+        "At \\port{} \\by{Monday} or \\by[dusk]{Friday}; \\pair{two}{one}. \\mma data, \\mma.\n\n\\begin{note}Wear a hat.\\end{note}",
+    );
+    assert_eq!(
+        text,
+        "At Port Ann by noon on Monday or by dusk on Friday; one then two. MMA data, MMA.\n\n*Note:* Wear a hat. (end)"
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn endless_macros_stop() {
+    for setup in [
+        "\\newcommand{\\a}{\\a}",
+        "\\newcommand{\\a}{x\\a\\a}",
+        "\\newcommand{\\a}{\\b\\b}\\newcommand{\\b}{\\a\\a}",
+        "\\newcommand{\\a}{\\textbf{\\a}}",
+        "\\newcommand{\\a}{\\footnote{\\a}}",
+        "\\newenvironment{e}{\\begin{e}}{\\end{e}}\\newcommand{\\a}{\\begin{e}x\\end{e}}",
+    ] {
+        with(setup, "Before.\n\n\\a after.");
+    }
+}
+
+#[test]
+fn deep_nesting_and_broken_files_are_safe() {
+    let deep = |open: &str, close: &str| {
+        let text = format!("{}x{}", open.repeat(5000), close.repeat(5000));
+        with("", &text);
+    };
+    deep("{", "}");
+    deep("\\textbf{", "}");
+    deep("\\footnote{", "}");
+    deep("\\begin{quote}", "\\end{quote}");
+    deep("\\begin{itemize}\\item ", "\\end{itemize}");
+    deep("$", "$");
+
+    // A file cut off anywhere still opens.
+    let whole = include_str!("latex/harbour.tex");
+    let folder = Folder::new();
+    for cut in (0..whole.len()).step_by(97) {
+        folder.write("paper.tex", &whole.as_bytes()[..cut]);
+        check(&import(&folder.path("paper.tex")).unwrap());
+    }
+}
+
+#[test]
+fn files_outside_latex_are_not_read() {
+    let folder = Folder::new();
+    folder.write("paper/secret.txt", b"private words");
+    folder.write("shared.tex", b"Shared words.");
+    folder.write("paper/loop.tex", b"Round. \\input{loop}");
+    folder.write("elsewhere/secret.tex", b"private words");
+    // TeX names files with forward slashes on every system.
+    let secret = folder.path("elsewhere/secret.tex");
+    let secret = secret.display().to_string().replace('\\', "/");
+    let text = format!(
+        "\\begin{{document}}\n\\input{{secret.txt}}\\input{{{secret}}}\\input{{../shared}}\\input{{loop}}\n\\end{{document}}"
+    );
+    folder.write("paper/paper.tex", text.as_bytes());
+    let imported = import(&folder.path("paper/paper.tex")).unwrap();
+    check(&imported);
+    assert!(!imported.main.contains("private"), "{}", imported.main);
+    assert!(imported.main.contains("Shared words."), "{}", imported.main);
+    assert!(imported.main.contains("Round."), "{}", imported.main);
+    assert_eq!(imported.notes.len(), 1, "{:?}", imported.notes);
+    assert!(imported.notes[0].contains("secret.txt"));
+}
+
+#[test]
+fn words_that_look_like_typst_stay_words() {
+    let (text, _) = body(
+        "",
+        "Pay \\$5 \\#1 at a@b.org, \\_so\\_ *this* and = that <x> [y] \\texttt{let x = \"a\"}.",
+    );
+    assert_eq!(
+        text,
+        "Pay \\$5 \\#1 at a\\@b.org, \\_so\\_ \\*this\\* and = that \\<x> \\[y\\] `let x = \"a\"`."
+    );
+}
+
+#[test]
+fn citations_keep_their_shape() {
+    let folder = Folder::new();
+    folder.write("own.bib", include_bytes!("latex/refs.bib"));
+    folder.write(
+        "paper.tex",
+        br"\documentclass{article}\begin{document}
+\textcite{lee2020} and \parencite[p.~4]{reyes}, \cite{gone}.
+\bibliographystyle{ieeetr}\bibliography{own}
+\end{document}",
+    );
+    let imported = import(&folder.path("paper.tex")).unwrap();
+    check(&imported);
+    assert!(
+        imported.main.contains(
+            "#cite(<lee2020>, form: \"prose\") and #cite(<reyes>, supplement: [p.~4]), \\[gone\\]."
+        ),
+        "{}",
+        imported.main
+    );
+    assert_eq!(
+        imported.notes,
+        ["No bibliography has “gone”, so its key is in square brackets."]
+    );
+}
+
+#[test]
+fn headings_numbered_by_hand_are_not_numbered_twice() {
+    let (text, notes) = body(
+        "\\setcounter{secnumdepth}{0}",
+        "\\section{1 Summary}\\label{one}\nSee \\hyperref[one]{Section 1} and \\hyperref[gone]{this}.",
+    );
+    assert_eq!(
+        text,
+        "= 1 Summary <one>\n\nSee #link(<one>)[Section 1] and this."
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("“this”"), "{notes:?}");
+}
+
+#[test]
+fn a_file_that_is_not_text_is_refused() {
+    let folder = Folder::new();
+    folder.write("paper.tex", b"PK\x03\x04\x00\x00\x08");
+    assert!(import(&folder.path("paper.tex")).is_err());
+}

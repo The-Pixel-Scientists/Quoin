@@ -9,6 +9,7 @@
 
 mod docx;
 mod html;
+mod latex;
 mod markdown;
 pub mod model;
 mod notes;
@@ -24,7 +25,7 @@ use notes::Notes;
 use pictures::Pictures;
 
 /// The extensions [`import`] reads.
-pub const EXTENSIONS: &[&str] = &["docx", "docm", "dotx", "md", "markdown"];
+pub const EXTENSIONS: &[&str] = &["docx", "docm", "dotx", "md", "markdown", "tex"];
 
 /// A source file larger than this is refused rather than read into memory.
 const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
@@ -54,7 +55,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
-        return Err("Choose a Word document (.docx) or a Markdown file (.md).".into());
+        return Err(
+            "Choose a Word document (.docx), a Markdown file (.md) or a LaTeX file (.tex).".into(),
+        );
     }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_SOURCE_BYTES {
@@ -66,6 +69,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let mut pictures = Pictures::default();
     let mut doc = match ext.as_str() {
         "md" | "markdown" => markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes),
+        "tex" => latex::read(bytes, folder, &mut pictures, &mut notes)?,
         _ => docx::read(bytes, &mut pictures, &mut notes)?,
     };
     let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
