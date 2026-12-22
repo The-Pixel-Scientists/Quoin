@@ -80,7 +80,8 @@ The work is done by three Typst functions, `data-value`, `data-table` and
 `data-chart`, in `quoin-data.typ`. Quoin puts that file in the document's
 folder on first use and never changes it afterwards. The document then
 compiles anywhere Typst does, needs no package or network, and keeps drawing
-as it did when it was written.
+as it did when it was written. The file is under MIT-0, so it places no
+conditions on the document it is copied into.
 
 ```typst
 #import "/quoin-data.typ": data-value, data-table, data-chart

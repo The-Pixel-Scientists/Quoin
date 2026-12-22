@@ -16,7 +16,7 @@
 // message that says so, rather than printing a wrong or empty number.
 //
 // Copyright 2026 the Quoin contributors.
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT-0
 
 // Reading files ----------------------------------------------------------
 
