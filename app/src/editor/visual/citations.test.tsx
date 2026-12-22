@@ -114,12 +114,12 @@ describe('citations in the visual editor', () => {
     build(view, entries).doc.descendants((n) => {
       if (n.type.name === 'chip') chips.push(`${n.attrs['kind'] as string}:${n.attrs['label'] as string}`);
     });
-    expect(chips).toEqual(['cite:Turing 1936', 'cite:Lovelace et al. 1843', 'call:bibliography']);
+    expect(chips).toEqual(['cite:Turing 1936', 'cite:Lovelace et al. 1843', 'call:Bibliography']);
     const bare: string[] = [];
     build(view).doc.descendants((n) => {
       if (n.type.name === 'chip') bare.push(`${n.attrs['kind'] as string}:${n.attrs['label'] as string}`);
     });
-    expect(bare).toEqual(['ref:@turing', 'cite:@ada1843', 'call:bibliography']);
+    expect(bare).toEqual(['ref:@turing', 'cite:@ada1843', 'call:Bibliography']);
   });
 
   it('finds the bibliography call and its style', () => {

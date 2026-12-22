@@ -21,11 +21,13 @@ export interface Prefs {
   spelling: Spelling;
   /** The name put on comments (issue #28); empty until the person gives one. */
   author: string;
+  /** What a new document starts from: a starter or template id (issue #42). */
+  template: string;
 }
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author', template: 'quoin.template' } as const;
 
 function get(key: string): string | null {
   try {
@@ -44,6 +46,11 @@ function set(key: string, value: string) {
   }
 }
 
+/** A starter or template id as the shell makes them: letters, digits and dashes. */
+export function cleanTemplateId(raw: unknown): string | undefined {
+  return typeof raw === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(raw) ? raw : undefined;
+}
+
 export function readPrefs(): Prefs {
   const mode = get(KEYS.mode);
   const page = get(KEYS.page);
@@ -57,6 +64,7 @@ export function readPrefs(): Prefs {
     readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : 16,
     spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
     author: (get(KEYS.author) ?? '').slice(0, 80),
+    template: cleanTemplateId(get(KEYS.template)) ?? 'plain',
   };
 }
 
@@ -67,6 +75,7 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.readingSize, String(prefs.readingSize));
   set(KEYS.spelling, prefs.spelling);
   set(KEYS.author, prefs.author);
+  set(KEYS.template, prefs.template);
 }
 
 /** Puts the preferences on the page element, where quoin.css reads them. */

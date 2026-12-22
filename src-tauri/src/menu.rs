@@ -36,6 +36,7 @@ pub const SAVE_AS_EVENT: &str = "file://save-as";
 pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("undo", "Undo"),
     ("redo", "Redo"),
+    ("new-from-template", "New from Template…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
@@ -121,6 +122,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file = SubmenuBuilder::new(app, "File")
         .item(&item(NEW_DOCUMENT, "New Document…", Some("CmdOrCtrl+N"))?)
+        .item(&item("new-from-template", "New from Template…", None)?)
         .item(&item(NEW_WINDOW, "New Window", Some("CmdOrCtrl+Shift+N"))?)
         .separator()
         .item(&item(OPEN, "Open…", Some("CmdOrCtrl+O"))?)

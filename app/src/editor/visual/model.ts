@@ -411,7 +411,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
         return { label: String(ctx.footnotes), kind: 'footnote', title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}` };
       }
-      return { label: i.name, kind: 'call' };
+      return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call' };
     case 'comment':
       return { label: '//', kind: 'comment' };
     case 'text':
@@ -730,6 +730,15 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
 }
 
+/** Whole-block calls a writer meets in starters and templates, in plain words. */
+const CALL_NAMES: Record<string, string> = {
+  outline: 'Table of contents',
+  bibliography: 'Bibliography',
+  pagebreak: 'Page break',
+  colbreak: 'Column break',
+  'v': 'Vertical space',
+};
+
 const SET_NAMES: Record<string, string> = {
   document: 'Document settings',
   page: 'Page settings',
@@ -766,6 +775,8 @@ export function describeLocked(source: string): string | undefined {
   if (use) return `Uses ${use[1]}`;
   const def = /^#let\s+([\w-]+)/.exec(text);
   if (def) return `Defines ${def[1]}`;
+  const call = /^#([\w.-]+)\s*\(/.exec(text);
+  if (call && CALL_NAMES[call[1]!]) return CALL_NAMES[call[1]!];
   return undefined;
 }
 

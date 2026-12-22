@@ -17,6 +17,7 @@ import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
 import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
+import type { Starter } from '../app/backend.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
 import { exportPresetFile, importPresetFile, inDesktop } from './desktop.ts';
 import { EXPORT_CHOICES, PPI } from './ExportDialog.tsx';
@@ -74,7 +75,7 @@ function Choices<T extends string | number>({ label, value, options, onChange }:
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace }) {
+export function PreferencesDialog({ open, onOpenChange, workspace, starters = [] }: { open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
   const { prefs, setPrefs, say } = useStore();
   return (
     <Dialog
@@ -140,6 +141,23 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
             onChange={(readingSize) => setPrefs({ readingSize })}
           />
         </section>
+        {starters.length > 0 && (
+          <section aria-labelledby="pref-new" className="flex flex-col gap-3">
+            <h3 id="pref-new" className="font-semibold">
+              New documents
+            </h3>
+            <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+              Start from
+              <select value={starters.some((s) => s.id === prefs.template) ? prefs.template : 'plain'} onChange={(e) => setPrefs({ template: e.target.value })} className="rounded-md border border-divider bg-surface px-2 py-1 text-sm font-normal">
+                {starters.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.own ? `${s.name} (yours)` : s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        )}
         <section aria-labelledby="pref-comments" className="flex flex-col gap-3">
           <h3 id="pref-comments" className="font-semibold">
             Comments
@@ -171,7 +189,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace }: { open: boo
             onChange={(spelling) => setPrefs({ spelling })}
           />
         </section>
-        {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} />}
+        {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
         <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
       </div>
     </Dialog>
@@ -297,7 +315,7 @@ function download(name: string, text: string) {
  * one; rename or delete your own. Every step is a button or a field, so
  * the keyboard reaches all of it.
  */
-function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
+function WorkspaceSettings({ workspace, starters }: { workspace: Workspace; starters: Starter[] }) {
   const { presets, current, changed, choose, rename, remove, duplicate, reset, toFile, addFromFile } = workspace;
   const { say } = useStore();
   const picker = useRef<HTMLInputElement>(null);
@@ -353,6 +371,7 @@ function WorkspaceSettings({ workspace }: { workspace: Workspace }) {
       </div>
       <PinnedSettings workspace={workspace} />
       <ExportSettings workspace={workspace} />
+      {starters.length > 0 && <TemplateSettings workspace={workspace} starters={starters} />}
       <InsertBarSettings workspace={workspace} />
       <SnippetSettings workspace={workspace} />
       {own.length === 0 ? (
@@ -430,6 +449,26 @@ function ExportSettings({ workspace }: { workspace: Workspace }) {
         </label>
       )}
     </div>
+  );
+}
+
+/** What New document starts from with this preset: its own choice, or the person's usual one. */
+function TemplateSettings({ workspace, starters }: { workspace: Workspace; starters: Starter[] }) {
+  const { template, setTemplate } = workspace;
+  const missing = template && !starters.some((s) => s.id === template);
+  return (
+    <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+      New documents start from
+      <select value={template ?? ''} onChange={(e) => setTemplate(e.target.value || undefined)} className="rounded-md border border-divider bg-surface px-2 py-1 text-sm font-normal">
+        <option value="">Your usual choice</option>
+        {starters.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.own ? `${s.name} (yours)` : s.name}
+          </option>
+        ))}
+        {missing && <option value={template}>{template} (not on this computer)</option>}
+      </select>
+    </label>
   );
 }
 

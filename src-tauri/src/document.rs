@@ -30,9 +30,6 @@ pub const SKIPPED_FOLDERS: &[&str] = &[".git", "target", "node_modules", "dist",
 /// How many files a document's file list shows at most.
 const FILE_LIMIT: usize = 2000;
 
-const STARTER_MAIN: &str = "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\nStart writing here.\n";
-const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n\n# Styles the visual editor offers: functions main.typ defines that\n# take one content block, such as #let note(body) = block(body).\n# [editor]\n# paragraph-styles = [\"note\"]\n# character-styles = [\"term\"]\n";
-
 /// What the interface needs to show a document.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +83,17 @@ impl Documents {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(label.to_string(), Arc::new(Mutex::new(open)));
+    }
+
+    /// The open document's folder.
+    pub fn root(&self, label: &str) -> Result<PathBuf, String> {
+        Ok(self
+            .get(label)?
+            .lock()
+            .map_err(|e| e.to_string())?
+            .location
+            .root
+            .clone())
     }
 
     /// Forgets a closed window's document.
@@ -172,30 +180,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = PathBuf::from(tmp);
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)
-}
-
-/// Makes a new document folder with a starter `main.typ` and
-/// `quoin.toml`. The folder may exist only if it is empty.
-pub fn create(folder: &Path) -> Result<Location, String> {
-    if folder.exists() {
-        let empty = fs::read_dir(folder)
-            .map(|mut d| d.next().is_none())
-            .unwrap_or(false);
-        if !empty {
-            return Err(format!(
-                "{} already exists and is not empty.",
-                folder.display()
-            ));
-        }
-    }
-    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    write_atomic(&folder.join(MAIN_FILE), STARTER_MAIN.as_bytes()).map_err(|e| e.to_string())?;
-    write_atomic(&folder.join(SETTINGS_FILE), STARTER_SETTINGS.as_bytes())
-        .map_err(|e| e.to_string())?;
-    Ok(Location {
-        root: folder.to_path_buf(),
-        main: MAIN_FILE.into(),
-    })
 }
 
 /// Copies a document folder for Save As. The target may exist only if it
@@ -301,14 +285,16 @@ pub async fn open_document<R: Runtime>(
     open_in(&app, &window, location).await
 }
 
-/// Makes a new document folder at `path` and opens it.
+/// Makes a new document folder at `path` from a starter (issue #42) and
+/// opens it. Without one it starts from the plain starter.
 #[tauri::command]
 pub async fn new_document<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     path: PathBuf,
+    starter: Option<String>,
 ) -> Result<DocumentInfo, String> {
-    let location = create(&path)?;
+    let location = crate::starters::create_for(&app, &path, starter.as_deref())?;
     open_in(&app, &window, location).await
 }
 
@@ -661,6 +647,14 @@ mod tests {
         for bad in ["../escape.typ", "chapters/../../x", "/etc/passwd", ""] {
             assert!(inside(root, bad).is_err(), "{bad} was allowed");
         }
+    }
+
+    fn create(dir: &Path) -> Result<Location, String> {
+        crate::starters::create(
+            dir,
+            crate::starters::DEFAULT_STARTER,
+            &dir.join("no-templates"),
+        )
     }
 
     #[test]

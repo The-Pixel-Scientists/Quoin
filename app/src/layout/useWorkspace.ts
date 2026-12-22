@@ -39,6 +39,8 @@ export interface Workspace {
   pinned: string[];
   /** What the Export dialog starts on, if this preset says. Basic says nothing. */
   exporting?: ExportDefault;
+  /** What New document starts from, if this preset says. Basic says nothing. */
+  template?: string;
   /** The Insert bar's buttons, by id; undefined means all. Basic shows all. */
   toolbar?: string[];
   /** Plain text to paste from the Insert bar. Basic has none. */
@@ -54,6 +56,8 @@ export interface Workspace {
   setPinned: (id: string, on: boolean) => void;
   /** Sets what the Export dialog starts on, or (undefined) the last one used. */
   setExporting: (exporting: ExportDefault | undefined) => void;
+  /** Sets what New document starts from, or (undefined) the person's usual choice. */
+  setTemplate: (template: string | undefined) => void;
   /** Shows or hides one Insert bar button. */
   setToolbarButton: (id: string, on: boolean) => void;
   setSnippets: (snippets: Snippet[]) => void;
@@ -145,6 +149,7 @@ export function useWorkspace(
   const same = (a: View, b: View) =>
     JSON.stringify(a.layout) === JSON.stringify(b.layout) && JSON.stringify(a.shortcuts ?? {}) === JSON.stringify(b.shortcuts ?? {}) && JSON.stringify(a.pinned ?? []) === JSON.stringify(b.pinned ?? []) &&
     JSON.stringify(a.exporting ?? null) === JSON.stringify(b.exporting ?? null) &&
+    (a.template ?? null) === (b.template ?? null) &&
     JSON.stringify(a.toolbar ?? null) === JSON.stringify(b.toolbar ?? null) &&
     JSON.stringify(a.snippets ?? []) === JSON.stringify(b.snippets ?? []);
   const changed = expert && unsaved[current.id] !== undefined && !same(unsaved[current.id]!, current);
@@ -152,6 +157,7 @@ export function useWorkspace(
   const shortcuts = useMemo(() => resolveShortcuts(overrides), [overrides]);
   const pinned = useMemo(() => (expert ? (view.pinned ?? []) : []), [expert, view.pinned]);
   const exporting = expert ? view.exporting : undefined;
+  const template = expert ? view.template : undefined;
   const toolbar = expert ? view.toolbar : undefined;
   const snippets = useMemo(() => (expert ? (view.snippets ?? []) : []), [expert, view.snippets]);
 
@@ -197,6 +203,17 @@ export function useWorkspace(
     [change],
   );
 
+  const setTemplate = useCallback(
+    (to: string | undefined) =>
+      change((v) => {
+        const next = { ...v };
+        if (to) next.template = to;
+        else delete next.template;
+        return next;
+      }),
+    [change],
+  );
+
   const setToolbarButton = useCallback(
     (id: string, on: boolean) =>
       change((v) => {
@@ -218,6 +235,7 @@ export function useWorkspace(
       shortcuts: { ...view.shortcuts },
       pinned: [...(view.pinned ?? [])],
       ...(view.exporting ? { exporting: { ...view.exporting } } : {}),
+      ...(view.template ? { template: view.template } : {}),
       ...(view.toolbar ? { toolbar: [...view.toolbar] } : {}),
       ...(view.snippets ? { snippets: view.snippets.map((x) => ({ ...x })) } : {}),
     };
@@ -243,7 +261,7 @@ export function useWorkspace(
     (id: string): Preset => {
       const from = presets.find((p) => p.id === id) ?? current;
       const shown = from.id === current.id ? view : from;
-      const preset: Preset = { id: newId(), name: freeName(`${from.name} copy`, presets.map((p) => p.name)), layout: { ...shown.layout }, places: { ...shown.places }, shortcuts: { ...shown.shortcuts }, pinned: [...(shown.pinned ?? [])], ...(shown.exporting ? { exporting: { ...shown.exporting } } : {}), ...(shown.toolbar ? { toolbar: [...shown.toolbar] } : {}), ...(shown.snippets ? { snippets: shown.snippets.map((x) => ({ ...x })) } : {}) };
+      const preset: Preset = { id: newId(), name: freeName(`${from.name} copy`, presets.map((p) => p.name)), layout: { ...shown.layout }, places: { ...shown.places }, shortcuts: { ...shown.shortcuts }, pinned: [...(shown.pinned ?? [])], ...(shown.exporting ? { exporting: { ...shown.exporting } } : {}), ...(shown.template ? { template: shown.template } : {}), ...(shown.toolbar ? { toolbar: [...shown.toolbar] } : {}), ...(shown.snippets ? { snippets: shown.snippets.map((x) => ({ ...x })) } : {}) };
       setKept((k) => ({ current: preset.id, own: [...k.own, preset] }));
       return preset;
     },
@@ -262,7 +280,7 @@ export function useWorkspace(
     (id: string) => {
       const p = presets.find((x) => x.id === id) ?? current;
       const shown = p.id === current.id ? view : p;
-      return { name: p.name, text: presetToToml({ name: p.name, layout: shown.layout, places: shown.places, shortcuts: shown.shortcuts, pinned: shown.pinned, exporting: shown.exporting, toolbar: shown.toolbar, snippets: shown.snippets }) };
+      return { name: p.name, text: presetToToml({ name: p.name, layout: shown.layout, places: shown.places, shortcuts: shown.shortcuts, pinned: shown.pinned, exporting: shown.exporting, template: shown.template, toolbar: shown.toolbar, snippets: shown.snippets }) };
     },
     [presets, current, view],
   );
@@ -280,5 +298,5 @@ export function useWorkspace(
     [presets],
   );
 
-  return { presets, current, layout: view.layout, shortcuts, overrides, pinned, exporting, toolbar, snippets, changed, choose, toggle, move, setShortcut, setPinned, setExporting, setToolbarButton, setSnippets, saveAsPreset, rename, remove, duplicate, reset, toFile, addFromFile };
+  return { presets, current, layout: view.layout, shortcuts, overrides, pinned, exporting, template, toolbar, snippets, changed, choose, toggle, move, setShortcut, setPinned, setExporting, setTemplate, setToolbarButton, setSnippets, saveAsPreset, rename, remove, duplicate, reset, toFile, addFromFile };
 }

@@ -47,6 +47,7 @@ import { INSERT_BUTTONS, SNIPPET_LIMIT, isInsertButton } from '../shell/toolbar.
 import type { Snippet } from '../shell/toolbar.ts';
 import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
+import { cleanTemplateId } from '../app/prefs.ts';
 import { BASIC_LAYOUT, PANELS } from './presets.ts';
 import type { Dock, Layout, PanelId, Preset, Side } from './presets.ts';
 
@@ -60,13 +61,14 @@ export interface ReadPreset {
   shortcuts: ShortcutOverrides;
   pinned: string[];
   exporting?: ExportDefault;
+  template?: string;
   toolbar?: string[];
   snippets?: Snippet[];
 }
 
 export type ReadResult = { ok: true; preset: ReadPreset; warnings: string[] } | { ok: false; error: string };
 
-export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'exporting' | 'snippets'> & { pinned?: readonly string[]; toolbar?: readonly string[] }): string {
+export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' | 'shortcuts' | 'exporting' | 'template' | 'snippets'> & { pinned?: readonly string[]; toolbar?: readonly string[] }): string {
   const panels: Record<string, string> = {};
   for (const p of PANELS) panels[p.id] = preset.layout[p.id];
   const returns: Record<string, string> = {};
@@ -82,6 +84,7 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
   const body = stringify({
     name: preset.name,
     format: FORMAT,
+    ...(preset.template ? { template: preset.template } : {}),
     ...(preset.pinned?.length ? { pinned: preset.pinned } : {}),
     ...(preset.toolbar ? { toolbar: preset.toolbar } : {}),
     panels,
@@ -93,7 +96,7 @@ export function presetToToml(preset: Pick<Preset, 'name' | 'layout' | 'places' |
   return `# A Quoin workspace preset. Panels are "start", "end" or "hidden".\n${body.trimEnd()}\n`;
 }
 
-const KNOWN_KEYS = new Set(['name', 'format', 'pinned', 'toolbar', 'panels', 'returns', 'shortcuts', 'export', 'snippets']);
+const KNOWN_KEYS = new Set(['name', 'format', 'template', 'pinned', 'toolbar', 'panels', 'returns', 'shortcuts', 'export', 'snippets']);
 
 function table(raw: unknown): Record<string, unknown> | undefined {
   return raw && typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date) ? (raw as Record<string, unknown>) : undefined;
@@ -186,6 +189,11 @@ export function presetFromToml(text: string): ReadResult {
       }
     }
   }
+  let template: string | undefined;
+  if (data.template !== undefined) {
+    template = cleanTemplateId(data.template);
+    if (!template) warnings.push(`Skipped template = ${JSON.stringify(data.template)}: name a template by its id, such as "report".`);
+  }
   let toolbar: string[] | undefined;
   if (data.toolbar !== undefined) {
     if (!Array.isArray(data.toolbar)) warnings.push('Skipped “toolbar”, which should be a list such as ["footnote"].');
@@ -212,7 +220,7 @@ export function presetFromToml(text: string): ReadResult {
   }
   return {
     ok: true,
-    preset: { name, layout, places, shortcuts, pinned, ...(exporting ? { exporting } : {}), ...(toolbar ? { toolbar } : {}), ...(snippets.length ? { snippets } : {}) },
+    preset: { name, layout, places, shortcuts, pinned, ...(exporting ? { exporting } : {}), ...(template ? { template } : {}), ...(toolbar ? { toolbar } : {}), ...(snippets.length ? { snippets } : {}) },
     warnings,
   };
 }

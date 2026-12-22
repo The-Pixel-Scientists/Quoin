@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Starter } from '../app/backend.ts';
+import { SaveTemplateDialog, StarterDialog, starterFor } from './StarterDialog.tsx';
+
+const STARTERS: Starter[] = [
+  { id: 'plain', name: 'Plain', description: 'A title and a blank page.', own: false },
+  { id: 'report', name: 'Report', description: 'Summary and findings.', own: false },
+  { id: 'own-thesis', name: 'Thesis', description: 'Chapters', own: true },
+];
+
+describe('starting a document from a template (issue #42)', () => {
+  it('uses the preset’s starter, then the usual one, then plain', () => {
+    expect(starterFor(STARTERS, 'report', 'own-thesis')).toBe('report');
+    expect(starterFor(STARTERS, undefined, 'own-thesis')).toBe('own-thesis');
+    expect(starterFor(STARTERS, 'own-gone', 'own-also-gone')).toBe('plain');
+    // Before the shell has answered, trust the ids.
+    expect(starterFor([], undefined, 'own-thesis')).toBe('own-thesis');
+  });
+
+  it('lists starters and own templates, and chooses one', async () => {
+    const user = userEvent.setup();
+    const onChoose = vi.fn();
+    const onRemove = vi.fn();
+    render(<StarterDialog open starters={STARTERS} initial="report" onClose={() => {}} onChoose={onChoose} onRemove={onRemove} />);
+    expect(screen.getByRole('radio', { name: /^Report/ })).toHaveProperty('checked', true);
+    expect(screen.getByRole('group', { name: 'Your templates' }).textContent).toContain('Thesis');
+    expect(screen.queryByRole('button', { name: 'Remove the template Report' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove the template Thesis' }));
+    expect(onRemove).toHaveBeenCalledWith(STARTERS[2]);
+    await user.click(screen.getByRole('radio', { name: /^Thesis/ }));
+    await user.click(screen.getByRole('button', { name: 'Choose where to make it' }));
+    expect(onChoose).toHaveBeenCalledWith('own-thesis');
+  });
+
+  it('says how to make a template when there are none', () => {
+    render(<StarterDialog open starters={STARTERS.slice(0, 2)} initial="plain" onClose={() => {}} onChoose={() => {}} />);
+    expect(screen.getByRole('group', { name: 'Your templates' }).textContent).toContain('Save as template');
+  });
+
+  it('saves a template, and offers to replace one of the same name', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaveTemplateDialog open starters={STARTERS} onClose={() => {}} onSave={onSave} />);
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(screen.getByRole('alert').textContent).toContain('Give the template a name.');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'thesis');
+    expect(screen.getByText(/already have a template called Thesis/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Replace template' }));
+    expect(onSave).toHaveBeenCalledWith('thesis', '', true);
+  });
+
+  it('shows why the shell refused', async () => {
+    const user = userEvent.setup();
+    render(<SaveTemplateDialog open starters={STARTERS} onClose={() => {}} onSave={() => Promise.reject(new Error('The disk is full.'))} />);
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Letters{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('The disk is full.');
+  });
+
+  it('has no axe violations', async () => {
+    render(<StarterDialog open starters={STARTERS} initial="plain" onClose={() => {}} onChoose={() => {}} onRemove={() => {}} />);
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+});
