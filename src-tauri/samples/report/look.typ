@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT-0
+//
 // How this document looks. main.typ holds the words.
 
 #let look(body) = {

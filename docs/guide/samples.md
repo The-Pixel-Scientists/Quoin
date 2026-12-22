@@ -25,3 +25,9 @@ sample from the start screen again.
 `main.typ` holds the words. `look.typ` holds the page size, language and other
 settings, so that the writing opens without them in the way. You can do the
 same in your own documents.
+
+## Reusing them
+
+Take whatever you like from a sample, words and pictures included, for a
+document of your own. They are under MIT-0 (MIT No Attribution), so you do not
+have to credit anyone or share what you make.

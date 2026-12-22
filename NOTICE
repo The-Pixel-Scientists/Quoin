@@ -16,6 +16,10 @@ kit.typ, and each template's main.typ and template/ folder, in
 src-tauri/starters/, with the quoin.toml that goes beside them (see
 src-tauri/starters/LICENSE).
 
+So are the sample documents, words, pictures and data included, in
+src-tauri/samples/ (see src-tauri/samples/LICENSE). Opening one copies it into
+the person's own folder.
+
 Documentation in the docs/ folder is licensed under the Creative Commons
 Attribution 4.0 International licence (see LICENSE-docs).
 
