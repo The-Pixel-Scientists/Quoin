@@ -910,6 +910,19 @@ fn an_item_that_becomes_a_paragraph_stays_one_of_its_own() {
         paragraph("Up.\n= One\nDown.\n", "One"),
         "Up.\n\nOne\n\nDown.\n"
     );
+    // A comment does not part them, and a call may be words.
+    assert_eq!(
+        paragraph("Up.\n// note\n- One\n", "One"),
+        "Up.\n// note\n\nOne\n"
+    );
+    assert_eq!(
+        paragraph("- One\n// note\nDown.\n", "One"),
+        "One\n\n// note\nDown.\n"
+    );
+    assert_eq!(
+        paragraph("#lorem(20)\n- One\n#lorem(3)\n", "One"),
+        "#lorem(20)\n\nOne\n\n#lorem(3)\n"
+    );
     // An empty line is there already.
     assert_eq!(
         paragraph("Up.\n\n- One\n\nDown.\n", "One"),

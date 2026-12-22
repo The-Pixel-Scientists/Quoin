@@ -6,7 +6,7 @@
 
 import type { Node as PMNode } from 'prosemirror-model';
 import type { NodeView } from 'prosemirror-view';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
 import type { EditorView } from './model.ts';
@@ -37,8 +37,7 @@ export function usePictures(backend: Backend | null, file: string | null, view: 
   const held = useRef<Looks>(NO_LOOKS);
   const readFor = useRef('');
   const read = backend?.picture;
-  const paths = read && view ? [...new Set(build(view).pictures.map((p) => p.path).filter(kindOf))] : [];
-  const key = JSON.stringify(paths);
+  const key = useMemo(() => JSON.stringify(read && view ? [...new Set(build(view).pictures.map((p) => p.path).filter(kindOf))] : []), [read, view]);
   useEffect(() => {
     const wanted = JSON.parse(key) as string[];
     if (!read || !file) return;

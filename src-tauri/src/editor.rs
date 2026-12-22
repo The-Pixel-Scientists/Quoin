@@ -583,8 +583,24 @@ impl EditorDoc {
         let joins = matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
         match self.undo.last_mut() {
             Some(before) if joins => {
-                step.changes.append(&mut before.changes);
-                before.changes = step.changes;
+                // One change for the whole run, however long it gets: each is
+                // work over the whole document when it is undone.
+                let joined = match (step.changes.as_slice(), before.changes.as_slice()) {
+                    ([last], [first]) if !last.locked && !first.locked => {
+                        in_one(&last.patch, &first.patch)
+                    }
+                    _ => None,
+                };
+                before.changes = match joined {
+                    Some(patch) => vec![Change {
+                        patch,
+                        locked: false,
+                    }],
+                    None => {
+                        step.changes.append(&mut before.changes);
+                        step.changes
+                    }
+                };
                 self.redo.clear();
             }
             _ => self.keep(step),
@@ -677,7 +693,7 @@ impl EditorDoc {
             },
             Edit::OutdentItem { block } => match d.outdent_item(*block) {
                 Err(EditError::WrongKind | EditError::NoNeighbour) => {
-                    return Err("This item is not under another one.".into());
+                    return Err("This item cannot come out any further.".into());
                 }
                 made => made,
             },
@@ -987,6 +1003,23 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
     Ok(Step {
         changes: back,
         assistant: false,
+    })
+}
+
+/// The one patch that does what `a` and then `b` do, when `b` is where `a`
+/// was or right beside it.
+fn in_one(a: &Patch, b: &Patch) -> Option<Patch> {
+    let new = a.range.start..a.range.start + a.text.len();
+    if b.range.start > new.end || b.range.end < new.start {
+        return None;
+    }
+    let before = a.text.get(..b.range.start.saturating_sub(new.start))?;
+    let after = a
+        .text
+        .get(b.range.end.clamp(new.start, new.end) - new.start..)?;
+    Some(Patch {
+        range: a.range.start.min(b.range.start)..a.range.end + b.range.end.saturating_sub(new.end),
+        text: [before, &b.text, after].concat(),
     })
 }
 
@@ -1372,6 +1405,7 @@ mod tests {
             now += Duration::from_secs(2);
             type_out(&mut doc, at, "X, y", &mut now, quick);
             assert_eq!(edit(&mut doc, Edit::Undo).source, typed, "{text:?}");
+            assert_eq!(doc.undo[0].changes.len(), 1, "one change for the run");
             let v = edit(&mut doc, Edit::Undo);
             assert_eq!((v.source.as_str(), v.caret), (text, Some(at)));
             assert_eq!(edit(&mut doc, Edit::Redo).source, typed, "{text:?}");
@@ -1415,7 +1449,7 @@ mod tests {
         let why = doc.edit(&Edit::IndentItem { block: 0 }).err().unwrap();
         assert!(why.contains("no item above"), "{why}");
         let why = doc.edit(&Edit::OutdentItem { block: 0 }).err().unwrap();
-        assert!(why.contains("not under another"), "{why}");
+        assert!(why.contains("any further"), "{why}");
     }
 
     #[test]
