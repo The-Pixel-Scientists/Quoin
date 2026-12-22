@@ -82,7 +82,10 @@ impl Word<'_> {
                     "customXml" | "smartTag" => self.pieces(n, out),
                     "oMathPara" | "oMath" => {
                         if let Some(m) = omml::convert(n) {
-                            out.push(Piece::Block(Block::Math(m)));
+                            out.push(Piece::Block(Block::Math {
+                                typst: m,
+                                label: None,
+                            }));
                         }
                     }
                     _ => {}
@@ -192,7 +195,10 @@ impl Word<'_> {
         if maths.iter().all(|r| matches!(r, Inline::DisplayMath(_))) {
             for m in runs {
                 if let Inline::DisplayMath(m) = m {
-                    out.push(Piece::Block(Block::Math(m)));
+                    out.push(Piece::Block(Block::Math {
+                        typst: m,
+                        label: None,
+                    }));
                 }
             }
             return;
@@ -206,7 +212,12 @@ impl Word<'_> {
                 let level = if let Role::Heading(l) = role { l } else { 0 };
                 let label =
                     (!bookmarks.is_empty()).then(|| self.label(&plain(&body), false, &bookmarks));
-                out.push(Piece::Block(Block::Heading { level, body, label }));
+                out.push(Piece::Block(Block::Heading {
+                    level,
+                    body,
+                    label,
+                    unnumbered: false,
+                }));
                 return;
             }
             Role::Caption => {

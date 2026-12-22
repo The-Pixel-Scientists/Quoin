@@ -9,7 +9,8 @@
 use std::fmt::Write as _;
 
 use crate::model::{
-    Align, Block, Cell, Doc, Inline, Mark, Numbered, Page, PageSize, Picture, Table, plain,
+    Align, Block, Cell, Doc, Equations, Inline, Mark, Numbered, Page, PageSize, Picture, Reference,
+    Table, Width, plain,
 };
 
 /// The whole `main.typ`.
@@ -23,6 +24,7 @@ pub fn write(doc: &Doc) -> String {
         .filter(|t| !t.trim().is_empty())
         .or_else(|| doc.name.clone())
         .unwrap_or_else(|| "Untitled".into());
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let _ = write!(out, "#set document(title: {}", string(title.trim()));
     match doc.authors.as_slice() {
         [] => {}
@@ -50,9 +52,18 @@ pub fn write(doc: &Doc) -> String {
     match doc.numbered {
         Some(Numbered::All) => out.push_str("#set heading(numbering: \"1.1\")\n"),
         Some(Numbered::BelowTitle) => out.push_str(
-            "#set heading(numbering: (_, ..n) => if n.pos().len() > 0 { numbering(\"1.1\", ..n) })\n",
+            "#set heading(numbering: (_, ..n) => numbering(\"1.1\", ..n))\n\
+             #show heading.where(level: 1): set heading(numbering: none)\n",
         ),
         None => {}
+    }
+    if doc.equations != Equations::Unnumbered {
+        out.push_str("#set math.equation(numbering: \"(1)\")\n");
+    }
+    if doc.equations == Equations::Labelled {
+        out.push_str(
+            "#show math.equation.where(block: true): it => if it.numbering == none or it.has(\"label\") { it } else { counter(math.equation).update(n => n - 1); math.equation(block: true, numbering: none, it.body) }\n",
+        );
     }
     if let Some(colour) = &doc.heading_colour {
         let _ = writeln!(
@@ -200,10 +211,21 @@ fn blocks(all: &[Block]) -> String {
 fn block(b: &Block) -> String {
     match b {
         Block::Paragraph(body) => content(body),
-        Block::Heading { level, body, label } => {
+        Block::Heading {
+            level,
+            body,
+            label,
+            unnumbered,
+        } => {
             let body = content(body);
             if body.is_empty() {
                 return body;
+            }
+            if *unnumbered {
+                let label = label
+                    .as_ref()
+                    .map_or_else(String::new, |l| format!(" <{l}>"));
+                return format!("#heading(level: {level}, numbering: none)[{body}]{label}");
             }
             let marks = "=".repeat((*level).clamp(1, 6) as usize);
             match label {
@@ -286,7 +308,20 @@ fn block(b: &Block) -> String {
         }
         Block::PageBreak => "#pagebreak()".into(),
         Block::Outline => "#outline()".into(),
-        Block::Math(m) => format!("$ {} $", m.trim()),
+        Block::Math { typst, label } => {
+            let label = label
+                .as_ref()
+                .map_or_else(String::new, |l| format!(" <{l}>"));
+            format!("$ {} ${label}", typst.trim())
+        }
+        Block::Bibliography { path, style, full } => {
+            let full = if *full { ", full: true" } else { "" };
+            format!(
+                "#bibliography({}, style: {}{full})",
+                string(path),
+                string(style)
+            )
+        }
         Block::Rule => "#line(length: 100%)".into(),
     }
 }
@@ -297,8 +332,14 @@ fn image(p: &Picture) -> String {
     if !alt.is_empty() {
         let _ = write!(out, ", alt: {}", string(&alt));
     }
-    if let Some(width) = p.width {
-        let _ = write!(out, ", width: {}cm", number(width));
+    match p.width {
+        Some(Width::Cm(w)) => {
+            let _ = write!(out, ", width: {}cm", number(w));
+        }
+        Some(Width::Percent(w)) => {
+            let _ = write!(out, ", width: {}%", number(w));
+        }
+        None => {}
     }
     out.push(')');
     out
@@ -756,7 +797,25 @@ impl Writer {
                 // The label ended the call.
                 self.after_call = false;
             }
-            Inline::Reference(label) => self.call(&format!("ref(<{label}>)")),
+            Inline::Reference(label, how) => {
+                let how = match how {
+                    Reference::Full => "",
+                    Reference::Number => ", supplement: none",
+                    Reference::Page => ", form: \"page\"",
+                };
+                self.call(&format!("ref(<{label}>{how})"));
+            }
+            Inline::Cite { key, prose, detail } => {
+                let mut call = format!("cite(<{key}>");
+                if *prose {
+                    call.push_str(", form: \"prose\"");
+                }
+                let detail = content(detail);
+                if !detail.is_empty() {
+                    let _ = write!(call, ", supplement: [{detail}]");
+                }
+                self.call(&format!("{call})"));
+            }
             Inline::Styled { style, body } => {
                 let body = self.inner(body);
                 if !body.is_empty() {

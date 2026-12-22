@@ -367,7 +367,7 @@ impl Parser {
             "lbrack" => out.push(Item::Opening("[".into())),
             "rbrack" => out.push(Item::Closing("]".into())),
             "$" | "#" | "&" | "_" => out.push(Item::Plain(format!("\\{name}"))),
-            "label" | "tag" | "hspace" | "vspace" | "phantom" | "color" => {
+            "label" | "tag" | "hspace" | "vspace" | "phantom" | "color" | "textcolor" => {
                 self.raw_group();
             }
             "frac" | "dfrac" | "tfrac" | "cfrac" | "binom" | "dbinom" | "tbinom" => {
