@@ -6,7 +6,7 @@ you type "sample".
 
 | Sample | What it shows |
 | --- | --- |
-| Walking to school | A short report with a contents list, a table, a chart, an equation, a footnote, citations and links between sections. It also exports as PDF/UA-1. |
+| Walking to school | A short report with a contents list, an equation, a footnote, citations and links between sections. Its table and chart are drawn from `walking.csv`: change a number in that file and they follow. It also exports as PDF/UA-1. |
 | A garden behind the library | A talk to export as PowerPoint slides. Each heading becomes a slide and each footnote becomes a speaker note. |
 
 The people, places, sources and numbers in them are made up.

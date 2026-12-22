@@ -7,6 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use quoin_compile::data::{DATA_FILE, DATA_LIBRARY};
 use quoin_compile::{Location, MAIN_FILE};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
@@ -30,7 +31,7 @@ pub const SAMPLES: &[Sample] = &[
     Sample {
         id: "report",
         name: "Walking to school",
-        description: "A short report with a table, a chart, an equation, citations and links between sections.",
+        description: "A short report with a table and a chart drawn from a data file, an equation and citations.",
         files: &[
             (MAIN_FILE, include_bytes!("../samples/report/main.typ")),
             ("look.typ", include_bytes!("../samples/report/look.typ")),
@@ -39,9 +40,10 @@ pub const SAMPLES: &[Sample] = &[
                 include_bytes!("../samples/report/sources.bib"),
             ),
             (
-                "walking.svg",
-                include_bytes!("../samples/report/walking.svg"),
+                "walking.csv",
+                include_bytes!("../samples/report/walking.csv"),
             ),
+            (DATA_FILE, DATA_LIBRARY.as_bytes()),
         ],
     },
     Sample {

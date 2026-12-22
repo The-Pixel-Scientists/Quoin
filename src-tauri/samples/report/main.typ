@@ -1,4 +1,5 @@
 #import "look.typ": look
+#import "/quoin-data.typ": data-value, data-table, data-chart
 #show: look
 
 = Walking to school in Long Bridge
@@ -26,20 +27,14 @@ A count at the gate has limits:
 @walking gives the share of children who walked. Every school went up, and @chart shows how far apart they still are.
 
 #figure(
-  table(
-    columns: (1fr, auto, auto, auto),
-    align: (left, right, right, right),
-    table.header[School][2024][2026][Change],
-    [Mill Lane], [41%], [58%], [+17],
-    [St Anne's], [52%], [57%], [+5],
-    [Riverside], [33%], [36%], [+3],
-  ),
+  data-table("/walking.csv", percent: true),
   caption: [Children who walked, as a share of all arrivals],
 ) <walking>
 
 #figure(
-  image("walking.svg", width: 80%, alt: "Bar chart of the share of children who walked in 2024 and 2026. Mill Lane rose from 41% to 58%, St Anne's from 52% to 57%, and Riverside from 33% to 36%."),
+  data-chart("/walking.csv", kind: "bar", x: "School", y: ("2024", "2026"), percent: true, height: 5cm),
   caption: [The share who walked, before and after the crossings],
+  alt: "Bar chart of the share of children who walked in 2024 and 2026. Mill Lane rose from 41% to 58%, St Anne's from 52% to 57%, and Riverside from 33% to 36%.",
 ) <chart>
 
 Mill Lane is the only school with new crossings, so it is tempting to give them the credit. The counts are too small to be sure. With _n_ children counted, the margin of error on a share _p_ is about

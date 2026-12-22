@@ -14,7 +14,8 @@ the file changes, so does the document, and nobody has to retype a number.
    what it shows, for readers who cannot see it.
 6. Choose **Add number**, **Add table** or **Add chart**.
 
-To change it later, click it.
+To change a table or chart later, choose **Change table** or **Change chart**
+under it. For a number, click it.
 
 ## Keep it up to date
 
