@@ -136,6 +136,11 @@
       }
     }
   ],
+  "counts": {
+    "blocks": 1,
+    "characters": 8,
+    "words": 1
+  },
   "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\n\n",
   "styles": {
     "character": [],

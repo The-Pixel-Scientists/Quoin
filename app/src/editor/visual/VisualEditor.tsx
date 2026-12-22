@@ -18,6 +18,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { findIn } from './find.ts';
 import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -36,6 +37,16 @@ export interface VisualEditorHandle {
   /** Puts the cursor at a source byte offset. */
   reveal: (offset: number) => void;
   focus: () => void;
+  /**
+   * Selects match `index` of `query` (wrapping round) and answers how many
+   * there are, or 0 (#125). With `from` "cursor", picks the first match
+   * at or after the cursor instead of `index`.
+   */
+  find: (query: string, matchCase: boolean, index: number | 'cursor') => { count: number; index: number };
+  /** Stops showing matches. */
+  endFind: () => void;
+  /** Replaces the selected match of `query`, if it is one, then selects the next. */
+  replaceMatch: (query: string, text: string, matchCase: boolean) => Promise<void>;
   /** Bold or italic, as Ctrl+B and Ctrl+I do. */
   toggleMark: (mark: Mark) => void;
   /** Puts the cursor where a new document's writing starts, and focuses. */
@@ -200,6 +211,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
+  /** Matches shown while finding (#125), drawn even while the find box has focus. */
+  const finds = useRef<{ all: { from: number; to: number }[]; current: number }>({ all: [], current: -1 });
   /** Asks about the word at a ProseMirror position, if it has one. */
   const askSpelling = useCallback((doc: PMNode, pos: number, onlyMisspelt: boolean) => {
     const w = wordAt(doc, pos);
@@ -238,6 +251,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
+      // Matches found in the old text no longer line up; finding again redraws them.
+      finds.current = { all: [], current: -1 };
       const state = EditorState.create({ doc: b.doc, plugins: v.state.plugins });
       let selection;
       if (next.selection) {
@@ -340,7 +355,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current)];
+          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         return sp.set;
@@ -614,6 +629,43 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
+      find: (query, matchCase, index) => {
+        const v = pm.current;
+        const found = v ? findIn(v.state.doc, query, matchCase) : [];
+        // Redraw the decorations with the new matches.
+        spelling.current.doc = null;
+        finds.current = { all: found, current: -1 };
+        if (!v) return { count: 0, index: 0 };
+        if (found.length === 0) {
+          v.dispatch(v.state.tr);
+          return { count: 0, index: 0 };
+        }
+        let i = index === 'cursor' ? found.findIndex((f) => f.from >= v.state.selection.from) : index;
+        if (i < 0) i = 0;
+        i = ((i % found.length) + found.length) % found.length;
+        const f = found[i]!;
+        finds.current.current = i;
+        v.dispatch(v.state.tr.setSelection(range(v.state.doc, f.from, f.to)).scrollIntoView());
+        return { count: found.length, index: i };
+      },
+      endFind: () => {
+        finds.current = { all: [], current: -1 };
+        spelling.current.doc = null;
+        const v = pm.current;
+        if (v) v.dispatch(v.state.tr);
+      },
+      replaceMatch: async (query, text, matchCase) => {
+        const v = pm.current;
+        if (!v) return;
+        const sel = v.state.selection;
+        const picked = v.state.doc.textBetween(sel.from, sel.to);
+        const same = matchCase ? picked === query : picked.toLowerCase() === query.toLowerCase();
+        if (!same || sel.empty) return;
+        await run((bb, state) => {
+          const r = toSourceRange(bb, state.selection.from, state.selection.to);
+          return r && r.to > r.from ? [{ op: 'replaceText', from: r.from, to: r.to, text }] : [];
+        });
+      },
       toggleMark: (mark) => {
         toggleMark(mark);
         pm.current?.focus();

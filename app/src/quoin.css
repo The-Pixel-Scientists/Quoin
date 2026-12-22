@@ -387,6 +387,17 @@
 }
 
 /* Spelling (issue #22): a wavy line that survives forced colours. */
+/* Find and replace (#125): every match, and the current one more strongly. */
+.q-visual .q-found {
+  background: color-mix(in oklab, var(--color-accent) 18%, transparent);
+  border-radius: 2px;
+}
+
+.q-visual .q-found-current {
+  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+  outline: 1px solid var(--color-accent);
+}
+
 /* A new document's hint (#128): drawn, never part of the text. */
 .q-visual .q-start-hint::before {
   content: attr(data-hint);

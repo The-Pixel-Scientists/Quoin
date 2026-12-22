@@ -102,6 +102,8 @@ export interface EditorView {
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   caret?: number;
+  /** Words and characters in the text a reader sees. */
+  counts?: { words: number; characters: number; blocks: number };
   /** What stays selected after the edit, as source bytes [from, to]. */
   selection?: [number, number];
 }
@@ -114,6 +116,7 @@ export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
   | { op: 'replaceText'; from: number; to: number; text: string }
+  | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
   | { op: 'joinWithNext'; block: number }

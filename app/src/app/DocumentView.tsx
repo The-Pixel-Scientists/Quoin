@@ -13,6 +13,7 @@ import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
+import { FindBar } from '../editor/visual/FindBar.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
@@ -36,6 +37,7 @@ import { panelsAt } from '../layout/presets.ts';
 import type { Layout, PanelId } from '../layout/presets.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
+import { matches } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -131,6 +133,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  /** Find and replace, under the Insert bar (#125). */
+  const [finding, setFinding] = useState(false);
+  const findKey = useRef('Mod+F');
+  findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made } = useStore();
   const readyNew = useRef(false);
@@ -327,6 +333,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (p: PagePoint) => void backend.jumpFromClick(p.page, p.x, p.y).then(follow, () => {}),
     [backend, follow],
   );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!matches(e, findKey.current) || !pane.current) return;
+      e.preventDefault();
+      setFinding(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   if (!doc || !file) return null;
 
@@ -543,6 +559,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
+      {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {writing && place?.role === 'part' && place.frame && (
         <div className="border-b border-divider px-7 py-2">
           <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
@@ -608,6 +625,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
+          {visual && shown?.file === file && shown.view.counts && <span>{shown.view.counts.words === 1 ? '1 word' : `${shown.view.counts.words.toLocaleString()} words`}</span>}
           {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
           {bare.length > 0 && (

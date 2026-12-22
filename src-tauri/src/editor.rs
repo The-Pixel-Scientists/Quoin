@@ -38,6 +38,12 @@ pub enum Edit {
         to: usize,
         text: String,
     },
+    /// Every match of `query` in the document's own text, as one edit (#125).
+    ReplaceAll {
+        query: String,
+        text: String,
+        match_case: bool,
+    },
     DeleteRange {
         from: usize,
         to: usize,
@@ -231,6 +237,8 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// Words and characters in the text a reader sees, for the status line.
+    pub counts: quoin_source::Counts,
     /// What stays selected after an edit that keeps a selection, such as
     /// bold or italic, as byte offsets `[from, to]`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -288,6 +296,7 @@ impl EditorDoc {
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             caret,
+            counts: self.doc.counts(),
             selection: None,
         }
     }
@@ -343,6 +352,11 @@ impl EditorDoc {
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
+            Edit::ReplaceAll {
+                query,
+                text,
+                match_case,
+            } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
             Edit::JoinWithNext { block } => d.join_with_next(*block),
