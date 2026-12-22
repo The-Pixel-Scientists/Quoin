@@ -125,6 +125,45 @@ describe('the start screen', () => {
   });
 });
 
+describe('opening another document over unsaved writing (#160)', () => {
+  it('asks first, keeps the writing on Cancel and replaces it only on Don’t save', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    const asked: string[] = [];
+    render(
+      <App
+        backend={{
+          ...backend,
+          samples: async () => [{ id: 'report', name: 'Walking to school', description: 'A short report.' }],
+          openSample: async (id) => {
+            asked.push(id);
+            return backend.open('');
+          },
+        }}
+      />,
+    );
+    const user = userEvent.setup();
+    const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    await user.type(editor, '!');
+    expect(await screen.findByText('Not saved')).toBeTruthy();
+    const runSample = async () => {
+      await user.keyboard('{Control>}k{/Control}');
+      await user.keyboard('Walking to school');
+      await user.keyboard('{Enter}');
+      return screen.findByRole('dialog', { name: 'Save the changes to main.typ?' });
+    };
+    let ask = await runSample();
+    expect(ask.textContent).toContain('Another document is about to open');
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save the changes to main.typ?' })).toBeNull());
+    expect(asked).toEqual([]);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' }).value).toBe('Hello!');
+    ask = await runSample();
+    await user.click(within(ask).getByRole('button', { name: 'Don’t save' }));
+    await waitFor(() => expect(asked).toEqual(['report']));
+  });
+});
+
 describe('the document', () => {
   it('shows the source beside its page', async () => {
     localStorage.setItem('quoin.mode', 'expert');

@@ -38,7 +38,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, importAt, openSample, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
+  const { backend, doc, loading, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -124,6 +124,13 @@ function Window() {
   }, []);
 
   const failed = useMemo(() => report(say), [say]);
+  // Opening another document over unsaved writing asks first (#160); the
+  // store holds the opening until the answer comes.
+  const [replacing, setReplacing] = useState<((go: boolean) => void) | null>(null);
+  useEffect(() => {
+    askBeforeReplacing(() => new Promise<boolean>((resolve) => setReplacing(() => resolve)));
+    return () => askBeforeReplacing(null);
+  }, [askBeforeReplacing]);
   const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const [samples, setSamples] = useState<Sample[]>([]);
@@ -428,6 +435,16 @@ function Window() {
           const quit = closing === true;
           setClosing(null);
           if (close) void closeWindow(quit).catch(report(say));
+        }}
+      />
+      <CloseAsk
+        quitting={replacing ? false : null}
+        replacing
+        files={unsaved}
+        onSave={save}
+        onAnswer={(go) => {
+          replacing?.(go);
+          setReplacing(null);
         }}
       />
       <FirstOpen />

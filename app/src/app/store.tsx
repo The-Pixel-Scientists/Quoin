@@ -65,6 +65,12 @@ interface Store {
   made: number;
   /** Opens the person's own copy of a sample (issue #38). */
   openSample: (id: string) => Promise<void>;
+  /**
+   * What asks before another document replaces one with unsaved changes
+   * (#160): answers whether to go on. Without it nothing is replaced while
+   * changes are unsaved.
+   */
+  askBeforeReplacing: (ask: (() => Promise<boolean>) | null) => void;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -205,8 +211,18 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, compile],
   );
 
+  const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);
+  const askBeforeReplacing = useCallback((ask: (() => Promise<boolean>) | null) => {
+    replaceAsk.current = ask;
+  }, []);
   const run = useCallback(
     async (task: () => Promise<DocumentInfo>, failure: string) => {
+      // Every way of opening another document comes through here, so this
+      // is where unsaved writing is kept from being thrown away (#160).
+      if ([...texts.current.values()].some((t) => !t.saved)) {
+        const ask = replaceAsk.current;
+        if (!ask || !(await ask())) return;
+      }
       setLoading(true);
       try {
         await show(await task());
@@ -409,8 +425,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
