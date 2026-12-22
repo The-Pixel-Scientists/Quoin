@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
-import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
+import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';

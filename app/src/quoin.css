@@ -387,6 +387,14 @@
 }
 
 /* Spelling (issue #22): a wavy line that survives forced colours. */
+/* A new document's hint (#128): drawn, never part of the text. */
+.q-visual .q-start-hint::before {
+  content: attr(data-hint);
+  position: absolute;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
 .q-visual .q-misspelt {
   text-decoration: underline wavy var(--color-danger);
   text-decoration-skip-ink: none;

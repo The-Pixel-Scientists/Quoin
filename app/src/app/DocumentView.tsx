@@ -131,6 +131,19 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  // A document just made: once its writing is on screen, the cursor goes in (#128).
+  const { made } = useStore();
+  const readyNew = useRef(false);
+  const seen = useRef(made);
+  useEffect(() => {
+    if (made !== seen.current) (seen.current = made), (readyNew.current = true);
+  }, [made]);
+  useEffect(() => {
+    // The first view drawn after the document was made is the new one.
+    if (!readyNew.current || !shown) return;
+    readyNew.current = false;
+    requestAnimationFrame(() => pane.current?.startWriting());
+  }, [shown]);
   /** The equation open in the maths editor (issue #20). */
   const [mathAt, setMathAt] = useState<MathTarget | null>(null);
   const doneMath = useCallback(() => {
@@ -317,7 +330,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   if (!doc || !file) return null;
 
-  const columns: (PanelId | 'source')[] = [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
+  // Basic shows one view at any window size: Pages swaps the writing for
+  // the pages exactly as they print, and back. Expert keeps them side by side.
+  const pagesOnly = !expert && layout.preview !== 'hidden';
+  const writing = visual && !pagesOnly;
+  const columns: (PanelId | 'source')[] = pagesOnly ? ['preview'] : [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -351,7 +368,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ))}
             </div>
           )}
-          {visual && (
+          {writing && (
             <select
               aria-label="Kind of block"
               value={kindId(block) ?? ''}
@@ -379,7 +396,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 onTogglePreview();
               }}
               aria-keyshortcuts="Control+Backslash Meta+Backslash"
-              title={layout.preview === 'hidden' ? 'Show the pages exactly as they print, beside what you write' : 'Hide the pages and write on one page'}
+              title={
+                expert
+                  ? layout.preview === 'hidden'
+                    ? 'Show the pages exactly as they print, beside what you write'
+                    : 'Hide the pages and write on one page'
+                  : layout.preview === 'hidden'
+                    ? 'Show the pages exactly as they print'
+                    : 'Back to writing'
+              }
             >
               <Icon name="page" />
               Pages
@@ -410,7 +435,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </div>
       </header>
 
-      {visual && shown?.file === file && (
+      {writing && shown?.file === file && (
         <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
@@ -510,12 +535,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
-      {visual && place?.role === 'part' && place.frame && (
+      {writing && place?.role === 'part' && place.frame && (
         <div className="border-b border-divider px-7 py-2">
           <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
         </div>
       )}
-      {visual && place?.role === 'cell' && place.cell && (
+      {writing && place?.role === 'cell' && place.cell && (
         <div className="border-b border-divider px-7 py-2">
           <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
         </div>

@@ -1676,6 +1676,11 @@ const ALWAYS_ESCAPE: &[char] = &[
     '\\', '*', '_', '`', '$', '#', '[', ']', '<', '>', '@', '~', '/', '=', '+',
 ];
 
+/// `text` as Typst markup that reads as exactly that text.
+pub fn escape_markup(text: &str) -> String {
+    escape_text(text, None, None)
+}
+
 fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len() + 8);

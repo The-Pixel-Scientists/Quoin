@@ -54,6 +54,8 @@ interface Store {
   stale: boolean;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
+  /** Counts documents made in this window, so the newest can be made ready to type in. */
+  made: number;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -195,7 +197,16 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
-  const createAt = useCallback((path: string, starter?: string) => run(() => backend.create(path, starter), 'The new document could not be made'), [backend, run]);
+  const [made, setMade] = useState(0);
+  const createAt = useCallback(
+    (path: string, starter?: string) =>
+      run(async () => {
+        const info = await backend.create(path, starter);
+        setMade((n) => n + 1);
+        return info;
+      }, 'The new document could not be made'),
+    [backend, run],
+  );
 
   const saveAsAt = useCallback(
     async (path: string) => {
@@ -332,8 +343,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

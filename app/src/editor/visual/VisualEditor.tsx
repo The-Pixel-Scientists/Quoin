@@ -36,6 +36,8 @@ export interface VisualEditorHandle {
   /** Puts the cursor at a source byte offset. */
   reveal: (offset: number) => void;
   focus: () => void;
+  /** Puts the cursor where a new document's writing starts, and focuses. */
+  startWriting: () => void;
   /**
    * Queues one edit, such as alt text or a table change, after any being
    * typed. Answers why it was refused, or null. With `quiet`, a refusal is
@@ -107,6 +109,24 @@ function commentMarks(doc: PMNode, built: Built, ranges: readonly { from: number
     if (to > from && to <= doc.content.size) out.push(Decoration.inline(from, to, { class: 'q-commented' }));
   }
   return out;
+}
+
+/**
+ * "Start writing here." on the first empty paragraph of a document that has
+ * no writing yet (#128). It is a hint drawn by the editor, never text in
+ * the document, so it goes when typing starts and never prints.
+ */
+function startHint(doc: PMNode, built: Built): Decoration[] {
+  const blocks = built.blocks.filter((b) => b.role === 'block');
+  if (blocks.some((b) => b.kind.type !== 'heading' && b.pmTo > b.pmFrom)) return [];
+  const empty = blocks.find((b) => b.blank || (b.kind.type === 'paragraph' && b.pmTo === b.pmFrom));
+  if (!empty) return [];
+  const $at = doc.resolve(empty.pmFrom);
+  if ($at.depth < 1) return [];
+  const node = $at.node($at.depth);
+  if (node.content.size > 0) return [];
+  const from = $at.before($at.depth);
+  return [Decoration.node(from, from + node.nodeSize, { class: 'q-start-hint', 'data-hint': 'Start writing here.' })];
 }
 
 /** What one key or input asks for, worked out against the newest answer. */
@@ -257,7 +277,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented)];
+          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current)];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         return sp.set;
@@ -526,6 +546,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
+      startWriting: () => {
+        // A new document: the cursor goes to the first empty paragraph, or
+        // the end of the writing, ready to type (#128).
+        const v = pm.current;
+        if (!v) return;
+        const blocks = built.current.blocks.filter((b) => b.role === 'block' && b.editable);
+        const empty = blocks.find((b) => b.blank || (b.kind.type === 'paragraph' && b.pmTo === b.pmFrom));
+        const at = empty ? empty.pmFrom : (blocks.at(-1)?.pmTo ?? 0);
+        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
+        v.focus();
+      },
       apply: (edit, quiet) => run(() => [edit], quiet),
       selection: () => {
         const v = pm.current;
