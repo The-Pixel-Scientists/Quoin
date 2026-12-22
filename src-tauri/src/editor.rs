@@ -11,9 +11,11 @@ use std::ops::Range;
 
 use quoin_source::{
     BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Patch,
-    Slot, Styles, Target,
+    PhraseError, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::assistant::Change as Asked;
 
 /// One edit the person made, at byte offsets in the file's source.
 #[derive(Debug, Clone, Deserialize)]
@@ -208,6 +210,11 @@ pub enum Edit {
     ClearCharacterStyle {
         at: usize,
     },
+    /// The change a connected assistant asked for, by the number the window
+    /// was given (#50). The shell holds what it is.
+    Assistant {
+        id: u64,
+    },
     /// Puts a number, table or chart from a data file at `at` (#27). A
     /// table or chart becomes a figure with `caption`; a chart may have
     /// `alt`, words for people who cannot see it.
@@ -348,6 +355,10 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// True when undo or redo has just taken an assistant's change back or
+    /// made it again, so the interface can say so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub assistant: bool,
     /// The document's settings for its form (#124).
     pub settings: quoin_source::DocSettings,
     /// Words and characters in the text a reader sees, for the status line.
@@ -379,7 +390,11 @@ pub struct EditorDoc {
 
 /// One step of undo or redo: its patches, in the order to apply them. A
 /// patch that changed locked Typst goes back the same way.
-struct Step(Vec<Change>);
+struct Step {
+    changes: Vec<Change>,
+    /// Made by a connected assistant, not the person.
+    assistant: bool,
+}
 
 struct Change {
     patch: Patch,
@@ -423,11 +438,45 @@ impl EditorDoc {
             data: self.doc.data_uses(),
             slots: self.doc.slots(),
             caret,
+            assistant: false,
             counts: self.doc.counts(),
             settings: self.doc.doc_settings(),
             selection: None,
             frame: None,
         }
+    }
+
+    pub fn into_document(self) -> Document {
+        self.doc
+    }
+
+    /// Makes a change a connected assistant asked for, as one step of undo.
+    pub(crate) fn assistant(&mut self, change: &Asked) -> Result<View, PhraseError> {
+        let d = &self.doc;
+        let patch = match change {
+            Asked::Replace { block, find, with } => d.replace_phrase(*block, find, with),
+            Asked::Insert { after, kind, text } => d.insert_words(*after, kind.clone(), text),
+            Asked::Remove { block } => d.remove_block(*block),
+        }?;
+        let change = Change {
+            patch,
+            locked: false,
+        };
+        let back = apply_all(&mut self.doc, &[change])?;
+        self.keep(Step {
+            assistant: true,
+            ..back
+        });
+        Ok(self.view(None))
+    }
+
+    /// Keeps the step that undoes a new edit.
+    fn keep(&mut self, step: Step) {
+        self.undo.push(step);
+        if self.undo.len() > MOST_UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
     }
 
     /// Applies an edit. On error nothing changes.
@@ -460,19 +509,26 @@ impl EditorDoc {
                 let Some(step) = from.pop() else {
                     return Ok(self.view(None));
                 };
-                let back = match apply_all(&mut self.doc, &step.0) {
+                let back = match apply_all(&mut self.doc, &step.changes) {
                     Ok(back) => back,
                     Err(e) => {
                         from.push(step);
                         return Err(describe(e));
                     }
                 };
-                to.push(back);
+                to.push(Step {
+                    assistant: step.assistant,
+                    ..back
+                });
                 // The cursor goes to the change the person made; an import
                 // that came with it is the shorter way from the top.
-                let caret = caret_after(&step.0);
-                return Ok(self.view(caret));
+                let caret = caret_after(&step.changes);
+                let mut view = self.view(caret);
+                view.assistant = step.assistant;
+                return Ok(view);
             }
+            // Made through [`EditorDoc::assistant`], which knows what it is.
+            Edit::Assistant { .. } => return Err("That change is no longer asked for.".into()),
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
@@ -669,17 +725,17 @@ impl EditorDoc {
                 locked: true,
             }];
             match apply_all(&mut self.doc, &needed) {
-                Ok(first) => back.0.splice(0..0, first.0),
+                Ok(first) => back.changes.splice(0..0, first.changes),
                 Err(e) => {
                     // All or nothing: the edit alone would be an error.
-                    let _ = apply_all(&mut self.doc, &back.0);
+                    let _ = apply_all(&mut self.doc, &back.changes);
                     return Err(describe(e));
                 }
             };
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
-        self.remember(back);
+        self.keep(back);
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -694,19 +750,10 @@ impl EditorDoc {
             locked: false,
         };
         let back = apply_all(&mut self.doc, &[change]).map_err(describe)?;
-        self.remember(back);
+        self.keep(back);
         let mut view = self.view(None);
         view.frame = Some((call.start, call.end));
         Ok(view)
-    }
-
-    /// Keeps the step that undoes an edit just made.
-    fn remember(&mut self, step: Step) {
-        self.undo.push(step);
-        if self.undo.len() > MOST_UNDO {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
     }
 }
 
@@ -734,7 +781,10 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
             }
         }
     }
-    Ok(Step(back))
+    Ok(Step {
+        changes: back,
+        assistant: false,
+    })
 }
 
 /// Where the cursor goes after undo or redo: the end of the person's own

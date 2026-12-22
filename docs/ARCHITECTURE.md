@@ -24,6 +24,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
 | Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
+| Assistant connection | Rust, JSON-RPC over stdio | An optional MCP server for an assistant the person brings, off by default |
 | Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
@@ -70,6 +71,37 @@ idea) and a hint of where it last was. Edits around the words, in Quoin or
 in any other editor, leave them to be found again; if the words themselves
 go, the thread stays and is shown as detached until someone deletes it.
 The name on each message is the person's own, set in Preferences.
+
+## Assistants
+
+Quoin has no AI in it. Someone who uses an assistant can connect it over the
+Model Context Protocol (MCP), and the connection is off until they switch it
+on in Preferences. Off, nothing listens.
+
+```
+Assistant's app  <-- stdio -->  quoin --mcp  <-- this computer only -->  Quoin, open
+```
+
+The assistant's app starts `quoin --mcp`, which opens no window. It answers
+the protocol itself and passes each tool call to the Quoin that is open, on
+a port of the computer's own loopback address. The port and a fresh secret
+are in `assistant-link.json` in the config folder, readable by the person's
+account only, and go when the switch does.
+
+The assistant can read the outline, text and source of the open documents'
+`.typ` files, check for problems, and take pictures of pages or the PDF. It
+is never told where a document is on the computer, and cannot read data
+files, hidden files or anything outside the folder.
+
+Changes have a switch of their own. A change is asked for in words ("in this
+block, make this phrase that"), and `crates/quoin-source/src/reading.rs`
+turns it into the smallest patch, tries it on a copy and refuses it unless
+every other block reads as it did. Locked source is out of reach. The window
+makes the change between the person's own edits, so their typing always
+wins, and it is one step of undo. It is not saved until they save.
+
+Preferences lists each call by tool, time and outcome. The list stays in
+memory and holds no words from a document.
 
 ## Versions
 
