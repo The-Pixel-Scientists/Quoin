@@ -149,8 +149,9 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
               hintAfterClick('shortcuts', e);
               onShortcuts();
             }}
-            className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
-            <Kbd>?</Kbd>
+            aria-keyshortcuts="Control+Slash Meta+Slash" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+            <Kbd>{modKey}</Kbd>
+            <Kbd>/</Kbd>
             Keyboard shortcuts
           </button>
           <button
@@ -165,7 +166,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
             Preferences
           </button>
           {/* Fairfold's switch, fitted to the side column: the legend is read out but not shown. */}
-          <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-2 [&_legend]:sr-only" />
+          <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-1.5 [&_label]:text-xs [&_legend]:sr-only" />
         </div>
       </aside>
 

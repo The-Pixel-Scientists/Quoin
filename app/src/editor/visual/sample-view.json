@@ -697,6 +697,14 @@
       }
     }
   ],
+  "counts": {
+    "blocks": 9,
+    "characters": 107,
+    "words": 25
+  },
+  "settings": {
+    "margin": "1cm"
+  },
   "source": "= Café notes <intro>\n\nSome *bold* and _soft_ text, see @intro and $x^2$.#footnote[A note.]\n\n- one\n  - two\n+ first\n+ second\n\n#figure(image(\"a.png\"), caption: [A *small* dot]) <dot>\n\n#table(columns: (1fr, 2fr), table.header[Name][Age], [Ann], [30], [], [Bo])\n\n#set page(margin: 1cm)\n\nSee #mystery(1) here.\n",
   "styles": {
     "character": [],
