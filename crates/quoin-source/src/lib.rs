@@ -1075,11 +1075,95 @@ impl Document {
 
     /// Patch to delete `range`.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let touched = self
+            .blocks
+            .iter()
+            .filter(|b| b.range.start < range.end && b.range.end > range.start)
+            .count();
+        if touched > 1 {
+            return self.delete_across(range);
+        }
         self.owned_block_for(&range)?;
         Ok(Patch {
             range,
             text: String::new(),
         })
+    }
+
+    /// Whether a block the person writes in (not a break) ends at or
+    /// before `at`.
+    fn owned_text_before(&self, at: usize) -> bool {
+        self.blocks.iter().any(|b| {
+            b.range.end <= at
+                && b.kind.is_owned()
+                && !matches!(b.kind, BlockKind::Break | BlockKind::Comment)
+        })
+    }
+
+    /// Deleting a selection that runs over several blocks (#114), as
+    /// select all and Delete does. Text, headings, list items and the
+    /// locked pieces inside them go; the blocks at either end join. Locked
+    /// blocks inside the selection go too, except settings, style rules,
+    /// imports and definitions, which shape the whole document and are
+    /// kept in order. A selection that starts or ends partway into
+    /// something locked is refused.
+    fn delete_across(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let s = self.src.text();
+        if range.end > s.len() || !s.is_char_boundary(range.start) || !s.is_char_boundary(range.end)
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        let mut kept: Vec<&str> = Vec::new();
+        for b in self
+            .blocks
+            .iter()
+            .filter(|b| b.range.start < range.end && b.range.end > range.start)
+        {
+            let whole = range.start <= b.range.start && b.range.end <= range.end;
+            if !b.kind.is_owned() {
+                if !whole {
+                    return Err(EditError::Locked);
+                }
+                let code = s[b.range.clone()].trim();
+                if ["#set ", "#show", "#import ", "#let "]
+                    .iter()
+                    .any(|p| code.starts_with(p))
+                {
+                    kept.push(code);
+                }
+                continue;
+            }
+            for chip in &b.locked {
+                let touches = chip.start < range.end && range.start < chip.end;
+                if touches && !(range.start <= chip.start && chip.end <= range.end) {
+                    return Err(EditError::Locked);
+                }
+            }
+        }
+        let mut text = kept.join("\n\n");
+        if !text.is_empty() {
+            if range.start > 0 && !s[..range.start].ends_with('\n') {
+                text.insert_str(0, "\n\n");
+            }
+            if range.end < s.len() && !s[range.end..].starts_with('\n') {
+                text.push_str("\n\n");
+            }
+        }
+        // Deleting everything after the settings leaves a blank line to
+        // type on, which the editor shows as an empty paragraph.
+        let rest = &s[range.end..];
+        let before = format!("{}{text}", &s[..range.start]);
+        if rest.trim().is_empty()
+            && !before.trim().is_empty()
+            && !self.owned_text_before(range.start)
+        {
+            let have =
+                before.len() - before.trim_end_matches('\n').len() + rest.matches('\n').count();
+            for _ in have..3 {
+                text.push('\n');
+            }
+        }
+        Ok(Patch { range, text })
     }
 
     /// Apply a patch, reparse and check it. On error the document is

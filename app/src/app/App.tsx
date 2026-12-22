@@ -171,7 +171,7 @@ function Window() {
       pending: openPending,
       changed: (files) => void changedOnDisk(files),
       menu: (action) => {
-        if (action === 'undo' || action === 'redo') runEditCommand(action);
+        if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);

@@ -611,3 +611,41 @@ fn maths_is_inserted_whole_and_must_parse() {
     let broken = doc.insert_math(0, "$frac($").unwrap();
     assert_eq!(doc.apply(&broken), Err(EditError::BreaksSyntax));
 }
+
+#[test]
+fn a_selection_over_several_blocks_deletes_and_joins() {
+    // #114: select from the middle of one paragraph to the middle of the next.
+    let text = "= Title\n\nAlpha one.\n\nBravo two.\n";
+    let mut doc = open(text);
+    let from = text.find("one").unwrap();
+    let to = text.find("two").unwrap();
+    doc.apply(&doc.delete_range(from..to).unwrap()).unwrap();
+    assert_eq!(doc.source(), "= Title\n\nAlpha two.\n");
+
+    // Select all and Delete keeps the settings, drops the writing.
+    let text = "#set page(paper: \"a4\")\n#set text(lang: \"en\")\n\n= Title\n\nAlpha #mystery[one].\n\n#outline()\n\n- Item\n";
+    let mut doc = open(text);
+    let p = doc.delete_range(0..text.len()).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(
+        doc.source(),
+        "#set page(paper: \"a4\")\n\n#set text(lang: \"en\")\n\n\n"
+    );
+    assert!(doc.blocks().iter().all(|b| b.kind != BlockKind::Paragraph));
+
+    // From the title to the end, as the editor sends after select all.
+    let mut doc = open(text);
+    let from = text.find("= Title").unwrap();
+    doc.apply(&doc.delete_range(from..text.len()).unwrap())
+        .unwrap();
+    // A blank line is left to type on.
+    assert_eq!(doc.source(), format!("{}\n", &text[..from]));
+
+    // Partway into a locked call is refused.
+    let doc = open(text);
+    let mid = text.find("mystery[").unwrap() + 2;
+    assert_eq!(
+        doc.delete_range(text.find("Title").unwrap()..mid),
+        Err(EditError::Locked)
+    );
+}

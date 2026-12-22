@@ -220,3 +220,19 @@ describe('naming locked blocks in plain words', () => {
     expect(describeLocked('#mystery(1)')).toBeUndefined();
   });
 });
+
+describe('selections that start or end on locked Typst (#114)', () => {
+  it('take in whole text blocks up to it', () => {
+    const built = build(view);
+    const raw = new TextEncoder().encode(view.source);
+    const set = built.blocks.find((b) => !b.editable && new TextDecoder().decode(raw.subarray(b.src.start, b.src.end)).startsWith('#set page'))!;
+    const after = built.blocks.find((b) => b.editable && b.role === 'block' && b.pmFrom > set.pmTo)!;
+    const last = [...built.blocks].reverse().find((b) => b.editable && b.role === 'block')!;
+    // From inside the settings to the end of the last text block.
+    expect(toSourceRange(built, set.pmFrom, last.pmTo)).toEqual({ from: after.src.start, to: toSource(built, last.pmTo) });
+    // From the first text to the settings: the text blocks before it, whole.
+    const first = built.blocks.find((b) => b.editable && b.role === 'block')!;
+    const before = [...built.blocks].reverse().find((b) => b.editable && b.role === 'block' && b.pmTo <= set.pmFrom)!;
+    expect(toSourceRange(built, first.pmFrom, set.pmFrom + 1)).toEqual({ from: toSource(built, first.pmFrom, 'after'), to: before.src.end });
+  });
+});
