@@ -12,6 +12,7 @@
 //! reported as an error in the document, like any other.
 
 pub mod bibliography;
+pub mod data;
 mod docx;
 mod dom;
 mod latex;
@@ -28,7 +29,7 @@ use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnosti
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::introspection::PagedPosition;
 use typst::layout::{Abs, Frame, FrameItem, Point};
-use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
+use typst::syntax::{DiagSpan, FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
 use typst::{Feature, Library, LibraryExt, World, WorldExt};
@@ -618,14 +619,31 @@ impl Compiler {
     }
 
     fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
-        let file = d.span.id().map(file_name);
-        let range = self.world.range(d.span).map(|r| (r.start, r.end));
+        // A problem found inside the live data functions is with the call
+        // that used them: show the person that, not the function's code.
+        let in_data = |span: DiagSpan| span.id().is_some_and(|id| file_name(id) == data::DATA_FILE);
+        let from_data = in_data(d.span);
+        let span = if from_data {
+            d.trace
+                .iter()
+                .map(|t| t.span.into())
+                .find(|s| !in_data(*s))
+                .unwrap_or(d.span)
+        } else {
+            d.span
+        };
+        let file = span.id().map(file_name);
+        let range = self.world.range(span).map(|r| (r.start, r.end));
         Diagnostic {
             severity: match d.severity {
                 Severity::Error => Level::Error,
                 Severity::Warning => Level::Warning,
             },
-            message: d.message.to_string(),
+            message: if from_data {
+                data::plain_message(&d.message)
+            } else {
+                d.message.to_string()
+            },
             file,
             range,
             hints: d.hints.iter().map(|h| h.v.to_string()).collect(),

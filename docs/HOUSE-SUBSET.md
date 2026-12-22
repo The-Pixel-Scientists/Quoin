@@ -32,7 +32,8 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
 `outline`, `bibliography`, `rgb`, `luma` and `cmyk`, and the simple
 layout calls `block`, `box`, `grid` (with `grid.cell`), `columns`, `place`,
-`stack`, `pad` and `text`, plus any function the document's
+`stack`, `pad` and `text`, and the live data functions `data-value`,
+`data-table` and `data-chart`, plus any function the document's
 template declares for its slots and frames.
 
 **Names the document or its template declare.** Calls to a function, or
@@ -130,6 +131,8 @@ every file in `tests/corpus`.
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
+| Live data | `#data-value(...)` in the sentence, or a figure holding `data-table(...)` or `data-chart(...)` as a block of its own, with the import it needs at the top of the file; undo takes both back in one step |
+| Change live data | Rewrites the call from the dialog's choices and keeps arguments the dialog does not know, such as `height` |
 | Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
 | Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 

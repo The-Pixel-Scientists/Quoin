@@ -70,6 +70,42 @@ in any other editor, leave them to be found again; if the words themselves
 go, the thread stays and is shown as detached until someone deletes it.
 The name on each message is the person's own, set in Preferences.
 
+## Live data
+
+A document can take numbers, tables and charts from CSV, TSV and JSON files
+in its folder. The page always shows what the file says now, so a new export
+or a rerun analysis changes the document without anyone retyping a number.
+
+The work is done by three Typst functions, `data-value`, `data-table` and
+`data-chart`, in `quoin-data.typ`. Quoin puts that file in the document's
+folder on first use and never changes it afterwards. The document then
+compiles anywhere Typst does, needs no package or network, and keeps drawing
+as it did when it was written.
+
+```typst
+#import "/quoin-data.typ": data-value, data-table, data-chart
+
+In Wales #data-value("/data/survey.csv", row: "Wales", column: "share", percent: true) agreed.
+
+#figure(
+  data-chart("/data/survey.csv", kind: "bar", x: "region", y: "share"),
+  caption: [Agreement by region],
+  alt: "Bars for four regions. Northern Ireland is highest at 71%.",
+)
+```
+
+- A JSON file can hold single values, reached by a path such as
+  `"response.rate"`, and tables: a list of records, a list of rows with the
+  names first, or a record of columns. `at:` leads to a table further in.
+- Rows and list items count from 1. A row can also be named by what its
+  first column says, so it is still found after the file is sorted.
+- When the file no longer has what the document asks for, Typst stops with a
+  message that names the file and the column. It never prints a wrong or
+  empty number.
+- The shell watches the folder, so a changed file redraws the page. The
+  visual editor asks the shell to draw each use with the same functions
+  (`draw_data`), so it shows what the page shows.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,

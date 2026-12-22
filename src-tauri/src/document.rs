@@ -44,7 +44,7 @@ pub struct DocumentInfo {
 
 pub(crate) struct Open {
     pub(crate) location: Location,
-    compiler: Compiler,
+    pub(crate) compiler: Compiler,
     /// Files this window has just written, so the watcher skips them.
     own: OwnWrites,
     /// Watches the folder for changes made outside Quoin while open.
@@ -753,6 +753,10 @@ pub fn editor_edit<R: Runtime>(
         .get_mut(&path)
         .ok_or("The visual editor is not open on that file.")?;
     let view = doc.edit(&edit)?;
+    if edit.uses_data() {
+        crate::data::add_library(&open.location.root)?;
+        open.compiler.refresh();
+    }
     open.compiler
         .set_source(&path, &view.source)
         .map_err(|e| e.to_string())?;

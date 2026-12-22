@@ -10,6 +10,8 @@ use std::ops::Range;
 
 use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
+mod data;
+pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
 mod find;
 pub use find::Counts;
 mod highlight;
@@ -69,6 +71,10 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "stack",
     "pad",
     "text",
+    // Live data from files in the document's folder (#27).
+    "data-value",
+    "data-table",
+    "data-chart",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and
