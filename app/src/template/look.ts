@@ -37,6 +37,11 @@ function written(value: LookValue): string {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** A `[table]` line, with its name. */
+const TABLE = /^\s*\[\s*([\w-]+)\s*\]\s*(?:#.*)?\r?$/;
+/** A `key = value` line: up to the value, the key alone, the value, the rest. */
+const ENTRY = /^(\s*([\w-]+)\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s#"']+)([^\n]*)$/;
+
 /**
  * `text` with `key` of `[table]` set to `value`, or null when the file is
  * written in a way this cannot change safely. Only that value changes: the
@@ -44,15 +49,14 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  */
 export function setLook(text: string, table: string, key: string, value: LookValue): string | null {
   const lines = text.split('\n');
-  const header = lines.findIndex((l) => new RegExp(`^\\s*\\[\\s*${table}\\s*\\]\\s*(#.*)?\\r?$`).test(l));
+  const header = lines.findIndex((l) => TABLE.exec(l)?.[1] === table);
   if (header < 0) return null;
   const next = lines.findIndex((l, i) => i > header && /^\s*\[/.test(l));
   const end = next < 0 ? lines.length : next;
-  const entry = new RegExp(`^(\\s*${key}\\s*=\\s*)("(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s#"']+)([^\\n]*)$`);
   let at = -1;
-  for (let i = header + 1; i < end; i++) if (entry.test(lines[i]!)) at = i;
+  for (let i = header + 1; i < end; i++) if (ENTRY.exec(lines[i]!)?.[2] === key) at = i;
   if (at >= 0) {
-    lines[at] = lines[at]!.replace(entry, (_all, before: string, _old: string, after: string) => `${before}${written(value)}${after}`);
+    lines[at] = lines[at]!.replace(ENTRY, (_all, before: string, _key: string, _old: string, after: string) => `${before}${written(value)}${after}`);
   } else {
     let last = end - 1;
     while (last > header && !lines[last]!.trim()) last--;

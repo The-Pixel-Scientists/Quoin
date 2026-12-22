@@ -28,6 +28,8 @@ describe('changing a look file', () => {
     expect(setLook(TEXT, 'fonts', 'justify', true)).toBe(TEXT.replace('false', 'true'));
     const windows = TEXT.replaceAll('\n', '\r\n');
     expect(setLook(windows, 'fonts', 'size', 11)).toBe(windows.replace('10.5', '11'));
+    const noted = windows.replace('[fonts]', '[ fonts ] # sizes in points');
+    expect(setLook(noted, 'fonts', 'size', 11)).toBe(noted.replace('10.5', '11'));
   });
 
   it('adds a value the table lacks at its end', () => {
