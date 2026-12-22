@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT-0
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Quoin frames, version 1.
 //
 // Quoin copies this file into a document that has frames, so the document
