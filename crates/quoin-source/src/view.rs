@@ -24,6 +24,10 @@ pub struct BlockView {
     /// paragraph style the template declares (#17).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// The slot this block starts, when it is one of the template's slot
+    /// markers, `#slot("...")` (#30).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
 }
 
 /// A block's kind, flattened for serialisation.
@@ -242,6 +246,7 @@ impl Document {
                 depth: b.depth,
                 inlines,
                 style: self.paragraph_style(index),
+                slot: self.slot_marker(index),
             });
         }
         out
@@ -266,7 +271,8 @@ impl Walker<'_> {
             .chars()
             .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
             .collect();
-        let label = if label.is_empty() {
+        // Anything but a name, such as a list item, shows how it starts.
+        let label = if !label.starts_with(char::is_alphabetic) {
             s.chars().take(24).collect()
         } else {
             label

@@ -1,0 +1,44 @@
+[package]
+name = "quoin-article"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "AGPL-3.0-or-later"
+description = "A journal-style article in two columns, with the title and abstract across the page."
+
+[tool.quoin]
+title = "Article"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the article is called"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "authors"
+label = "Authors"
+hint = "names and affiliations"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "abstract"
+label = "Abstract"
+hint = "the question, what was done and what was found"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "keywords"
+label = "Keywords"
+hint = "four or five words or phrases"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Article"
+hint = "the article itself"
+kind = "text"
+main = true

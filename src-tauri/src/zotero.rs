@@ -1,0 +1,671 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Citing straight from Zotero. Zotero answers other programs on the same
+//! computer over its local API (`localhost:23119`), read only here and
+//! only when its owner allows it in Zotero's settings.
+//!
+//! A cited item is copied into `zotero.bib` in the document's folder, so
+//! the document compiles without Zotero, on any computer. Which item each
+//! entry came from is kept in `.quoin/zotero.json`, and entries are read
+//! again from there: change an item in Zotero and the page follows. A key
+//! never changes once cited, because the text refers to it.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+use std::time::Duration;
+
+use quoin_compile::bibliography::{WrittenEntry, with_key, written_entries};
+use serde::{Deserialize, Serialize};
+use tauri::{Runtime, WebviewWindow};
+
+use crate::document::{Documents, list_files, read_bibliography, write_atomic};
+
+const ZOTERO: &str = "http://127.0.0.1:23119/api";
+/// The bibliography file Quoin writes, in the document's folder.
+pub const FILE: &str = "zotero.bib";
+/// Which Zotero item each entry of it came from.
+const LINKS: &str = ".quoin/zotero.json";
+const HEADER: &str = "% Written by Quoin from Zotero. Change these in Zotero: anything changed here\n% is replaced the next time the document is open beside it.\n\n";
+/// Fields that say something about the person's computer, not the source.
+const LEFT_OUT: &[&str] = &["file"];
+/// How many items one library lists in the picker.
+const SHOWN: &str = "30";
+/// The most items Zotero takes by key in one question.
+const BATCH: usize = 50;
+
+/// Why Zotero did not answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Trouble {
+    /// Nothing is listening: Zotero is not running.
+    Closed,
+    /// It is running and its owner has not let other programs in.
+    NotAllowed,
+    Other(String),
+}
+
+/// A library in Zotero, as its address: `users/0` or `groups/123`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Library {
+    address: String,
+    /// The group's name; empty for the person's own library.
+    name: String,
+}
+
+/// An item to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Found {
+    pub library: String,
+    /// The group it is in, or empty for the person's own library.
+    pub group: String,
+    pub item: String,
+    pub title: String,
+    pub authors: String,
+    pub year: String,
+}
+
+/// What the picker shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Answer {
+    Ready { items: Vec<Found> },
+    Closed,
+    NotAllowed,
+}
+
+/// A cited item: its key, and the file the document has to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Added {
+    pub key: String,
+    pub file: String,
+    /// Another Typst file in the folder that holds the bibliography, when
+    /// the one being written in does not.
+    pub elsewhere: Option<Elsewhere>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Elsewhere {
+    pub file: String,
+    /// It already names Quoin's Zotero file.
+    pub reads: bool,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Links {
+    /// Citation key to where its item is.
+    entries: BTreeMap<String, Link>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Link {
+    library: String,
+    item: String,
+}
+
+// `ring` has no post-quantum algorithms, which is why its use is deprecated.
+// It is the updater's choice too, and nothing here is encrypted.
+#[allow(deprecated)]
+fn client() -> Result<reqwest::Client, Trouble> {
+    // Building a client fails without a TLS provider, though this one only
+    // speaks plain HTTP. The updater sets the same one when it runs first.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    reqwest::Client::builder()
+        // This never leaves the computer, whatever proxy it uses.
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Quoin")
+        .connect_timeout(Duration::from_secs(1))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| Trouble::Other(e.to_string()))
+}
+
+async fn get(
+    client: &reqwest::Client,
+    base: &str,
+    path: &str,
+    query: &[(&str, &str)],
+) -> Result<serde_json::Value, Trouble> {
+    let url = reqwest::Url::parse_with_params(&format!("{base}/{path}"), query)
+        .map_err(|e| Trouble::Other(e.to_string()))?;
+    let answer = client
+        .get(url)
+        .header("Zotero-API-Version", "3")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_connect() {
+                Trouble::Closed
+            } else {
+                Trouble::Other("Zotero did not answer.".into())
+            }
+        })?;
+    match answer.status().as_u16() {
+        200 => answer.json().await.map_err(|_| {
+            Trouble::Other("Zotero answered with something Quoin cannot read.".into())
+        }),
+        403 => Err(Trouble::NotAllowed),
+        code => Err(Trouble::Other(format!(
+            "Zotero answered with error {code}."
+        ))),
+    }
+}
+
+/// `users/0`, or `groups/` and a number. Nothing else goes in an address.
+fn is_library(address: &str) -> bool {
+    match address.split_once('/') {
+        Some(("users", id)) => id == "0",
+        Some(("groups", id)) => !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
+        _ => false,
+    }
+}
+
+fn is_item(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 16 && key.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn text<'a>(value: &'a serde_json::Value, path: &str) -> &'a str {
+    value.pointer(path).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+/// The person's own library and the groups they are in.
+async fn libraries(client: &reqwest::Client, base: &str) -> Result<Vec<Library>, Trouble> {
+    let groups = get(client, base, "users/0/groups", &[]).await?;
+    let mut out = vec![Library {
+        address: "users/0".into(),
+        name: String::new(),
+    }];
+    for group in groups.as_array().into_iter().flatten() {
+        if let Some(id) = group.get("id").and_then(|i| i.as_u64()) {
+            out.push(Library {
+                address: format!("groups/{id}"),
+                name: text(group, "/data/name").to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+async fn search(base: &str, words: &str) -> Result<Vec<Found>, Trouble> {
+    let client = client()?;
+    let mut out = Vec::new();
+    for library in libraries(&client, base).await? {
+        let path = format!("{}/items/top", library.address);
+        let mut query = vec![("itemType", "-attachment || note"), ("limit", SHOWN)];
+        if words.trim().is_empty() {
+            query.extend([("sort", "dateModified"), ("direction", "desc")]);
+        } else {
+            query.push(("q", words.trim()));
+        }
+        let items = match get(&client, base, &path, &query).await {
+            Ok(items) => items,
+            // One group that cannot be read does not hide the rest.
+            Err(Trouble::Other(_)) if library.address != "users/0" => continue,
+            Err(e) => return Err(e),
+        };
+        for item in items.as_array().into_iter().flatten() {
+            let kind = text(item, "/data/itemType");
+            let key = text(item, "/key");
+            if !is_item(key) || matches!(kind, "attachment" | "note" | "annotation") {
+                continue;
+            }
+            let date = text(item, "/meta/parsedDate");
+            out.push(Found {
+                library: library.address.clone(),
+                group: library.name.clone(),
+                item: key.to_string(),
+                title: text(item, "/data/title").to_string(),
+                authors: text(item, "/meta/creatorSummary").to_string(),
+                year: date.split('-').next().unwrap_or("").to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The BibLaTeX of each of `items` in one library. An item that is gone is
+/// left out.
+async fn entries(
+    base: &str,
+    library: &str,
+    items: &[String],
+) -> Result<BTreeMap<String, WrittenEntry>, Trouble> {
+    if !is_library(library) || !items.iter().all(|i| is_item(i)) {
+        return Err(Trouble::Other("That is not an item in Zotero.".into()));
+    }
+    let client = client()?;
+    let mut out = BTreeMap::new();
+    for some in items.chunks(BATCH) {
+        let keys = some.join(",");
+        let answer = get(
+            &client,
+            base,
+            &format!("{library}/items"),
+            &[
+                ("itemKey", keys.as_str()),
+                ("include", "biblatex"),
+                ("limit", "100"),
+            ],
+        )
+        .await?;
+        for item in answer.as_array().into_iter().flatten() {
+            let Ok(mut written) = written_entries(text(item, "/biblatex"), LEFT_OUT) else {
+                continue;
+            };
+            if !written.is_empty() {
+                out.insert(text(item, "/key").to_string(), written.remove(0));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `wanted` as a key Typst can cite and nothing else has.
+fn free_key(wanted: &str, taken: &HashSet<String>) -> String {
+    let clean: String = wanted
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+        .collect();
+    let clean = clean.trim_matches([':', '.', '-']);
+    let base = if clean.is_empty() { "zotero" } else { clean };
+    if !taken.contains(base) {
+        return base.to_string();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|k| !taken.contains(k))
+        .unwrap_or_default()
+}
+
+fn read_links(root: &Path) -> Result<Links, String> {
+    match std::fs::read_to_string(root.join(LINKS)) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|_| format!("{LINKS} in the document’s folder is damaged.")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Links::default()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn read_entries(root: &Path) -> Result<Vec<WrittenEntry>, String> {
+    match std::fs::read_to_string(root.join(FILE)) {
+        Ok(text) => written_entries(&text, &[]).map_err(|e| format!("{FILE} cannot be read: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn write_entries(root: &Path, entries: &[WrittenEntry]) -> Result<(), String> {
+    let mut text = HEADER.to_string();
+    for entry in entries {
+        text.push_str(entry.text.trim_end());
+        text.push_str("\n\n");
+    }
+    text.truncate(text.trim_end().len());
+    text.push('\n');
+    write_atomic(&root.join(FILE), text.as_bytes())
+        .map_err(|e| format!("{FILE} could not be written: {e}"))
+}
+
+/// Puts `entry`, the item `link`, in the document's folder and answers its
+/// key: the one it had before if it is there already.
+fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<String, String> {
+    let mut links = read_links(root)?;
+    let mut entries = read_entries(root)?;
+    let known = links
+        .entries
+        .iter()
+        .find(|(_, l)| *l == link)
+        .map(|(k, _)| k.clone());
+    let key = known.unwrap_or_else(|| {
+        let taken = read_bibliography(root)
+            .entries
+            .into_iter()
+            .map(|e| e.key)
+            .collect();
+        free_key(&entry.key, &taken)
+    });
+    let entry = with_key(entry, &key)?;
+    match entries.iter_mut().find(|e| e.key == key) {
+        Some(old) => *old = entry,
+        None => entries.push(entry),
+    }
+    write_entries(root, &entries)?;
+    links.entries.insert(key.clone(), link.clone());
+    let json = serde_json::to_string_pretty(&links).map_err(|e| e.to_string())? + "\n";
+    write_atomic(&root.join(LINKS), json.as_bytes())
+        .map_err(|e| format!("{LINKS} could not be written: {e}"))?;
+    Ok(key)
+}
+
+/// Another Typst file in the folder that holds a bibliography.
+fn elsewhere(root: &Path, writing: &str) -> Option<Elsewhere> {
+    list_files(root)
+        .into_iter()
+        .filter(|f| f != writing && f.to_ascii_lowercase().ends_with(".typ"))
+        .find_map(|file| {
+            let text = std::fs::read_to_string(root.join(&file)).ok()?;
+            let code = || text.lines().filter(|l| !l.trim_start().starts_with("//"));
+            code()
+                .any(|l| l.contains("bibliography("))
+                .then(|| Elsewhere {
+                    reads: code().any(|l| l.contains(FILE)),
+                    file,
+                })
+        })
+}
+
+/// Reads every linked entry again and answers whether any changed. With no
+/// links it asks Zotero nothing.
+async fn refresh(base: &str, root: &Path) -> Result<bool, String> {
+    let links = read_links(root)?;
+    let mut by_library: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for link in links.entries.values() {
+        by_library
+            .entry(&link.library)
+            .or_default()
+            .push(link.item.clone());
+    }
+    let mut fresh: BTreeMap<(String, String), WrittenEntry> = BTreeMap::new();
+    for (library, items) in by_library {
+        match entries(base, library, &items).await {
+            Ok(found) => {
+                fresh.extend(
+                    found
+                        .into_iter()
+                        .map(|(item, e)| ((library.to_string(), item), e)),
+                );
+            }
+            // Zotero closed, or a group this person is not in: what the
+            // document has stays.
+            Err(Trouble::Closed | Trouble::NotAllowed) => return Ok(false),
+            Err(Trouble::Other(_)) => {}
+        }
+    }
+    let mut entries = read_entries(root)?;
+    let mut changed = false;
+    for (key, link) in &links.entries {
+        let Some(new) = fresh.get(&(link.library.clone(), link.item.clone())) else {
+            continue;
+        };
+        let new = with_key(new, key)?;
+        match entries.iter_mut().find(|e| e.key == *key) {
+            Some(old) if *old == new => continue,
+            Some(old) => *old = new,
+            None => entries.push(new),
+        }
+        changed = true;
+    }
+    if changed {
+        write_entries(root, &entries)?;
+    }
+    Ok(changed)
+}
+
+/// Items in Zotero matching `words`, or the newest when there are none.
+#[tauri::command]
+pub async fn zotero_search(words: String) -> Result<Answer, String> {
+    match search(ZOTERO, &words).await {
+        Ok(items) => Ok(Answer::Ready { items }),
+        Err(Trouble::Closed) => Ok(Answer::Closed),
+        Err(Trouble::NotAllowed) => Ok(Answer::NotAllowed),
+        Err(Trouble::Other(why)) => Err(why),
+    }
+}
+
+/// Copies an item into the document's bibliography, for citing in `writing`.
+#[tauri::command]
+pub async fn zotero_add<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    library: String,
+    item: String,
+    writing: String,
+) -> Result<Added, String> {
+    let root = documents.root(window.label())?;
+    let mut found = entries(ZOTERO, &library, std::slice::from_ref(&item))
+        .await
+        .map_err(|e| match e {
+            Trouble::Closed => "Zotero is not running any more.".into(),
+            Trouble::NotAllowed => "Zotero does not let other programs read it.".into(),
+            Trouble::Other(why) => why,
+        })?;
+    let entry = found
+        .remove(&item)
+        .ok_or("Zotero has no reference to give for that item.")?;
+    let key = keep(&root, &Link { library, item }, &entry)?;
+    let open = documents.get(window.label())?;
+    open.lock().map_err(|e| e.to_string())?.compiler.refresh();
+    Ok(Added {
+        key,
+        file: FILE.into(),
+        elsewhere: elsewhere(&root, &writing),
+    })
+}
+
+/// Reads the document's Zotero entries again. The folder watcher sees the
+/// file change and redraws the page.
+#[tauri::command]
+pub async fn zotero_refresh<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<bool, String> {
+    let root = documents.root(window.label())?;
+    refresh(ZOTERO, &root).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("quoin-zotero-{name}-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn read(&self, name: &str) -> String {
+            fs::read_to_string(self.0.join(name)).unwrap()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Answers as the local API is documented to: `answer` gets the path
+    /// and query and gives a status and a body.
+    fn stand_in(
+        answer: impl Fn(&str) -> (u16, String) + Send + 'static,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/api", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let first = lines.next().unwrap().unwrap();
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let path = first.split(' ').nth(1).unwrap().to_string();
+                let (code, body) = answer(&path);
+                log.lock().unwrap().push(path);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.0 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (base, asked)
+    }
+
+    const ENGINE: &str = "@article{lovelace_sketch_1843,\n\ttitle = {Sketch of the {Analytical} {Engine}},\n\tauthor = {Lovelace, Ada},\n\tdate = {1843},\n\tfile = {PDF:/home/ada/Zotero/storage/AB/x.pdf:application/pdf},\n}\n";
+
+    fn item(key: &str, biblatex: &str) -> String {
+        serde_json::json!([{ "key": key, "biblatex": biblatex }]).to_string()
+    }
+
+    fn run<T>(f: impl Future<Output = T>) -> T {
+        tauri::async_runtime::block_on(f)
+    }
+
+    #[test]
+    fn it_searches_every_library_and_leaves_notes_out() {
+        let (base, asked) = stand_in(|path| {
+            let body = if path.starts_with("/api/users/0/groups") {
+                r#"[{"id":77,"data":{"id":77,"name":"Reading group"}}]"#
+            } else if path.starts_with("/api/users/0/") {
+                r#"[{"key":"ABCD2345","meta":{"creatorSummary":"Lovelace","parsedDate":"1843-09-01"},"data":{"itemType":"journalArticle","title":"Sketch"}},{"key":"NOTE2345","meta":{},"data":{"itemType":"note"}}]"#
+            } else {
+                r#"[{"key":"WXYZ2345","meta":{},"data":{"itemType":"book","title":"No author"}}]"#
+            };
+            (200, body.to_string())
+        });
+        let found = run(search(&base, "analytical & co")).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            (&*found[0].authors, &*found[0].year, &*found[0].group),
+            ("Lovelace", "1843", "")
+        );
+        assert_eq!(
+            (&*found[1].library, &*found[1].group, &*found[1].year),
+            ("groups/77", "Reading group", "")
+        );
+        let asked = asked.lock().unwrap();
+        assert!(asked[1].contains("q=analytical+%26+co"), "{asked:?}");
+    }
+
+    #[test]
+    fn it_says_whether_zotero_is_closed_or_shut() {
+        // A port nothing listens on.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert_eq!(
+            run(search(&format!("http://{port}/api"), "")),
+            Err(Trouble::Closed)
+        );
+        let (base, _) = stand_in(|_| (403, "Local API is not enabled".into()));
+        assert_eq!(run(search(&base, "")), Err(Trouble::NotAllowed));
+    }
+
+    #[test]
+    fn a_cited_item_is_kept_in_the_folder_and_follows_zotero() {
+        let now = Arc::new(Mutex::new(item("ABCD2345", ENGINE)));
+        let served = now.clone();
+        let (base, asked) = stand_in(move |_| (200, served.lock().unwrap().clone()));
+        let folder = Folder::new("follow");
+        // The key is taken by another file.
+        fs::write(
+            folder.0.join("refs.bib"),
+            "@book{lovelace_sketch_1843, title = {Other}}\n",
+        )
+        .unwrap();
+
+        // Nothing linked: Zotero is not asked.
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
+        assert!(asked.lock().unwrap().is_empty());
+
+        let link = Link {
+            library: "users/0".into(),
+            item: "ABCD2345".into(),
+        };
+        let found = run(entries(&base, "users/0", &["ABCD2345".into()])).unwrap();
+        let key = keep(&folder.0, &link, &found["ABCD2345"]).unwrap();
+        assert_eq!(key, "lovelace_sketch_1843-2");
+        assert_eq!(keep(&folder.0, &link, &found["ABCD2345"]).unwrap(), key);
+        let bib = folder.read(FILE);
+        assert!(bib.starts_with("% Written by Quoin from Zotero."), "{bib}");
+        assert!(!bib.contains("/home/ada"), "{bib}");
+        let listed = read_bibliography(&folder.0);
+        assert_eq!(listed.problems, Vec::<String>::new());
+        let ours = listed.entries.iter().find(|e| e.key == key).unwrap();
+        assert_eq!(ours.title, "Sketch of the Analytical Engine");
+
+        // The same answer writes nothing.
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
+        assert_eq!(folder.read(FILE), bib);
+
+        // A new date and a new key in Zotero: the date follows, the key stays.
+        *now.lock().unwrap() = item(
+            "ABCD2345",
+            &ENGINE
+                .replace("{1843}", "{1842}")
+                .replace("lovelace_", "ada_"),
+        );
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(true));
+        let ours = read_bibliography(&folder.0);
+        let ours = ours.entries.iter().find(|e| e.key == key).unwrap();
+        assert_eq!(ours.year, Some(1842));
+
+        // Deleted in Zotero, or Zotero shut: the document keeps its entry.
+        *now.lock().unwrap() = "[]".into();
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
+        assert!(folder.read(FILE).contains(&key));
+    }
+
+    #[test]
+    fn a_damaged_file_is_not_written_over() {
+        let folder = Folder::new("damaged");
+        fs::write(folder.0.join(FILE), "@article{half, title = {").unwrap();
+        let link = Link {
+            library: "users/0".into(),
+            item: "ABCD2345".into(),
+        };
+        let entry = written_entries(ENGINE, LEFT_OUT).unwrap().remove(0);
+        assert!(keep(&folder.0, &link, &entry).is_err());
+        assert_eq!(folder.read(FILE), "@article{half, title = {");
+    }
+
+    #[test]
+    fn addresses_from_a_document_cannot_reach_anything_else() {
+        for library in [
+            "users/1",
+            "groups/",
+            "groups/../x",
+            "../connector",
+            "groups/7?x",
+        ] {
+            assert!(!is_library(library), "{library}");
+        }
+        assert!(is_library("users/0") && is_library("groups/77"));
+        assert!(!is_item("A/../B") && !is_item("") && is_item("ABCD2345"));
+    }
+
+    #[test]
+    fn keys_are_ones_typst_can_cite() {
+        let taken = HashSet::from(["a".to_string(), "a-2".to_string()]);
+        assert_eq!(free_key("a", &taken), "a-3");
+        assert_eq!(free_key("müller+2020/x.", &taken), "müller2020x");
+        assert_eq!(free_key("{}", &taken), "zotero");
+    }
+
+    #[test]
+    fn it_finds_the_file_that_holds_the_bibliography() {
+        let folder = Folder::new("elsewhere");
+        fs::write(folder.0.join("main.typ"), "// bibliography(\n").unwrap();
+        fs::write(folder.0.join("end.typ"), "#bibliography(\"a.bib\")\n").unwrap();
+        assert_eq!(
+            elsewhere(&folder.0, "main.typ"),
+            Some(Elsewhere {
+                file: "end.typ".into(),
+                reads: false
+            })
+        );
+        assert_eq!(elsewhere(&folder.0, "end.typ"), None);
+    }
+}

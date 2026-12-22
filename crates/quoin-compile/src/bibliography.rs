@@ -73,6 +73,48 @@ pub fn read_entries(file: &str, text: &str) -> Result<Vec<BibEntry>, String> {
         .collect())
 }
 
+/// One BibLaTeX entry, as Quoin keeps it in a file it writes itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenEntry {
+    pub key: String,
+    /// The whole entry, `@article{key, ...}`.
+    pub text: String,
+}
+
+/// The entries of BibLaTeX `text`, each written the same way whatever it
+/// was written like before, and without the fields in `leave_out`.
+pub fn written_entries(text: &str, leave_out: &[&str]) -> Result<Vec<WrittenEntry>, String> {
+    let library = biblatex::Bibliography::parse(text).map_err(|e| e.to_string())?;
+    Ok(library
+        .into_vec()
+        .into_iter()
+        .map(|mut entry| {
+            for field in leave_out {
+                entry.remove(field);
+            }
+            WrittenEntry {
+                text: entry.to_biblatex_string(),
+                key: entry.key,
+            }
+        })
+        .collect())
+}
+
+/// `entry` under another key.
+pub fn with_key(entry: &WrittenEntry, key: &str) -> Result<WrittenEntry, String> {
+    let library = biblatex::Bibliography::parse(&entry.text).map_err(|e| e.to_string())?;
+    let mut inner = library
+        .into_vec()
+        .into_iter()
+        .next()
+        .ok_or("There is no entry.")?;
+    inner.key = key.to_string();
+    Ok(WrittenEntry {
+        text: inner.to_biblatex_string(),
+        key: key.to_string(),
+    })
+}
+
 /// Every citation style Typst has built in, by its shortest name (`apa`
 /// rather than `american-psychological-association`), sorted by full name.
 pub fn citation_styles() -> Vec<CitationStyle> {

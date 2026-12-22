@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import type { Backend, ZoteroAnswer, ZoteroItem } from '../../app/backend.ts';
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
@@ -28,6 +29,11 @@ interface Props {
   bibliography: Bibliography | null;
   /** The file's `#bibliography(...)` call, when it has one. */
   call: { call: SourceRange; style: string | null } | null;
+  /** Zotero on this computer, where the shell can reach it. */
+  zotero?: Backend['zotero'];
+  /** The file being written in. */
+  file?: string | null;
+  say?: (text: string) => void;
   /** Sends one edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
   onClose: () => void;
@@ -35,13 +41,70 @@ interface Props {
 
 const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-normal';
 
-export function CitationDialog({ open, at, bibliography, call, apply, onClose }: Props) {
+function Find({ value, onChange, onEnter }: { value: string; onChange: (words: string) => void; onEnter: () => void }) {
+  return (
+    <label className="flex flex-col gap-1.5 text-sm font-semibold">
+      Find
+      <input
+        data-autofocus
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            onEnter();
+          }
+        }}
+        className={field}
+      />
+    </label>
+  );
+}
+
+/** A Zotero item's address, unique across libraries. */
+const idOf = (i: ZoteroItem) => `${i.library}/${i.item}`;
+
+/** Why Zotero has nothing to show, and what to do about it. */
+const SHUT = {
+  closed: 'Zotero is not open. Start it on this computer, then search again.',
+  notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
+};
+
+export function CitationDialog({ open, at, bibliography, call, zotero, file, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [styleNote, setStyleNote] = useState('');
+  /** Looking in Zotero rather than the document. It stays as it was last left. */
+  const [inZotero, setInZotero] = useState(false);
+  const [answer, setAnswer] = useState<ZoteroAnswer | null>(null);
+  const [again, setAgain] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const live = zotero !== undefined && inZotero;
+  useEffect(() => {
+    if (!open || !zotero || !inZotero) return;
+    let current = true;
+    setAnswer(null);
+    const timer = setTimeout(() => {
+      zotero.search(filter).then(
+        (found) => current && setAnswer(found),
+        (e: unknown) => {
+          if (!current) return;
+          setAnswer({ state: 'ready', items: [] });
+          setRefused(e instanceof Error ? e.message : String(e));
+        },
+      );
+    }, 200);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [open, zotero, inZotero, filter, again]);
   useEffect(() => {
     setFilter('');
+    setAnswer(null);
+    setAdding(false);
     setChosen(null);
     setRefused(null);
     setStyleNote('');
@@ -52,7 +115,28 @@ export function CitationDialog({ open, at, bibliography, call, apply, onClose }:
     return f ? entries.filter((c) => `${c.key} ${c.title} ${c.authors} ${c.year ?? ''}`.toLowerCase().includes(f)) : entries;
   }, [entries, filter]);
   const pick = chosen && shown.some((c) => c.key === chosen) ? chosen : (shown[0]?.key ?? null);
+  const items = answer?.state === 'ready' ? answer.items : [];
+  const item = items.find((i) => idOf(i) === chosen) ?? items[0];
+  const cite = async () => {
+    if (!zotero || !item || at === null || adding) return;
+    setAdding(true);
+    setRefused(null);
+    try {
+      const added = await zotero.add(item, file ?? '');
+      // The bibliography is in this file, or nowhere yet: the edit sees to it.
+      const here = call !== null || added.elsewhere === null;
+      const why = await apply({ op: 'insertReference', at, label: added.key, ...(here ? { file: added.file } : {}) });
+      if (why) return setRefused(why);
+      if (!here && !added.elsewhere?.reads) say?.(`Add "/${added.file}" to the bibliography in ${added.elsewhere?.file}, so that the citation finds its entry.`);
+      onClose();
+    } catch (e) {
+      setRefused(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAdding(false);
+    }
+  };
   const go = async () => {
+    if (live) return cite();
     if (!pick || at === null) return;
     const why = await apply({ op: 'insertReference', at, label: pick });
     if (why) setRefused(why);
@@ -69,39 +153,72 @@ export function CitationDialog({ open, at, bibliography, call, apply, onClose }:
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Add a citation"
-      description="Cite an entry from the bibliography files in this document’s folder. Typst writes it in the citation style."
+      description={live ? 'Cite an item from Zotero on this computer. The document keeps a copy, and follows what you change in Zotero.' : 'Cite an entry from the bibliography files in this document’s folder. Typst writes it in the citation style.'}
       wide
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => void go()} disabled={!pick}>
+          <Button variant="primary" onClick={() => void go()} disabled={live ? !item || adding : !pick}>
             Add citation
           </Button>
         </>
       }
     >
-      {bibliography === null ? (
+      {zotero && (
+        <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
+          <legend className="sr-only">Look in</legend>
+          {[
+            { id: false, label: 'This document' },
+            { id: true, label: 'Zotero' },
+          ].map((s) => (
+            <label key={s.label} className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold">
+              <input
+                type="radio"
+                name="source"
+                checked={inZotero === s.id}
+                onChange={() => {
+                  setInZotero(s.id);
+                  setChosen(null);
+                  setRefused(null);
+                }}
+              />
+              {s.label}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {live ? (
+        <>
+          <Find value={filter} onChange={setFilter} onEnter={() => void go()} />
+          <div role="status" className="text-sm text-muted">
+            {answer === null ? 'Looking in Zotero…' : answer.state !== 'ready' ? SHUT[answer.state] : items.length === 0 && !refused ? 'Nothing in Zotero matches.' : ''}
+          </div>
+          {answer && answer.state !== 'ready' && (
+            <div>
+              <Button onClick={() => setAgain((n) => n + 1)}>Search again</Button>
+            </div>
+          )}
+          {items.length > 0 && (
+            <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+              <legend className="sr-only">What to cite</legend>
+              {items.map((i) => (
+                <label key={idOf(i)} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', item === i && 'bg-accent-soft')}>
+                  <input type="radio" name="entry" checked={item === i} onChange={() => setChosen(idOf(i))} />
+                  <span className="font-semibold whitespace-nowrap">{[i.authors, i.year].filter(Boolean).join(' ') || 'No author'}</span>
+                  <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                  {i.group && <span className="text-xs text-muted">{i.group}</span>}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      ) : bibliography === null ? (
         <p className="text-sm text-muted">Reading the bibliography…</p>
       ) : entries.length === 0 ? (
         <p className="text-sm text-muted">No entries yet. Put a .bib or .yml bibliography file in the document’s folder, such as an export from your reference manager, and it shows here.</p>
       ) : (
         <>
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
-            Find
-            <input
-              data-autofocus
-              type="search"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void go();
-                }
-              }}
-              className={field}
-            />
-          </label>
+          <Find value={filter} onChange={setFilter} onEnter={() => void go()} />
           <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
             <legend className="sr-only">What to cite</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
@@ -121,7 +238,7 @@ export function CitationDialog({ open, at, bibliography, call, apply, onClose }:
           {p}
         </p>
       ))}
-      {bibliography && bibliography.styles.length > 0 && (
+      {bibliography && bibliography.styles.length > 0 && (call || !live) && (
         <div className="flex flex-col gap-1.5 border-t border-divider pt-3 text-sm">
           {call ? (
             <label className="flex flex-col gap-1.5 font-semibold">

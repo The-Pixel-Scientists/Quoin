@@ -7,8 +7,9 @@
 
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
+import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
 /** One coloured stretch of Typst; the class is Typst's own, such as `typ-func`. */
@@ -37,11 +38,39 @@ export interface Diagnostic {
   hints?: string[];
 }
 
+/** A frame on a page and its call in the source (issue #34). Lengths are points from the page's top left corner. */
+export interface PlacedFrame {
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Degrees clockwise. */
+  rotate: number;
+  margins: { top: number; right: number; bottom: number; left: number };
+  /** From one line of the text around it to the next. */
+  line: number;
+  file: string;
+  /** A byte offset inside its words. */
+  offset: number;
+  /** The call's byte range. */
+  from: number;
+  to: number;
+  /** False when code sets its place, so it cannot be dragged. */
+  movable: boolean;
+  /** The story it shares with other frames, whose text runs on from one to the next (issue #39). */
+  link?: string;
+  /** Its words are too many for it, or for the last frame of its story. */
+  over: boolean;
+}
+
 export interface Compiled {
   /** Missing when the document has errors: keep showing the last good pages. */
   pages?: PageOut[];
   diagnostics: Diagnostic[];
   millis: number;
+  /** Missing when the pages are, or when there is no compiler. */
+  frames?: PlacedFrame[];
 }
 
 /** A point on a page: the page from 0, and points from its top left. */
@@ -83,6 +112,47 @@ export interface DocumentInfo {
   files: string[];
 }
 
+/** A table in a data file: its columns, and its first rows as text (issue #27). */
+export interface DataTable {
+  /** The way to it inside a JSON file; empty for the whole file. */
+  at: string[];
+  columns: { name: string; numeric: boolean }[];
+  rows: string[][];
+  /** How many rows there are in all. */
+  count: number;
+}
+
+/** A CSV, TSV or JSON file in the document's folder. */
+export interface DataFile {
+  file: string;
+  tables: DataTable[];
+  /** Single numbers and words in a JSON file. */
+  values: { at: string[]; text: string }[];
+  problem?: string;
+}
+
+/** An item in Zotero to choose from. */
+export interface ZoteroItem {
+  /** Its library's address, such as `users/0`. */
+  library: string;
+  /** The group it is in, or empty for the person's own library. */
+  group: string;
+  item: string;
+  title: string;
+  authors: string;
+  year: string;
+}
+
+export type ZoteroAnswer = { state: 'ready'; items: ZoteroItem[] } | { state: 'closed' } | { state: 'notAllowed' };
+
+/** A Zotero item now in the document's bibliography. */
+export interface ZoteroAdded {
+  key: string;
+  file: string;
+  /** Another file that holds the document's bibliography, and whether it reads `file` yet. */
+  elsewhere: { file: string; reads: boolean } | null;
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -109,10 +179,29 @@ export interface Backend {
   editorView(file: string, text: string): Promise<EditorView>;
   /** One visual edit; rejects with why when the mapper refuses it. */
   editorEdit(file: string, edit: Edit): Promise<EditorView>;
+  /** Puts a frame on a page (issue #34): a new one, or the one whose call is `moved`. */
+  putFrame?(file: string, spot: { page: number; x: number; y: number; width: number; height: number }, moved: [number, number] | null): Promise<EditorView>;
   /** The coloured stretches of a piece of Typst, as byte ranges. */
   highlight(text: string): Promise<Token[]>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
+  /** Live data from files in the document's folder (issue #27). */
+  data?: {
+    files(): Promise<DataFile[]>;
+    /** Draws each choice, or each call as the document has it, with tables and charts `width` points wide. */
+    draw(items: (DataItem | string)[], width: number): Promise<DataDrawing[]>;
+    /** Asks for a data file and copies it into the folder; its path there, or null if cancelled. */
+    add(): Promise<string | null>;
+  };
+  /** Citing from Zotero on this computer. */
+  zotero?: {
+    /** Items matching the words, or the newest when there are none. */
+    search(words: string): Promise<ZoteroAnswer>;
+    /** Copies an item into the document's bibliography, for citing in the file `writing`. */
+    add(item: ZoteroItem, writing: string): Promise<ZoteroAdded>;
+    /** Reads the document's Zotero entries again; whether any changed. Asks Zotero nothing when there are none. */
+    refresh(): Promise<boolean>;
+  };
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
     /** The words, of these, to underline. */
@@ -128,6 +217,8 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** Saved versions of the open document (issue #29). */
+  versions?: VersionsBackend;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -159,12 +250,31 @@ export const desktopBackend: Backend = {
   visual: true,
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
+  putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   bibliography: () => call('bibliography'),
+  versions: {
+    status: () => call('versions_status'),
+    start: (note, author) => call('versions_start', { note, author }),
+    save: (note, author) => call('versions_save', { note, author }),
+    list: (after) => call('versions_list', { after }),
+    restore: (id, author) => call('versions_restore', { id, author }),
+    setOnSave: (on) => call('versions_on_save', { on }),
+  },
+  data: {
+    files: () => call('data_files'),
+    draw: (items, width) => call('draw_data', { items, width }),
+    add: () => call('add_file', { kind: 'data' }),
+  },
+  zotero: {
+    search: (words) => call('zotero_search', { words }),
+    add: ({ library, item }, writing) => call('zotero_add', { library, item, writing }),
+    refresh: () => call('zotero_refresh'),
+  },
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),

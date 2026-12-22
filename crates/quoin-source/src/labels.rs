@@ -80,7 +80,7 @@ fn figure_parts(call: &LinkedNode, source: &str) -> (Option<Range<usize>>, bool)
                 }
             }
             SyntaxKind::FuncCall if first => {
-                table = callee(&a).is_some_and(|c| c == "table");
+                table = callee(&a).is_some_and(|c| c == "table" || c == "data-table");
                 first = false;
             }
             SyntaxKind::ContentBlock if first => {

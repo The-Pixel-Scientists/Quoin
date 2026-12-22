@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
+pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
 pub mod frames;
+pub mod guard;
 pub mod import;
 pub mod menu;
 pub mod presets;
 pub mod spell;
 pub mod starters;
 pub mod update;
+pub mod versions;
 pub mod watch;
+mod zotero;
 
 use std::path::Path;
 
@@ -30,6 +34,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .on_window_event(|window, event| {
+            guard::on_window_event(window, event);
             if let WindowEvent::Destroyed = event {
                 window.state::<document::Documents>().close(window.label());
             }
@@ -37,6 +42,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
+            app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
@@ -57,6 +63,12 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            data::data_files,
+            data::draw_data,
+            files::add_file,
+            zotero::zotero_search,
+            zotero::zotero_add,
+            zotero::zotero_refresh,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,
@@ -65,7 +77,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
-            frames::insert_frame,
+            frames::put_frame,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,
@@ -78,6 +90,8 @@ pub fn run() {
             menu::pick_folder_command,
             menu::pick_new_folder_command,
             menu::new_window_command,
+            guard::set_unsaved,
+            guard::close_window,
             files::recent_files,
             files::take_pending_opens,
             files::pick_save_path,
@@ -88,6 +102,12 @@ pub fn run() {
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,
+            versions::versions_status,
+            versions::versions_start,
+            versions::versions_save,
+            versions::versions_list,
+            versions::versions_restore,
+            versions::versions_on_save,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
@@ -96,16 +116,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Quoin could not start");
 
-    app.run(|_app, _event| {
+    app.run(|app, event| match event {
+        // Quitting waits while a window holds unsaved writing.
+        tauri::RunEvent::ExitRequested { api, .. } if guard::hold_exit(app) => api.prevent_exit(),
         // macOS hands a double-clicked file over as an event, not an argument.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        if let tauri::RunEvent::Opened { urls } = _event {
+        tauri::RunEvent::Opened { urls } => {
             let paths = urls
                 .into_iter()
                 .filter_map(|u| u.to_file_path().ok())
                 .collect();
-            files::open_from_system(_app, paths);
+            files::open_from_system(app, paths);
         }
+        _ => {}
     });
 }
 

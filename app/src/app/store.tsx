@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
-import type { Backend, Diagnostic, DocumentInfo, ExportFormat } from './backend.ts';
+import type { Backend, Diagnostic, DocumentInfo, ExportFormat, PlacedFrame } from './backend.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
@@ -46,6 +46,8 @@ interface Store {
   text: string;
   unsaved: string[];
   pages: Page[];
+  /** Frames on those pages (issue #34). */
+  frames: PlacedFrame[];
   diagnostics: Diagnostic[];
   millis: number | null;
   /** From the oldest keystroke not yet on the page to its pages arriving, in ms (issue #47). */
@@ -56,11 +58,16 @@ interface Store {
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
   importAt: (path: string, source: string) => Promise<string[] | null>;
+  /** Counts documents made in this window, so the newest can be made ready to type in. */
+  made: number;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
-  save: () => Promise<void>;
+  /** Writes every unsaved file. True when nothing is left unsaved. `quiet` for a save that is part of something else: no message, and no version of its own. */
+  save: (quiet?: boolean) => Promise<boolean>;
+  /** Counts the person's own saves, so a version can follow each (issue #29). */
+  saves: number;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
@@ -89,6 +96,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [text, setText] = useState('');
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const [pages, setPages] = useState<Page[]>([]);
+  const [frames, setFrames] = useState<PlacedFrame[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
@@ -149,6 +157,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
           }
           drawn.current = keep;
           setPages(next);
+          // The same empty list each time, so a document without frames draws no more than before.
+          setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
           setStale(false);
         } else {
           setStale(true);
@@ -169,6 +179,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       drawn.current = new Map();
       setDoc(info);
       setPages([]);
+      setFrames([]);
       setDiagnostics([]);
       setUnsaved([]);
       setStale(false);
@@ -196,7 +207,16 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
-  const createAt = useCallback((path: string, starter?: string) => run(() => backend.create(path, starter), 'The new document could not be made'), [backend, run]);
+  const [made, setMade] = useState(0);
+  const createAt = useCallback(
+    (path: string, starter?: string) =>
+      run(async () => {
+        const info = await backend.create(path, starter);
+        setMade((n) => n + 1);
+        return info;
+      }, 'The new document could not be made'),
+    [backend, run],
+  );
 
   const importAt = useCallback(
     async (path: string, source: string) => {
@@ -270,11 +290,12 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, file, compile, say],
   );
 
-  const save = useCallback(async () => {
+  const [saves, setSaves] = useState(0);
+  const save = useCallback(async (quiet = false) => {
     const pending = [...texts.current].filter(([, t]) => !t.saved);
     if (pending.length === 0) {
-      say('Everything is saved.');
-      return;
+      if (!quiet) say('Everything is saved.');
+      return true;
     }
     try {
       await queue.current;
@@ -283,10 +304,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         texts.current.set(f, { text: t.text, saved: true });
       }
       markUnsaved();
-      say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      if (!quiet) {
+        setSaves((n) => n + 1);
+        say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      }
+      return true;
     } catch (e) {
       markUnsaved();
       say(`Not saved: ${message(e)}`, 'danger');
+      return false;
     }
   }, [backend, say]);
 
@@ -344,8 +370,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, importAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, importAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

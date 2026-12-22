@@ -213,9 +213,160 @@ pub fn take_pending_opens(files: tauri::State<'_, Files>) -> Vec<PathBuf> {
     std::mem::take(&mut *files.pending.lock().unwrap_or_else(|p| p.into_inner()))
 }
 
+/// The kinds of file a document takes in, each into its own folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    /// Tables and values for live data (#27).
+    Data,
+    /// Pictures Typst can place (#121).
+    Picture,
+}
+
+impl FileKind {
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Data => "data",
+            Self::Picture => "assets",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Data => "Add a data file",
+            Self::Picture => "Add a picture",
+        }
+    }
+
+    fn filter(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Self::Data => ("CSV and JSON", &["csv", "tsv", "json"]),
+            Self::Picture => (
+                "Pictures",
+                &["png", "jpg", "jpeg", "gif", "svg", "webp", "pdf"],
+            ),
+        }
+    }
+}
+
+/// Brings `source` into the document folder `root`, in `folder`, and
+/// answers its path there with forward slashes. A file already in the
+/// folder stays where it is, and nothing is ever written over: a second
+/// `a.csv` with other contents becomes `a-2.csv`.
+pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, String> {
+    let full = |p: &Path| fs::canonicalize(p).map_err(|e| e.to_string());
+    let (root, source) = (full(root)?, full(source)?);
+    let relative = |p: &Path| {
+        p.strip_prefix(&root).ok().map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+    };
+    if let Some(inside) = relative(&source) {
+        return Ok(inside);
+    }
+    let name = |part: Option<&std::ffi::OsStr>| {
+        part.map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let stem = name(source.file_stem());
+    // Hidden files are left out of a document's file list.
+    let stem = match stem.trim_start_matches('.') {
+        "" => folder.to_string(),
+        stem => stem.to_string(),
+    };
+    let extension = match name(source.extension()) {
+        e if e.is_empty() => e,
+        e => format!(".{e}"),
+    };
+    let bytes = fs::read(&source).map_err(|e| e.to_string())?;
+    let dir = root.join(folder);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for n in 1..1000 {
+        let target = if n == 1 {
+            dir.join(format!("{stem}{extension}"))
+        } else {
+            dir.join(format!("{stem}-{n}{extension}"))
+        };
+        if target.exists() {
+            // The same file brought in twice is one file.
+            if fs::read(&target).is_ok_and(|b| b == bytes) {
+                return relative(&target).ok_or_else(|| "It left the folder.".into());
+            }
+            continue;
+        }
+        crate::document::write_atomic(&target, &bytes).map_err(|e| e.to_string())?;
+        return relative(&target).ok_or_else(|| "It left the folder.".into());
+    }
+    Err(format!("There are too many files called {stem} already."))
+}
+
+/// Asks for a file of `kind` and brings it into the open document. Answers
+/// its path in the folder, or nothing if cancelled. The page never names
+/// the file: only the dialog does.
+#[tauri::command]
+pub async fn add_file<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    kind: FileKind,
+) -> Result<Option<String>, String> {
+    let open = documents.get(window.label())?;
+    let (name, extensions) = kind.filter();
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title(kind.title())
+        .add_filter(name, extensions);
+    let (tx, rx) = std::sync::mpsc::channel();
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(source) = rx.recv().ok().flatten() else {
+            return Ok(None);
+        };
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        let added = copy_in(&open.location.root, &source, kind.folder())?;
+        open.compiler.refresh();
+        Ok(Some(added))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_brought_in_never_replaces_another() {
+        let base = std::env::temp_dir().join(format!("quoin-copy-in-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("doc");
+        fs::create_dir_all(root.join("chapters")).unwrap();
+        let from = |name: &str, text: &str| {
+            let p = base.join(name);
+            fs::write(&p, text).unwrap();
+            p
+        };
+        let a = from("a.csv", "one");
+        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a.csv");
+        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a.csv");
+        let a = from("a.csv", "two");
+        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a-2.csv");
+        assert_eq!(fs::read_to_string(root.join("data/a.csv")).unwrap(), "one");
+        let hidden = from(".secret.csv", "x");
+        assert_eq!(copy_in(&root, &hidden, "data").unwrap(), "data/secret.csv");
+        // One already in the folder is used where it is.
+        fs::write(root.join("chapters/b.csv"), "b").unwrap();
+        let b = root.join("chapters/../chapters/b.csv");
+        assert_eq!(copy_in(&root, &b, "data").unwrap(), "chapters/b.csv");
+        assert!(copy_in(&root, &base.join("gone.csv"), "data").is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn recent_list_moves_repeats_to_the_front_and_stays_short() {

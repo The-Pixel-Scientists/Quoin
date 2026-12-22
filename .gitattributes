@@ -1,2 +1,6 @@
 # The round-trip corpus must reach the tests byte for byte on every system.
 tests/corpus/** -text
+
+# Built into the app and copied into documents: the same bytes on every system.
+src-tauri/starters/** text eol=lf
+*.ttf binary

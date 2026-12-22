@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use crate::stories::plain_string;
 use crate::{Document, EditError, Patch, callee_name, find_node_at};
 
 /// The file that defines `frame`, at the top of the document's folder.
@@ -69,6 +70,9 @@ pub struct FrameCall {
     /// call, and its place is written as plain lengths, not worked out by
     /// code or drawn by a loop.
     pub movable: bool,
+    /// The name of the story it shares with the frames its text runs on
+    /// to, when it is linked (see `stories.rs`).
+    pub link: Option<String>,
 }
 
 /// A length in points as Typst source, in millimetres to a hundredth.
@@ -175,15 +179,16 @@ impl Document {
             .map(|r| {
                 let hash = self.source()[..r.start].ends_with('#');
                 let range = r.start - usize::from(hash)..r.end;
-                let plain = find_node_at(self.src.root(), 0, r.start, SyntaxKind::FuncCall)
-                    .is_some_and(|call| {
-                        Geometry::default()
-                            .values()
-                            .iter()
-                            .all(|(name, _)| named(call, name).is_none_or(is_plain))
-                    });
+                let call = find_node_at(self.src.root(), 0, r.start, SyntaxKind::FuncCall);
+                let plain = call.is_some_and(|call| {
+                    Geometry::default()
+                        .values()
+                        .iter()
+                        .all(|(name, _)| named(call, name).is_none_or(is_plain))
+                });
                 FrameCall {
                     movable: hash && plain && self.owned_block_for(&range).is_ok(),
+                    link: call.and_then(|c| named(c, "link")).and_then(plain_string),
                     range,
                 }
             })
@@ -191,7 +196,7 @@ impl Document {
     }
 
     /// The frame at exactly `call`, if it can be moved.
-    fn movable_frame(&self, call: &Range<usize>) -> Result<(), EditError> {
+    pub(crate) fn movable_frame(&self, call: &Range<usize>) -> Result<(), EditError> {
         match self.frames().iter().find(|f| f.range == *call) {
             Some(f) if f.movable => Ok(()),
             Some(_) => Err(EditError::Locked),
@@ -234,7 +239,7 @@ impl Document {
         ))
     }
 
-    /// Patch to add a frame after block `after` (or at the top, when
+    /// Patch to add an empty frame after block `after` (or at the top, when
     /// missing), drawn over every frame before it. Imports Quoin's `frame`
     /// first when the document does not yet; `path` is where the document
     /// finds [`FRAMES_FILE`]. Answers the patch and the new call's range in
@@ -244,6 +249,51 @@ impl Document {
         after: Option<usize>,
         at: Geometry,
         path: &str,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        let mut args = Vec::new();
+        for (key, value) in at.values() {
+            match value {
+                Some(v) if !v.is_finite() => return Err(EditError::OutOfBounds),
+                Some(v) if key == "rotate" && trimmed(v) != "0" => {
+                    args.push(format!("rotate: {}deg", trimmed(v)));
+                }
+                Some(v) if key != "rotate" => args.push(format!("{key}: {}", millimetres(v))),
+                _ => {}
+            }
+        }
+        let (name, import) = match self.frame_name() {
+            Some(name) => (name, String::new()),
+            None if self.has_name(FRAME) => (
+                OTHER_NAME.to_string(),
+                format!("#import \"{path}\": {FRAME} as {OTHER_NAME}\n"),
+            ),
+            None => (FRAME.to_string(), format!("#import \"{path}\": {FRAME}\n")),
+        };
+        self.put_call(after, &format!("#{name}({})[]", args.join(", ")), &import)
+    }
+
+    /// Patch to write a frame that [`Document::cut_frame`] took from this
+    /// document back in, after block `after`: `call` is its source. Answers
+    /// the patch and where the call is afterwards.
+    pub fn put_frame(
+        &self,
+        after: Option<usize>,
+        call: &str,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        let name = self.frame_name().ok_or(EditError::WrongKind)?;
+        if !call.starts_with(&format!("#{name}(")) && !call.starts_with(&format!("#{name}[")) {
+            return Err(EditError::WrongKind);
+        }
+        self.put_call(after, call, "")
+    }
+
+    /// Writes `call` on lines of its own after block `after`, and `import`
+    /// at the top.
+    fn put_call(
+        &self,
+        after: Option<usize>,
+        call: &str,
+        import: &str,
     ) -> Result<(Patch, Range<usize>), EditError> {
         let s = self.source();
         let spot = match after {
@@ -256,29 +306,6 @@ impl Document {
             }
             None => 0,
         };
-        let (name, import) = match self.frame_name() {
-            Some(name) => (name, None),
-            None if self.has_name(FRAME) => (
-                OTHER_NAME.to_string(),
-                Some(format!("#import \"{path}\": {FRAME} as {OTHER_NAME}\n")),
-            ),
-            None => (
-                FRAME.to_string(),
-                Some(format!("#import \"{path}\": {FRAME}\n")),
-            ),
-        };
-        let mut args = Vec::new();
-        for (key, value) in at.values() {
-            match value {
-                Some(v) if !v.is_finite() => return Err(EditError::OutOfBounds),
-                Some(v) if key == "rotate" && trimmed(v) != "0" => {
-                    args.push(format!("rotate: {}deg", trimmed(v)));
-                }
-                Some(v) if key != "rotate" => args.push(format!("{key}: {}", millimetres(v))),
-                _ => {}
-            }
-        }
-        let call = format!("#{name}({})[]", args.join(", "));
         // A blank line either side keeps the frame a block of its own.
         let before = s[..spot].trim_end_matches([' ', '\t']);
         let lead = match before.len() - before.trim_end_matches('\n').len() {
@@ -294,33 +321,45 @@ impl Document {
             1 => "\n",
             _ => "",
         };
-        let written = format!("{lead}{call}{trail}");
-        let (patch, start) = match import {
-            Some(import) => {
-                let text = format!("{import}{}{written}", &s[..spot]);
-                let start = import.len() + spot + lead.len();
-                (
-                    Patch {
-                        range: 0..spot,
-                        text,
-                    },
-                    start,
-                )
-            }
-            None => (
-                Patch {
-                    range: spot..spot,
-                    text: written,
-                },
-                spot + lead.len(),
-            ),
-        };
-        Ok((patch, start..start + call.len()))
+        // The import and the call go in as one patch, so one undo takes
+        // both away.
+        let from = if import.is_empty() { spot } else { 0 };
+        let start = import.len() + spot + lead.len();
+        Ok((
+            Patch {
+                range: from..spot,
+                text: format!("{import}{}{lead}{call}{trail}", &s[from..spot]),
+            },
+            start..start + call.len(),
+        ))
+    }
+
+    /// The smallest patch that turns this document's source into `source`.
+    pub fn patch_to(&self, source: &str) -> Patch {
+        difference(self.source(), source, 0)
     }
 
     /// Patch to take away the frame at `call` and what it holds, with the
-    /// blank line after it.
+    /// blank line after it. The words of a linked frame stay, in the next
+    /// frame of its chain.
     pub fn delete_frame(&self, call: Range<usize>) -> Result<Patch, EditError> {
+        let frames = self.frames();
+        let Some(at) = frames.iter().position(|f| f.range == call) else {
+            return Err(EditError::WrongKind);
+        };
+        let link = &frames[at].link;
+        if link.is_none() || frames.iter().filter(|f| f.link == *link).count() < 2 {
+            return self.cut_frame(call);
+        }
+        let mut next = self.unlinked(&call, false)?;
+        let patch = next.cut_frame(next.frames()[at].range.clone())?;
+        next.apply(&patch)?;
+        Ok(self.patch_to(next.source()))
+    }
+
+    /// Patch to take the frame at `call` out just as it is, to write it
+    /// back somewhere else with [`Document::put_frame`].
+    pub fn cut_frame(&self, call: Range<usize>) -> Result<Patch, EditError> {
         if !self.frames().iter().any(|f| f.range == call) {
             return Err(EditError::WrongKind);
         }
@@ -341,7 +380,9 @@ impl Document {
     /// Patch to change what the frame at `call` is drawn over. `page` lists
     /// the frames on its page, `call` among them, in any order. The calls
     /// trade places in the source, so the text between them stays where it
-    /// is. Answers the patch and where the frame's call is afterwards.
+    /// is. Frames its text runs on to or from keep their order, so they go
+    /// along when they must. Answers the patch and where the frame's call
+    /// is afterwards.
     pub fn layer_frame(
         &self,
         call: Range<usize>,
@@ -349,47 +390,72 @@ impl Document {
         to: Layer,
     ) -> Result<(Patch, Range<usize>), EditError> {
         let known = self.frames();
-        let mut stack: Vec<Range<usize>> = page.to_vec();
-        stack.sort_by_key(|r| r.start);
-        stack.dedup();
-        for r in &stack {
-            match known.iter().find(|f| f.range == *r) {
-                Some(_) => self.owned_block_for(r)?,
-                None => return Err(EditError::WrongKind),
-            };
+        let mut stack = Vec::new();
+        for r in page {
+            let at = known.iter().position(|f| f.range == *r);
+            stack.push(at.ok_or(EditError::WrongKind)?);
         }
+        stack.sort_unstable();
+        stack.dedup();
         let from = stack
             .iter()
-            .position(|r| *r == call)
+            .position(|&i| known[i].range == call)
             .ok_or(EditError::WrongKind)?;
-        let last = stack.len() - 1;
-        let target = match to {
-            Layer::Forward => (from + 1).min(last),
-            Layer::Backward => from.saturating_sub(1),
-            Layer::Front => last,
-            Layer::Back => 0,
-        };
-        if target == from {
+        let link = &known[stack[from]].link;
+        let linked = |i: usize| link.is_some() && known[i].link == *link;
+        let mut order = stack.clone();
+        match to {
+            Layer::Forward => {
+                if let Some(over) = (from + 1..stack.len()).find(|&n| !linked(stack[n])) {
+                    let passed = order.remove(over);
+                    order.insert(from, passed);
+                }
+            }
+            Layer::Backward => {
+                if let Some(under) = (0..from).rev().find(|&n| !linked(stack[n])) {
+                    let passed = order.remove(under);
+                    order.insert(from, passed);
+                }
+            }
+            // A stable sort: only the frames it passes change sides.
+            Layer::Front => order[from..].sort_by_key(|&i| i == stack[from] || linked(i)),
+            Layer::Back => order[..=from].sort_by_key(|&i| i != stack[from] && !linked(i)),
+        }
+        if order == stack {
             return Err(EditError::NoNeighbour);
         }
-        let s = self.source();
-        let mut order: Vec<usize> = (0..stack.len()).collect();
-        let moved = order.remove(from);
-        order.insert(target, moved);
-        let mut text = String::new();
-        let mut at = stack[0].start;
-        let mut lands = 0..0;
-        for (slot, &which) in order.iter().enumerate() {
-            text.push_str(&s[at..stack[slot].start]);
-            let start = stack[0].start + text.len();
-            text.push_str(&s[stack[which].clone()]);
-            if which == from {
-                lands = start..start + stack[which].len();
-            }
-            at = stack[slot].end;
+        let patch = self.reorder_frames(&stack, &order)?;
+        let mut next = self.clone();
+        next.apply(&patch)?;
+        let slot = order.iter().position(|&i| i == stack[from]);
+        let lands = slot.map(|n| next.frames()[stack[n]].range.clone());
+        Ok((patch, lands.ok_or(EditError::WrongKind)?))
+    }
+
+    /// Patch that writes the calls of the frames in `order` where those in
+    /// `stack` are, both as places in [`Document::frames`].
+    pub(crate) fn reorder_frames(
+        &self,
+        stack: &[usize],
+        order: &[usize],
+    ) -> Result<Patch, EditError> {
+        let frames = self.frames();
+        let calls: Vec<Range<usize>> = stack.iter().map(|&i| frames[i].range.clone()).collect();
+        for r in &calls {
+            self.owned_block_for(r)?;
         }
-        let patch = difference(&s[stack[0].start..stack[last].end], &text, stack[0].start);
-        Ok((patch, lands))
+        let (Some(first), Some(last)) = (calls.first(), calls.last()) else {
+            return Err(EditError::WrongKind);
+        };
+        let s = self.source();
+        let mut text = String::new();
+        let mut at = first.start;
+        for (slot, &which) in calls.iter().zip(order) {
+            text.push_str(&s[at..slot.start]);
+            text.push_str(&s[frames[which].range.clone()]);
+            at = slot.end;
+        }
+        Ok(difference(&s[first.start..last.end], &text, first.start))
     }
 
     /// Whether the document defines or imports `name` itself.

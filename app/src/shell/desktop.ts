@@ -4,7 +4,7 @@
 // menu actions, recent documents and files the system asks Quoin to open.
 // In a plain browser none of it is there.
 
-export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
@@ -55,6 +55,12 @@ export const importPresetFile = () => invoke<string | null>('import_preset');
 
 export const newWindow = () => invoke<void>('new_window_command');
 
+/** Tells the shell whether this window holds unsaved writing, so closing it or quitting asks first. */
+export const setWindowUnsaved = (unsaved: boolean) => invoke<void>('set_unsaved', { unsaved });
+
+/** Lets this window close after the person answered; `quit` carries a quit on to the other windows. */
+export const closeWindow = (quit: boolean) => invoke<void>('close_window', { quit });
+
 /** Follows the shell's menus. Returns a function that stops listening. */
 export async function listenToShell(handlers: {
   open: (path: string) => void;
@@ -63,6 +69,8 @@ export async function listenToShell(handlers: {
   pending: () => void;
   menu: (action: MenuAction) => void;
   changed: (files: string[]) => void;
+  /** The window is closing, or Quoin quitting, with unsaved writing. */
+  closeRequested?: (quitting: boolean) => void;
 }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
@@ -72,6 +80,7 @@ export async function listenToShell(handlers: {
     listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
     listen('file://pending', () => handlers.pending()),
     listen<{ files: string[] }>('document://changed', (e) => handlers.changed(e.payload.files)),
+    listen<{ quitting: boolean }>('window://close-requested', (e) => handlers.closeRequested?.(e.payload.quitting === true)),
   ]);
   return () => stops.forEach((stop) => stop());
 }
