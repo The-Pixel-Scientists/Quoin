@@ -13,8 +13,8 @@ import { Toasts } from '../shell/Toasts.tsx';
 import { shorten } from './comparing.ts';
 import type { Comparison } from './comparing.ts';
 import { OpenPublished } from './OpenPublished.tsx';
-import { NotPublished, nameFrom } from './publishing.ts';
-import type { Destination } from './publishing.ts';
+import { differing, NotPublished, nameFrom } from './publishing.ts';
+import type { Clashes, Destination } from './publishing.ts';
 import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
@@ -240,6 +240,8 @@ describe('publishing', () => {
       fetch,
       join,
       copy: async () => null,
+      clashes: async () => ({ yours: 'a', theirs: 'b', files: [] }),
+      settle: async () => ({ versions: 0, files: [] }),
       publish: async () => {
         if (token !== 'good') throw new NotPublished(token ? 'The server did not accept the access token.' : 'The server needs an access token.', 'token');
         if (behind) throw new NotPublished('The published copy has versions this one does not.', 'behind');
@@ -406,6 +408,104 @@ describe('publishing', () => {
     await user.click(section.getByRole('button', { name: 'Publish' }));
     expect(await section.findByText('Every version is published.')).toBeTruthy();
     expect(section.getByText(/the whole of its current branch, other files included/)).toBeTruthy();
+  });
+});
+
+describe('settling what two people changed', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  const clashes: Clashes = {
+    yours: 'a',
+    theirs: 'b',
+    files: [
+      {
+        path: 'main.typ',
+        places: [
+          { kind: 'words', yours: 'We met at the north pier.\n', theirs: 'We met at the south pier.\n' },
+          { kind: 'words', yours: '', theirs: 'Bring a torch.\n' },
+        ],
+      },
+      { path: 'pier.png', places: [{ kind: 'file', yours: true, theirs: true }] },
+    ],
+  };
+
+  async function open() {
+    const { backend, save } = versioned({ kept: true, gitAuthor: 'Ada' });
+    await save('First', 'Ada');
+    const settle = vi.fn(async () => {
+      await backend.write('main.typ', '= Settled\n');
+      return { versions: 1, files: ['main.typ'] };
+    });
+    backend.publishing = {
+      destination: async () => ({ address: '/shared', kind: 'folder', waiting: 0 }),
+      fetch: async () => {},
+      join: async () => {
+        throw new NotPublished('You and someone else have both changed the same words in main.typ, pier.png. Your document is as you left it.', 'clash');
+      },
+      clashes: async () => clashes,
+      settle,
+    } as unknown as Backend['publishing'];
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await editor();
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    const section = within(await screen.findByRole('region', { name: 'Publish' }));
+    await user.click(await section.findByRole('button', { name: 'Bring in new versions' }));
+    await user.click(await section.findByRole('button', { name: 'Choose what to keep' }));
+    const dialog = () => within(screen.getByRole('dialog', { name: 'Settle what you both changed' }));
+    return { user, section, dialog, settle, box, before: box.value };
+  }
+
+  it('shows both sides of each place, and brings them in once every one has an answer', async () => {
+    const { user, section, dialog, settle, box } = await open();
+    const finish = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Bring them in' });
+    const first = within(dialog().getByRole('group', { name: '1 of 3: main.typ' }));
+    expect(first.getByText('north').tagName).toBe('MARK');
+    expect(first.getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    await user.click(first.getByRole('radio', { name: 'Both, with yours first' }));
+    const second = within(dialog().getByRole('group', { name: '2 of 3: main.typ' }));
+    expect(second.queryByRole('radio', { name: /Both/ })).toBeNull();
+    await user.click(second.getByRole('radio', { name: 'Take it out, as you did' }));
+    expect(dialog().getByText('2 of 3 settled')).toBeTruthy();
+    expect(finish().disabled).toBe(true);
+
+    // Leaving changes nothing, and what was answered is still there.
+    await user.keyboard('{Escape}');
+    expect(settle).not.toHaveBeenCalled();
+    await user.click(section.getByRole('button', { name: 'Choose what to keep' }));
+    expect(dialog().getByText('2 of 3 settled')).toBeTruthy();
+
+    await user.click(within(dialog().getByRole('group', { name: '3 of 3: pier.png' })).getByRole('radio', { name: 'Their file' }));
+    await user.click(finish());
+    expect(await section.findByText('Brought in 1 version.')).toBeTruthy();
+    expect(settle).toHaveBeenCalledWith(
+      'a',
+      'b',
+      [
+        { path: 'main.typ', keep: ['both', 'yours'] },
+        { path: 'pier.png', keep: ['theirs'] },
+      ],
+      expect.any(String),
+    );
+    expect(box.value).toBe('= Settled\n');
+    expect(section.queryByRole('button', { name: 'Choose what to keep' })).toBeNull();
+  });
+
+  it('can take one side everywhere, and says why when that fails', async () => {
+    const { user, section, dialog, settle, box, before } = await open();
+    settle.mockRejectedValueOnce(new NotPublished('The document has changed since these choices were shown.', 'other'));
+    await user.click(dialog().getByRole('button', { name: 'Choose theirs everywhere' }));
+    await user.click(dialog().getByRole('button', { name: 'Bring them in' }));
+    expect((await section.findByRole('alert')).textContent).toMatch(/has changed since/);
+    expect(settle).toHaveBeenCalledWith('a', 'b', [{ path: 'main.typ', keep: ['theirs', 'theirs'] }, { path: 'pier.png', keep: ['theirs'] }], expect.any(String));
+    expect(box.value).toBe(before);
+  });
+
+  it('finds the words that differ', () => {
+    expect(differing('We met at the north pier.', 'We met at the south pier.')).toEqual(['We met at the ', 'north', ' pier.']);
+    expect(differing('One two', 'One')).toEqual(['One', ' two', '']);
+    expect(differing('Same', 'Same')).toEqual(['Same', '', '']);
   });
 });
 

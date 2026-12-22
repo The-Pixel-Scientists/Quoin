@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { SettleDialog } from './SettleDialog.tsx';
 import type { Publishing } from './usePublishing.ts';
 import { isWeb, versionsOf } from './publishing.ts';
 import type { Destination } from './publishing.ts';
@@ -93,6 +94,8 @@ function Published({ publishing, destination, larger, withEmail, onChange }: { p
   const [token, setToken] = useState('');
   const needsToken = publishing.problem?.why === 'token' && destination.kind === 'web';
   const busy = publishing.doing !== null;
+  const { clashes } = publishing;
+  const [settling, setSettling] = useState(false);
   return (
     <form
       className="flex flex-col gap-3"
@@ -109,6 +112,24 @@ function Published({ publishing, destination, larger, withEmail, onChange }: { p
       {/* A folder that came with an address never went through the form above. */}
       {(larger || destination.waiting === null) && <WhatIsSent larger={larger} withEmail={withEmail} />}
       <Problem publishing={publishing} />
+      {clashes && (
+        <>
+          <Button variant="primary" className="self-start" disabled={busy} onClick={() => setSettling(true)}>
+            Choose what to keep
+          </Button>
+          <SettleDialog
+            key={`${clashes.yours} ${clashes.theirs}`}
+            clashes={clashes}
+            open={settling}
+            busy={busy}
+            onClose={() => setSettling(false)}
+            onSettle={(settled) => {
+              setSettling(false);
+              void publishing.settle(settled);
+            }}
+          />
+        </>
+      )}
       {needsToken && <TokenField value={token} onChange={setToken} again={false} />}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>

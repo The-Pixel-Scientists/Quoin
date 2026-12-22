@@ -133,8 +133,11 @@ SSH server or a shared folder. Bringing in versions is a fetch and a merge.
 
 - **Nothing is forced.** When the published copy has versions this one does
   not, publishing stops and offers to bring them in. They are joined when no
-  lines clash. When some do, the document is left as it was and the message
-  names the files.
+  lines clash. When some do, the document is left as it was until the person
+  has said what to keep in each place (`crates/quoin-versions/src/settle.rs`).
+  The answers name the two versions they are for, and are used on no others.
+- **Quoin's own lists never clash.** Comments and dictionary words are joined
+  entry by entry, since lines joined by git could leave a list nobody can read.
 - **libgit2's own network code is not built in.** A website is reached with
   the HTTP client the updater already uses, and an SSH server with the
   computer's own `ssh`, so the person's keys and settings work. Addresses

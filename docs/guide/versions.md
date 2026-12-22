@@ -63,9 +63,13 @@ open the repository can read them all, including anything you have since taken
 out. Check who can open it before you publish.
 
 After that, choose **Publish** whenever you have new versions to send, and
-**Bring in new versions** for those that other people have sent. If two people
-changed the same lines, Quoin leaves your document as it was and names the
-files, so you can settle it between you.
+**Bring in new versions** for those that other people have sent. Changes in
+different places are joined for you, and so are comments.
+
+If you and someone else changed the same words, your document stays as it was
+and **Choose what to keep** appears. It shows both texts for each place. Keep
+yours, theirs or both, then choose **Bring them in**. You can leave it and come
+back; nothing changes until you finish.
 
 ## Open one that is published
 

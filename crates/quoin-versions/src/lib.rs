@@ -11,10 +11,12 @@
 //! staged there is left exactly as it was.
 
 mod address;
+mod comments;
 mod compare;
 mod copy;
 mod net;
 mod publish;
+mod settle;
 
 use std::fmt;
 use std::fs;
@@ -32,6 +34,7 @@ pub use address::{Address, Kind};
 pub use copy::copy_published;
 pub use net::Login;
 pub use publish::{BroughtIn, Destination, PublishError, Published, Why};
+pub use settle::{Clashes, Clashing, Keep, Place, Settled};
 
 /// How many versions a list holds before the person asks for older ones.
 pub const PAGE: usize = 50;

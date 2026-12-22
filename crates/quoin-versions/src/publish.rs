@@ -9,8 +9,8 @@ use std::fmt;
 use std::path::PathBuf;
 
 use git2::{
-    BranchType, ErrorCode, FetchOptions, Oid, PushOptions, RemoteCallbacks, Repository,
-    RepositoryInitOptions,
+    BranchType, Commit, ErrorCode, FetchOptions, Oid, PushOptions, RemoteCallbacks, Repository,
+    RepositoryInitOptions, Tree,
 };
 use serde::Serialize;
 
@@ -25,6 +25,8 @@ pub enum Why {
     Token,
     /// Bringing in what others have published first.
     Behind,
+    /// Settling what both have changed: see [`Versions::clashes`].
+    Clash,
     /// Whatever the message says.
     Other,
 }
@@ -241,8 +243,6 @@ impl Versions {
         let Some(name) = self.remote_name()? else {
             return Err(Error("Say where to publish first.".into()).into());
         };
-        let branch = self.branch()?;
-        let target = self.published_branch(&name, &branch);
         let nothing = BroughtIn {
             versions: 0,
             files: Vec::new(),
@@ -258,54 +258,67 @@ impl Versions {
         if versions == 0 {
             return Ok(nothing);
         }
-        let files = self.join(ours, theirs, &branch, author)?;
-        self.follow(&name, &branch, &target);
-        Ok(BroughtIn { versions, files })
+        self.join(ours, theirs, author)
     }
 
     /// Makes the document hold both `ours` and `theirs`.
-    fn join(&self, ours: Oid, theirs: Oid, branch: &str, author: &str) -> Result<Vec<String>> {
+    fn join(
+        &self,
+        ours: Oid,
+        theirs: Oid,
+        author: &str,
+    ) -> std::result::Result<BroughtIn, PublishError> {
         let mine = self.repo.find_commit(ours)?;
         let other = self.repo.find_commit(theirs)?;
-        let only_theirs = match self.repo.merge_base(ours, theirs) {
-            Ok(base) => base == ours,
+        let tree = match self.repo.merge_base(ours, theirs) {
+            Ok(base) if base == ours => other.tree()?,
+            Ok(_) => match self.join_trees(&mine, &other)? {
+                Ok(tree) => tree,
+                Err(files) => {
+                    return Err(PublishError {
+                        why: Why::Clash,
+                        message: format!(
+                            "You and someone else have both changed the same words in {}. Your document is as you left it.",
+                            files.join(", ")
+                        ),
+                    });
+                }
+            },
             Err(e) if e.code() == ErrorCode::NotFound => {
-                return refuse(
-                    "The published copy began as a different document, so the two cannot be joined. Publish to an address of its own instead.",
-                );
+                return Err(Error(
+                    "The published copy began as a different document, so the two cannot be joined. Publish to an address of its own instead.".into(),
+                )
+                .into());
             }
             Err(e) => return Err(e.into()),
         };
-        let tree = if only_theirs {
-            other.tree()?
-        } else {
-            let mut index = self.repo.merge_commits(&mine, &other, None)?;
-            if index.has_conflicts() {
-                let mut names: Vec<String> = index
-                    .conflicts()?
-                    .flatten()
-                    .filter_map(|c| c.our.or(c.their).or(c.ancestor))
-                    .map(|e| String::from_utf8_lossy(&e.path).into_owned())
-                    .collect();
-                names.dedup();
-                return Err(Error(format!(
-                    "You and someone else have both changed the same lines in {}. Your document is as you left it. Compare it with theirs in a git program, or agree whose lines to keep.",
-                    names.join(", ")
-                )));
-            }
-            self.repo.find_tree(index.write_tree_to(&self.repo)?)?
-        };
+        self.bring(&mine, &other, &tree, author)
+    }
+
+    /// Moves the document on to `tree`, which holds both `mine`, its newest
+    /// version, and `other`.
+    pub(crate) fn bring(
+        &self,
+        mine: &Commit<'_>,
+        other: &Commit<'_>,
+        tree: &Tree<'_>,
+        author: &str,
+    ) -> std::result::Result<BroughtIn, PublishError> {
+        let branch = self.branch()?;
+        let (_, versions) = self.repo.graph_ahead_behind(mine.id(), other.id())?;
+        let only_theirs = self.repo.merge_base(mine.id(), other.id())? == mine.id();
+        let before = mine.tree()?;
         let diff = self
             .repo
-            .diff_tree_to_tree(Some(&mine.tree()?), Some(&tree), None)?;
+            .diff_tree_to_tree(Some(&before), Some(tree), None)?;
         let changes = self.changes_in(&diff);
         self.refuse_filters(&changes)?;
         self.keep_ignored(&changes)?;
-        self.move_folder(&mine.tree()?, &tree, &changes, || {
+        self.move_folder(&before, tree, &changes, || {
             if only_theirs {
                 self.repo
                     .find_reference(&format!("refs/heads/{branch}"))?
-                    .set_target(theirs, "quoin: bring in published versions")?;
+                    .set_target(other.id(), "quoin: bring in published versions")?;
             } else {
                 let who = self.signature(author)?;
                 self.repo.commit(
@@ -313,13 +326,31 @@ impl Versions {
                     &who,
                     &who,
                     "Brought in published versions",
-                    &tree,
-                    &[&mine, &other],
+                    tree,
+                    &[mine, other],
                 )?;
             }
             Ok(())
         })?;
-        Ok(changes.into_iter().map(|c| c.path).collect())
+        if let Some(name) = self.remote_name()? {
+            self.follow(&name, &branch, &self.published_branch(&name, &branch));
+        }
+        Ok(BroughtIn {
+            versions,
+            files: changes.into_iter().map(|c| c.path).collect(),
+        })
+    }
+
+    /// The newest version here and the newest known to be published.
+    pub(crate) fn both_tips(&self) -> Result<(Oid, Oid)> {
+        let theirs = match self.remote_name()? {
+            Some(name) => self.published_tip(&name)?,
+            None => None,
+        };
+        match (self.head()?, theirs) {
+            (Some(ours), Some(theirs)) => Ok((ours, theirs)),
+            _ => refuse("There are no published versions to bring in."),
+        }
     }
 
     /// The remote, the branch, and a job that may use `login` on the

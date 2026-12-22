@@ -13,7 +13,8 @@ use std::sync::Mutex;
 
 use quoin_compile::Location;
 use quoin_versions::{
-    Address, BroughtIn, Destination, Kind, Login, PublishError, Published, copy_published,
+    Address, BroughtIn, Clashes, Destination, Kind, Login, PublishError, Published, Settled,
+    copy_published,
 };
 use serde::Serialize;
 use tauri::{Manager, Runtime, WebviewWindow};
@@ -255,6 +256,38 @@ pub async fn publish_join<R: Runtime>(
         kept_to_change(root, &shared)
             .map_err(PublishError::from)?
             .join_published(&author)
+    })
+    .await;
+    read_changed(&window, done, |d| &d.files)
+}
+
+/// What both sides have changed, for the person to choose from.
+#[tauri::command]
+pub async fn publish_clashes<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Clashes, PublishError> {
+    on_folder(&window, |root| {
+        kept(root).map_err(PublishError::from)?.clashes()
+    })
+    .await
+}
+
+/// Adds the versions fetched last, keeping what the person chose where the
+/// two clash. Like [`publish_join`], it is asked for with the writing still.
+#[tauri::command]
+pub async fn publish_settle<R: Runtime>(
+    window: WebviewWindow<R>,
+    yours: String,
+    theirs: String,
+    settled: Vec<Settled>,
+    author: String,
+) -> Result<BroughtIn, PublishError> {
+    let shared = shared_folders(window.app_handle());
+    let done = on_folder(&window, move |root| {
+        let _turn = one_at_a_time();
+        kept_to_change(root, &shared)
+            .map_err(PublishError::from)?
+            .settle(&yours, &theirs, &settled, &author)
     })
     .await;
     read_changed(&window, done, |d| &d.files)

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use common::Folder;
 use git2::Repository;
-use quoin_versions::{Address, Kind, Versions, Why, copy_published};
+use quoin_versions::{Address, Keep, Kind, Place, Settled, Versions, Why, copy_published};
 
 /// A document with one version, in a folder of its own.
 fn document(name: &str) -> (Folder, Versions) {
@@ -173,8 +173,206 @@ fn clashing_words_leave_the_document_alone() {
     ada.write("main.typ", "= Ada's title\n");
     a.save("Ada's", "Ada").unwrap();
     let why = a.bring_in(None, "Ada").unwrap_err();
+    assert_eq!(why.why, Why::Clash);
     assert!(why.message.contains("main.typ"), "{why}");
     assert_eq!(ada.read("main.typ"), "= Ada's title\n");
+    assert!(a.changes().unwrap().is_empty());
+}
+
+/// Ada and Ben, who have both changed the document since it was published.
+/// Ada has fetched Ben's version. Each function writes one of the two.
+fn apart(
+    name: &str,
+    before: impl Fn(&Folder),
+    ada_writes: impl Fn(&Folder),
+    ben_writes: impl Fn(&Folder),
+) -> (Folder, Versions, Folder, Versions, Folder) {
+    let (ada, a) = document(&format!("{name}-ada"));
+    before(&ada);
+    a.save("Before", "Ada").unwrap();
+    let shared = Folder::new(&format!("{name}-shared"));
+    a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let (ben, b) = colleague(&format!("{name}-ben"), &shared);
+    ben_writes(&ben);
+    b.save("Ben's", "Ben").unwrap();
+    b.publish(None).unwrap();
+    ada_writes(&ada);
+    a.fetch(None).unwrap();
+    (ada, a, ben, b, shared)
+}
+
+fn settled(path: &str, keep: &[Keep]) -> Settled {
+    Settled {
+        path: path.into(),
+        keep: keep.to_vec(),
+    }
+}
+
+#[test]
+fn clashing_words_are_settled_one_by_one() {
+    let (ada, a, _ben, b, _shared) = apart(
+        "settle",
+        |dir| dir.write("notes.typ", "Bring a torch.\n"),
+        |ada| {
+            ada.write("main.typ", "= Ada\n\nOne.\n\nTwo by Ada.\n\nThree.\n");
+            ada.write("notes.typ", "Bring two torches.\n");
+        },
+        |ben| {
+            ben.write("main.typ", "= Ben\n\nOne.\n\nTwo by Ben.\n\nThree!\n");
+            ben.write("notes.typ", "Bring a lamp.\n");
+        },
+    );
+    assert_eq!(a.join_published("Ada").unwrap_err().why, Why::Clash);
+    let clashes = a.clashes().unwrap();
+    let words = |yours: &str, theirs: &str| Place::Words {
+        yours: yours.into(),
+        theirs: theirs.into(),
+    };
+    let files: Vec<_> = clashes.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files, ["main.typ", "notes.typ"]);
+    assert_eq!(
+        clashes.files[0].places,
+        [
+            words("= Ada\n", "= Ben\n"),
+            words("Two by Ada.\n", "Two by Ben.\n")
+        ]
+    );
+
+    let before = ada.read("main.typ");
+    let settle = |settled: &[Settled]| a.settle(&clashes.yours, &clashes.theirs, settled, "Ada");
+    // Nothing happens until every place has an answer.
+    let main = settled("main.typ", &[Keep::Theirs, Keep::Both]);
+    for unfinished in [
+        vec![main.clone()],
+        vec![main.clone(), settled("notes.typ", &[])],
+        vec![
+            settled("main.typ", &[Keep::Yours]),
+            settled("notes.typ", &[Keep::Yours]),
+        ],
+    ] {
+        let why = settle(&unfinished).unwrap_err();
+        assert!(why.message.contains("not settled"), "{why}");
+        assert_eq!(ada.read("main.typ"), before);
+    }
+    let came = settle(&[main, settled("notes.typ", &[Keep::Yours])]).unwrap();
+    assert_eq!((came.versions, &*came.files), (1, &["main.typ".into()][..]));
+    assert_eq!(
+        ada.read("main.typ"),
+        "= Ben\n\nOne.\n\nTwo by Ada.\n\nTwo by Ben.\n\nThree!\n"
+    );
+    assert_eq!(ada.read("notes.typ"), "Bring two torches.\n");
+    assert!(a.changes().unwrap().is_empty());
+    a.publish(None).unwrap();
+    assert_eq!(b.bring_in(None, "Ben").unwrap().versions, 2);
+}
+
+#[test]
+fn an_answer_is_never_used_on_another_version() {
+    let (ada, a, ben, b, _shared) = apart(
+        "stale",
+        |_| {},
+        |ada| ada.write("main.typ", "= Ada\n"),
+        |ben| ben.write("main.typ", "= Ben\n"),
+    );
+    a.join_published("Ada").unwrap_err();
+    let old = a.clashes().unwrap();
+    let keep = [settled("main.typ", &[Keep::Theirs])];
+    let settle = || a.settle(&old.yours, &old.theirs, &keep, "Ada").unwrap_err();
+    ada.write("main.typ", "= Ada again\n");
+    assert!(settle().message.contains("has changed since"));
+    assert_eq!(ada.read("main.typ"), "= Ada again\n");
+    // Nor when it is the other side that has moved on.
+    ben.write("main.typ", "= Ben again\n");
+    b.save("More", "Ben").unwrap();
+    b.publish(None).unwrap();
+    let new = a.clashes().unwrap();
+    a.fetch(None).unwrap();
+    let why = a.settle(&new.yours, &new.theirs, &keep, "Ada").unwrap_err();
+    assert!(why.message.contains("has changed since"), "{why}");
+    assert_eq!(ada.read("main.typ"), "= Ada again\n");
+}
+
+#[test]
+fn a_picture_or_a_missing_file_is_settled_whole() {
+    let picture = |dir: &Folder, last: u8| {
+        std::fs::write(dir.join("pier.png"), [0x89, b'P', 0, last]).unwrap();
+    };
+    let gone = |dir: &Folder, name: &str| std::fs::remove_file(dir.join(name)).unwrap();
+    let start = || {
+        apart(
+            "whole",
+            |dir| {
+                picture(dir, 0);
+                dir.write("old.typ", "Old\n");
+                dir.write("older.typ", "Older\n");
+            },
+            |ada| {
+                picture(ada, 1);
+                gone(ada, "old.typ");
+                ada.write("older.typ", "Older, by Ada\n");
+            },
+            |ben| {
+                picture(ben, 2);
+                ben.write("old.typ", "Old, by Ben\n");
+                gone(ben, "older.typ");
+            },
+        )
+    };
+    let files = ["old.typ", "older.typ", "pier.png"];
+    for (keep, last) in [(Keep::Yours, 1), (Keep::Theirs, 2)] {
+        let (ada, a, ..) = start();
+        a.join_published("Ada").unwrap_err();
+        let clashes = a.clashes().unwrap();
+        let places: Vec<_> = clashes.files.iter().map(|f| f.places.clone()).collect();
+        let whole = |yours, theirs| vec![Place::File { yours, theirs }];
+        assert_eq!(
+            places,
+            [whole(false, true), whole(true, false), whole(true, true)]
+        );
+        let answers = |keep| files.map(|f| settled(f, &[keep]));
+        let settle = |keep| a.settle(&clashes.yours, &clashes.theirs, &answers(keep), "Ada");
+        assert!(settle(Keep::Both).is_err());
+        settle(keep).unwrap();
+        assert_eq!(std::fs::read(ada.join("pier.png")).unwrap()[3], last);
+        assert_eq!(ada.join("old.typ").exists(), keep == Keep::Theirs);
+        assert_eq!(ada.join("older.typ").exists(), keep == Keep::Yours);
+        assert!(a.changes().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn comments_and_dictionary_words_never_clash() {
+    let thread = |id: &str, near: u32| {
+        format!(
+            r#"{{"id":"{id}","file":"main.typ","quote":"One","prefix":"","suffix":"","near":{near},"messages":[{{"author":"A","at":"1","text":"{id}"}}]}}"#
+        )
+    };
+    let comments = |dir: &Folder, threads: &[String]| {
+        let text = format!(r#"{{"format":1,"threads":[{}]}}"#, threads.join(","));
+        dir.write(".quoin/comments.json", &text);
+    };
+    let (ada, a, ..) = apart(
+        "lists",
+        |dir| {
+            comments(dir, &[thread("first", 1)]);
+            dir.write(".quoin/words.txt", "pier\n");
+        },
+        |ada| {
+            comments(ada, &[thread("first", 5), thread("by-ada", 9)]);
+            ada.write(".quoin/words.txt", "pier\nquoin\n");
+        },
+        |ben| {
+            comments(ben, &[thread("first", 7), thread("by-ben", 2)]);
+            ben.write(".quoin/words.txt", "pier\ngrit\n");
+        },
+    );
+    a.join_published("Ada").unwrap();
+    let joined = ada.read(".quoin/comments.json");
+    for id in ["first", "by-ada", "by-ben"] {
+        assert_eq!(joined.matches(&format!("\"id\": \"{id}\"")).count(), 1);
+    }
+    assert_eq!(ada.read(".quoin/words.txt"), "pier\nquoin\ngrit\n");
     assert!(a.changes().unwrap().is_empty());
 }
 
