@@ -1,0 +1,56 @@
+[package]
+name = "quoin-newsletter"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A newsletter with a masthead, a main story, columns of news and dates to remember."
+
+[tool.quoin]
+title = "Newsletter"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Name"
+hint = "what the newsletter is called"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "issue"
+label = "Issue"
+hint = "the issue number and date"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "picture"
+label = "Lead picture"
+hint = "a wide picture for the main story"
+kind = "picture"
+
+[[tool.quoin.slots]]
+name = "lead"
+label = "Main story"
+hint = "the story to read first, starting with a heading"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Other stories"
+hint = "the rest of the news, each story with its own heading"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "dates"
+label = "Dates"
+hint = "what is coming up, and when"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "Contact"
+hint = "how to reply, contribute or unsubscribe"
+kind = "text"

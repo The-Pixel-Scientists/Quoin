@@ -1,4 +1,4 @@
-//! Writes the corpus as PDF/A-2b and PDF/UA-1 for veraPDF to check (#23).
+//! Writes the corpus and the templates Quoin ships as PDF/A-2b and PDF/UA-1 for veraPDF to check (#23).
 //! Run in CI with `QUOIN_EXPORT_DIR=<folder> cargo test --test export_corpus
 //! -- --ignored`, then validate the folder with veraPDF.
 //!
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use quoin_compile::{Compiler, ExportFormat, Location, PdfKind};
 
 mod common;
-use common::{corpus, stand_alone};
+use common::{corpus, stand_alone, templates};
 
 #[test]
 #[ignore = "writes PDFs for veraPDF; CI runs it"]
@@ -54,6 +54,24 @@ fn the_corpus_exports_to_archive_and_accessible_pdf() {
                     refused.push(format!("{folder} {name}: {first}"));
                 }
             }
+        }
+    }
+    // The templates Quoin ships must meet both, with no refusals.
+    for (name, dir, _) in templates(&work) {
+        let mut compiler = Compiler::open(&Location::find(&dir).unwrap()).unwrap();
+        for (kind, folder) in [(PdfKind::A2b, "a-2b"), (PdfKind::Ua1, "ua-1")] {
+            let format = ExportFormat::Pdf {
+                standard: Some(kind),
+            };
+            let files = compiler
+                .export(&format)
+                .unwrap_or_else(|why| panic!("{name} refused {folder}: {why:?}"));
+            fs::write(
+                out.join(folder).join(format!("template-{name}.pdf")),
+                &files[0],
+            )
+            .unwrap();
+            written += 1;
         }
     }
     eprintln!("    wrote {written} PDFs; Typst refused {}", refused.len());

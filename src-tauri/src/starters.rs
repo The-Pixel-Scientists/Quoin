@@ -17,7 +17,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Location, MAIN_FILE};
+use quoin_compile::{Compiler, Location, MAIN_FILE};
 use quoin_source::{DATA_FILE, FRAMES_FILE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
@@ -45,6 +45,8 @@ pub struct Shipped {
     pub name: &'static str,
     pub description: &'static str,
     pub main: &'static str,
+    /// The same document filled in, for its picture in the gallery.
+    pub example: &'static str,
     pub template: Option<Package>,
 }
 
@@ -74,6 +76,7 @@ pub const SHIPPED: &[Shipped] = &[
         name: "Plain",
         description: "A title and a blank page.",
         main: include_str!("../starters/plain/main.typ"),
+        example: include_str!("../starters/plain/example.typ"),
         template: None,
     },
     Shipped {
@@ -81,6 +84,7 @@ pub const SHIPPED: &[Shipped] = &[
         name: "Report",
         description: "A title block, a summary panel, contents and numbered pages.",
         main: include_str!("../starters/report/main.typ"),
+        example: include_str!("../starters/report/example.typ"),
         template: package!("report"),
     },
     Shipped {
@@ -88,6 +92,7 @@ pub const SHIPPED: &[Shipped] = &[
         name: "Article",
         description: "A journal-style page in two columns, with the title and abstract across the top.",
         main: include_str!("../starters/article/main.typ"),
+        example: include_str!("../starters/article/example.typ"),
         template: package!("article"),
     },
     Shipped {
@@ -95,7 +100,40 @@ pub const SHIPPED: &[Shipped] = &[
         name: "Letter",
         description: "Both addresses, a date, a subject line and a sign-off.",
         main: include_str!("../starters/letter/main.typ"),
+        example: include_str!("../starters/letter/example.typ"),
         template: package!("letter"),
+    },
+    Shipped {
+        id: "thesis",
+        name: "Thesis",
+        description: "A title page, abstract, contents and numbered chapters, with room to bind.",
+        main: include_str!("../starters/thesis/main.typ"),
+        example: include_str!("../starters/thesis/example.typ"),
+        template: package!("thesis"),
+    },
+    Shipped {
+        id: "briefing",
+        name: "Briefing",
+        description: "The key points and what is needed at the top, with the detail below.",
+        main: include_str!("../starters/briefing/main.typ"),
+        example: include_str!("../starters/briefing/example.typ"),
+        template: package!("briefing"),
+    },
+    Shipped {
+        id: "newsletter",
+        name: "Newsletter",
+        description: "A masthead, a main story with a picture, columns of news and dates.",
+        main: include_str!("../starters/newsletter/main.typ"),
+        example: include_str!("../starters/newsletter/example.typ"),
+        template: package!("newsletter"),
+    },
+    Shipped {
+        id: "poster",
+        name: "Poster",
+        description: "A large A1 sheet in columns, with a main message to read from across the room.",
+        main: include_str!("../starters/poster/main.typ"),
+        example: include_str!("../starters/poster/example.typ"),
+        template: package!("poster"),
     },
 ];
 
@@ -467,10 +505,58 @@ pub fn create_for<R: Runtime>(
     create(path, starter.unwrap_or(DEFAULT_STARTER), &folder(app)?)
 }
 
+/// The first page of starter `id`, drawn for the gallery (#33): a shipped
+/// one filled in, one of the person's own as they kept it. Shipped ones are
+/// put together in `work`, since the compiler reads a folder.
+fn picture(id: &str, templates: &Path, work: &Path) -> Result<String, String> {
+    let folder = match SHIPPED.iter().find(|s| s.id == id) {
+        Some(shipped) => {
+            let folder = work.join(shipped.id);
+            for (path, text) in shipped.files() {
+                let text = if path == MAIN_FILE {
+                    shipped.example
+                } else {
+                    text
+                };
+                let path = folder.join(path);
+                fs::create_dir_all(path.parent().unwrap_or(&folder)).map_err(|e| e.to_string())?;
+                write_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+            }
+            folder
+        }
+        None => own_templates(templates)
+            .into_iter()
+            .find(|(info, _)| info.id == id)
+            .map(|(_, path)| path)
+            .ok_or_else(|| format!("There is no template “{id}”."))?,
+    };
+    let location = Location::find(&folder).map_err(|e| e.to_string())?;
+    let mut compiler = Compiler::open(&location).map_err(|e| e.to_string())?;
+    compiler
+        .compile(&Default::default())
+        .pages
+        .and_then(|pages| pages.into_iter().next())
+        .and_then(|page| page.svg)
+        .ok_or_else(|| "It has mistakes in it, so its page cannot be drawn.".to_string())
+}
+
+/// The first page of a starter as SVG, for the gallery.
+#[tauri::command]
+pub async fn starter_picture<R: Runtime>(app: AppHandle<R>, id: String) -> Result<String, String> {
+    let templates = folder(&app)?;
+    let work = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("gallery");
+    tauri::async_runtime::spawn_blocking(move || picture(&id, &templates, &work))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quoin_compile::Compiler;
 
     fn temp(name: &str) -> PathBuf {
         let name = format!("quoin-starters-{name}-{}", std::process::id());
@@ -583,10 +669,19 @@ mod tests {
                 .map(|x| x.hint.clone())
                 .collect();
             assert!(!hints.is_empty(), "{}", s.id);
-            compiler.compile(&Default::default());
+            let sizes: Vec<(f64, f64)> = compiler
+                .compile(&Default::default())
+                .pages
+                .unwrap()
+                .iter()
+                .map(|p| (p.width, p.height))
+                .collect();
             // Compared without spaces: a line may break inside a hint.
             let bare = |t: &str| t.replace(char::is_whitespace, "");
-            let page = bare(&compiler.page_text(0).unwrap());
+            let page: String = (0..sizes.len())
+                .filter_map(|n| compiler.page_text(n))
+                .map(|t| bare(&t))
+                .collect();
             let web = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
             let web = String::from_utf8(web[0].clone()).unwrap();
             for hint in &hints {
@@ -594,17 +689,29 @@ mod tests {
                 assert!(!web.contains(hint.as_str()), "{}: {hint} exported", s.id);
             }
 
-            // A click on an empty slot says which one it is.
-            let empty = mapped(s).slots().into_iter().filter(|x| x.empty);
-            for name in empty.map(|x| x.name) {
-                let hit = (0..85)
-                    .flat_map(|y| (0..60).map(move |x| (x, y)))
-                    .any(|(x, y)| {
-                        compiler.jump_from_click(0, f64::from(x) * 10.0, f64::from(y) * 10.0)
-                            == Some(quoin_compile::Target::Slot { name: name.clone() })
-                    });
-                assert!(hit, "{}: a click on {name} goes nowhere", s.id);
+            // A click on an empty slot says which one it is. The clicks are
+            // closer together than the smallest slot's outline.
+            let mut missed: Vec<String> = mapped(s)
+                .slots()
+                .into_iter()
+                .filter(|x| x.empty)
+                .map(|x| x.name)
+                .collect();
+            'clicks: for (n, (width, height)) in sizes.iter().enumerate() {
+                for at in 0..20 * 65 {
+                    let x = f64::from(at % 20) / 20.0 * width;
+                    let y = f64::from(at / 20) / 65.0 * height;
+                    if let Some(quoin_compile::Target::Slot { name }) =
+                        compiler.jump_from_click(n, x, y)
+                    {
+                        missed.retain(|m| *m != name);
+                        if missed.is_empty() {
+                            break 'clicks;
+                        }
+                    }
+                }
             }
+            assert!(missed.is_empty(), "{}: no click reaches {missed:?}", s.id);
 
             // Filled, every slot's words are on the pages, in the web page
             // and in Word once each.
@@ -646,6 +753,31 @@ mod tests {
                 panic!("{}: {why:?}", s.id);
             }
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_starter_has_a_picture_with_its_slots_filled() {
+        let dir = temp("gallery");
+        let templates = dir.join("templates");
+        let work = dir.join("work");
+        for s in SHIPPED {
+            let svg = picture(s.id, &templates, &work).unwrap();
+            assert!(svg.starts_with("<svg"), "{}", s.id);
+            // Drawn again over the same files.
+            assert_eq!(picture(s.id, &templates, &work).unwrap(), svg);
+            let mut config = quoin_source::Config::default();
+            if let Some(t) = &s.template {
+                config.add_declarations(t.manifest).unwrap();
+            }
+            for slot in quoin_source::Document::open(s.example, config).slots() {
+                assert!(!slot.empty && slot.declared, "{}: {}", s.id, slot.name);
+            }
+        }
+        create(&dir.join("doc"), "letter", &templates).unwrap();
+        let id = save_template(&dir.join("doc"), &templates, "Mine", "", false, true).unwrap();
+        assert!(picture(&id, &templates, &work).unwrap().starts_with("<svg"));
+        assert!(picture("own-missing", &templates, &work).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 

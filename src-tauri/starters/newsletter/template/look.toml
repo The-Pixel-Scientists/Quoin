@@ -1,0 +1,31 @@
+# How this template looks. Quoin's template editor writes this file, and
+# lib.typ reads it. Sizes are in points and page measures in millimetres.
+
+[colours]
+text = "#23261f"
+headings = "#14532d"
+accent = "#9a3f0a"
+tint = "#f3f1ea"
+rule = "#bdb9a9"
+
+[fonts]
+body = "Source Serif 4"
+headings = "Source Sans 3"
+size = 10.5
+leading = 0.68
+scale = 1.2
+justify = false
+
+[page]
+paper = "a4"
+top = 18
+bottom = 20
+left = 18
+right = 18
+columns = 2
+numbers = true
+
+[grid]
+columns = 12
+rows = 16
+gutter = 6

@@ -3,11 +3,14 @@
 // What a new document starts from (issue #42): the starters that ship with
 // Quoin and the person's own templates, which are documents they kept with
 // Save as template. The shell keeps the files; the page names them by id.
+// Each is shown by a picture of its first page (issue #33).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { DialogBody } from '../ui/DialogBody.tsx';
 import type { Backend, Starter } from '../app/backend.ts';
 
 /** The starters the shell offers, read again whenever `refresh` is called. Empty without a shell. */
@@ -29,9 +32,39 @@ export function starterFor(starters: Starter[], preset: string | undefined, usua
   return 'plain';
 }
 
+/**
+ * A picture of each starter's first page, drawn one at a time while the
+ * gallery is open. Shipped ones never change, so they are drawn once; the
+ * person's own are drawn again each time it opens.
+ */
+function usePictures(open: boolean, starters: Starter[], picture: Backend['starterPicture']) {
+  const [pictures, setPictures] = useState<Record<string, string>>({});
+  const drawn = useRef(new Set<string>());
+  useEffect(() => {
+    if (!open || !picture) return;
+    let live = true;
+    void (async () => {
+      for (const s of starters) {
+        if (!live) return;
+        if (!s.own && drawn.current.has(s.id)) continue;
+        // One that cannot be drawn still has its name and description.
+        const svg = await picture(s.id).catch(() => null);
+        if (svg === null) continue;
+        drawn.current.add(s.id);
+        setPictures((all) => ({ ...all, [s.id]: `data:image/svg+xml,${encodeURIComponent(svg)}` }));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [open, starters, picture]);
+  return pictures;
+}
+
 export function StarterDialog({
   open,
   starters,
+  picture,
   initial,
   onClose,
   onChoose,
@@ -39,6 +72,7 @@ export function StarterDialog({
 }: {
   open: boolean;
   starters: Starter[];
+  picture?: Backend['starterPicture'];
   /** The one picked when the dialog opens. */
   initial: string;
   onClose: () => void;
@@ -51,13 +85,25 @@ export function StarterDialog({
   }, [open, initial, starters]);
   const shipped = starters.filter((s) => !s.own);
   const own = starters.filter((s) => s.own);
-  const row = (s: Starter) => (
-    <div key={s.id} className="flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-sunken">
-      <label className="flex flex-1 cursor-pointer items-start gap-2.5">
-        <input type="radio" name="starter" className="mt-1" checked={id === s.id} onChange={() => setId(s.id)} data-autofocus={id === s.id ? true : undefined} />
-        <span className="flex flex-col">
-          <span className="font-semibold">{s.name}</span>
-          {s.description && <span className="text-sm text-muted">{s.description}</span>}
+  const pictures = usePictures(open, starters, picture);
+  const card = (s: Starter) => (
+    <div key={s.id} className="flex flex-col items-start gap-1">
+      <label
+        className={cx(
+          'flex w-full flex-1 cursor-pointer flex-col gap-2 rounded-md border p-2 hover:bg-sunken has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
+          id === s.id ? 'border-accent bg-accent-soft' : 'border-divider',
+        )}
+      >
+        {picture && (
+          // Paper is white in the dark scheme too. The name says what it is.
+          <span className="flex aspect-[210/297] w-full items-start justify-center overflow-hidden rounded-sm border border-divider bg-white">{pictures[s.id] && <img src={pictures[s.id]} alt="" className="max-h-full w-full object-contain object-top" />}</span>
+        )}
+        <span className="flex items-start gap-2">
+          <input type="radio" name="starter" className="mt-1 shrink-0 focus-visible:outline-none" checked={id === s.id} onChange={() => setId(s.id)} data-autofocus={id === s.id ? true : undefined} />
+          <span className="flex min-w-0 flex-col">
+            <span className="font-semibold wrap-break-word">{s.name}</span>
+            {s.description && <span className="text-xs text-muted">{s.description}</span>}
+          </span>
         </span>
       </label>
       {s.own && onRemove && (
@@ -67,6 +113,7 @@ export function StarterDialog({
       )}
     </div>
   );
+  const cards = 'grid grid-cols-2 gap-3 sm:grid-cols-4';
   return (
     <Dialog
       open={open}
@@ -83,14 +130,16 @@ export function StarterDialog({
         </>
       }
     >
-      <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 text-sm font-semibold text-muted">Starters</legend>
-        {shipped.map(row)}
-      </fieldset>
-      <fieldset className="mt-3 flex flex-col gap-1">
-        <legend className="mb-1 text-sm font-semibold text-muted">Your templates</legend>
-        {own.length ? own.map(row) : <p className="px-2 text-sm text-muted">None yet. Open a document you want to reuse and choose Save as template.</p>}
-      </fieldset>
+      <DialogBody>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-muted">Starters</legend>
+          <div className={cards}>{shipped.map(card)}</div>
+        </fieldset>
+        <fieldset className="mt-4">
+          <legend className="mb-2 text-sm font-semibold text-muted">Your templates</legend>
+          {own.length ? <div className={cards}>{own.map(card)}</div> : <p className="text-sm text-muted">None yet. Open a document you want to reuse and choose Save as template.</p>}
+        </fieldset>
+      </DialogBody>
     </Dialog>
   );
 }

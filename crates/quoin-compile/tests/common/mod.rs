@@ -63,3 +63,31 @@ pub fn stand_alone(dir: &Path, text: &str) -> Option<String> {
     }
     None
 }
+
+/// Puts each template Quoin ships, filled in with its example, in a folder
+/// of its own under `root`. Answers their names, folders and text.
+#[allow(dead_code)] // The Word and LaTeX tests do not use it.
+pub fn templates(root: &Path) -> Vec<(String, PathBuf, String)> {
+    let starters = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/starters");
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&starters).unwrap() {
+        let from = entry.unwrap().path();
+        if !from.join("template").is_dir() {
+            continue;
+        }
+        let name = from.file_name().unwrap().to_string_lossy().into_owned();
+        let dir = root.join(format!("template-{name}"));
+        fs::create_dir_all(dir.join("template")).unwrap();
+        for file in ["lib.typ", "look.toml", "typst.toml"] {
+            let file = Path::new("template").join(file);
+            fs::copy(from.join(&file), dir.join(&file)).unwrap();
+        }
+        fs::copy(starters.join("kit.typ"), dir.join("template/kit.typ")).unwrap();
+        let text = fs::read_to_string(from.join("example.typ")).unwrap();
+        fs::write(dir.join("main.typ"), &text).unwrap();
+        out.push((name, dir, text));
+    }
+    out.sort();
+    assert!(out.len() >= 7, "only {} templates", out.len());
+    out
+}

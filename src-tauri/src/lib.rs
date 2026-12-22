@@ -112,6 +112,7 @@ pub fn run() {
             presets::load_presets,
             starters::starters,
             starters::save_as_template,
+            starters::starter_picture,
             starters::remove_template_command,
             presets::save_presets,
             presets::export_preset,
