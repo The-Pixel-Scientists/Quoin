@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Import (issue #26): reads a document written elsewhere and writes it as
+//! a Quoin document folder.
+//!
+//! Each format has a reader that produces the same [`model::Doc`], and one
+//! writer turns that into Typst in the house subset, so the visual editor
+//! can edit all of it whatever it came from. Nothing is written to disk
+//! here: the caller gets the files and decides where they go.
+
+mod html;
+mod markdown;
+pub mod model;
+mod notes;
+mod pictures;
+pub mod tex_math;
+mod typst;
+
+use std::path::Path;
+
+use notes::Notes;
+use pictures::Pictures;
+
+/// The extensions [`import`] reads.
+pub const EXTENSIONS: &[&str] = &["md", "markdown"];
+
+/// A source file larger than this is refused rather than read into memory.
+const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
+
+/// A document ready to be written to a folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Imported {
+    /// The text of `main.typ`.
+    pub main: String,
+    /// Other files, by path relative to the folder.
+    pub files: Vec<(String, Vec<u8>)>,
+    /// What did not come across, in sentences for the person.
+    pub notes: Vec<String>,
+}
+
+/// Reads the document at `path`, by its extension. Pictures it names are
+/// looked for from the folder it is in. The error is a sentence for the
+/// person.
+pub fn import(path: &Path) -> Result<Imported, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !EXTENSIONS.contains(&ext.as_str()) {
+        return Err("Choose a Markdown file (.md).".into());
+    }
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_SOURCE_BYTES {
+        return Err("That file is over 200 MB, which is more than Quoin can import.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let mut notes = Notes::default();
+    let mut pictures = Pictures::default();
+    let doc = markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes);
+    Ok(Imported {
+        main: typst::write(&doc),
+        files: pictures.files,
+        notes: notes.sentences(),
+    })
+}
+
+/// A text file's text, without the mark some Windows programs start it
+/// with. UTF-16 is read too, since Notepad offers it.
+fn text(bytes: Vec<u8>) -> Result<String, String> {
+    let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|b| read([b[0], b[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes.as_slice() {
+        [0xff, 0xfe, rest @ ..] => return Ok(utf16(rest, u16::from_le_bytes)),
+        [0xfe, 0xff, rest @ ..] => return Ok(utf16(rest, u16::from_be_bytes)),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8(rest.to_vec()),
+        _ => String::from_utf8(bytes),
+    }
+    .map_err(|_| {
+        "That file is not plain text in UTF-8. Save it as UTF-8 and import it again.".into()
+    })
+}

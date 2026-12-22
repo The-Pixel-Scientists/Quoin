@@ -54,6 +54,8 @@ interface Store {
   stale: boolean;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
+  /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
+  importAt: (path: string, source: string) => Promise<string[] | null>;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -196,6 +198,19 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
   const createAt = useCallback((path: string, starter?: string) => run(() => backend.create(path, starter), 'The new document could not be made'), [backend, run]);
 
+  const importAt = useCallback(
+    async (path: string, source: string) => {
+      let notes: string[] | null = null;
+      await run(async () => {
+        const imported = await backend.importDocument!(path, source);
+        notes = imported.notes;
+        return imported.document;
+      }, 'That could not be imported');
+      return notes;
+    },
+    [backend, run],
+  );
+
   const saveAsAt = useCallback(
     async (path: string) => {
       const pending = [...texts.current].filter(([, t]) => !t.saved);
@@ -329,8 +344,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, importAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, importAt, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

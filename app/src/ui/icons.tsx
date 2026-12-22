@@ -35,6 +35,7 @@ const paths = {
   ),
   save: <path d="M3 2.5h8l2 2v9H3zM5.5 2.5v3h4.5v-3M5 13.5V9.5h6v4" />,
   export: <path d="M8 2.5v8M4.75 5.75 8 2.5l3.25 3.25M3 10.5v3h10v-3" />,
+  import: <path d="M8 2.5v8M4.75 7.25 8 10.5l3.25-3.25M3 10.5v3h10v-3" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   plus: <path d="M8 3.5v9M3.5 8h9" />,
   minus: <path d="M3.5 8h9" />,

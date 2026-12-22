@@ -88,6 +88,8 @@ export interface Backend {
   open(path: string): Promise<DocumentInfo>;
   /** Makes a new document at `path` from a starter (issue #42); the plain one when left out. */
   create(path: string, starter?: string): Promise<DocumentInfo>;
+  /** Makes a new document at `path` from one written elsewhere (issue #26), and says what did not come across. */
+  importDocument?(path: string, source: string): Promise<{ document: DocumentInfo; notes: string[] }>;
   saveAs(path: string): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
@@ -144,6 +146,7 @@ export const desktopBackend: Backend = {
   kind: 'desktop',
   open: (path) => call('open_document', { path }),
   create: (path, starter) => call('new_document', { path, starter: starter ?? null }),
+  importDocument: (path, source) => call('import_document', { path, source }),
   saveAs: (path) => call('save_document_as', { path }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),

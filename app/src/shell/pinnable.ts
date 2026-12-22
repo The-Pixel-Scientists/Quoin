@@ -13,6 +13,7 @@ export const PINNABLE: readonly { id: string; title: string; desktopOnly?: true 
   { id: 'save-template', title: 'Save as template', desktopOnly: true },
   { id: 'open', title: 'Open a Typst file', desktopOnly: true },
   { id: 'open-folder', title: 'Open a document folder', desktopOnly: true },
+  { id: 'import', title: 'Import a document', desktopOnly: true },
   { id: 'save-as', title: 'Save a copy', desktopOnly: true },
   { id: 'window', title: 'New window', desktopOnly: true },
   { id: 'preview', title: 'Show or hide the preview' },

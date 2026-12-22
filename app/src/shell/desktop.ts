@@ -4,7 +4,7 @@
 // menu actions, recent documents and files the system asks Quoin to open.
 // In a plain browser none of it is there.
 
-export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
@@ -18,6 +18,9 @@ export const pickDocument = () => invoke<string | null>('pick_document_command')
 
 /** A document folder, or null when the person cancels. */
 export const pickFolder = () => invoke<string | null>('pick_folder_command');
+
+/** A document written elsewhere, to import, or null when the person cancels. */
+export const pickImportFile = () => invoke<string | null>('pick_import_file');
 
 /** Where to make a new document folder, named by the person. */
 export const pickNewFolder = (title?: string, name?: string) => invoke<string | null>('pick_new_folder_command', { title, name });
