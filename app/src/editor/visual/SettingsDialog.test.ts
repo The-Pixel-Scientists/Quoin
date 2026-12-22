@@ -39,4 +39,16 @@ describe('document settings as a form (#124)', () => {
     for (const name of ['Author', 'Language']) expect(screen.getByLabelText(name)).toBeTruthy();
     for (const name of ['Title', 'Paper', 'Margins', 'Text size']) expect(screen.queryByLabelText(name)).toBeNull();
   });
+
+  it('names the usual in Basic, and Typst only in Expert (#173)', () => {
+    const words = (expert: boolean) => {
+      render(createElement(SettingsDialog, { open: true, expert, settings: {}, onClose: () => {}, apply: async () => null }));
+      const said = document.body.textContent ?? '';
+      cleanup();
+      return said;
+    };
+    expect(words(false)).toContain('A4 (the usual)');
+    expect(words(false)).not.toMatch(/Typst|PDF\/UA/);
+    expect(words(true)).toContain('Typst’s default (A4)');
+  });
 });

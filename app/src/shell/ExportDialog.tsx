@@ -9,8 +9,10 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
+import { Icon } from '../ui/icons.tsx';
 import type { ExportFormat } from '../app/backend.ts';
 
 export interface ExportChoice {
@@ -96,14 +98,23 @@ export function readExportChoice(): { id: string; ppi: number } {
   }
 }
 
+/** What most people want, in the order they are likely to; Basic keeps the rest a step away (#175). */
+const FIRST = ['pdf', 'docx', 'pptx', 'html'];
+const COMMON = FIRST.map((id) => EXPORT_CHOICES.find((c) => c.id === id)!);
+const REST = EXPORT_CHOICES.filter((c) => !FIRST.includes(c.id));
+
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, preset }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+  const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
   useEffect(() => {
     if (!open) return;
     const last = readExportChoice();
-    setId(preset?.format ?? last.id);
+    const start = preset?.format ?? last.id;
+    setId(start);
+    // Never hide the one that is chosen.
+    setMore(!FIRST.includes(start));
     setPpi(preset?.ppi ?? last.ppi);
   }, [open, preset]);
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
@@ -111,6 +122,15 @@ export function ExportDialog({ open, onClose, onChoose, preset }: { open: boolea
     localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
     onChoose(choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : choice);
   };
+  const row = (c: ExportChoice) => (
+    <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
+      <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
+      <span className="flex flex-col">
+        <span className="font-semibold">{c.label}</span>
+        <span className="text-sm text-muted">{c.about}</span>
+      </span>
+    </label>
+  );
   return (
     <Dialog
       open={open}
@@ -130,15 +150,17 @@ export function ExportDialog({ open, onClose, onChoose, preset }: { open: boolea
       <DialogBody>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">Export as</legend>
-          {EXPORT_CHOICES.map((c) => (
-            <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
-              <input type="radio" name="export" className="mt-1" checked={id === c.id} onChange={() => setId(c.id)} data-autofocus={id === c.id ? true : undefined} />
+          {(expert ? EXPORT_CHOICES : COMMON).map(row)}
+          {!expert && (
+            <button type="button" aria-expanded={more} onClick={() => setMore((m) => !m)} disabled={!FIRST.includes(id)} className="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-left enabled:hover:bg-sunken">
+              <Icon name="chevron" className={cx('mt-1 shrink-0 transition-transform duration-(--motion-fast)', more && 'rotate-90')} />
               <span className="flex flex-col">
-                <span className="font-semibold">{c.label}</span>
-                <span className="text-sm text-muted">{c.about}</span>
+                <span className="font-semibold">More formats</span>
+                <span className="text-sm text-muted">Accessible and archive PDFs, pictures of the pages, a book for e-readers, and LaTeX.</span>
               </span>
-            </label>
-          ))}
+            </button>
+          )}
+          {!expert && more && REST.map(row)}
         </fieldset>
         {id === 'png' && (
           <label className="flex items-center justify-between gap-4 text-sm font-semibold">

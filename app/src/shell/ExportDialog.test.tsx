@@ -17,6 +17,27 @@ describe('the export dialog (issue #23)', () => {
     expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
   });
 
+  it('leads with what most people want in Basic, with the rest a step away (issue #175)', async () => {
+    const labels = () => screen.getAllByRole('radio').map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent);
+    const { unmount } = render(<ExportDialog open expert={false} onClose={() => {}} onChoose={() => {}} />);
+    const user = userEvent.setup();
+    const common = ['PDF', 'Word document', 'PowerPoint slides', 'Web page'];
+    expect(labels()).toEqual(common);
+    const more = screen.getByRole('button', { name: /^More formats/ });
+    await user.click(more);
+    expect(labels()).toHaveLength(12);
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    await user.click(more);
+    expect(labels()).toEqual(common);
+    unmount();
+
+    // The one used last time is never hidden.
+    localStorage.setItem('quoin.export', JSON.stringify({ id: 'epub', ppi: 150 }));
+    render(<ExportDialog open expert={false} onClose={() => {}} onChoose={() => {}} />);
+    expect(screen.getByRole('radio', { name: /^EPUB book/ })).toHaveProperty('checked', true);
+  });
+
   it('asks for a resolution for pictures and remembers the choice', async () => {
     const onChoose = vi.fn();
     const { unmount } = render(<ExportDialog open onClose={() => {}} onChoose={onChoose} />);

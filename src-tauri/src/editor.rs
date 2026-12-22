@@ -8,6 +8,7 @@
 //! vouches for. Each edit can be undone and redone here too.
 
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use quoin_source::{
     BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Listing,
@@ -424,6 +425,63 @@ pub struct EditorDoc {
     doc: Document,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// The run of typing or deleting that the last undo step holds, while
+    /// the next letter may still join it.
+    run: Option<Run>,
+}
+
+/// Letters typed or deleted one after another, which undo as one (#170).
+struct Run {
+    typing: bool,
+    /// Where the next letter has to be to carry the run on.
+    at: usize,
+    /// The last letter was part of a word.
+    word: bool,
+    last: Instant,
+}
+
+/// A pause this long between words ends a run.
+const PAUSE: Duration = Duration::from_secs(1);
+/// Someone who types slowly is still in the same word for this long.
+const PAUSE_IN_WORD: Duration = Duration::from_secs(5);
+
+impl Run {
+    /// The run that `edit` on `source` would start.
+    fn of(edit: &Edit, source: &str, caret: Option<usize>, now: Instant) -> Option<Self> {
+        let (typing, at, text) = match edit {
+            Edit::InsertText { text, .. } | Edit::InsertMarked { text, .. } => {
+                (true, caret?, text.as_str())
+            }
+            Edit::DeleteRange { from, to } => (false, *from, source.get(*from..*to)?),
+            _ => return None,
+        };
+        // Deleting a selection is a step of its own.
+        if !typing && text.chars().count() != 1 {
+            return None;
+        }
+        Some(Self {
+            typing,
+            at,
+            word: text.chars().all(char::is_alphanumeric),
+            last: now,
+        })
+    }
+
+    /// Whether `next`, made by `edit`, carries this run on.
+    fn goes_on(&self, next: &Self, edit: &Edit) -> bool {
+        let here = match edit {
+            Edit::InsertText { at, .. } => *at == self.at,
+            // Backspace takes what is before the last one, Delete what is after.
+            Edit::DeleteRange { from, to } => *to == self.at || *from == self.at,
+            _ => false,
+        };
+        let pause = if self.word && next.word {
+            PAUSE_IN_WORD
+        } else {
+            PAUSE
+        };
+        here && self.typing == next.typing && next.last.saturating_duration_since(self.last) < pause
+    }
 }
 
 /// One step of undo or redo: its patches, in the order to apply them. A
@@ -456,6 +514,7 @@ impl EditorDoc {
             doc: Document::open(source, config),
             undo: Vec::new(),
             redo: Vec::new(),
+            run: None,
         }
     }
 
@@ -510,6 +569,7 @@ impl EditorDoc {
 
     /// Keeps the step that undoes a new edit.
     fn keep(&mut self, step: Step) {
+        self.run = None;
         self.undo.push(step);
         if self.undo.len() > MOST_UNDO {
             self.undo.remove(0);
@@ -517,8 +577,43 @@ impl EditorDoc {
         self.redo.clear();
     }
 
+    /// Keeps the step that undoes `edit`, in the step before it when both
+    /// are part of one run.
+    fn keep_run(&mut self, mut step: Step, edit: &Edit, next: Option<Run>) {
+        let joins = matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
+        match self.undo.last_mut() {
+            Some(before) if joins => {
+                // One change for the whole run, however long it gets: each is
+                // work over the whole document when it is undone.
+                let joined = match (step.changes.as_slice(), before.changes.as_slice()) {
+                    ([last], [first]) if !last.locked && !first.locked => {
+                        in_one(&last.patch, &first.patch)
+                    }
+                    _ => None,
+                };
+                before.changes = match joined {
+                    Some(patch) => vec![Change {
+                        patch,
+                        locked: false,
+                    }],
+                    None => {
+                        step.changes.append(&mut before.changes);
+                        step.changes
+                    }
+                };
+                self.redo.clear();
+            }
+            _ => self.keep(step),
+        }
+        self.run = next;
+    }
+
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
+        self.edit_at(edit, Instant::now())
+    }
+
+    fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
         let d = &self.doc;
         let mut set_caret = None;
         let mut frame = None;
@@ -544,6 +639,7 @@ impl EditorDoc {
                 } else {
                     (&mut self.redo, &mut self.undo)
                 };
+                self.run = None;
                 let Some(step) = from.pop() else {
                     return Ok(self.view(None));
                 };
@@ -580,14 +676,27 @@ impl EditorDoc {
             } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
-            Edit::JoinWithNext { block } => d.join_with_next(*block),
+            Edit::JoinWithNext { block } => match d.join_with_next(*block) {
+                Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
+                made => made,
+            },
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
             Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
             Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
-            Edit::IndentItem { block } => d.indent_item(*block),
-            Edit::OutdentItem { block } => d.outdent_item(*block),
+            Edit::IndentItem { block } => match d.indent_item(*block) {
+                Err(EditError::NoNeighbour) => {
+                    return Err("There is no item above this one for it to go under.".into());
+                }
+                made => made,
+            },
+            Edit::OutdentItem { block } => match d.outdent_item(*block) {
+                Err(EditError::WrongKind | EditError::NoNeighbour) => {
+                    return Err("This item cannot come out any further.".into());
+                }
+                made => made,
+            },
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
             Edit::ReplaceMath { from, to, math } => d.replace_math(range(*from, *to), math),
             Edit::InsertMath { at, math } => d.insert_math(*at, math),
@@ -786,6 +895,7 @@ impl EditorDoc {
             edit,
             Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. } | Edit::MoveToSlot { .. }
         );
+        let run = Run::of(edit, self.doc.source(), caret, now);
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         let mut caret = caret;
@@ -823,7 +933,7 @@ impl EditorDoc {
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
-        self.keep(back);
+        self.keep_run(back, edit, run);
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -896,6 +1006,23 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
     })
 }
 
+/// The one patch that does what `a` and then `b` do, when `b` is where `a`
+/// was or right beside it.
+fn in_one(a: &Patch, b: &Patch) -> Option<Patch> {
+    let new = a.range.start..a.range.start + a.text.len();
+    if b.range.start > new.end || b.range.end < new.start {
+        return None;
+    }
+    let before = a.text.get(..b.range.start.saturating_sub(new.start))?;
+    let after = a
+        .text
+        .get(b.range.end.clamp(new.start, new.end) - new.start..)?;
+    Some(Patch {
+        range: a.range.start.min(b.range.start)..a.range.end + b.range.end.saturating_sub(new.end),
+        text: [before, &b.text, after].concat(),
+    })
+}
+
 /// Where the cursor goes after undo or redo: the end of the person's own
 /// change, not of an import that went with it.
 fn caret_after(changes: &[Change]) -> Option<usize> {
@@ -932,13 +1059,20 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::Locked | EditError::ChangesLocked => {
             "That part is Typst the visual editor leaves alone. Click it to edit its Typst.".into()
         }
-        EditError::CrossesBlocks => "That edit crosses from one block into another.".into(),
-        EditError::BreaksSyntax => "That edit would break the Typst around it.".into(),
-        EditError::MultiLine => "Only a one-line block can change its kind.".into(),
-        EditError::NoNeighbour => "There is nothing next to it to join.".into(),
+        EditError::CrossesBlocks => {
+            "That goes across more than one paragraph, heading or list item. Change one at a time."
+                .into()
+        }
+        EditError::BreaksSyntax => {
+            "That would not fit with what is around it, so nothing changed.".into()
+        }
+        EditError::MultiLine => {
+            "Only a paragraph, heading or list item on one line can become another kind.".into()
+        }
+        EditError::NoNeighbour => "There is nothing next to it to do that with.".into(),
         EditError::BadLevel => "Headings go from level 1 to 6.".into(),
-        EditError::LineBreak => "Line breaks start a new block instead.".into(),
-        EditError::WrongKind => "That does not apply to this kind of block.".into(),
+        EditError::LineBreak => "Line breaks start a new paragraph instead.".into(),
+        EditError::WrongKind => "That cannot be done to this part of the document.".into(),
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
@@ -1227,10 +1361,12 @@ mod tests {
                 text: "?".into(),
             },
         );
-        assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello!\n");
+        // Typed one after the other, so they go as one.
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source.as_str(), v.caret), ("Hello\n", Some(5)));
         assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello\n");
-        assert_eq!(edit(&mut doc, Edit::Undo).source, "Hello\n");
-        assert_eq!(edit(&mut doc, Edit::Redo).source, "Hello!\n");
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!((v.source.as_str(), v.caret), ("Hello!?\n", Some(7)));
         // A new edit clears what could be redone.
         edit(
             &mut doc,
@@ -1239,7 +1375,81 @@ mod tests {
                 text: "Oh ".into(),
             },
         );
-        assert_eq!(edit(&mut doc, Edit::Redo).source, "Oh Hello!\n");
+        assert_eq!(edit(&mut doc, Edit::Redo).source, "Oh Hello!?\n");
+    }
+
+    /// Types `text` a letter at a time from `at`, `gap` apart.
+    fn type_out(doc: &mut EditorDoc, at: usize, text: &str, now: &mut Instant, gap: Duration) {
+        let mut at = at;
+        for c in text.chars() {
+            *now += gap;
+            let text = c.to_string();
+            at = doc
+                .edit_at(&Edit::InsertText { at, text }, *now)
+                .unwrap()
+                .caret
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn undo_takes_back_a_run_of_typing_and_a_pause_ends_it() {
+        // Issue #170: a sentence took one press for each letter.
+        let quick = Duration::from_millis(150);
+        let mut now = Instant::now();
+        for text in ["One.\n\nNext\n", "= One\n", "- One\n- Two\n", "One"] {
+            let mut doc = EditorDoc::open(text, None);
+            let at = text.find('\n').unwrap_or(text.len());
+            type_out(&mut doc, at, " and *more*, café.", &mut now, quick);
+            let typed = doc.source().to_string();
+            now += Duration::from_secs(2);
+            type_out(&mut doc, at, "X, y", &mut now, quick);
+            assert_eq!(edit(&mut doc, Edit::Undo).source, typed, "{text:?}");
+            assert_eq!(doc.undo[0].changes.len(), 1, "one change for the run");
+            let v = edit(&mut doc, Edit::Undo);
+            assert_eq!((v.source.as_str(), v.caret), (text, Some(at)));
+            assert_eq!(edit(&mut doc, Edit::Redo).source, typed, "{text:?}");
+        }
+        // Someone who finds each key first still gets their word back whole.
+        let mut doc = EditorDoc::open("One\n", None);
+        type_out(&mut doc, 3, "ly", &mut now, Duration::from_secs(3));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One\n");
+    }
+
+    #[test]
+    fn a_run_ends_with_another_edit_another_place_or_an_undo() {
+        let quick = Duration::from_millis(150);
+        let mut now = Instant::now();
+        let mut doc = EditorDoc::open("One two\n", None);
+        type_out(&mut doc, 7, "ab", &mut now, quick);
+        type_out(&mut doc, 3, "cd", &mut now, quick);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One twoab\n");
+        // Typed where the undone words were: the ones before stay a step.
+        type_out(&mut doc, 9, "e", &mut now, quick);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One twoab\n");
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One two\n");
+
+        // Backspace three times, then a letter in their place.
+        for from in [6, 5, 4] {
+            now += quick;
+            let e = Edit::DeleteRange { from, to: from + 1 };
+            doc.edit_at(&e, now).unwrap();
+        }
+        type_out(&mut doc, 4, "x", &mut now, quick);
+        assert_eq!(doc.source(), "One x\n");
+        edit(&mut doc, Edit::Undo);
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source.as_str(), v.caret), ("One two\n", Some(7)));
+    }
+
+    #[test]
+    fn a_list_item_that_cannot_move_says_why_in_the_persons_terms() {
+        // Issue #174.
+        let mut doc = EditorDoc::open("- One\n- Two\n", None);
+        let why = doc.edit(&Edit::IndentItem { block: 0 }).err().unwrap();
+        assert!(why.contains("no item above"), "{why}");
+        let why = doc.edit(&Edit::OutdentItem { block: 0 }).err().unwrap();
+        assert!(why.contains("any further"), "{why}");
     }
 
     #[test]
@@ -1529,7 +1739,7 @@ mod tests {
         };
         assert_eq!(
             doc.edit(&broken).unwrap_err(),
-            "That edit would break the Typst around it."
+            "That would not fit with what is around it, so nothing changed."
         );
     }
 

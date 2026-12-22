@@ -1,7 +1,8 @@
 # Exporting
 
 Choose **Export** at the top, or press Ctrl+E. Pick what to make, then where to
-save it. Quoin starts on the choice you made last time.
+save it. Quoin starts on the choice you made last time. In Basic, the formats most
+people want come first; choose **More formats** for the others.
 
 ## Which one to choose
 

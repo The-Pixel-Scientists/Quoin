@@ -104,7 +104,7 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
     if (!target || !typst.trim()) return;
     const math = wrapMath(typst, block);
     const why = await apply('range' in target ? { op: 'replaceMath', from: target.range.start, to: target.range.end, math } : { op: 'insertMath', at: target.at, math });
-    if (why) setRefused(why === 'That edit would break the Typst around it.' ? 'Typst cannot read that maths. Check the Typst box.' : why);
+    if (why) setRefused(why === 'That would not fit with what is around it, so nothing changed.' ? 'Typst cannot read that maths. Check the Typst box.' : why);
     else onClose();
   };
 

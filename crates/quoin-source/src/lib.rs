@@ -1154,6 +1154,11 @@ impl Document {
                 out.push('\n');
             }
             let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
+            // An empty line belongs to the item whatever its indent.
+            if lead == line.len() {
+                out.push_str(line.get(remove..).unwrap_or_default());
+                continue;
+            }
             if remove > 0 {
                 if lead < remove {
                     return Err(EditError::WrongKind);
@@ -1287,6 +1292,33 @@ impl Document {
                     .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
             {
                 patch.text.push('\\');
+            }
+        }
+        if kind == BlockKind::Paragraph && b.kind != BlockKind::Paragraph {
+            // Only an empty line ends a paragraph, so words directly above
+            // or below would run into it.
+            let source = self.src.text();
+            let written = |b: &&Block| b.kind != BlockKind::Break;
+            let one_line = |gap: &str| gap.matches('\n').count() == 1;
+            // A comment is nothing on the page, and a call may be only words.
+            let words = |b: &Block| {
+                matches!(
+                    b.kind,
+                    BlockKind::Paragraph | BlockKind::Comment | BlockKind::Locked
+                )
+            };
+            let above = self.blocks[..block].iter().rev().find(written);
+            let below = self.blocks[block + 1..].iter().find(written);
+            if above.is_some_and(|a| {
+                let end = a.range.start + source[a.range.clone()].trim_end().len();
+                words(a) && one_line(&source[end..b.range.start])
+            }) {
+                patch.text.insert(0, '\n');
+            }
+            if below.is_some_and(|n| words(n) && one_line(&source[b.range.end..n.range.start])) {
+                patch.text.push_str(&text[marker_len..]);
+                patch.text.push('\n');
+                patch.range.end = b.range.end;
             }
         }
         Ok(patch)

@@ -53,14 +53,27 @@ export function movedWith(before: string, after: string, keep: { from: number; t
   const move = (at: number) => {
     if (at <= head) return at;
     if (at >= a.length - tail) return at + b.length - a.length;
-    const start = Math.max(0, at - AROUND);
-    const around = bytes.decode(a.subarray(start, at + AROUND));
     const after = bytes.decode(b);
-    let nearest = -1;
-    for (let i = after.indexOf(around); i >= 0; i = after.indexOf(around, i + 1)) {
-      if (nearest < 0 || Math.abs(i - start) < Math.abs(nearest - start)) nearest = i;
+    const find = (start: number, end: number) => {
+      const words = bytes.decode(a.subarray(start, end));
+      if (!words) return -1;
+      let nearest = -1;
+      for (let i = after.indexOf(words); i >= 0; i = after.indexOf(words, i + 1)) {
+        if (nearest < 0 || Math.abs(i - start) < Math.abs(nearest - start)) nearest = i;
+      }
+      return nearest < 0 ? -1 : nearest + at - start;
+    };
+    // The words on both sides, or else the rest of the line on one, as when
+    // an item loses its marker and gains an empty line below.
+    const line = (from: number, step: 1 | -1) => {
+      let i = from;
+      while (step > 0 ? i < a.length && a[i] !== 10 : i > 0 && a[i - 1] !== 10) i += step;
+      return i;
+    };
+    for (const i of [find(Math.max(0, at - AROUND), at + AROUND), find(at, Math.min(line(at, 1), at + AROUND)), find(Math.max(line(at, -1), at - AROUND), at)]) {
+      if (i >= 0) return i;
     }
-    return nearest < 0 ? head : nearest + at - start;
+    return head;
   };
   return { from: move(keep.from), to: move(keep.to) };
 }

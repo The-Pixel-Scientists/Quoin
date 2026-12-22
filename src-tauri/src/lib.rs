@@ -95,6 +95,7 @@ pub fn run() {
             zotero::zotero_add,
             zotero::zotero_refresh,
             files::add_dropped_file,
+            files::picture,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,

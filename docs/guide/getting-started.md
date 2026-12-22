@@ -38,8 +38,14 @@ they will in the finished document.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
 - When you add a picture, say what it shows. A screen reader reads that out to
-  people who cannot see it.
-- Ctrl+Z takes back the last change.
+  people who cannot see it. The words stay under the picture as you write, and
+  **Change alt text** beside them changes them.
+- In a list, press Tab to put an item under the one above it, and Shift+Tab or
+  Backspace to bring it back out. In a table, Tab and Shift+Tab go from cell to
+  cell. Anywhere else, Tab moves on from the page to the buttons; type to carry
+  on where you were.
+- Ctrl+Z takes back the last thing you typed, up to where you last paused, or
+  the last change.
 
 Some parts of a document sit in a grey box, such as a table of contents. These
 are written in Typst. Click one to see what it says and change it.
@@ -53,8 +59,9 @@ right-click it, for suggestions.
 ## See the pages
 
 Choose **Pages** at the top, or press `Ctrl+\`, to see the pages exactly as they
-will print. They change as you write. Click a word on a page to go to that
-place in the text.
+will print. They change as you write. Click a word on a page to put the cursor
+there in the text. In Basic, choose **Pages** again to go back to writing at
+that place.
 
 ## Save
 

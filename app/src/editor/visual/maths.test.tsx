@@ -54,7 +54,7 @@ describe('the maths dialog', () => {
   });
 
   it('adds a new equation where asked, and says when Typst cannot read it', async () => {
-    const apply = vi.fn(async () => 'That edit would break the Typst around it.');
+    const apply = vi.fn(async () => 'That would not fit with what is around it, so nothing changed.');
     const onClose = vi.fn();
     render(<MathDialog target={{ at: 12 }} apply={apply} onClose={onClose} load={load} />);
     await drawn();

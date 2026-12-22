@@ -596,6 +596,19 @@ impl Compiler {
         Some(self.world.source(id).ok()?.text().to_owned())
     }
 
+    /// The file that `from` means by `path`: from the document's folder when
+    /// it starts with a slash, or from beside `from`, as Typst reads it.
+    /// Never one outside the folder.
+    pub fn file_beside(&self, from: &str, path: &str) -> Option<Vec<u8>> {
+        let place = match path.strip_prefix('/') {
+            Some(path) => VirtualPath::new(path),
+            None => VirtualPath::new(from).ok()?.parent()?.join(path),
+        }
+        .ok()?;
+        let id = RootedPath::new(VirtualRoot::Project, place).intern();
+        Some(self.world.files.file(id).ok()?.to_vec())
+    }
+
     /// Compiles the document to a tagged PDF.
     pub fn pdf(&mut self) -> Result<Vec<u8>, Vec<Diagnostic>> {
         self.export(&ExportFormat::Pdf { standard: None })

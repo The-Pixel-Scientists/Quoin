@@ -162,13 +162,13 @@ describe('frame settings', () => {
   });
 
   it('keeps the dialog open and says which setting the shell refused', async () => {
-    render(<FrameTools frame={frame} apply={async () => 'That edit would break the Typst around it.'} />);
+    render(<FrameTools frame={frame} apply={async () => 'That would not fit with what is around it, so nothing changed.'} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Frame settings' }));
     const fill = screen.getByRole('textbox', { name: 'Background' });
     await user.clear(fill);
     await user.type(fill, 'blue');
     await user.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Background: That edit would break the Typst around it.');
+    expect((await screen.findByRole('alert')).textContent).toBe('Background: That would not fit with what is around it, so nothing changed.');
   });
 });

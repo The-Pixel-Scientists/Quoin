@@ -875,3 +875,57 @@ fn words_left_at_the_start_of_a_line_stay_words() {
         "In\n\n#image(\"a.png\")\n\n1999\\. Then\n"
     );
 }
+
+#[test]
+fn an_item_that_becomes_a_paragraph_stays_one_of_its_own() {
+    let paragraph = |text: &str, find: &str| {
+        let mut doc = open(text);
+        let at = text.find(find).unwrap();
+        let block = doc
+            .view()
+            .iter()
+            .position(|b| b.range.start <= at && at < b.range.end)
+            .unwrap();
+        doc.apply(&doc.set_block_kind(block, BlockKind::Paragraph).unwrap())
+            .unwrap();
+        doc.source().to_string()
+    };
+    assert_eq!(
+        paragraph("- One\n- Two\n- Three\n", "Two"),
+        "- One\nTwo\n- Three\n"
+    );
+    assert_eq!(
+        paragraph("- One\nTwo\n- Three\n", "Three"),
+        "- One\nTwo\n\nThree\n"
+    );
+    assert_eq!(
+        paragraph("Intro:\n- One\n- Two\n", "One"),
+        "Intro:\n\nOne\n- Two\n"
+    );
+    assert_eq!(
+        paragraph("- *One* $x$\nAfter.\n", "One"),
+        "*One* $x$\n\nAfter.\n"
+    );
+    assert_eq!(
+        paragraph("Up.\n= One\nDown.\n", "One"),
+        "Up.\n\nOne\n\nDown.\n"
+    );
+    // A comment does not part them, and a call may be words.
+    assert_eq!(
+        paragraph("Up.\n// note\n- One\n", "One"),
+        "Up.\n// note\n\nOne\n"
+    );
+    assert_eq!(
+        paragraph("- One\n// note\nDown.\n", "One"),
+        "One\n\n// note\nDown.\n"
+    );
+    assert_eq!(
+        paragraph("#lorem(20)\n- One\n#lorem(3)\n", "One"),
+        "#lorem(20)\n\nOne\n\n#lorem(3)\n"
+    );
+    // An empty line is there already.
+    assert_eq!(
+        paragraph("Up.\n\n- One\n\nDown.\n", "One"),
+        "Up.\n\nOne\n\nDown.\n"
+    );
+}

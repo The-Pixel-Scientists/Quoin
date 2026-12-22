@@ -407,6 +407,36 @@ pub async fn add_dropped_file<R: Runtime>(
     .map_err(|e| e.to_string())?
 }
 
+/// The most a picture may weigh to be shown in the writing. The pages show
+/// it whatever its size.
+const MOST_SHOWN: usize = 50 * 1024 * 1024;
+
+/// The picture that `file` places from `path`, for the writing view (#169).
+#[tauri::command]
+pub async fn picture<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    file: String,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let open = open.lock().map_err(|e| e.to_string())?;
+        let bytes = open
+            .compiler
+            .file_beside(&file, &path)
+            .ok_or_else(|| format!("There is no picture at {path}."))?;
+        if bytes.len() > MOST_SHOWN {
+            return Err(format!(
+                "{path} is too large to show here. The pages show it."
+            ));
+        }
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

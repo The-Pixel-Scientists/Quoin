@@ -117,3 +117,19 @@ fn typing_in_a_nested_item_stays_in_it() {
     apply(&mut doc, p);
     assert_eq!(items(&doc)[3], ("+ deep water".into(), 2));
 }
+
+#[test]
+fn an_item_of_two_paragraphs_moves_whole() {
+    let mut doc = open("- One\n  - Two\n\n    more\n- Three\n");
+    let two = doc
+        .view()
+        .iter()
+        .position(|b| b.depth == 1)
+        .expect("a nested item");
+    let patch = doc.outdent_item(two).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "- One\n- Two\n\n  more\n- Three\n");
+    let patch = doc.indent_item(two).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "- One\n  - Two\n\n    more\n- Three\n");
+}

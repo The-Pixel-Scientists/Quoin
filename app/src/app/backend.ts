@@ -227,6 +227,8 @@ export interface Backend {
   highlight(text: string): Promise<Token[]>;
   /** Asks for a picture and copies it into the document; its path there, or null if cancelled. */
   addPicture?(): Promise<string | null>;
+  /** The picture `file` places from `path`, as it is written there (#169). */
+  picture?(file: string, path: string): Promise<ArrayBuffer>;
   /** Copies a picture dropped on the window into the document; answers its path there. */
   addDroppedPicture?(file: File): Promise<string>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
@@ -316,6 +318,7 @@ export const desktopBackend: Backend = {
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
+  picture: (file, path) => call('picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),
   addDroppedPicture: async (file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': 'picture', 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),

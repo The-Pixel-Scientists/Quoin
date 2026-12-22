@@ -76,7 +76,7 @@ export function PagePreview({ pages, zoom, stale, onFit, onPoint, carets = [], b
   return (
     <section aria-label="Pages" className="flex min-h-0 min-w-0 flex-1 flex-col bg-desk">
       {bar}
-      <ol ref={pane} className={cx('flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
+      <ol ref={pane} data-pages tabIndex={0} className={cx('-outline-offset-2 flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
         {pages.map((p, i) => (
           // Keyed by place, so what is over a page keeps its focus when the page is drawn again.
           <li key={i} aria-label={`Page ${i + 1}`} className="relative shrink-0">

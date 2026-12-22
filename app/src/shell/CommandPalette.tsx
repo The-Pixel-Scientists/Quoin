@@ -60,10 +60,15 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
   // has already moved focus into the palette.
   useEffect(() => {
     if (open) return;
-    opener.current = document.activeElement;
-    const note = (e: FocusEvent) => (opener.current = e.target as Element | null);
-    document.addEventListener('focusin', note);
-    return () => document.removeEventListener('focusin', note);
+    // Its own box has the focus just before this stops following and just
+    // after it starts again, and is no place to go back to (#168).
+    const note = (on: EventTarget | null) => {
+      if (on instanceof Element && !on.closest('[data-palette]')) opener.current = on;
+    };
+    note(document.activeElement);
+    const moved = (e: FocusEvent) => note(e.target);
+    document.addEventListener('focusin', moved);
+    return () => document.removeEventListener('focusin', moved);
   }, [open]);
 
   const commands = useMemo<Command[]>(() => {
@@ -121,6 +126,7 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-[rgb(10_11_13/0.35)]" />
         <Dialog.Content
+          data-palette
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             const back = opener.current;
