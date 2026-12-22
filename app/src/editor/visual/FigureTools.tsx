@@ -26,7 +26,7 @@ export function AltTextDialog({ picture, onSave, onClose }: { picture: Picture |
       open={picture !== null}
       onOpenChange={(open) => !open && onClose()}
       title={picture?.alt ? 'Change alt text' : 'Add alt text'}
-      description={`Say what ${picture?.path ?? 'the picture'} shows, for readers who cannot see it. A sentence or two is plenty.`}
+      description={`Say what ${picture?.path.replace(/^\//, '') ?? 'the picture'} shows, for readers who cannot see it. A sentence or two is plenty.`}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>

@@ -22,6 +22,7 @@ mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
+mod pour;
 mod reading;
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
@@ -287,6 +288,10 @@ pub enum EditError {
     UnknownStyle,
     /// Neither the template nor the document has a slot of that name.
     UnknownSlot,
+    /// There is nothing in that place to put in a slot.
+    NothingToMove,
+    /// The range holds the start of a slot, so it is in more than one.
+    SeveralSlots,
 }
 
 /// Byte counts for owned and locked source.

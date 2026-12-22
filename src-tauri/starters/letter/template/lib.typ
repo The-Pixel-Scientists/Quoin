@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT-0
+//
 // The Letter template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 

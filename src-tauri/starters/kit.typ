@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT-0
+//
 // Quoin's template kit. Every template carries this file, unchanged, beside
 // its own lib.typ, so a document made from it compiles with plain Typst too.
 //
@@ -82,12 +84,13 @@
 #let shows(slots, name) = held(slots, name) != none or previewing
 
 /// A slot's content. An empty one shows its name and hint in the preview,
-/// and nothing anywhere else.
+/// and nothing anywhere else. The link there tells Quoin which slot was
+/// clicked.
 #let put(slots, name) = {
   let s = slots.at(name)
   if s.content != none { return s.content }
   if not previewing { return none }
-  box(
+  link("quoin:slot/" + name, box(
     stroke: (paint: rgb("#6b6b6b"), thickness: 0.6pt, dash: "dashed"),
     radius: 2pt,
     inset: (x: 5pt, y: 3.5pt),
@@ -99,7 +102,7 @@
       fill: rgb("#595959"),
       [*#s.label*#if s.hint != "" [: #s.hint]],
     ),
-  )
+  ))
 }
 
 /// Lays a document out on pages with `pages`, or as one plain run of text

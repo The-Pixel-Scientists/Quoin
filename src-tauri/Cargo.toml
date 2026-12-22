@@ -38,6 +38,7 @@ getrandom = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 # reqwest wants a TLS provider even for plain HTTP; the updater uses this one.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+percent-encoding = "2.3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

@@ -401,7 +401,7 @@
         "start": 133
       },
       "name": "body",
-      "text": "BackgroundWhy the work was done."
+      "text": "Background Why the work was done."
     }
   ],
   "source": "#import \"template/lib.typ\": *\n#set text(lang: \"en\", region: \"gb\")\n#show: report\n\n#slot(\"title\")\n\nHarbour safety\n\n#slot(\"summary\")\n\n\n\n#slot(\"body\")\n\n= Background\n\nWhy the work was done.\n",

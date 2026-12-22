@@ -215,6 +215,23 @@ pub enum Edit {
     Assistant {
         id: u64,
     },
+    /// Puts plain text at the end of the slot `name`.
+    TextToSlot {
+        name: String,
+        text: String,
+    },
+    /// Puts the picture `file`, a path in the document's folder, in the
+    /// slot `name`.
+    PictureToSlot {
+        name: String,
+        file: String,
+    },
+    /// Moves the writing at `from..to` to the end of the slot `name`.
+    MoveToSlot {
+        from: usize,
+        to: usize,
+        name: String,
+    },
     /// Puts a number, table or chart from a data file at `at` (#27). A
     /// table or chart becomes a figure with `caption`; a chart may have
     /// `alt`, words for people who cannot see it.
@@ -563,17 +580,16 @@ impl EditorDoc {
                 d.set_character_style(range(*from, *to), style)
             }
             Edit::ClearCharacterStyle { at } => d.clear_character_style(*at),
-            Edit::OpenSlot { name } => match d.open_slot(name) {
-                // There is room already: only the cursor moves.
-                Ok((p, at)) if p.range.is_empty() && p.text.is_empty() => {
-                    return Ok(self.view(Some(at)));
-                }
-                Ok((p, at)) => {
-                    set_caret = Some(at);
-                    Ok(p)
-                }
-                Err(e) => Err(e),
-            },
+            Edit::OpenSlot { name } => with_caret(d.open_slot(name), &mut set_caret),
+            Edit::TextToSlot { name, text } => {
+                with_caret(d.text_to_slot(name, text), &mut set_caret)
+            }
+            Edit::PictureToSlot { name, file } => {
+                with_caret(d.picture_to_slot(name, file), &mut set_caret)
+            }
+            Edit::MoveToSlot { from, to, name } => {
+                with_caret(d.move_to_slot(range(*from, *to), name), &mut set_caret)
+            }
             Edit::SetText {
                 from,
                 to,
@@ -663,6 +679,10 @@ impl EditorDoc {
             Edit::UnlinkFrame { from, to, rest } => d.unlink_frame(range(*from, *to), *rest),
         }
         .map_err(describe)?;
+        if patch.range.is_empty() && patch.text.is_empty() {
+            // Room already, or in its place already: only the cursor moves.
+            return Ok(self.view(set_caret));
+        }
         let caret = set_caret.or(match edit {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
@@ -706,7 +726,7 @@ impl EditorDoc {
         };
         let locked = matches!(
             edit,
-            Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. }
+            Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. } | Edit::MoveToSlot { .. }
         );
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
@@ -755,6 +775,17 @@ impl EditorDoc {
         view.frame = Some((call.start, call.end));
         Ok(view)
     }
+}
+
+/// Keeps where an edit says the cursor goes, and answers its patch.
+fn with_caret(
+    made: Result<(Patch, usize), EditError>,
+    caret: &mut Option<usize>,
+) -> Result<Patch, EditError> {
+    made.map(|(patch, at)| {
+        *caret = Some(at);
+        patch
+    })
 }
 
 /// Applies `changes` in order and answers the step that takes them back.
@@ -835,6 +866,10 @@ pub(crate) fn describe(e: EditError) -> String {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
         }
         EditError::NameTaken => "That name is taken, or this already has one.".into(),
+        EditError::NothingToMove => "There is nothing there to put in a slot.".into(),
+        EditError::SeveralSlots => {
+            "That is in more than one slot. Move the writing of one slot at a time.".into()
+        }
         EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
@@ -1056,6 +1091,45 @@ mod tests {
             edit(&mut doc, Edit::Undo);
         }
         assert_eq!(doc.source(), start);
+    }
+
+    #[test]
+    fn slots_fill_from_the_panel_and_undo_in_one_step() {
+        let settings = "[tool.quoin]\nfunctions = [\"slot\"]\n[[tool.quoin.slots]]\nname = \"title\"\nkind = \"line\"\n[[tool.quoin.slots]]\nname = \"body\"\nmain = true\n";
+        let start = "#slot(\"title\")\n\n#slot(\"body\")\n\nOne\n\n#mystery(1)\n";
+        let mut doc = EditorDoc::open(start, [settings]);
+        let send = |doc: &mut EditorDoc, json: &str| {
+            let e = serde_json::from_str(json).unwrap();
+            edit(doc, e)
+        };
+        let v = send(
+            &mut doc,
+            r#"{"op":"textToSlot","name":"title","text":"Hi"}"#,
+        );
+        assert!(v.source.starts_with("#slot(\"title\")\n\nHi\n\n"));
+        assert_eq!(v.caret, Some(v.source.find("Hi").unwrap() + 2));
+        let v = send(
+            &mut doc,
+            r#"{"op":"pictureToSlot","name":"body","file":"assets/a.png"}"#,
+        );
+        assert!(v.source.ends_with("#image(\"/assets/a.png\")\n"));
+        // Typst the editor leaves alone moves, and comes back.
+        let from = v.source.find("#mystery").unwrap();
+        let v = send(
+            &mut doc,
+            &format!(
+                r#"{{"op":"moveToSlot","from":{from},"to":{},"name":"title"}}"#,
+                from + 5
+            ),
+        );
+        assert!(v.source.contains("Hi\n\n#mystery(1)\n\n#slot"));
+        for _ in 0..3 {
+            edit(&mut doc, Edit::Undo);
+        }
+        assert_eq!(doc.source(), start);
+        // A slot with room already takes no step to undo.
+        send(&mut doc, r#"{"op":"openSlot","name":"body"}"#);
+        assert!(doc.undo.is_empty());
     }
 
     #[test]
