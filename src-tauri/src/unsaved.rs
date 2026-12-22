@@ -106,13 +106,25 @@ impl Unsaved {
             Some(id) => id.clone(),
             None => new_id()?,
         };
+        let root = resolved(root);
+        // What was there when the writing began to differ, not what someone
+        // else may have put there since.
+        let mut before = fs::read(path_of(folder, &id))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
+            .filter(|k| k.root == root)
+            .map(|k| k.files)
+            .unwrap_or_default();
         let mut kept = BTreeMap::new();
         for (file, text) in files {
-            let saved = fs::read_to_string(inside(root, &file)?).ok();
+            let saved = match before.remove(&file) {
+                Some(was) => was.saved,
+                None => fs::read_to_string(inside(&root, &file)?).ok(),
+            };
             kept.insert(file, KeptFile { text, saved });
         }
         let kept = Kept {
-            root: resolved(root),
+            root,
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -363,6 +375,17 @@ mod tests {
         started(&p).keep("main", &p.root, files("mine")).unwrap();
         fs::write(p.root.join("main.typ"), "someone else's").unwrap();
         assert!(started(&p).left(&p.root).unwrap().files[0].changed);
+        // It had moved on already, and the writer typed on.
+        fs::write(p.root.join("main.typ"), "saved").unwrap();
+        let now = started(&p);
+        now.keep("main-2", &p.root, files("mine")).unwrap();
+        fs::write(p.root.join("main.typ"), "someone else's").unwrap();
+        now.keep("main-2", &p.root, files("mine, longer")).unwrap();
+        now.forget("main-2");
+        let left = now.left(&p.root).unwrap();
+        assert_eq!(left.files[0].text, "mine, longer");
+        assert!(left.files[0].changed);
+        remove(&p.folder, &left.id).unwrap();
         // Saved after all, just before the lights went out.
         fs::write(p.root.join("main.typ"), "mine").unwrap();
         assert_eq!(started(&p).left(&p.root), None);

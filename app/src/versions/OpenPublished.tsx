@@ -5,7 +5,7 @@
 // token can be put right without starting again. Only then does the window
 // leave the document it has open.
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
@@ -21,6 +21,8 @@ export function OpenPublished({ open, onClose, pickFolder }: { open: boolean; on
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [form, help] = [useId(), useId()];
+  const waited = useRef(open);
+  waited.current = open;
   useEffect(() => {
     if (open) return;
     // A token never waits in the window for the next time.
@@ -36,12 +38,16 @@ export function OpenPublished({ open, onClose, pickFolder }: { open: boolean; on
       if (!folder) return;
       setBusy(true);
       const place = await backend.publishing!.copy(address, isWeb(address) ? token : '', folder);
+      const watched = waited.current;
       onClose();
       const session = place === 'memory' ? ' This computer has no keychain that Quoin can use, so it will ask for the token again next time it starts.' : '';
       say(`The document is now in ${folder}, with all its versions.${session}`, 'success');
-      await openPath(folder);
+      // Whoever went back to their writing meanwhile is left there.
+      if (watched) await openPath(folder);
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      const why = e instanceof Error ? e.message : String(e);
+      if (waited.current) setProblem(why);
+      else say(`The published document could not be copied: ${why}`, 'danger');
     } finally {
       setBusy(false);
     }
@@ -51,14 +57,14 @@ export function OpenPublished({ open, onClose, pickFolder }: { open: boolean; on
   return (
     <Dialog
       open={open}
-      // Closing would not stop the copy, only hide how it went.
-      onOpenChange={(o) => !o && !busy && onClose()}
+      onOpenChange={(o) => !o && onClose()}
       title="Open a published document"
       description="Makes a copy on this computer, with all its versions. Publishing from the copy sends your changes back to the same address."
       actions={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
+          {/* Closing does not stop the copy, so it is not called Cancel then. */}
+          <Button onClick={onClose}>
+            {busy ? 'Close' : 'Cancel'}
           </Button>
           <Button type="submit" form={form} variant="primary" disabled={busy || !address.trim()}>
             Choose where to keep it
@@ -91,7 +97,7 @@ export function OpenPublished({ open, onClose, pickFolder }: { open: boolean; on
             </p>
           )}
           <p role="status" className="text-sm text-muted">
-            {busy ? 'Copying the document. A long one can take a few minutes.' : ''}
+            {busy ? 'Copying the document. A long one can take a few minutes. You can close this and write on: Quoin says when it is done.' : ''}
           </p>
         </form>
       </DialogBody>

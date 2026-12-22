@@ -134,9 +134,11 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
     (settled: Settled[]) =>
       attempt('Bringing in versions…', async () => {
         const { yours, theirs } = clashes!;
-        // Whatever comes of it, these answers are used once.
+        const came = await joined(() => api!.settle(yours, theirs, settled, author));
+        // Until it has worked the answers stay, to be tried again. The shell
+        // refuses them once either side has another version.
         setClashes(null);
-        return joined(() => api!.settle(yours, theirs, settled, author));
+        return came;
       }),
     [api, attempt, author, clashes, joined],
   );

@@ -399,6 +399,13 @@ impl SmartSubtransport for Ssh {
         let mut command = Command::new("ssh");
         // Quoin has no terminal to answer questions in.
         command.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]);
+        // A server that goes quiet is given up on after a minute.
+        command.args([
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "ServerAliveCountMax=4",
+        ]);
         if let Some(port) = to.port {
             command.args(["-p", &port.to_string()]);
         }

@@ -3,6 +3,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../app/App.tsx';
@@ -516,6 +517,13 @@ describe('settling what two people changed', () => {
     expect((await section.findByRole('alert')).textContent).toMatch(/has changed since/);
     expect(settle).toHaveBeenCalledWith('a', 'b', [{ path: 'main.typ', keep: ['theirs', 'theirs'] }, { path: 'pier.png', keep: ['theirs'] }], expect.any(String));
     expect(box.value).toBe(before);
+
+    // The answers are still there to try again with.
+    await user.click(section.getByRole('button', { name: 'Choose what to keep' }));
+    expect(dialog().getByText('3 of 3 settled')).toBeTruthy();
+    await user.click(dialog().getByRole('button', { name: 'Bring them in' }));
+    expect(await section.findByText('Brought in 1 version.')).toBeTruthy();
+    expect(section.queryByRole('button', { name: 'Choose what to keep' })).toBeNull();
   });
 
   it('finds the words that differ', () => {
@@ -567,6 +575,32 @@ describe('opening a published document', () => {
     expect(pick).toHaveBeenLastCalledWith('report');
     expect(onClose).toHaveBeenCalled();
     expect(await screen.findByText('The document is now in /home/ada/report, with all its versions.', undefined, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it.each([true, false])('can be closed while a copy is on its way, and then only says how it went (%s)', async (works) => {
+    const backend = sampleBackend();
+    let end: () => void = () => {};
+    const copy = () => new Promise<null>((done, fail) => (end = () => (works ? done(null) : fail(new Error('The server went quiet.')))));
+    backend.publishing = { copy } as unknown as Backend['publishing'];
+    const opened = vi.spyOn(backend, 'open');
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return <OpenPublished open={open} onClose={() => setOpen(false)} pickFolder={async () => '/home/ada/report'} />;
+    }
+    render(
+      <StoreProvider backend={backend}>
+        <Host />
+        <Toasts />
+      </StoreProvider>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Address'), '/shared/report');
+    await user.click(screen.getByRole('button', { name: 'Choose where to keep it' }));
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => end());
+    expect(await screen.findByText(works ? 'The document is now in /home/ada/report, with all its versions.' : 'The published document could not be copied: The server went quiet.', undefined, { timeout: 3000 })).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it('does nothing when no folder is chosen', async () => {

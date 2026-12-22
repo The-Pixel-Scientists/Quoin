@@ -85,5 +85,8 @@ else in theirs:
 3. Choose where to keep it. Quoin makes the folder, or fills an empty one, and
    never writes into a folder that has files in it.
 
+A long document can take a few minutes. You can close the dialog and carry on
+with what you have open; Quoin tells you when the copy is ready.
+
 The copy comes with every version. **Publish** and **Bring in new versions** use
 the same address from then on.
