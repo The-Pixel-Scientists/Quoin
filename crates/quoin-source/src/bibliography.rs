@@ -3,18 +3,85 @@
 //! from a reference manager finds its entry.
 
 use typst_syntax::ast::{self, Expr};
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::{Document, Patch, string_literal};
 
+/// What it takes for the document's bibliography to read a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listing {
+    /// The document names the file already.
+    Listed,
+    /// This change names it. Apply it with [`Document::apply_locked`]: it
+    /// may change locked source.
+    Add(Patch),
+    /// The bibliography takes its files from code this cannot follow, so
+    /// only the person can add one.
+    ByHand,
+}
+
+/// What one Typst file reads, as far as its text says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reads {
+    /// It holds a bibliography.
+    pub bibliography: bool,
+    /// The files it includes or imports, as written.
+    pub modules: Vec<String>,
+}
+
+/// What `source` reads.
+pub fn reads(source: &str) -> Reads {
+    fn walk(node: &SyntaxNode, out: &mut Reads) {
+        let from = match node.cast::<Expr>() {
+            Some(Expr::ModuleImport(m)) => Some(m.source()),
+            Some(Expr::ModuleInclude(m)) => Some(m.source()),
+            Some(Expr::FuncCall(c)) => {
+                out.bibliography |= is_bibliography(c);
+                None
+            }
+            _ => None,
+        };
+        if let Some(Expr::Str(s)) = from {
+            out.modules.push(s.get().to_string());
+        }
+        node.children().for_each(|c| walk(c, out));
+    }
+    let mut out = Reads::default();
+    walk(&typst_syntax::parse(source), &mut out);
+    out
+}
+
+/// Whether `source` has `file`, at the top of the document's folder, in
+/// quotation marks anywhere.
+pub fn names_file(source: &str, file: &str) -> bool {
+    mentions(&typst_syntax::parse(source), file)
+}
+
+fn mentions(node: &SyntaxNode, file: &str) -> bool {
+    node.cast::<ast::Str>().is_some_and(|s| is_file(&s, file))
+        || node.children().any(|c| mentions(c, file))
+}
+
+/// Whether `written` is a way to write `file`, whichever folder it is
+/// written in.
+fn is_file(written: &ast::Str, file: &str) -> bool {
+    let written = written.get();
+    let mut plain = written.as_str();
+    while let Some(rest) = ["/", "./", "../"]
+        .iter()
+        .find_map(|start| plain.strip_prefix(start))
+    {
+        plain = rest;
+    }
+    plain == file.trim_start_matches('/')
+}
+
 impl Document {
-    /// Patch to have the document's bibliography read `file`, a path from
-    /// the document's folder. It adds the file to the `#bibliography(...)`
-    /// call that is there, or a call at the end when there is none.
-    /// Nothing when the call already reads it, or takes its files from
-    /// code this cannot follow. Apply it with [`Document::apply_locked`]:
-    /// it may change locked source.
-    pub fn list_bibliography(&self, file: &str) -> Option<Patch> {
+    /// How to have the document's bibliography read `file`, a path from
+    /// the document's folder: by adding the file to the
+    /// `#bibliography(...)` call that is there, or a call at the end when
+    /// there is none.
+    pub fn list_bibliography(&self, file: &str) -> Listing {
         let path = string_literal(&format!("/{}", file.trim_start_matches('/')));
         let text = self.source();
         let Some(call) = find(&LinkedNode::new(self.src.root())) else {
@@ -25,42 +92,52 @@ impl Document {
             } else {
                 "\n\n"
             };
-            return Some(Patch {
+            return Listing::Add(Patch {
                 range: text.len()..text.len(),
                 text: format!("{gap}#bibliography({path})\n"),
             });
         };
+        // A name for a list of files, say, that has it.
+        if mentions(self.src.root(), file) {
+            return Listing::Listed;
+        }
+        match self.join_bibliography(&call, &path) {
+            Some(patch) => Listing::Add(patch),
+            None => Listing::ByHand,
+        }
+    }
+
+    /// Adds `path`, a string literal, to the files `call` reads. Nothing
+    /// when they are not written in the call itself.
+    fn join_bibliography(&self, call: &LinkedNode, path: &str) -> Option<Patch> {
+        let text = self.source();
         let args = call.children().find(|c| c.kind() == SyntaxKind::Args)?;
         let sources = args
             .children()
             .find(|c| matches!(c.kind(), SyntaxKind::Str | SyntaxKind::Array))?;
-        let names = |e: Expr| match e {
-            Expr::Str(s) => s.get().trim_start_matches('/') == file.trim_start_matches('/'),
-            _ => false,
-        };
         let range = sources.range();
         let written = &text[range.clone()];
         let changed = match sources.get().cast::<Expr>()? {
-            e @ Expr::Str(_) => {
-                if names(e) {
-                    return None;
-                }
-                format!("({written}, {path})")
-            }
+            Expr::Str(_) => format!("({written}, {path})"),
             Expr::Array(array) => {
-                let mut items = array.items().filter_map(|i| match i {
-                    ast::ArrayItem::Pos(e) => Some(e),
-                    ast::ArrayItem::Spread(_) => None,
-                });
-                if items.any(names) {
+                // Files from somewhere else could have this one among them.
+                if array
+                    .items()
+                    .any(|i| matches!(i, ast::ArrayItem::Spread(_)))
+                {
                     return None;
                 }
-                let list = written.strip_suffix(')')?.trim_end();
-                let comma = if list.ends_with([',', '(']) { "" } else { "," };
-                let space = if list.ends_with('(') { "" } else { " " };
-                // One item needs its comma to stay a list.
-                let last = if list.ends_with('(') { "," } else { "" };
-                format!("{list}{comma}{space}{path}{last})")
+                // Straight after the last item, so that a comment behind it
+                // stays a comment and hides nothing.
+                let last = sources
+                    .children()
+                    .rfind(|c| c.get().cast::<Expr>().is_some())
+                    .map(|c| c.range().end - range.start);
+                match last {
+                    Some(at) => format!("{}, {path}{}", &written[..at], &written[at..]),
+                    // One item needs its comma to stay a list.
+                    None => format!("({path},{}", written.strip_prefix('(')?),
+                }
             }
             _ => return None,
         };
@@ -80,12 +157,21 @@ impl Document {
     }
 }
 
-/// The first `bibliography(...)` call.
+/// Whether `call` is `bibliography(...)` or `bibliography.with(...)`.
+fn is_bibliography(call: ast::FuncCall) -> bool {
+    let named = |e: Expr| matches!(e, Expr::Ident(i) if i.get() == "bibliography");
+    match call.callee() {
+        Expr::FieldAccess(f) => f.field().get() == "with" && named(f.target()),
+        callee => named(callee),
+    }
+}
+
+/// The first bibliography call.
 fn find<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
     let ours = node
         .get()
         .cast::<ast::FuncCall>()
-        .is_some_and(|c| matches!(c.callee(), Expr::Ident(i) if i.get() == "bibliography"));
+        .is_some_and(is_bibliography);
     if ours {
         return Some(node.clone());
     }

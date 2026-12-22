@@ -203,8 +203,9 @@ API Zotero offers other programs (`localhost:23119`). Its owner has to allow
 that in Zotero's settings, and Quoin only reads.
 
 - A cited item is copied into `zotero.bib` in the document's folder, so the
-  document compiles without Zotero and on any computer. Paths to attached
-  files are left out of the copy.
+  document compiles without Zotero and on any computer. A `zotero.bib` that
+  Quoin did not write is left alone, and Quoin's file is then `zotero-2.bib`.
+  Paths to attached files are left out of the copy.
 - `.quoin/zotero.json` keeps which item each entry came from. Quoin reads
   those items again when the document opens and when its window is returned
   to, and writes `zotero.bib` only if one changed.

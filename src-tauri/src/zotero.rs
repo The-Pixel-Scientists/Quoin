@@ -4,7 +4,9 @@
 //! only when its owner allows it in Zotero's settings.
 //!
 //! A cited item is copied into `zotero.bib` in the document's folder, so
-//! the document compiles without Zotero, on any computer. Which item each
+//! the document compiles without Zotero, on any computer. A file of that
+//! name that Quoin did not write is the person's own and stays as it is:
+//! Quoin's is then `zotero-2.bib`. Which item each
 //! entry came from is kept in `.quoin/zotero.json`, and entries are read
 //! again from there: change an item in Zotero and the page follows. A key
 //! never changes once cited, because the text refers to it.
@@ -17,14 +19,14 @@ use quoin_compile::bibliography::{WrittenEntry, with_key, written_entries};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
 
-use crate::document::{Documents, list_files, read_bibliography, write_atomic};
+use crate::document::{Documents, read_bibliography, write_atomic};
 
 const ZOTERO: &str = "http://127.0.0.1:23119/api";
-/// The bibliography file Quoin writes, in the document's folder.
-pub const FILE: &str = "zotero.bib";
 /// Which Zotero item each entry of it came from.
 const LINKS: &str = ".quoin/zotero.json";
 const HEADER: &str = "% Written by Quoin from Zotero. Change these in Zotero: anything changed here\n% is replaced the next time the document is open beside it.\n\n";
+/// How the first line of a file of Quoin's starts.
+const OURS: &str = "% Written by Quoin from Zotero.";
 /// Fields that say something about the person's computer, not the source.
 const LEFT_OUT: &[&str] = &["file"];
 /// How many items one library lists in the picker.
@@ -286,15 +288,33 @@ fn read_links(root: &Path) -> Result<Links, String> {
     }
 }
 
-fn read_entries(root: &Path) -> Result<Vec<WrittenEntry>, String> {
-    match std::fs::read_to_string(root.join(FILE)) {
-        Ok(text) => written_entries(&text, &[]).map_err(|e| format!("{FILE} cannot be read: {e}")),
+/// The bibliography file Quoin writes, in the document's folder: the first
+/// of these names that is free, or that has a file of Quoin's.
+fn own_file(root: &Path) -> Result<String, String> {
+    let names = (1..).map(|n| match n {
+        1 => "zotero.bib".to_string(),
+        n => format!("zotero-{n}.bib"),
+    });
+    for name in names {
+        match std::fs::read(root.join(&name)) {
+            Ok(bytes) if !bytes.starts_with(OURS.as_bytes()) => {}
+            Ok(_) => return Ok(name),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(name),
+            Err(e) => return Err(format!("{name} cannot be read: {e}")),
+        }
+    }
+    unreachable!("the names do not end")
+}
+
+fn read_entries(root: &Path, file: &str) -> Result<Vec<WrittenEntry>, String> {
+    match std::fs::read_to_string(root.join(file)) {
+        Ok(text) => written_entries(&text, &[]).map_err(|e| format!("{file} cannot be read: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e.to_string()),
     }
 }
 
-fn write_entries(root: &Path, entries: &[WrittenEntry]) -> Result<(), String> {
+fn write_entries(root: &Path, file: &str, entries: &[WrittenEntry]) -> Result<(), String> {
     let mut text = HEADER.to_string();
     for entry in entries {
         text.push_str(entry.text.trim_end());
@@ -302,56 +322,119 @@ fn write_entries(root: &Path, entries: &[WrittenEntry]) -> Result<(), String> {
     }
     text.truncate(text.trim_end().len());
     text.push('\n');
-    write_atomic(&root.join(FILE), text.as_bytes())
-        .map_err(|e| format!("{FILE} could not be written: {e}"))
+    write_atomic(&root.join(file), text.as_bytes())
+        .map_err(|e| format!("{file} could not be written: {e}"))
 }
 
 /// Puts `entry`, the item `link`, in the document's folder and answers its
-/// key: the one it had before if it is there already.
-fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<String, String> {
+/// key and the file that has it: the ones it had before if it is there
+/// already.
+fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<(String, String), String> {
     let mut links = read_links(root)?;
-    let mut entries = read_entries(root)?;
+    let file = own_file(root)?;
+    let mut entries = read_entries(root, &file)?;
+    let taken = keys_elsewhere(root, &file);
     let known = links
         .entries
         .iter()
         .find(|(_, l)| *l == link)
         .map(|(k, _)| k.clone());
+    // The person has taken this entry over, in a file of their own.
+    if let Some((key, theirs)) = known.as_ref().and_then(|k| taken.get_key_value(k)) {
+        return Ok((key.clone(), theirs.clone()));
+    }
     let key = known.unwrap_or_else(|| {
-        let taken = read_bibliography(root)
-            .entries
-            .into_iter()
-            .map(|e| e.key)
-            .collect();
-        free_key(&entry.key, &taken)
+        let ours = entries.iter().map(|e| e.key.clone());
+        free_key(&entry.key, &taken.keys().cloned().chain(ours).collect())
     });
     let entry = with_key(entry, &key)?;
     match entries.iter_mut().find(|e| e.key == key) {
         Some(old) => *old = entry,
         None => entries.push(entry),
     }
-    write_entries(root, &entries)?;
+    write_entries(root, &file, &entries)?;
     links.entries.insert(key.clone(), link.clone());
     let json = serde_json::to_string_pretty(&links).map_err(|e| e.to_string())? + "\n";
     write_atomic(&root.join(LINKS), json.as_bytes())
         .map_err(|e| format!("{LINKS} could not be written: {e}"))?;
-    Ok(key)
+    Ok((key, file))
 }
 
-/// Another Typst file in the folder that holds a bibliography.
-fn elsewhere(root: &Path, writing: &str) -> Option<Elsewhere> {
-    list_files(root)
-        .into_iter()
-        .filter(|f| f != writing && f.to_ascii_lowercase().ends_with(".typ"))
-        .find_map(|file| {
-            let text = std::fs::read_to_string(root.join(&file)).ok()?;
-            let code = || text.lines().filter(|l| !l.trim_start().starts_with("//"));
-            code()
-                .any(|l| l.contains("bibliography("))
-                .then(|| Elsewhere {
-                    reads: code().any(|l| l.contains(FILE)),
-                    file,
-                })
-        })
+/// Keys in the bibliography files that are not Quoin's `file`, each with
+/// the file it is in.
+fn keys_elsewhere(root: &Path, file: &str) -> BTreeMap<String, String> {
+    let all = read_bibliography(root).entries.into_iter();
+    all.filter(|e| e.file != file)
+        .map(|e| (e.key, e.file))
+        .collect()
+}
+
+/// `written` in the file `from`, as a path from the document's folder.
+/// Nothing for a package or a way out of the folder.
+fn from_root(from: &str, written: &str) -> Option<String> {
+    if written.starts_with('@') {
+        return None;
+    }
+    let mut parts: Vec<&str> = match written.starts_with('/') {
+        true => Vec::new(),
+        false => from.split('/').rev().skip(1).collect(),
+    };
+    if !written.starts_with('/') {
+        parts.reverse();
+    }
+    for part in written.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// The Typst files that `first` is made of, itself included, each with its
+/// text.
+fn made_of(first: &str, text: &impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut next = vec![first.to_string()];
+    while let Some(file) = next.pop() {
+        if out.iter().any(|(f, _)| *f == file) {
+            continue;
+        }
+        let Some(source) = text(&file) else { continue };
+        let modules = quoin_source::reads(&source).modules;
+        next.extend(modules.iter().filter_map(|m| from_root(&file, m)));
+        out.push((file, source));
+    }
+    out
+}
+
+/// Another file of the same document that holds its bibliography, when the
+/// file being written in does not. Files in the folder that the document
+/// does not use say nothing about it.
+fn elsewhere(
+    main: &str,
+    writing: &str,
+    file: &str,
+    text: impl Fn(&str) -> Option<String>,
+) -> Option<Elsewhere> {
+    let mut parts = made_of(main, &text);
+    if !parts.iter().any(|(f, _)| f == writing) {
+        // A document of its own beside the open one.
+        parts = made_of(writing, &text);
+    }
+    let holds = |source: &str| quoin_source::reads(source).bibliography;
+    if parts.iter().any(|(f, s)| f == writing && holds(s)) {
+        return None;
+    }
+    let (found, _) = parts.iter().find(|(_, s)| holds(s))?;
+    Some(Elsewhere {
+        // The list of files may be in another part again.
+        reads: parts.iter().any(|(_, s)| quoin_source::names_file(s, file)),
+        file: found.clone(),
+    })
 }
 
 /// Reads every linked entry again and answers whether any changed. With no
@@ -381,7 +464,9 @@ async fn refresh(base: &str, root: &Path) -> Result<bool, String> {
             Err(Trouble::Other(_)) => {}
         }
     }
-    let mut entries = read_entries(root)?;
+    let file = own_file(root)?;
+    let taken = keys_elsewhere(root, &file);
+    let mut entries = read_entries(root, &file)?;
     let mut changed = false;
     for (key, link) in &links.entries {
         let Some(new) = fresh.get(&(link.library.clone(), link.item.clone())) else {
@@ -391,12 +476,14 @@ async fn refresh(base: &str, root: &Path) -> Result<bool, String> {
         match entries.iter_mut().find(|e| e.key == *key) {
             Some(old) if *old == new => continue,
             Some(old) => *old = new,
+            // The person has taken this entry over, in a file of their own.
+            None if taken.contains_key(key) => continue,
             None => entries.push(new),
         }
         changed = true;
     }
     if changed {
-        write_entries(root, &entries)?;
+        write_entries(root, &file, &entries)?;
     }
     Ok(changed)
 }
@@ -432,13 +519,16 @@ pub async fn zotero_add<R: Runtime>(
     let entry = found
         .remove(&item)
         .ok_or("Zotero has no reference to give for that item.")?;
-    let key = keep(&root, &Link { library, item }, &entry)?;
+    let (key, file) = keep(&root, &Link { library, item }, &entry)?;
     let open = documents.get(window.label())?;
-    open.lock().map_err(|e| e.to_string())?.compiler.refresh();
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    open.compiler.refresh();
+    let main = open.location.main.clone();
+    let elsewhere = elsewhere(&main, &writing, &file, |f| open.compiler.source(f));
     Ok(Added {
         key,
-        file: FILE.into(),
-        elsewhere: elsewhere(&root, &writing),
+        file,
+        elsewhere,
     })
 }
 
@@ -512,6 +602,8 @@ mod tests {
         (base, asked)
     }
 
+    /// The name Quoin's file has where nothing else took it.
+    const FILE: &str = "zotero.bib";
     const ENGINE: &str = "@article{lovelace_sketch_1843,\n\ttitle = {Sketch of the {Analytical} {Engine}},\n\tauthor = {Lovelace, Ada},\n\tdate = {1843},\n\tfile = {PDF:/home/ada/Zotero/storage/AB/x.pdf:application/pdf},\n}\n";
 
     fn item(key: &str, biblatex: &str) -> String {
@@ -585,9 +677,9 @@ mod tests {
             item: "ABCD2345".into(),
         };
         let found = run(entries(&base, "users/0", &["ABCD2345".into()])).unwrap();
-        let key = keep(&folder.0, &link, &found["ABCD2345"]).unwrap();
-        assert_eq!(key, "lovelace_sketch_1843-2");
-        assert_eq!(keep(&folder.0, &link, &found["ABCD2345"]).unwrap(), key);
+        let (key, file) = keep(&folder.0, &link, &found["ABCD2345"]).unwrap();
+        assert_eq!((&*key, &*file), ("lovelace_sketch_1843-2", FILE));
+        assert_eq!(keep(&folder.0, &link, &found["ABCD2345"]).unwrap().0, key);
         let bib = folder.read(FILE);
         assert!(bib.starts_with("% Written by Quoin from Zotero."), "{bib}");
         assert!(!bib.contains("/home/ada"), "{bib}");
@@ -621,14 +713,43 @@ mod tests {
     #[test]
     fn a_damaged_file_is_not_written_over() {
         let folder = Folder::new("damaged");
-        fs::write(folder.0.join(FILE), "@article{half, title = {").unwrap();
+        let half = format!("{HEADER}@article{{half, title = {{");
+        fs::write(folder.0.join(FILE), &half).unwrap();
         let link = Link {
             library: "users/0".into(),
             item: "ABCD2345".into(),
         };
         let entry = written_entries(ENGINE, LEFT_OUT).unwrap().remove(0);
         assert!(keep(&folder.0, &link, &entry).is_err());
-        assert_eq!(folder.read(FILE), "@article{half, title = {");
+        assert_eq!(folder.read(FILE), half);
+    }
+
+    #[test]
+    fn a_file_of_that_name_that_quoin_did_not_write_stays_as_it_is() {
+        let (base, _) = stand_in(|_| (200, item("ABCD2345", ENGINE)));
+        let folder = Folder::new("theirs");
+        let theirs = "% My list.\r\n@string{cup = \"CUP\"}\r\n@book{own,\r\n  title = {Mine},\r\n  publisher = cup\r\n}\r\n@comment{later}\r\n";
+        fs::write(folder.0.join(FILE), theirs).unwrap();
+        let link = Link {
+            library: "users/0".into(),
+            item: "ABCD2345".into(),
+        };
+        let entry = written_entries(ENGINE, LEFT_OUT).unwrap().remove(0);
+        let (key, file) = keep(&folder.0, &link, &entry).unwrap();
+        assert_eq!((&*key, &*file), ("lovelace_sketch_1843", "zotero-2.bib"));
+        assert_eq!(folder.read(FILE), theirs);
+        // It goes on using the same one.
+        assert_eq!(keep(&folder.0, &link, &entry).unwrap().1, file);
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
+        assert!(!folder.0.join("zotero-3.bib").exists());
+
+        // Taken over: the note at the top is gone, and so is Quoin.
+        let own = folder.read(&file).replace(HEADER, "");
+        fs::write(folder.0.join(&file), &own).unwrap();
+        assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
+        assert_eq!(keep(&folder.0, &link, &entry).unwrap(), (key, file.clone()));
+        assert_eq!(folder.read(&file), own);
+        assert!(!folder.0.join("zotero-3.bib").exists());
     }
 
     #[test]
@@ -655,17 +776,65 @@ mod tests {
     }
 
     #[test]
-    fn it_finds_the_file_that_holds_the_bibliography() {
-        let folder = Folder::new("elsewhere");
-        fs::write(folder.0.join("main.typ"), "// bibliography(\n").unwrap();
-        fs::write(folder.0.join("end.typ"), "#bibliography(\"a.bib\")\n").unwrap();
-        assert_eq!(
-            elsewhere(&folder.0, "main.typ"),
+    fn it_finds_the_part_that_holds_the_bibliography() {
+        let look = |files: &[(&str, &str)], writing: &str| {
+            let files: BTreeMap<String, String> = files
+                .iter()
+                .map(|(f, s)| (f.to_string(), s.to_string()))
+                .collect();
+            elsewhere("main.typ", writing, FILE, |f| files.get(f).cloned())
+        };
+        let end = |reads| {
             Some(Elsewhere {
-                file: "end.typ".into(),
-                reads: false
+                file: "parts/end.typ".into(),
+                reads,
             })
-        );
-        assert_eq!(elsewhere(&folder.0, "end.typ"), None);
+        };
+        let main = "// bibliography(\n#include \"parts/one.typ\"\n#include \"/parts/end.typ\"\n";
+        let files = [
+            ("main.typ", main),
+            ("parts/one.typ", "#import \"../look.typ\": *\nWords.\n"),
+            ("parts/end.typ", "#bibliography(\"a.bib\")\n"),
+            ("look.typ", "#let x = 1\n"),
+        ];
+        assert_eq!(look(&files, "main.typ"), end(false));
+        assert_eq!(look(&files, "parts/one.typ"), end(false));
+        assert_eq!(look(&files, "parts/end.typ"), None);
+
+        // Its list of files is in a part of its own.
+        let mut listed = files;
+        listed[2].1 = "#import \"/look.typ\": *\n#bibliography(refs)\n";
+        listed[3].1 = "#let refs = (\"/zotero.bib\",)\n";
+        assert_eq!(look(&listed, "main.typ"), end(true));
+
+        // A file that the document does not use is not part of it.
+        let old = [
+            ("main.typ", "Words.\n"),
+            ("old.typ", "#bibliography(\"a.bib\")\n"),
+        ];
+        assert_eq!(look(&old, "main.typ"), None);
+
+        // This file has one, deep in its code.
+        let deep = [
+            (
+                "main.typ",
+                "#import \"look.typ\": *\n#show: d => {\n  d\n  bibliography(\"a.bib\")\n}\n",
+            ),
+            ("look.typ", "#let ends() = bibliography(\"b.bib\")\n"),
+        ];
+        assert_eq!(look(&deep, "main.typ"), None);
+    }
+
+    #[test]
+    fn paths_are_followed_from_the_file_they_are_in() {
+        for (from, written, path) in [
+            ("main.typ", "a.typ", Some("a.typ")),
+            ("x/y/main.typ", "../a.typ", Some("x/a.typ")),
+            ("x/main.typ", "/a/./b.typ", Some("a/b.typ")),
+            ("main.typ", "../a.typ", None),
+            ("main.typ", "@preview/x:1.0.0", None),
+        ] {
+            assert_eq!(from_root(from, written).as_deref(), path, "{written}");
+        }
     }
 }

@@ -5,7 +5,7 @@
 // from a reference manager that changed a moment ago is already there. A
 // citation is written `@key`, which Typst formats in the chosen style.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend, ZoteroAnswer, ZoteroItem } from '../../app/backend.ts';
 import { Button } from '../../fairfold/Button.tsx';
@@ -101,6 +101,8 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
       clearTimeout(timer);
     };
   }, [open, zotero, inZotero, filter, again]);
+  /** Which opening this is, so that an answer to a closed one does nothing. */
+  const opening = useRef(0);
   useEffect(() => {
     setFilter('');
     setAnswer(null);
@@ -108,6 +110,9 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
     setChosen(null);
     setRefused(null);
     setStyleNote('');
+    return () => {
+      opening.current += 1;
+    };
   }, [open]);
   const entries = useMemo(() => bibliography?.entries ?? [], [bibliography]);
   const shown = useMemo(() => {
@@ -119,10 +124,13 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
   const item = items.find((i) => idOf(i) === chosen) ?? items[0];
   const cite = async () => {
     if (!zotero || !item || at === null || adding) return;
+    const asked = opening.current;
     setAdding(true);
     setRefused(null);
     try {
       const added = await zotero.add(item, file ?? '');
+      // Closed while Zotero was answering: the person changed their mind.
+      if (asked !== opening.current) return;
       // The bibliography is in this file, or nowhere yet: the edit sees to it.
       const here = call !== null || added.elsewhere === null;
       const why = await apply({ op: 'insertReference', at, label: added.key, ...(here ? { file: added.file } : {}) });
@@ -130,9 +138,9 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
       if (!here && !added.elsewhere?.reads) say?.(`Add "/${added.file}" to the bibliography in ${added.elsewhere?.file}, so that the citation finds its entry.`);
       onClose();
     } catch (e) {
-      setRefused(e instanceof Error ? e.message : String(e));
+      if (asked === opening.current) setRefused(e instanceof Error ? e.message : String(e));
     } finally {
-      setAdding(false);
+      if (asked === opening.current) setAdding(false);
     }
   };
   const go = async () => {
