@@ -110,8 +110,8 @@ pub(crate) fn with_job<T>(job: &Arc<Job>, work: impl FnOnce() -> T) -> T {
         }
         // SAFETY: every connection is made inside `with_job`, which waits
         // here until all three are registered.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage (see SAFETY above)
         unsafe {
-            // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage (see SAFETY above)
             let _ = register("https", web);
             let _ = register("http", web);
             let _ = register("ssh", ssh);
