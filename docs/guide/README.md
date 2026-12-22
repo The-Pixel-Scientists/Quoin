@@ -5,7 +5,7 @@ How to do things in Quoin, one page for each.
 - [Getting started](getting-started.md): make a document, write in it, see
   its pages and save it.
 - [Sample documents](samples.md): finished documents to open and change.
-- [Templates](templates.md): start from a report, article or letter, fill in
+- [Templates](templates.md): start from a report, letter, poster and more, fill in
   its slots, and keep your own.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so

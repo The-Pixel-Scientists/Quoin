@@ -1,19 +1,29 @@
 # Templates
 
 A template sets how a document looks and names the places its writing goes.
-Quoin comes with four starters: Plain, Report, Article and Letter.
+Quoin comes with eight starters:
+
+- **Plain**: a title and a blank page.
+- **Report**: a title block, a summary, contents and numbered pages.
+- **Article**: two columns, with the title and abstract across the top.
+- **Letter**: both addresses, a date, a subject and a sign-off.
+- **Thesis**: a title page, abstract, contents and numbered chapters.
+- **Briefing**: the key points and what is needed, then the detail.
+- **Newsletter**: a main story with a picture, columns of news and dates.
+- **Poster**: a large A1 sheet, with a message to read from across the room.
 
 ## Start from one
 
 1. Choose **From a template** on the start screen, or **New from Template…** in
    the File menu.
-2. Pick one, then pick where the document should go.
+2. Each one shows a picture of its first page. Pick one, then pick where the
+   document should go.
 
 **Preferences** (Ctrl+,) has a setting for what **New document** starts from.
 
 ## Fill in the slots
 
-Report, Article and Letter have slots: named places such as the title, the
+All of them but Plain have slots: named places such as the title, the
 summary and the byline. In the visual editor each slot starts with its name. An
 empty one says what goes there. Click it and write.
 
