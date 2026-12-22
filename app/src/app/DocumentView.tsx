@@ -437,6 +437,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
       {writing && shown?.file === file && (
         <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
+          {/* Bold and Italic come first, showing whether the cursor is in them (#123). */}
+          <Button variant="quiet" aria-pressed={place?.marks?.includes('strong') ?? false} onClick={() => pane.current?.toggleMark('strong')} aria-keyshortcuts="Control+B Meta+B" title="Bold (Ctrl+B)">
+            <span className="font-bold">Bold</span>
+          </Button>
+          <Button variant="quiet" aria-pressed={place?.marks?.includes('emph') ?? false} onClick={() => pane.current?.toggleMark('emph')} aria-keyshortcuts="Control+I Meta+I" title="Italic (Ctrl+I)">
+            <span className="italic">Italic</span>
+          </Button>
+          <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote

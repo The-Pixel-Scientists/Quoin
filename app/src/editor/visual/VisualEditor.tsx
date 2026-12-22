@@ -18,7 +18,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
-import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -36,6 +36,8 @@ export interface VisualEditorHandle {
   /** Puts the cursor at a source byte offset. */
   reveal: (offset: number) => void;
   focus: () => void;
+  /** Bold or italic, as Ctrl+B and Ctrl+I do. */
+  toggleMark: (mark: Mark) => void;
   /** Puts the cursor where a new document's writing starts, and focuses. */
   startWriting: () => void;
   /**
@@ -49,7 +51,10 @@ export interface VisualEditorHandle {
 }
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'>;
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
+  /** Bold and italic at the cursor, counting a choice made before typing (#123). */
+  marks?: readonly Mark[];
+};
 
 interface Props {
   file: string;
@@ -138,6 +143,27 @@ const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
 const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
+/** Bold and italic at the cursor, or over all of the selection. */
+function marksAt(state: EditorState): Mark[] {
+  const out: Mark[] = [];
+  for (const m of ['strong', 'emph'] as const) {
+    const type = state.schema.marks[m];
+    if (!type) continue;
+    const { from, to, empty, $head } = state.selection;
+    const on = empty ? type.isInSet(state.storedMarks ?? $head.marks()) !== undefined : state.doc.rangeHasMark(from, to, type) && allMarked(state, from, to, m);
+    if (on) out.push(m);
+  }
+  return out;
+}
+
+function allMarked(state: EditorState, from: number, to: number, m: Mark): boolean {
+  let all = true;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isText && !node.marks.some((x) => x.type.name === m)) all = false;
+  });
+  return all;
+}
+
 /** The commands whose keys ask for a dialog. */
 const ASKS = ['footnote', 'reference', 'citation', 'link', 'math', 'comment'] as const;
 
@@ -184,12 +210,23 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     return true;
   }, []);
 
+  /** Bold or italic chosen with nothing selected, for the next text typed here (#123). */
+  const pendingMark = useRef<{ mark: Mark; on: boolean; at: number } | null>(null);
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
     const at = toSource(b, state.selection.head);
     if (at !== undefined) latest.current.onCaret?.(at);
+    // Moving away drops a choice made for the next text.
+    if (pendingMark.current && pendingMark.current.at !== state.selection.head) pendingMark.current = null;
     const block = blockAt(b, state.selection.head);
-    latest.current.onPlace?.(placeOf(block));
+    const place = placeOf(block);
+    if (place) {
+      const here = new Set(marksAt(state));
+      const p = pendingMark.current;
+      if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
+      place.marks = [...here];
+    }
+    latest.current.onPlace?.(place);
   }, []);
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
@@ -264,6 +301,32 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [],
   );
 
+  /**
+   * Bold or italic: over a selection it wraps the words, or takes the
+   * markup off when they are all bold already (#119); with nothing
+   * selected it applies to the next text typed (#123).
+   */
+  const toggleMark = useCallback(
+    (mark: Mark) => {
+      const v = pm.current;
+      if (!v) return;
+      if (v.state.selection.empty) {
+        const now = marksAt(v.state).includes(mark);
+        const p = pendingMark.current;
+        const on = p && p.mark === mark && p.at === v.state.selection.head ? !p.on : !now;
+        pendingMark.current = on === now ? null : { mark, on, at: v.state.selection.head };
+        tellCaret(v.state);
+        return;
+      }
+      const op = mark === 'strong' ? 'makeStrong' : 'makeEmph';
+      void run((bb, state) => {
+        const r = toSourceRange(bb, state.selection.from, state.selection.to);
+        return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
+      });
+    },
+    [run, tellCaret],
+  );
+
   useEffect(() => {
     if (!host.current) return;
     const b = build(view, cites.current);
@@ -292,6 +355,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // While an input method composes, the browser shows its preview
         // text; the whole word goes to the shell at compositionend.
         if (view.composing || composing.current) return false;
+        const pending = pendingMark.current;
+        if (pending && view.state.selection.empty) {
+          pendingMark.current = null;
+          run((bb, state) => {
+            const at = toSource(bb, state.selection.head);
+            return at === undefined ? [] : [{ op: 'insertMarked', at, text, mark: pending.mark, on: pending.on }];
+          });
+          return true;
+        }
         run(replaceSelection(text));
         return true;
       },
@@ -451,12 +523,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           latest.current.onAsk(ask);
           return true;
         }
-        const marked = (op: 'makeStrong' | 'makeEmph'): Intent => (bb, state) => {
-          const r = toSourceRange(bb, state.selection.from, state.selection.to);
-          return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
-        };
-        if (matches(e, keys.bold)) return run(marked('makeStrong')), true;
-        if (matches(e, keys.italic)) return run(marked('makeEmph')), true;
+        if (matches(e, keys.bold)) return toggleMark('strong'), true;
+        if (matches(e, keys.italic)) return toggleMark('emph'), true;
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
           if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
@@ -546,6 +614,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
+      toggleMark: (mark) => {
+        toggleMark(mark);
+        pm.current?.focus();
+      },
       startWriting: () => {
         // A new document: the cursor goes to the first empty paragraph, or
         // the end of the writing, ready to type (#128).

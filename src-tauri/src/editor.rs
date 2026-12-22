@@ -20,6 +20,13 @@ pub enum Edit {
         at: usize,
         text: String,
     },
+    /// Typing with bold or italic turned on, or off, before the text (#123).
+    InsertMarked {
+        at: usize,
+        text: String,
+        mark: MarkKind,
+        on: bool,
+    },
     PasteText {
         at: usize,
         text: String,
@@ -230,6 +237,14 @@ pub struct View {
     pub selection: Option<[usize; 2]>,
 }
 
+/// Bold or italic, for [`Edit::InsertMarked`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MarkKind {
+    Strong,
+    Emph,
+}
+
 /// One file open in the visual editor.
 pub struct EditorDoc {
     doc: Document,
@@ -280,7 +295,23 @@ impl EditorDoc {
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
         let d = &self.doc;
+        let mut marked_caret = None;
         let patch = match edit {
+            Edit::InsertMarked { at, text, mark, on } => {
+                let delim = match mark {
+                    MarkKind::Strong => '*',
+                    MarkKind::Emph => '_',
+                };
+                let made = if *on {
+                    d.insert_marked(*at, text, delim)
+                } else {
+                    d.insert_unmarked(*at, text, delim)
+                };
+                made.map(|(patch, caret)| {
+                    marked_caret = Some(caret);
+                    patch
+                })
+            }
             Edit::Undo | Edit::Redo => {
                 let (from, to) = if matches!(edit, Edit::Undo) {
                     (&mut self.undo, &mut self.redo)
@@ -369,7 +400,7 @@ impl EditorDoc {
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
         }
         .map_err(describe)?;
-        let caret = match edit {
+        let caret = marked_caret.or(match edit {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
@@ -393,7 +424,7 @@ impl EditorDoc {
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
             _ => None,
-        };
+        });
         // Bold and italic keep the same words selected, wherever the
         // markup moved them (#119).
         let selection = match edit {

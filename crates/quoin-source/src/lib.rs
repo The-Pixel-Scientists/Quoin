@@ -813,6 +813,140 @@ impl Document {
         Ok(Patch { range, text })
     }
 
+    /// Patch to type `text` at `at` in bold (`delim` `*`) or italic (`_`),
+    /// as after Ctrl+B with nothing selected (#123). The cursor goes after
+    /// the text, inside the markup, so typing carries on in bold.
+    pub fn insert_marked(
+        &self,
+        at: usize,
+        text: &str,
+        delim: char,
+    ) -> Result<(Patch, usize), EditError> {
+        let func = match delim {
+            '*' => "strong",
+            '_' => "emph",
+            _ => return Err(EditError::WrongKind),
+        };
+        let plain = self.insert_text(at, text)?;
+        let inner = plain.text.trim_end_matches('\n');
+        let s = self.src.text();
+        let before = s[..at].chars().next_back();
+        let after = s[at..].chars().next();
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let (open, close) =
+            if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
+                (format!("#{func}["), "]".to_string())
+            } else {
+                (delim.to_string(), delim.to_string())
+            };
+        let tail = &plain.text[inner.len()..];
+        let caret = plain.range.start + open.len() + inner.len();
+        Ok((
+            Patch {
+                range: plain.range,
+                text: format!("{open}{inner}{close}{tail}"),
+            },
+            caret,
+        ))
+    }
+
+    /// Patch to type `text` at `at` outside the bold (`*`) or italic (`_`)
+    /// text around it, as after turning Ctrl+B off with nothing selected
+    /// (#123). In the middle of bold text, the bold is closed and opened
+    /// again around the new text. Answers where the cursor goes.
+    pub fn insert_unmarked(
+        &self,
+        at: usize,
+        text: &str,
+        delim: char,
+    ) -> Result<(Patch, usize), EditError> {
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        self.owned_block_for(&(at..at))?;
+        let (to, closes, opens) = self.split_markup(at, Some(delim));
+        let s = self.src.text();
+        let before = if closes.is_empty() {
+            s[..to].chars().next_back()
+        } else {
+            closes.chars().next_back()
+        };
+        let after = if opens.is_empty() {
+            s[to..].chars().next()
+        } else {
+            opens.chars().next()
+        };
+        let typed = escape_text(text, before, after);
+        // Shorthand bold must not touch a letter: `*big*s` is not bold. Next
+        // to a word, the bold it stepped out of is rewritten as a call.
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if closes.is_empty() {
+            let func = if delim == '*' { "strong" } else { "emph" };
+            if let Some(node) = self.shorthand_at(to, delim) {
+                let inner = &s[node.start + 1..node.end - 1];
+                let call = format!("#{func}[{inner}]");
+                if node.end == to && wordy(typed.chars().next()) {
+                    return Ok((
+                        Patch {
+                            range: node.clone(),
+                            text: format!("{call}{typed}"),
+                        },
+                        node.start + call.len() + typed.len(),
+                    ));
+                }
+                if node.start == to && wordy(typed.chars().next_back()) {
+                    return Ok((
+                        Patch {
+                            range: node.clone(),
+                            text: format!("{typed}{call}"),
+                        },
+                        node.start + typed.len(),
+                    ));
+                }
+            }
+        }
+        let caret = to + closes.len() + typed.len();
+        Ok((
+            Patch {
+                range: to..to,
+                text: format!("{closes}{typed}{opens}"),
+            },
+            caret,
+        ))
+    }
+
+    /// The `*...*` or `_..._` markup that starts or ends at `at`.
+    fn shorthand_at(&self, at: usize, delim: char) -> Option<Range<usize>> {
+        let kind = if delim == '*' {
+            SyntaxKind::Strong
+        } else {
+            SyntaxKind::Emph
+        };
+        fn walk(
+            node: &SyntaxNode,
+            offset: usize,
+            at: usize,
+            kind: SyntaxKind,
+        ) -> Option<Range<usize>> {
+            let mut here = offset;
+            for child in node.children() {
+                let r = here..here + child.len();
+                here = r.end;
+                if r.start > at || r.end < at {
+                    continue;
+                }
+                if child.kind() == kind && (r.start == at || r.end == at) {
+                    return Some(r);
+                }
+                if let Some(found) = walk(child, r.start, at, kind) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        walk(self.src.root(), 0, at, kind)
+    }
+
     /// Patch to split the block at `at`, as pressing Enter does: a paragraph
     /// becomes two, and a list item gets a new item after it.
     pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
@@ -846,7 +980,7 @@ impl Document {
         // Inside bold or italic text the split closes the markup on the old
         // line and opens it again on the new one; at either end of it the
         // split moves outside (#120).
-        let (at, closes, opens) = self.split_markup(at);
+        let (at, closes, opens) = self.split_markup(at, None);
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
         let src = self.src.text().as_bytes();
@@ -866,7 +1000,7 @@ impl Document {
 
     /// Where a split at `at` goes given the bold and italic markup around
     /// it, with the markup to close before it and open again after it.
-    fn split_markup(&self, at: usize) -> (usize, String, String) {
+    fn split_markup(&self, at: usize, only: Option<char>) -> (usize, String, String) {
         // Markup around `at`, innermost first: (whole range, opener, closer).
         let mut around: Vec<(Range<usize>, String, String)> = Vec::new();
         let src = self.src.text();
@@ -906,6 +1040,10 @@ impl Document {
             }
         }
         walk(self.src.root(), 0, at, src, &mut around);
+        if let Some(delim) = only {
+            let call = if delim == '*' { "#strong[" } else { "#emph[" };
+            around.retain(|(_, open, _)| open.starts_with(delim) || open == call);
+        }
         let mut at = at;
         let mut closes = String::new();
         let mut opens = String::new();

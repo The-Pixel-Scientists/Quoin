@@ -120,6 +120,7 @@ export type Edit =
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
+  | { op: 'insertMarked'; at: number; text: string; mark: Mark; on: boolean }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }

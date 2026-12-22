@@ -776,3 +776,36 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     doc.apply(&doc.insert_text(5, " ").unwrap()).unwrap();
     assert_eq!(doc.source(), "Tea - ");
 }
+
+#[test]
+fn bold_turned_on_or_off_before_typing() {
+    // #123.
+    let mut doc = open("One two.");
+    let (p, caret) = doc.insert_marked(4, "big", '*').unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One #strong[big]two.");
+    assert_eq!(caret, "One #strong[big".len());
+    let mut doc = open("One  two.");
+    let (p, caret) = doc.insert_marked(4, "b", '*').unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One *b* two.");
+    // Typing on at the cursor stays bold.
+    doc.apply(&doc.insert_text(caret, "ig").unwrap()).unwrap();
+    assert_eq!(doc.source(), "One *big* two.");
+    // Off at the end of bold text: the text goes after it.
+    let at = "One *big".len();
+    let (p, caret) = doc.insert_unmarked(at, "s", '*').unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One #strong[big]s two.");
+    assert_eq!(caret, "One #strong[big]s".len());
+    let mut doc = open("One *big* two.");
+    let (p, _) = doc.insert_unmarked("One *big*".len(), " and", '*').unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "One *big* and two.");
+    // Off in the middle: closed and opened again around it.
+    let mut doc = open("A *bold word* here.");
+    let at = "A *bold".len();
+    let (p, _) = doc.insert_unmarked(at, " plain", '*').unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "A *bold* plain* word* here.");
+}
