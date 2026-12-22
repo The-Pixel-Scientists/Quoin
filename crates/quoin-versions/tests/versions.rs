@@ -11,8 +11,8 @@ use quoin_versions::{ChangeKind, Versions, folder_size};
 fn no_git_settings() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        use git2::ConfigLevel::{Global, ProgramData, System, XDG};
-        for level in [Global, XDG, System, ProgramData] {
+        use git2::ConfigLevel::{Global, System, XDG};
+        for level in [Global, XDG, System] {
             // SAFETY: runs once, before any test in this process uses git.
             unsafe { git2::opts::set_search_path(level, "/nowhere") }.unwrap(); // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage (see SAFETY above)
         }

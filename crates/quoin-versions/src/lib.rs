@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    AttrCheckFlags, Delta, DiffOptions, ErrorClass, ErrorCode, Index, ObjectType, Oid, Repository,
-    RepositoryInitOptions, RepositoryOpenFlags, RepositoryState, Signature, Sort, Tree,
+    AttrCheckFlags, Delta, DiffOptions, ErrorClass, ErrorCode, Index, ObjectFormat, ObjectType,
+    Oid, Repository, RepositoryInitOptions, RepositoryOpenFlags, RepositoryState, Signature, Sort,
+    Tree,
 };
 use serde::Serialize;
 
@@ -219,7 +220,7 @@ impl Versions {
         }
         let mut options = RepositoryInitOptions::new();
         options
-            .initial_head("main")
+            .initial_head("main")?
             .no_reinit(true)
             .mkdir(false)
             // The computer's own git templates may carry hooks; leave them.
@@ -274,7 +275,7 @@ impl Versions {
     /// What has changed in the document since its last version.
     pub fn changes(&self) -> Result<Vec<Change>> {
         let head = self.head_tree()?;
-        let mut options = self.workdir_options();
+        let mut options = self.workdir_options()?;
         let diff = self
             .repo
             .diff_tree_to_workdir(head.as_ref(), Some(&mut options))?;
@@ -314,7 +315,7 @@ impl Versions {
         // The person's own index takes in the same files, so git shows the
         // folder as unchanged.
         let mut real = self.repo.index()?;
-        let mut options = self.workdir_options();
+        let mut options = self.workdir_options()?;
         let diff = self
             .repo
             .diff_index_to_workdir(Some(&real), Some(&mut options))?;
@@ -371,7 +372,7 @@ impl Versions {
             return refuse("There are no versions to go back to.");
         };
         let target = self.with_document(&head, theirs)?;
-        let mut options = self.diff_options();
+        let mut options = self.diff_options()?;
         let diff = self
             .repo
             .diff_tree_to_tree(Some(&head), Some(&target), Some(&mut options))?;
@@ -399,7 +400,7 @@ impl Versions {
         let mut checkout = CheckoutBuilder::new();
         checkout.force().disable_pathspec_match(true);
         if !self.prefix.is_empty() {
-            checkout.path(&self.prefix);
+            checkout.path(&self.prefix)?;
         }
         self.repo
             .checkout_tree(target.as_object(), Some(&mut checkout))?;
@@ -517,22 +518,22 @@ impl Versions {
         Ok(Signature::now(name, email.as_deref().unwrap_or(NO_EMAIL))?)
     }
 
-    fn diff_options(&self) -> DiffOptions {
+    fn diff_options(&self) -> Result<DiffOptions> {
         let mut options = DiffOptions::new();
         options.disable_pathspec_match(true);
         if !self.prefix.is_empty() {
-            options.pathspec(&self.prefix);
+            options.pathspec(&self.prefix)?;
         }
-        options
+        Ok(options)
     }
 
-    fn workdir_options(&self) -> DiffOptions {
-        let mut options = self.diff_options();
+    fn workdir_options(&self) -> Result<DiffOptions> {
+        let mut options = self.diff_options()?;
         options
             .include_untracked(true)
             .recurse_untracked_dirs(true)
             .include_typechange(true);
-        options
+        Ok(options)
     }
 
     fn changes_in(&self, diff: &git2::Diff<'_>) -> Vec<Change> {
@@ -615,9 +616,12 @@ impl Versions {
 }
 
 fn parse_id(id: &str) -> Result<Oid> {
-    if id.len() == 40
-        && let Ok(oid) = Oid::from_str(id)
-    {
+    let format = match id.len() {
+        40 => Some(ObjectFormat::Sha1),
+        64 => Some(ObjectFormat::Sha256),
+        _ => None,
+    };
+    if let Some(Ok(oid)) = format.map(|f| Oid::from_str_ext(id, f)) {
         return Ok(oid);
     }
     refuse("That is not one of this document's versions.")

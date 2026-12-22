@@ -6,7 +6,7 @@ members = ["crates/quoin-source", "crates/quoin-compile", "crates/quoin-versions
 edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/The-Pixel-Scientists/Quoin"
-rust-version = "1.85"
+rust-version = "1.87"
 
 # The desktop app's release build: small and fast.
 [profile.release]

@@ -11,5 +11,5 @@ publish = false
 [dependencies]
 # libgit2 is built in, so nobody needs git installed. Its own network code
 # is left out (no `https` or `ssh` feature).
-git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
+git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
 serde = { version = "1", features = ["derive"] }
