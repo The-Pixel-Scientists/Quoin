@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
 import { StoreProvider, useStore } from './store.tsx';
 import { DocumentView } from './DocumentView.tsx';
+import { useWorkspace } from '../layout/useWorkspace.ts';
 import type { Backend, Compiled, DocumentInfo, ExportFormat } from './backend.ts';
 import { ExportFailed, sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
@@ -1099,3 +1100,35 @@ describe('charRange', () => {
   });
 });
 
+describe('a document just made, in Basic', () => {
+  it('opens on the writing, though the last one was left on its pages', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const user = userEvent.setup();
+    let store!: ReturnType<typeof useStore>;
+    function Desk() {
+      store = useStore();
+      const { layout, toggle } = useWorkspace(false);
+      return store.doc && <DocumentView key={store.doc.root} layout={layout} onTogglePreview={() => toggle('preview')} onToggleTemplate={() => toggle('template')} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    }
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    const made = { root: '/docs/next', main: 'main.typ', name: 'next', files: ['main.typ'] };
+    render(
+      <StoreProvider backend={{ ...backend, create: async () => made }}>
+        <Desk />
+      </StoreProvider>,
+    );
+    await act(async () => {
+      await store.openPath('/docs/report');
+    });
+    await user.click(await screen.findByRole('button', { name: 'Pages', pressed: false }));
+    expect(screen.getByRole('button', { name: 'Pages', pressed: true })).toBeTruthy();
+    await act(async () => {
+      await store.createAt('/docs/next');
+    });
+    await screen.findByText('next', { selector: 'header p' });
+    expect(await screen.findByRole('button', { name: 'Pages', pressed: false })).toBeTruthy();
+    // After that the choice is the person's again.
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(screen.getByRole('button', { name: 'Pages', pressed: true })).toBeTruthy();
+  });
+});

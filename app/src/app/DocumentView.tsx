@@ -191,6 +191,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made } = useStore();
   const readyNew = useRef(made !== null && made === doc?.root);
+  // It is there to be written in, so Basic opens it on the writing even when
+  // the last document was left on its pages or in the template editor.
+  const turnBack = useRef(readyNew.current && !expert);
+  useEffect(() => {
+    if (!turnBack.current) return;
+    turnBack.current = false;
+    if (layout.preview !== 'hidden') onTogglePreview?.();
+    if (layout.template !== 'hidden') onToggleTemplate?.();
+  }, [layout, onTogglePreview, onToggleTemplate]);
   useEffect(() => {
     // The first view drawn after the document was made is the new one.
     if (!readyNew.current || !shown) return;
