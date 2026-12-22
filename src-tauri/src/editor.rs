@@ -774,6 +774,11 @@ impl EditorDoc {
                     [start, start + inner.len()]
                 })
             }
+            // The first cell, with its "Heading 1" selected to type over.
+            Edit::InsertTable { .. } => patch.text.split_once('[').map(|(before, cells)| {
+                let start = patch.range.start + before.len() + 1;
+                [start, start + cells.find(']').unwrap_or(0)]
+            }),
             _ => None,
         };
         let locked = matches!(
@@ -1587,6 +1592,9 @@ mod tests {
             "{}",
             v.source
         );
+        // The first thing typed goes in the first cell.
+        let [from, to] = v.selection.unwrap();
+        assert_eq!(&v.source[from..to], "Heading 1");
         assert!(v.source.starts_with("First.\n\n#figure("), "{}", v.source);
         for path in ["../secret.png", "/etc/x.png", "C:/x.png"] {
             let refused = doc.edit(&Edit::InsertPicture {

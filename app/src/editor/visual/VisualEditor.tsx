@@ -266,6 +266,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onMath({ range, source });
     return true;
   }, []);
+  /** A mouse button has just gone down in the page, which moves the cursor itself. */
+  const clicking = useRef(false);
   /** Opens a number, table or chart from a data file for changing. */
   const openData = useCallback((node: PMNode) => {
     const chip = node.type.name === 'chip' && String(node.attrs['kind']).startsWith('data');
@@ -498,6 +500,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        // WebKit puts the cursor at the top of the document whenever the
+        // focus comes back other than by a click, as it does from a dialog,
+        // and the next words would go there. This puts it where it was, once
+        // WebKit has moved it and before anything hears of the move.
+        focus(view) {
+          if (!clicking.current) queueMicrotask(() => !view.isDestroyed && view.hasFocus() && view.focus());
+          return false;
+        },
         dragstart(view) {
           latest.current.onDrag?.(pressedOn.current ?? selectedIn(built.current, view.state));
           return false;
@@ -559,6 +569,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         },
         // The buttons on a picture or data card.
         mousedown: (view, e) => {
+          clicking.current = true;
+          setTimeout(() => (clicking.current = false));
           // A drag begins a few pixels later, by when the selection may have
           // started to follow the pointer.
           pressedOn.current = selectedIn(built.current, view.state);

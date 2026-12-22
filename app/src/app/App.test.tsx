@@ -488,6 +488,25 @@ describe('the visual editor (issue #12)', () => {
     ]);
   });
 
+  it.each(['Footnote', 'Table', 'Equation'])('gives the keyboard back to the writing after the %s button’s dialog', async (name) => {
+    localStorage.setItem('quoin.mode', 'basic');
+    // The page may be drawn before the dialog has given the focus back.
+    const early = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((then) => (then(0), 0));
+    try {
+      render(<App backend={visualBackend().backend} />);
+      const user = userEvent.setup();
+      const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+      await user.click(screen.getByRole('button', { name }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await act(() => new Promise((then) => setTimeout(then, 20)));
+      expect(document.activeElement).toBe(writing);
+    } finally {
+      early.mockRestore();
+    }
+  });
+
   it('trims the Insert bar and pastes a snippet, both kept in the preset (issue #42)', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();

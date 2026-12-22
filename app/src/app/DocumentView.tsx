@@ -268,6 +268,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (what: Asking) => {
       const sel = pane.current?.selection();
       if (!sel || !shown) return;
+      // A dialog gives the focus back to whatever had it. That has to be the
+      // writing, not the button that was clicked, or the next words typed go
+      // nowhere.
+      pane.current?.focus();
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
       if (what === 'math') {
         setMathAt({ at: sel.to });
@@ -298,6 +302,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       if (!sel) return;
       setAddRefused(null);
       if (kind === 'table') {
+        pane.current?.focus();
         setAdding({ kind, at: sel.to, path: null });
         return;
       }
@@ -307,6 +312,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         if (!path) return;
         // Held here until the dialog is drawn and holds it.
         holding.current = true;
+        pane.current?.focus();
         setAdding({ kind, at: sel.to, path });
       } catch (e) {
         say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
@@ -758,7 +764,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             </Button>
           )}
           {onBar('snippet') && snippets.some((sn) => sn.text) && (
-            <Button variant="quiet" onClick={() => setChoosingSnippet(true)}>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                pane.current?.focus();
+                setChoosingSnippet(true);
+              }}
+            >
               Snippet
             </Button>
           )}

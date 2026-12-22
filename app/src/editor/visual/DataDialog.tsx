@@ -180,10 +180,11 @@ function Columns({ legend, all, chosen, renamed, onChoose, onRename, limit }: { 
     <fieldset className="flex flex-col gap-1">
       <legend className="mb-1 text-sm font-semibold">{legend}</legend>
       <div className="flex max-h-44 flex-col gap-1 overflow-y-auto">
-        {all.map((name) => {
+        {all.map((name, i) => {
           const on = chosen.includes(name);
           return (
-            <div key={name} className="flex min-h-9 items-center gap-3 text-sm">
+            // By place: a file may give two columns one name.
+            <div key={i} className="flex min-h-9 items-center gap-3 text-sm">
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                 <input type="checkbox" checked={on} disabled={!on && limit !== undefined && chosen.length >= limit} onChange={() => onChoose(on ? chosen.filter((n) => n !== name) : all.filter((n) => n === name || chosen.includes(n)))} />
                 <span className="truncate">{name}</span>
