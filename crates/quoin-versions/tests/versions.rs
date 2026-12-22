@@ -373,7 +373,8 @@ fn going_back_part_way_puts_everything_back() {
     dir.write("old.typ", "Old");
     let first = v.save("Old", "Ada").unwrap().unwrap();
 
-    // A version with a file no disk can hold, after ones it can.
+    // A version with a file no disk can hold, after ones it can. It is on no
+    // branch, so that nothing but going back to it has to do with the file.
     let repo = Repository::open(&*dir).unwrap();
     let old = repo.head().unwrap().peel_to_commit().unwrap();
     let mut tree = repo.treebuilder(Some(&old.tree().unwrap())).unwrap();
@@ -382,7 +383,7 @@ fn going_back_part_way_puts_everything_back() {
     let tree = repo.find_tree(tree.write().unwrap()).unwrap();
     let who = Signature::now("Sam", "sam@example.org").unwrap();
     let bad = repo
-        .commit(Some("HEAD"), &who, &who, "Too long", &tree, &[&old])
+        .commit(None, &who, &who, "Too long", &tree, &[&old])
         .unwrap();
 
     fs::remove_file(dir.join("old.typ")).unwrap();

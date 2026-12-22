@@ -243,9 +243,11 @@ impl Versions {
         // Every version holds the files exactly as they are, whatever this
         // computer's git does with line endings. A repository made elsewhere
         // keeps its own rules, since other people's git follows them too.
-        repo.config()?
-            .open_level(git2::ConfigLevel::Local)?
-            .set_bool("core.autocrlf", false)?;
+        let mut config = repo.config()?.open_level(git2::ConfigLevel::Local)?;
+        config.set_bool("core.autocrlf", false)?;
+        // Without this, on Windows, a document deep in other folders cannot
+        // be saved as a version once a file's whole path passes 260 letters.
+        config.set_bool("core.longpaths", true)?;
         let info = repo.path().join("info");
         fs::create_dir_all(&info)?;
         for (list, rules) in [("exclude", NEVER_KEPT), ("attributes", AS_THEY_ARE)] {
