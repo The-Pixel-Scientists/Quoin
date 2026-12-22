@@ -11,7 +11,7 @@ describe('preset files (issue #42)', () => {
       const got = presetFromToml(presetToToml(p));
       expect(got).toEqual({ ok: true, preset: { name: p.name, layout: p.layout, places: {}, shortcuts: {}, pinned: [] }, warnings: [] });
     }
-    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden', comments: 'hidden', versions: 'hidden' }, places: { preview: 'start' }, shortcuts: {}, pinned: [] } as const;
+    const mine = { name: 'Thesis “final”', layout: { outline: 'start', preview: 'hidden', comments: 'hidden', versions: 'hidden', slots: 'hidden' }, places: { preview: 'start' }, shortcuts: {}, pinned: [] } as const;
     const text = presetToToml(mine);
     expect(text).toContain('[returns]');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
@@ -19,7 +19,7 @@ describe('preset files (issue #42)', () => {
 
   it('writes a file people can read and edit', () => {
     expect(presetToToml(SHIPPED[1]!)).toBe(
-      ['# A Quoin workspace preset. Panels are "start", "end" or "hidden".', 'name = "Academic"', `format = ${FORMAT}`, '', '[panels]', 'outline = "start"', 'preview = "end"', 'comments = "hidden"', 'versions = "hidden"', ''].join('\n'),
+      ['# A Quoin workspace preset. Panels are "start", "end" or "hidden".', 'name = "Academic"', `format = ${FORMAT}`, '', '[panels]', 'outline = "start"', 'preview = "end"', 'comments = "hidden"', 'versions = "hidden"', 'slots = "hidden"', ''].join('\n'),
     );
   });
 
@@ -39,7 +39,7 @@ describe('preset files (issue #42)', () => {
     );
     expect(got.ok).toBe(true);
     if (!got.ok) return;
-    expect(got.preset.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden' });
+    expect(got.preset.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden' });
     expect(got.preset.places).toEqual({});
     expect(got.warnings).toEqual([
       'Skipped “ribbon”, which this version of Quoin does not know.',
@@ -94,7 +94,7 @@ describe('preset files (issue #42)', () => {
     const text = presetToToml(mine);
     expect(text).toContain('[export]\nformat = "png"\nppi = 300');
     expect(presetFromToml(text)).toEqual({ ok: true, preset: mine, warnings: [] });
-    expect(presetFromToml('name = "X"\n[export]\nformat = "epub"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “epub”, which this version of Quoin does not have.'] });
+    expect(presetFromToml('name = "X"\n[export]\nformat = "clay-tablet"\n')).toMatchObject({ ok: true, preset: { name: 'X' }, warnings: ['Skipped the export format “clay-tablet”, which this version of Quoin does not have.'] });
     const odd = presetFromToml('name = "X"\n[export]\nformat = "png"\nppi = 96\n');
     expect(odd).toMatchObject({ ok: true, preset: { exporting: { format: 'png' } }, warnings: ['Skipped ppi = 96: use 72, 150, 300, 600.'] });
   });

@@ -99,6 +99,8 @@ fn a_slot_holds_every_block_up_to_the_next_marker() {
     assert_eq!(of("title").text, "A bold title");
     assert_eq!(&text[of("title").content.clone()], "\n\nA *bold* title\n\n");
     assert_eq!(of("body").text, "One two three");
+    let run = open("#slot(\"body\")\n\n= One\n\nTwo *three*.\n").slots();
+    assert_eq!(run[2].text, "One Two three.");
     assert!(of("cover-picture").empty && of("cover-picture").marker.is_none());
     // A name the template lacks is listed after its own.
     let extra = slots.last().unwrap();

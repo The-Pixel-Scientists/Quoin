@@ -31,7 +31,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   'open-folder': { chord: 'Mod+Shift+O', does: 'Open a document folder', desktopOnly: true, fixed: true },
   window: { chord: 'Mod+Shift+N', does: 'Open a new window', desktopOnly: true, fixed: true },
   'save-as': { chord: 'Mod+Shift+S', does: 'Save a copy of the document', desktopOnly: true, fixed: true },
-  export: { chord: 'Mod+E', does: 'Export as PDF or pictures', desktopOnly: true, fixed: true },
+  export: { chord: 'Mod+E', does: 'Export the document', desktopOnly: true, fixed: true },
   save: { chord: 'Mod+S', does: 'Save', fixed: true },
   'save-version': { chord: 'Mod+Alt+S', does: 'Save a version', desktopOnly: true },
   focus: { chord: 'Mod+Shift+F', does: 'Enter or leave focus view' },

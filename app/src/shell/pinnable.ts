@@ -9,7 +9,7 @@ export const PINNABLE: readonly { id: string; title: string; desktopOnly?: true 
   { id: 'save', title: 'Save' },
   { id: 'save-version', title: 'Save a version', desktopOnly: true },
   { id: 'versions', title: 'Versions', desktopOnly: true },
-  { id: 'export', title: 'Export as PDF or pictures', desktopOnly: true },
+  { id: 'export', title: 'Export the document', desktopOnly: true },
   { id: 'new', title: 'New document', desktopOnly: true },
   { id: 'new-from-template', title: 'New document from a template', desktopOnly: true },
   { id: 'save-template', title: 'Save as template', desktopOnly: true },

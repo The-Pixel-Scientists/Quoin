@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 //! Reading Typst's HTML document, for the writers that start from it
-//! (Word, LaTeX).
+//! (Word, LaTeX, EPUB).
 
 use base64::Engine as _;
-use typst::foundations::{Content, Smart, StyleChain};
+use typst::foundations::StyleChain;
 use typst::introspection::Tag;
-use typst::layout::Sides;
 use typst::model::FigureElem;
-use typst_html::{HtmlElement, HtmlFrame, HtmlNode};
-use typst_layout::Page;
+use typst_html::{HtmlElement, HtmlNode};
 
 pub(crate) fn attr<'a>(el: &'a HtmlElement, name: &str) -> Option<&'a str> {
     el.attrs
@@ -96,6 +94,28 @@ pub(crate) fn find_title(el: &HtmlElement) -> Option<String> {
     })
 }
 
+/// The heading level that divides the document: 2, which is how Typst
+/// writes its top headings, or 3 when the only top heading is the first
+/// one and so stands for the title, as in Quoin's own starters.
+pub(crate) fn dividing_level(root: &HtmlElement) -> u8 {
+    fn collect(el: &HtmlElement, levels: &mut Vec<u8>) {
+        for child in &el.children {
+            let HtmlNode::Element(e) = child else {
+                continue;
+            };
+            match (tag(e).as_bytes(), attr(e, "role")) {
+                (_, Some("doc-toc" | "doc-endnotes")) => {}
+                ([b'h', n @ b'1'..=b'6'], _) => levels.push(n - b'0'),
+                _ => collect(e, levels),
+            }
+        }
+    }
+    let mut levels = Vec::new();
+    collect(root, &mut levels);
+    let title = levels.first() == Some(&2) && levels[1..].iter().all(|l| *l > 2);
+    if title && levels.contains(&3) { 3 } else { 2 }
+}
+
 pub(crate) fn text_of(el: &HtmlElement) -> String {
     let mut out = String::new();
     for c in &el.children {
@@ -150,6 +170,36 @@ pub(crate) fn data_uri(src: &str) -> Option<(&'static str, Vec<u8>)> {
     Some((ext, bytes))
 }
 
+/// The bytes of a `data:` URI with base64 content of the type `mime`.
+pub(crate) fn embedded(src: &str, mime: &str) -> Option<Vec<u8>> {
+    let data = src
+        .strip_prefix("data:")?
+        .strip_prefix(mime)?
+        .strip_prefix(";base64,")?;
+    base64::engine::general_purpose::STANDARD
+        .decode(data.trim())
+        .ok()
+}
+
+/// Text for XML, in an element or a quoted attribute.
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            // Control characters other than tab and newline are not allowed
+            // in XML, nor are the last two of the first plane.
+            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => {}
+            '\u{fffe}' | '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// A picture's size in pixels, read from its header.
 pub(crate) fn pixel_size(ext: &str, b: &[u8]) -> Option<(u32, u32)> {
     match ext {
@@ -181,32 +231,6 @@ pub(crate) fn pixel_size(ext: &str, b: &[u8]) -> Option<(u32, u32)> {
         }
         _ => None,
     }
-}
-
-/// Pixels to the point for drawn elements: 216 to the inch, sharp in print
-/// and still a small file.
-const DRAWN_SCALE: f64 = 3.0;
-
-/// Something Typst draws rather than writes, such as a chart from a data
-/// file, as a PNG on a clear background. `None` for one with no size.
-pub(crate) fn drawn(frame: &HtmlFrame) -> Option<Vec<u8>> {
-    let size = frame.inner.size();
-    if size.x.to_pt() < 1.0 || size.y.to_pt() < 1.0 {
-        return None;
-    }
-    let page = Page {
-        frame: frame.inner.clone(),
-        bleed: Sides::default(),
-        fill: Smart::Custom(None),
-        numbering: None,
-        supplement: Content::empty(),
-        number: 1,
-    };
-    let options = typst_render::RenderOptions {
-        pixel_per_pt: typst::utils::Scalar::new(DRAWN_SCALE),
-        render_bleed: false,
-    };
-    typst_render::render(&page, &options).encode_png().ok()
 }
 
 /// The alt text of the figure that starts at `node`. Typst's HTML has no

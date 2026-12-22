@@ -50,6 +50,10 @@ export interface VisualEditorHandle {
   replaceMatch: (query: string, text: string, matchCase: boolean) => Promise<void>;
   /** Bold or italic, as Ctrl+B and Ctrl+I do. */
   toggleMark: (mark: Mark) => void;
+  /** Puts the cursor in a slot of the template, making a line there if it is empty. */
+  openSlot: (name: string) => void;
+  /** What is selected, as source bytes, or null: words, or a picture or other fixed block. */
+  selected: () => { from: number; to: number } | null;
   /** Puts the cursor where a new document's writing starts, and focuses. */
   startWriting: () => void;
   /**
@@ -69,6 +73,10 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
 };
 
 interface Props {
+  /** What is being dragged out of the writing, in source bytes; null once it is let go (issue #31). */
+  onDrag?: (range: { from: number; to: number } | null) => void;
+  /** Something was dropped on a slot's name or its empty line. */
+  onDropSlot?: (name: string, data: DataTransfer) => void;
   file: string;
   view: EditorView;
   /** Basic hides the document's settings (#124); the cursor steps past them. */
@@ -199,6 +207,27 @@ function allMarked(state: EditorState, from: number, to: number, m: Mark): boole
   return all;
 }
 
+/** What is selected, in source bytes: words, or a picture or other fixed block that can move. */
+function selectedIn(built: Built, state: EditorState): { from: number; to: number } | null {
+  const sel = state.selection;
+  if (sel instanceof NodeSelection && (sel.node.type.name === 'slot' || sel.node.attrs['setting'])) return null;
+  if (sel instanceof NodeSelection && typeof sel.node.attrs['from'] === 'number' && (sel.node.attrs['to'] as number) > 0) {
+    return { from: sel.node.attrs['from'], to: sel.node.attrs['to'] as number };
+  }
+  const r = sel.empty ? undefined : toSourceRange(built, sel.from, sel.to);
+  return r && r.to > r.from ? r : null;
+}
+
+/** The slot a drop at `pos` is for: its name was under the pointer, or its one empty line. */
+function slotDropped(built: Built, doc: PMNode, pos: number): string | null {
+  const $at = doc.resolve(pos);
+  const node = $at.nodeAfter;
+  if (node?.type.name === 'slot') return node.attrs['name'] as string;
+  if (!blockAt(built, pos)?.keep) return null;
+  const before = $at.depth > 0 ? doc.resolve($at.before(1)).nodeBefore : $at.nodeBefore;
+  return before?.type.name === 'slot' ? (before.attrs['name'] as string) : null;
+}
+
 /** The commands whose keys ask for a dialog. */
 const ASKS = ['footnote', 'reference', 'citation', 'link', 'math', 'comment'] as const;
 
@@ -210,7 +239,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -224,7 +253,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -243,7 +272,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -259,6 +288,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     return true;
   }, []);
 
+  /** What was selected when the mouse button went down. */
+  const pressedOn = useRef<{ from: number; to: number } | null>(null);
   /** Bold or italic chosen with nothing selected, for the next text typed here (#123). */
   const pendingMark = useRef<{ mark: Mark; on: boolean; at: number } | null>(null);
   const tellCaret = useCallback((state: EditorState) => {
@@ -437,7 +468,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (text) run(replaceSelection(text, true));
         return true;
       },
-      handleDrop: () => true,
+      // The editor's own drops go through the shell, like every edit: only
+      // a slot's name or empty line takes one (issue #31).
+      handleDrop(view, event) {
+        const e = event as DragEvent;
+        const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+        const name = at && slotDropped(built.current, view.state.doc, at.inside >= 0 ? at.inside : at.pos);
+        if (name && e.dataTransfer) latest.current.onDropSlot?.(name, e.dataTransfer);
+        return true;
+      },
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
         if (openMath(node)) return true;
@@ -454,6 +493,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        dragstart(view) {
+          latest.current.onDrag?.(pressedOn.current ?? selectedIn(built.current, view.state));
+          return false;
+        },
+        dragend() {
+          latest.current.onDrag?.(null);
+          return false;
+        },
         // A right-click on an underlined word offers spellings.
         contextmenu(view, e) {
           const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
@@ -506,7 +553,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         },
         // The buttons on a picture or data card.
-        mousedown: (_view, e) => {
+        mousedown: (view, e) => {
+          // A drag begins a few pixels later, by when the selection may have
+          // started to follow the pointer.
+          pressedOn.current = selectedIn(built.current, view.state);
           if (!(e.target instanceof Element) || !e.target.closest('[data-action]')) return false;
           e.preventDefault();
           return true;
@@ -745,6 +795,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         toggleMark(mark);
         pm.current?.focus();
       },
+      openSlot: (name) => {
+        void run(() => [{ op: 'openSlot', name }]).then(() => {
+          const v = pm.current;
+          if (!v) return;
+          v.dispatch(v.state.tr.scrollIntoView());
+          v.focus();
+        });
+      },
+      selected: () => (pm.current ? selectedIn(built.current, pm.current.state) : null),
       startWriting: () => {
         // A new document: the cursor goes to the first empty paragraph, or
         // the end of the writing, ready to type (#128).

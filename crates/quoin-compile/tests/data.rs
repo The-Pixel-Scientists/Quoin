@@ -346,7 +346,7 @@ fn part(file: &[u8], name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn word_and_latex_get_the_chart_as_a_picture_with_its_alt_text() {
+fn every_text_export_gets_the_chart_as_a_picture_with_its_alt_text() {
     let main = r#"#import "/quoin-data.typ": data-value, data-table, data-chart
 
 #figure(
@@ -372,8 +372,8 @@ fn word_and_latex_get_the_chart_as_a_picture_with_its_alt_text() {
     let png = part(&word, "word/media/picture1.png");
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
-    // 15 cm at three pixels to the point.
-    assert_eq!(width, 1276);
+    // 15 cm and 2 points of room each side, at three pixels to the point.
+    assert_eq!(width, 1288);
     assert!(!part(&word, "word/media/picture2.png").is_empty());
 
     let zip = c.export(&ExportFormat::Latex).unwrap().remove(0);
@@ -383,5 +383,22 @@ fn word_and_latex_get_the_chart_as_a_picture_with_its_alt_text() {
         "{tex}"
     );
     assert!(tex.contains("\\caption*{"), "{tex}");
+
+    let deck = c.export(&ExportFormat::Pptx).unwrap().remove(0);
+    let slide = String::from_utf8(part(&deck, "ppt/slides/slide1.xml")).unwrap();
+    assert_eq!(
+        slide.matches("descr=\"The North East leads.\"").count(),
+        1,
+        "{slide}"
+    );
+
+    let book = c.export(&ExportFormat::Epub).unwrap().remove(0);
+    let page = String::from_utf8(part(&book, "book/text-001.xhtml")).unwrap();
+    assert_eq!(
+        page.matches("<svg role=\"img\" aria-label=\"The North East leads.\"")
+            .count(),
+        1,
+        "{page}"
+    );
     assert!(!part(&zip, "pictures/picture2.png").is_empty());
 }

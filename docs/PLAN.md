@@ -73,7 +73,8 @@ shared by every product we build and each backed by published research.
 - Layout: free frames with snapping, rotation, layering, images and shapes.
 - Live data: values, tables and charts read from CSV or JSON in the folder.
 - Review: comments stored beside the source; history and compare from git.
-- Export: PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, web page and LaTeX.
+- Export: PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, PowerPoint,
+  EPUB, web page and LaTeX.
 - Import: Word, Markdown and LaTeX, and any Typst file.
 - Accessibility: tagged PDF, alt text prompts, a heading order check, and
   keyboard access to everything.
@@ -82,7 +83,7 @@ shared by every product we build and each backed by published research.
 ## After v1.0
 
 Text wrap round shapes, tracked changes shown as a redline between two git
-versions, EPUB and slides, and a live Zotero link.
+versions, and a live Zotero link.
 
 ## Out of scope on purpose
 

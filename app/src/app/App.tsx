@@ -268,6 +268,22 @@ function Window() {
     [workspace],
   );
 
+  // A file dropped where nothing takes it would replace the whole window.
+  useEffect(() => {
+    const stay = (e: DragEvent) => {
+      if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'none';
+      }
+    };
+    window.addEventListener('dragover', stay);
+    window.addEventListener('drop', stay);
+    return () => {
+      window.removeEventListener('dragover', stay);
+      window.removeEventListener('drop', stay);
+    };
+  }, []);
+
   // Shortcut tips and anything else outside React follow the preset's keys.
   useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
 
@@ -373,7 +389,7 @@ function Window() {
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView onTogglePreview={() => toggle('preview')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+          <DocumentView onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} />
         )}

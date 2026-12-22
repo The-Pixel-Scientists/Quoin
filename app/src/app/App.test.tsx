@@ -496,7 +496,7 @@ describe('changes made outside Quoin (issue #14)', () => {
   function Probe({ onReady }: { onReady: (s: ReturnType<typeof useStore>) => void }) {
     const store = useStore();
     onReady(store);
-    return <DocumentView layout={{ outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    return <DocumentView layout={{ outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden', slots: 'hidden' }} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
   }
 
   it('loads new text for a saved file and keeps unsaved edits', async () => {
@@ -785,7 +785,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     await user.keyboard('{Control>},{/Control}');
     const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
     const pins = within(dialog.getByRole('group', { name: 'Pinned in Find anything' }));
-    expect(pins.queryByRole('checkbox', { name: 'Export as PDF or pictures' })).toBeNull(); // desktop only
+    expect(pins.queryByRole('checkbox', { name: 'Export the document' })).toBeNull(); // desktop only
     await user.click(pins.getByRole('checkbox', { name: 'Zoom in' }));
     await user.click(pins.getByRole('checkbox', { name: 'Save' }));
     await user.keyboard('{Escape}');

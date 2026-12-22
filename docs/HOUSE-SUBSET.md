@@ -147,6 +147,8 @@ every file in `tests/corpus`.
 | Run a frame's text on into another | `link: "story-1"` on both, and on the same page the second call moves to just after the first |
 | Take a frame out of a chain | Its `link`, and its words move to the next frame of the chain, or the one before |
 | Delete a frame | The call, what it holds, and the blank line after it. A linked frame's words stay in the chain |
+| Put text or a picture in a slot | New paragraphs, or `#image("/assets/...")`, at the end of the slot. In a picture slot that has one, the picture's path changes and its alt text goes |
+| Move writing to a slot | The selected words, or whole blocks as they are written, go to the end of the slot. Locked Typst can move but does not change |
 | Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 
 Table edits work on `table` and `grid`. They leave headers, footers and
