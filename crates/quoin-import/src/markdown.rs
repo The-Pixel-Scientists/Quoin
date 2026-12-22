@@ -12,7 +12,9 @@ use pulldown_cmark::{
 };
 
 use crate::html::{Piece, pieces};
-use crate::model::{Align, Block, Doc, Inline, Mark, Picture, Table, plain};
+use crate::model::{
+    Align, Block, Cell, Doc, Inline, Mark, Picture, Table, each_run, each_runs, plain,
+};
 use crate::notes::{Kind, Notes};
 use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
 use crate::tex_math;
@@ -46,10 +48,12 @@ pub fn read(text: &str, folder: &Path, pictures: &mut Pictures, notes: &mut Note
     let mut footnotes = std::mem::take(&mut reader.footnotes);
     let mut doc = Doc {
         title: front.title.map(|t| vec![Inline::Text(t)]),
+        byline: true,
         authors: front.authors,
         date: front.date,
         language: front.language,
         blocks,
+        ..Default::default()
     };
     settle_title(&mut doc);
     place_footnotes(&mut doc.blocks, &mut footnotes);
@@ -259,12 +263,18 @@ impl<'a> Reader<'a> {
                 while let Some(Event::Start(part)) = self.next() {
                     let mut row = Vec::new();
                     while let Some(Event::Start(Tag::TableCell)) = self.next() {
-                        row.push(self.inlines(true));
+                        let body = self.inlines(true);
+                        let body = if body.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![Block::Paragraph(body)]
+                        };
+                        row.push(Cell::new(body));
                     }
                     if part == Tag::TableHead {
                         // Some writers leave the header empty on purpose.
-                        if row.iter().any(|c| !c.is_empty()) {
-                            table.header = Some(row);
+                        if row.iter().any(|c| !c.blocks.is_empty()) {
+                            table.header.push(row);
                         }
                     } else {
                         table.rows.push(row);
@@ -289,10 +299,7 @@ impl<'a> Reader<'a> {
         match real.as_slice() {
             [] => {}
             [one] => out.push(match runs.swap_remove(*one) {
-                Inline::Picture(picture) => Block::Picture {
-                    picture,
-                    caption: Vec::new(),
-                },
+                Inline::Picture(picture) => Block::Picture(picture),
                 Inline::DisplayMath(m) => Block::Math(m),
                 other => Block::Paragraph(vec![other]),
             }),
@@ -307,7 +314,11 @@ impl<'a> Reader<'a> {
                 let Inline::Picture(picture) = runs.swap_remove(*first) else {
                     return;
                 };
-                out.push(Block::Picture { picture, caption });
+                out.push(Block::Figure {
+                    content: Box::new(Block::Picture(picture)),
+                    caption: Some(caption).filter(|c| !c.is_empty()),
+                    label: None,
+                });
             }
             _ => out.push(Block::Paragraph(runs)),
         }
@@ -474,6 +485,7 @@ impl<'a> Reader<'a> {
             Some(path) => Inline::Picture(Picture {
                 path,
                 alt: alt.to_string(),
+                width: None,
             }),
             None => {
                 self.notes.add(Kind::PictureUnreadable, name);
@@ -745,44 +757,6 @@ fn settle_title(doc: &mut Doc) {
             if let Block::Heading { level, .. } = b {
                 *level = (*level + 1).min(6);
             }
-        }
-    }
-}
-
-/// Calls `f` on every list of runs in `blocks`, in reading order.
-fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
-    for b in blocks {
-        match b {
-            Block::Paragraph(body) | Block::Heading { body, .. } => f(body),
-            Block::List { items, .. } => items.iter_mut().for_each(|i| each_runs(i, f)),
-            Block::Terms(items) => {
-                for (term, meaning) in items {
-                    f(term);
-                    each_runs(meaning, f);
-                }
-            }
-            Block::Quote(body) => each_runs(body, f),
-            Block::Table(t) => {
-                for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
-                    f(cell);
-                }
-            }
-            Block::Picture { caption, .. } => f(caption),
-            Block::Code { .. } | Block::Math(_) | Block::Rule => {}
-        }
-    }
-}
-
-/// Calls `f` on every run, outside in.
-fn each_run(runs: &mut [Inline], f: &mut dyn FnMut(&mut Inline)) {
-    for i in runs {
-        f(i);
-        match i {
-            Inline::Marked(_, body) | Inline::Link { body, .. } | Inline::Jump { body, .. } => {
-                each_run(body, f)
-            }
-            Inline::Footnote { body, .. } => each_runs(body, &mut |r| each_run(r, f)),
-            _ => {}
         }
     }
 }

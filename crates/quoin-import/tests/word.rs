@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Word documents become Typst that compiles and the visual editor can
+//! edit (#26). Most are written here by hand, as small as shows the point;
+//! `word/harbour.docx` is a whole report, saved by LibreOffice.
+
+mod common;
+
+use std::io::{Cursor, Write};
+
+use common::{Folder, check};
+use quoin_import::{Imported, import};
+use zip::write::SimpleFileOptions;
+
+const NAMES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#;
+
+const STYLES: &str = r#"
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="H2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="HTML Preformatted"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Box"><w:name w:val="Key message"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:fill="DDEEFF"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Same"><w:name w:val="Our body"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="character" w:customStyle="1" w:styleId="Table"><w:name w:val="Table"/><w:rPr><w:smallCaps/></w:rPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Loop"><w:name w:val="Loop"/><w:basedOn w:val="Loop"/></w:style>
+"#;
+
+const NUMBERING: &str = r#"
+<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
+<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+<w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>
+<w:num w:numId="3"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num>
+"#;
+
+const RELATIONS: &str = r#"
+<Relationship Id="s" Type="x/styles" Target="styles.xml"/>
+<Relationship Id="n" Type="x/numbering" Target="numbering.xml"/>
+<Relationship Id="f" Type="x/footnotes" Target="footnotes.xml"/>
+<Relationship Id="e" Type="x/endnotes" Target="endnotes.xml"/>
+<Relationship Id="web" Type="x/hyperlink" Target="https://example.org/a" TargetMode="External"/>
+<Relationship Id="pic" Type="x/image" Target="media/quay.png"/>
+<Relationship Id="emf" Type="x/image" Target="media/old.emf"/>
+<Relationship Id="foot" Type="x/footer" Target="footer1.xml"/>
+<Relationship Id="head" Type="x/header" Target="header1.xml"/>
+"#;
+
+/// One dark dot.
+const PNG: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R', 0, 0, 0,
+    1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xde, 0, 0, 0, 0x0c, b'I', b'D', b'A', b'T',
+    0x08, 0xd7, 0x63, 0x60, 0x60, 0x60, 0, 0, 0, 4, 0, 1, 0x27, 0x34, 0x27, 0x0a, 0, 0, 0, 0, b'I',
+    b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+];
+
+fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in parts {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// A document with `body`, and the styles, lists and pictures above.
+fn document(body: &str) -> Vec<u8> {
+    let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
+    let main = part("document", &format!("<w:body>{body}</w:body>"));
+    let notes = |kind: &str| {
+        part(
+            &format!("{kind}s"),
+            &format!(
+                r#"<w:{kind} w:type="separator" w:id="-1"><w:p/></w:{kind}><w:{kind} w:id="1"><w:p><w:r><w:{kind}Ref/></w:r>{}</w:p></w:{kind}>"#,
+                t(&format!(" A {kind}."))
+            ),
+        )
+    };
+    package(&[
+        (
+            "_rels/.rels",
+            br#"<Relationships><Relationship Id="d" Type="x/officeDocument" Target="word/document.xml"/></Relationships>"#,
+        ),
+        ("word/document.xml", main.as_bytes()),
+        (
+            "word/_rels/document.xml.rels",
+            format!("<Relationships>{RELATIONS}</Relationships>").as_bytes(),
+        ),
+        ("word/styles.xml", part("styles", STYLES).as_bytes()),
+        ("word/numbering.xml", part("numbering", NUMBERING).as_bytes()),
+        ("word/footnotes.xml", notes("footnote").as_bytes()),
+        ("word/endnotes.xml", notes("endnote").as_bytes()),
+        ("word/media/quay.png", PNG),
+        ("word/media/old.emf", b"\x01\0\0\0 not really"),
+        (
+            "word/footer1.xml",
+            part("ftr", r#"<w:p><w:r><w:t>Page </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>"#).as_bytes(),
+        ),
+        ("word/header1.xml", part("hdr", &p("", &t("For the board"))).as_bytes()),
+    ])
+}
+
+fn read(bytes: &[u8]) -> Result<Imported, String> {
+    let folder = Folder::new();
+    folder.write("report.docx", bytes);
+    import(&folder.path("report.docx"))
+}
+
+/// Imports `body`, checks it, and gives what comes after the settings.
+#[track_caller]
+fn body(body: &str) -> (String, Vec<String>) {
+    let imported = read(&document(body)).unwrap();
+    check(&imported);
+    let text = imported
+        .main
+        .split("\n\n")
+        .skip_while(|b| b.starts_with("#set ") || b.starts_with("#let "))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (text.trim_end().to_string(), imported.notes)
+}
+
+fn p(style: &str, runs: &str) -> String {
+    format!(r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr>{runs}</w:p>"#)
+}
+
+fn item(list: u8, level: u8, words: &str) -> String {
+    let runs = t(words);
+    format!(
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{list}"/></w:numPr></w:pPr>{runs}</w:p>"#
+    )
+}
+
+fn t(words: &str) -> String {
+    r("", words)
+}
+
+fn r(look: &str, words: &str) -> String {
+    format!(r#"<w:r><w:rPr>{look}</w:rPr><w:t xml:space="preserve">{words}</w:t></w:r>"#)
+}
+
+fn field(instruction: &str, shows: &str) -> String {
+    let mark = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    format!(
+        "{}<w:r><w:instrText> {instruction} </w:instrText></w:r>{}{shows}{}",
+        mark("begin"),
+        mark("separate"),
+        mark("end")
+    )
+}
+
+fn picture(id: &str, alt: &str) -> String {
+    format!(
+        r#"<w:r><w:drawing><wp:inline><wp:extent cx="1800000" cy="900000"/><wp:docPr id="1" name="Picture 1" descr="{alt}"/><a:graphic><a:blip r:embed="{id}"/></a:graphic></wp:inline></w:drawing></w:r>"#
+    )
+}
+
+fn row(cells: &[&str]) -> String {
+    let cells: String = cells
+        .iter()
+        .map(|c| match c.strip_prefix('<') {
+            Some(_) => format!("<w:tc>{c}</w:tc>"),
+            None => format!("<w:tc>{}</w:tc>", p("Normal", &t(c))),
+        })
+        .collect();
+    format!("<w:tr>{cells}</w:tr>")
+}
+
+#[test]
+fn a_report_keeps_its_styles_tables_and_pictures() {
+    let imported = read(include_bytes!("word/harbour.docx")).unwrap();
+    check(&imported);
+    assert_eq!(imported.main, include_str!("word/harbour.typ"));
+    assert_eq!(imported.paragraph_styles, ["key-message"]);
+    assert_eq!(imported.character_styles, ["term"]);
+    let files: Vec<&str> = imported.files.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(files, ["assets/image1.png"]);
+    assert_eq!(
+        imported.notes,
+        ["Headers and footers were left out: “Draft for the board”."]
+    );
+}
+
+#[test]
+fn marks_join_and_split() {
+    let (text, notes) = body(&p(
+        "Normal",
+        &[
+            t("Plain "),
+            r("<w:b/>", "bold "),
+            r("<w:b/><w:i/>", "both"),
+            t(" H"),
+            r(r#"<w:vertAlign w:val="subscript"/>"#, "2"),
+            t("O "),
+            r(r#"<w:u w:val="single"/>"#, "under"),
+            r(r#"<w:b w:val="0"/><w:u w:val="none"/>"#, " none "),
+            r(r#"<w:color w:val="C00000"/>"#, "red"),
+            r(r#"<w:color w:val="000000"/>"#, " black "),
+            r(r#"<w:rFonts w:ascii="Consolas"/>"#, "let x"),
+            r("<w:vanish/>", "secret"),
+        ]
+        .concat(),
+    ));
+    assert_eq!(
+        text,
+        "Plain *bold _both_* H#sub[2]O #underline[under] none #text(fill: rgb(\"#c00000\"))[red] black `let x`"
+    );
+    assert_eq!(notes, ["Hidden text was left out."]);
+}
+
+#[test]
+fn headings_go_under_the_title() {
+    let (text, _) = body(
+        &[
+            p("Title", &t("Harbour review")),
+            p("H1", &r("<w:b/>", "Findings")),
+            p("H2", &t("Bollards")),
+            r#"<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Next steps</w:t></w:r></w:p>"#.into(),
+            p("Normal", ""),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "= Harbour review\n\n== Findings\n\n=== Bollards\n\n== Next steps"
+    );
+    let (text, _) = body(&p("H1", &t("Findings")));
+    assert_eq!(text, "= Findings");
+    // Numbers typed by hand are Typst's to write, when they are all right.
+    let numbered = |last: &str| {
+        let body = [
+            p("H1", &t("1. Findings")),
+            p("H2", &[r("<w:b/>", "1.1"), t(" Bollards")].concat()),
+            p("H1", &t(last)),
+        ];
+        read(&document(&body.concat())).unwrap().main
+    };
+    let main = numbered("2. Next steps");
+    assert!(main.contains("#set heading(numbering:"), "{main}");
+    assert!(
+        main.contains("= Findings\n\n== Bollards\n\n= Next steps"),
+        "{main}"
+    );
+    let main = numbered("4. Next steps");
+    assert!(main.contains(r"= 1\. Findings"), "{main}");
+}
+
+#[test]
+fn own_styles_become_functions() {
+    let imported = read(&document(
+        &[
+            p("Box", &t("Fix the bollards.")),
+            p("Same", &t("As ever.")),
+            p("Loop", &t("Round.")),
+            p(
+                "Normal",
+                &[t("A "), r(r#"<w:rStyle w:val="Table"/>"#, "term")].concat(),
+            ),
+        ]
+        .concat(),
+    ))
+    .unwrap();
+    check(&imported);
+    assert_eq!(imported.paragraph_styles, ["key-message"]);
+    assert_eq!(imported.character_styles, ["style-table"]);
+    for has in [
+        "#let key-message(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#ddeeff\"), text(weight: \"bold\", size: 14pt, body))",
+        "#let style-table(body) = smallcaps(body)",
+        "\n#key-message[Fix the bollards.]\n\nAs ever.\n\nRound.\n\nA #style-table[term]\n",
+    ] {
+        assert!(imported.main.contains(has), "{has}\n{}", imported.main);
+    }
+}
+
+#[test]
+fn lists_nest_and_go_on() {
+    let indented =
+        r#"<w:p><w:pPr><w:ind w:left="720"/></w:pPr><w:r><w:t>More on it.</w:t></w:r></w:p>"#;
+    let (text, _) = body(
+        &[
+            item(1, 0, "one"),
+            item(2, 1, "dot"),
+            item(1, 0, "two"),
+            indented.into(),
+            p("Normal", &t("Between.")),
+            item(1, 0, "three"),
+            item(3, 0, "four"),
+            item(3, 0, "five"),
+            p("Normal", &t("Last.")),
+            item(2, 0, "a"),
+            item(2, 1, "b"),
+            item(2, 0, "c"),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "+ one\n  - dot\n+ two\n\n  More on it.\n\nBetween.\n\n3. three\n+ four\n+ five\n\nLast.\n\n- a\n  - b\n- c"
+    );
+}
+
+#[test]
+fn links_and_fields() {
+    let (text, notes) = body(
+        &[
+            format!(
+                r#"<w:p><w:bookmarkStart w:id="1" w:name="found"/>{}</w:p>"#,
+                t("Not a heading")
+            ),
+            // Bookmarks may stand between paragraphs too.
+            format!(
+                r#"<w:bookmarkStart w:id="3" w:name="between"/>{}<w:bookmarkEnd w:id="3"/>"#,
+                p("H1", &t("What we found"))
+            ),
+            p(
+                "Normal",
+                &[
+                    format!(
+                        r#"<w:hyperlink r:id="web">{}</w:hyperlink>"#,
+                        r(
+                            r#"<w:color w:val="0563C1"/><w:u w:val="single"/>"#,
+                            "a site"
+                        )
+                    ),
+                    t(", "),
+                    field(
+                        r#"HYPERLINK "https://example.org/b" \o "tip""#,
+                        &t("another"),
+                    ),
+                    t(", "),
+                    format!(
+                        r#"<w:hyperlink w:anchor="between">{}</w:hyperlink>"#,
+                        t("below")
+                    ),
+                    t(", "),
+                    field(r#"REF gone \h"#, &t("nowhere")),
+                    t(" on "),
+                    field(r#"DATE \@ "d MMMM""#, &t("3 May")),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(text.contains("= What we found <what-we-found>"), "{text}");
+    assert!(
+        text.ends_with("#link(\"https://example.org/a\")[a site], #link(\"https://example.org/b\")[another], #link(<what-we-found>)[below], nowhere on 3 May"),
+        "{text}"
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+}
+
+#[test]
+fn a_table_of_contents_is_typsts_to_make() {
+    let start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> TOC \o "1-3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let (text, _) = body(
+        &[
+            p("TOC1", &format!("{start}{}", t("Findings 3"))),
+            p("Normal", &t("Next steps 4")),
+            end.into(),
+            p("H1", &t("Findings")),
+        ]
+        .concat(),
+    );
+    assert_eq!(text, "#outline()\n\n= Findings");
+}
+
+#[test]
+fn captions_join_their_pictures_and_tables() {
+    let number = |name: &str, mark: &str| {
+        format!(
+            r#"<w:bookmarkStart w:id="1" w:name="{mark}"/>{}{}<w:bookmarkEnd w:id="1"/>"#,
+            t(&format!("{name} ")),
+            field(&format!("SEQ {name} \\* ARABIC"), &t("1"))
+        )
+    };
+    let table = format!("<w:tbl>{}</w:tbl>", row(&["a", "b"]));
+    let (text, notes) = body(
+        &[
+            p("Normal", &picture("pic", "The quay")),
+            p(
+                "Caption",
+                &format!("{}{}", number("Figure", "f1"), t(": Low tide")),
+            ),
+            p(
+                "Caption",
+                &format!("{}{}", number("Table", "t1"), t(" – Berths")),
+            ),
+            table,
+            p(
+                "Normal",
+                &[
+                    field("REF f1 \\h", &t("Figure 1")),
+                    t(" and "),
+                    field("REF t1 \\h", &t("Table 1")),
+                ]
+                .concat(),
+            ),
+            p("Caption", &t("On its own")),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "#figure(\n  image(\"assets/quay.png\", alt: \"The quay\", width: 5cm),\n  caption: [Low tide],\n) <fig-low-tide>\n\n#figure(\n  table(\n    columns: 2,\n    [a], [b],\n  ),\n  caption: [Berths],\n) <fig-berths>\n\n#ref(<fig-low-tide>) and #ref(<fig-berths>)\n\n_On its own_"
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn table_cells_merge() {
+    let cell = |settings: &str, words: &str| {
+        format!("<w:tcPr>{settings}</w:tcPr>{}", p("Normal", &t(words)))
+    };
+    let heading = format!(
+        "<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr>",
+        cell(r#"<w:gridSpan w:val="2"/>"#, "Berth"),
+        cell("", "Loose")
+    );
+    let (text, _) = body(&format!(
+        r#"<w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="2500"/></w:tblGrid>{heading}{}{}{}</w:tbl>"#,
+        row(&[&cell(r#"<w:vMerge w:val="restart"/>"#, "North"), "1", "2"]),
+        row(&[
+            &cell("<w:vMerge/>", ""),
+            "3",
+            &format!("{}{}", p("Normal", &t("4")), item(2, 0, "dot"))
+        ]),
+        row(&[r#"<w:p><w:r><w:br w:type="page"/><w:t>short</w:t></w:r></w:p>"#]),
+    ));
+    assert_eq!(
+        text,
+        "#table(\n  columns: (1fr, 1fr, 2.5fr),\n  table.header(table.cell(colspan: 2)[Berth], [Loose]),\n  table.cell(rowspan: 2)[North], [1], [2],\n  [3], [\n    4\n\n    - dot\n  ],\n  [short], [], [],\n)"
+    );
+}
+
+#[test]
+fn equations() {
+    let half =
+        "<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>";
+    let sum = r#"<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:e></m:nary>"#;
+    let run =
+        |settings: &str, t: &str| format!("<m:r><m:rPr>{settings}</m:rPr><m:t>{t}</m:t></m:r>");
+    let side = |s: &str| format!(r#"<m:mc><m:mcPr><m:mcJc m:val="{s}"/></m:mcPr></m:mc>"#);
+    let cell = |t: &str| format!("<m:e>{}</m:e>", run("", t));
+    let lined_up = [
+        "<m:m><m:mPr><m:mcs>",
+        &side("right"),
+        &side("left"),
+        "</m:mcs></m:mPr><m:mr>",
+        &cell("a"),
+        &cell("=b"),
+        "</m:mr><m:mr>",
+        &cell(""),
+        &cell("=c"),
+        "</m:mr></m:m>",
+    ]
+    .concat();
+    let upright = r#"<m:sty m:val="p"/>"#;
+    let letters = [
+        run(upright, "sin"),
+        run(r#"<m:sty m:val="b"/>"#, "X"),
+        run(upright, "O"),
+        run(upright, "LS"),
+        run("", " "),
+        run(upright, "d"),
+        run(r#"<m:scr m:val="double-struck"/>"#, "R"),
+        run("", "1,000"),
+    ]
+    .concat();
+    let alone = |m: &str| {
+        p(
+            "Normal",
+            &format!("<m:oMathPara><m:oMath>{m}</m:oMath></m:oMathPara>"),
+        )
+    };
+    let inline = format!("{}<m:oMath>{half}</m:oMath>{}", t("Just "), t(" of it."));
+    let (text, _) = body(
+        &[
+            p("Normal", &inline),
+            alone(sum),
+            alone(&lined_up),
+            alone(&letters),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text.split("\n\n").collect::<Vec<_>>(),
+        [
+            "Just $frac(1, 2)$ of it.",
+            "$ sum_(i = 1)^n x^2 $",
+            "$ a & = b \\ & = c $",
+            "$ sin bold(upright(X)) op(\"OLS\") upright(d) bb(R) \"1,000\" $",
+        ]
+    );
+}
+
+#[test]
+fn what_is_left_out_is_said() {
+    let text_box = format!(
+        r#"<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:docPr name="Box"/><wps:txbx><w:txbxContent>{}</w:txbxContent></wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r>"#,
+        p("Normal", &t("In a box"))
+    );
+    let (text, notes) = body(
+        &[
+            p(
+                "Normal",
+                &[
+                    t("Kept"),
+                    format!("<w:ins>{}</w:ins>", t(" added")),
+                    "<w:del><w:r><w:delText> gone</w:delText></w:r></w:del>".into(),
+                    r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#.into(),
+                    r#"<w:r><w:endnoteReference w:id="1"/></w:r>"#.into(),
+                    r#"<w:r><w:commentReference w:id="1"/></w:r>"#.into(),
+                    r#"<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>"#.into(),
+                    text_box,
+                ]
+                .concat(),
+            ),
+            p("Normal", &picture("emf", "An old drawing")),
+            r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#.into(),
+            p("Code", &t("let a = 1")),
+            p("Code", &t("  a + 1")),
+            r#"<w:sectPr><w:headerReference r:id="head"/><w:footerReference r:id="foot"/><w:pgSz w:w="16838" w:h="11906"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>"#.into(),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "Kept added#footnote[A footnote.]#footnote[A endnote.]✓\n\nIn a box\n\nAn old drawing\n\n#pagebreak()\n\n```\nlet a = 1\n  a + 1\n```"
+    );
+    let all = notes.join("\n");
+    for has in [
+        "tracked changes",
+        "comment",
+        "Endnotes",
+        "box",
+        "old.emf",
+        "For the board",
+    ] {
+        assert!(all.contains(has), "{has} is not in\n{all}");
+    }
+    let imported = read(&document("<w:sectPr><w:footerReference r:id=\"foot\"/><w:pgSz w:w=\"16838\" w:h=\"11906\"/></w:sectPr>")).unwrap();
+    assert!(
+        imported.main.contains("flipped: true") && imported.main.contains("numbering:"),
+        "{}",
+        imported.main
+    );
+}
+
+#[test]
+fn files_that_are_not_word_documents() {
+    assert!(
+        read(b"plain text")
+            .unwrap_err()
+            .contains("save it as a .docx")
+    );
+    assert!(
+        read(&[0xd0, 0xcf, 0x11, 0xe0, 0])
+            .unwrap_err()
+            .contains("password")
+    );
+    assert!(read(&package(&[("a.txt", b"")])).is_err());
+    assert!(read(&package(&[("word/document.xml", b"<w:document")])).is_err());
+    // A file cut short, anywhere.
+    let whole = document(&p("Normal", &t("Hello")));
+    for end in (0..whole.len()).step_by(97) {
+        let _ = read(&whole[..end]);
+    }
+}
+
+#[test]
+fn endless_nesting_ends() {
+    let wrap = |open: &str, close: &str, n: usize| {
+        format!(
+            "{}{}{}",
+            open.repeat(n),
+            p("Normal", &t("deep")),
+            close.repeat(n)
+        )
+    };
+    for n in [20, 400] {
+        for (open, close) in [
+            ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>"),
+            ("<w:sdt><w:sdtContent>", "</w:sdtContent></w:sdt>"),
+        ] {
+            if let Ok(imported) = read(&document(&wrap(open, close, n))) {
+                check(&imported);
+            }
+        }
+        let f = "<m:rad><m:e>".repeat(n) + "<m:r><m:t>x</m:t></m:r>" + &"</m:e></m:rad>".repeat(n);
+        if let Ok(imported) = read(&document(&p("Normal", &format!("<m:oMath>{f}</m:oMath>")))) {
+            check(&imported);
+        }
+    }
+}

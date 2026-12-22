@@ -22,6 +22,24 @@ pub struct ImportedDocument {
     pub notes: Vec<String>,
 }
 
+/// The settings a new document starts with, offering the styles an import
+/// defines.
+fn settings(imported: &Imported) -> String {
+    let lists: Vec<String> = [
+        ("paragraph-styles", &imported.paragraph_styles),
+        ("character-styles", &imported.character_styles),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    // Rust writes a list of plain names as TOML does.
+    .map(|(key, names)| format!("{key} = {names:?}\n"))
+    .collect();
+    if lists.is_empty() {
+        return STARTER_SETTINGS.into();
+    }
+    format!("{STARTER_SETTINGS}\n[editor]\n{}", lists.concat())
+}
+
 /// Writes an import to `folder`, which may exist only if it is empty. When
 /// a file cannot be written, a folder made here is taken away again.
 pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
@@ -33,7 +51,7 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
             let path = document::inside(folder, path)?;
             write_atomic(&path, bytes).map_err(|e| e.to_string())?;
         }
-        write_atomic(&folder.join(SETTINGS_FILE), STARTER_SETTINGS.as_bytes())
+        write_atomic(&folder.join(SETTINGS_FILE), settings(imported).as_bytes())
             .map_err(|e| e.to_string())?;
         write_atomic(&folder.join(MAIN_FILE), imported.main.as_bytes()).map_err(|e| e.to_string())
     };
@@ -94,13 +112,19 @@ mod tests {
         let imported = Imported {
             main: "= Hello\n".into(),
             files: vec![("assets/a.svg".into(), b"<svg/>".to_vec())],
-            notes: Vec::new(),
+            paragraph_styles: vec!["key-message".into()],
+            ..Default::default()
         };
         let folder = dir.join("report");
         let location = write(&folder, &imported).unwrap();
         assert_eq!(location.main, MAIN_FILE);
         assert!(folder.join("assets/a.svg").is_file());
-        assert!(folder.join(SETTINGS_FILE).is_file());
+        let settings = fs::read_to_string(folder.join(SETTINGS_FILE)).unwrap();
+        let styles = crate::editor::EditorDoc::open(&imported.main, [settings.as_str()])
+            .view(None)
+            .styles;
+        assert_eq!(styles.paragraph[0].name, "key-message");
+        assert!(styles.character.is_empty());
         assert!(write(&folder, &imported).is_err(), "not empty");
 
         // A path that leaves the folder stops the import and leaves nothing.

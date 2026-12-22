@@ -7,12 +7,70 @@
 pub struct Doc {
     /// The document's title, when it is kept apart from the headings.
     pub title: Option<Vec<Inline>>,
+    /// What to call a document that has neither a title nor a heading.
+    pub name: Option<String>,
     pub authors: Vec<String>,
+    /// Shows the authors and date under the title, for a format that sets
+    /// them there itself.
+    pub byline: bool,
     /// As written: it is shown, never read as a date.
     pub date: Option<String>,
     /// A language tag such as `en-GB`.
     pub language: Option<String>,
+    pub page: Page,
+    /// The size of body text, in points.
+    pub text_size: Option<f64>,
+    pub justified: bool,
+    /// Numbers the headings: all of them, or those below the title.
+    pub numbered: Option<Numbered>,
+    /// Six hexadecimal digits.
+    pub heading_colour: Option<String>,
+    /// The document's own styles, in the order they are first used.
+    pub styles: Vec<Style>,
     pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numbered {
+    All,
+    BelowTitle,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub size: PageSize,
+    /// Top, right, bottom and left, in centimetres.
+    pub margins: Option<[f64; 4]>,
+    pub numbered: bool,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            size: PageSize::Named("a4", false),
+            margins: None,
+            numbered: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PageSize {
+    /// A paper size Typst knows, and whether it lies on its side.
+    Named(&'static str, bool),
+    /// Width and height in centimetres.
+    Custom(f64, f64),
+}
+
+/// A named style: a function in the document that the visual editor offers
+/// by name (docs/HOUSE-SUBSET.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    pub name: String,
+    /// For runs, not whole paragraphs.
+    pub character: bool,
+    /// The function's body, which shows `body`.
+    pub definition: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,22 +98,60 @@ pub enum Block {
         text: String,
     },
     Table(Table),
-    /// A picture on its own line, with a caption if it has one.
-    Picture {
-        picture: Picture,
-        caption: Vec<Inline>,
+    /// A picture on its own line.
+    Picture(Picture),
+    /// A picture, a table or anything else with a caption.
+    Figure {
+        content: Box<Block>,
+        /// `None` when it has neither a caption nor a number.
+        caption: Option<Vec<Inline>>,
+        label: Option<String>,
     },
     /// An equation on its own line, already in Typst.
     Math(String),
+    /// A paragraph in one of the document's own styles.
+    Styled {
+        style: String,
+        body: Vec<Inline>,
+    },
+    Aligned(Align, Vec<Block>),
     Rule,
+    PageBreak,
+    /// The table of contents.
+    Outline,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Table {
     /// One for each column.
     pub align: Vec<Align>,
-    pub header: Option<Vec<Vec<Inline>>>,
-    pub rows: Vec<Vec<Vec<Inline>>>,
+    /// Shares of the text's width, or empty for columns that fit what is
+    /// in them.
+    pub widths: Vec<f64>,
+    /// Rows repeated at the top of each page.
+    pub header: Vec<Vec<Cell>>,
+    /// A row lists the cells that start in it. A cell that spans rows or
+    /// columns appears once.
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    pub blocks: Vec<Block>,
+    pub columns: usize,
+    pub rows: usize,
+    pub align: Align,
+}
+
+impl Cell {
+    pub fn new(blocks: Vec<Block>) -> Self {
+        Self {
+            blocks,
+            columns: 1,
+            rows: 1,
+            align: Align::Auto,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +168,8 @@ pub struct Picture {
     /// Relative to the document folder.
     pub path: String,
     pub alt: String,
+    /// In centimetres, when the document says.
+    pub width: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +198,15 @@ pub enum Inline {
         body: Vec<Block>,
     },
     FootnoteAgain(String),
+    /// "Figure 2" and the like, written by Typst from the label.
+    Reference(String),
+    /// Words in one of the document's own styles.
+    Styled {
+        style: String,
+        body: Vec<Inline>,
+    },
+    /// Words in a colour, as six hexadecimal digits.
+    Coloured(String, Vec<Inline>),
     Picture(Picture),
     LineBreak,
 }
@@ -113,6 +220,7 @@ pub enum Mark {
     Highlight,
     Superscript,
     Subscript,
+    SmallCaps,
 }
 
 /// The words of `inlines` with the marks taken off.
@@ -128,12 +236,68 @@ fn push_plain(inlines: &[Inline], out: &mut String) {
             Inline::Text(t) | Inline::Code(t) | Inline::Math(t) | Inline::DisplayMath(t) => {
                 out.push_str(t)
             }
-            Inline::Marked(_, body) | Inline::Link { body, .. } | Inline::Jump { body, .. } => {
-                push_plain(body, out)
-            }
+            Inline::Marked(_, body)
+            | Inline::Coloured(_, body)
+            | Inline::Link { body, .. }
+            | Inline::Jump { body, .. }
+            | Inline::Styled { body, .. } => push_plain(body, out),
             Inline::Picture(p) => out.push_str(&p.alt),
             Inline::LineBreak => out.push(' '),
-            Inline::Footnote { .. } | Inline::FootnoteAgain(_) => {}
+            Inline::Footnote { .. } | Inline::FootnoteAgain(_) | Inline::Reference(_) => {}
+        }
+    }
+}
+
+/// Calls `f` on every list of runs in `blocks`, in reading order.
+pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
+    for b in blocks {
+        match b {
+            Block::Paragraph(body) | Block::Heading { body, .. } | Block::Styled { body, .. } => {
+                f(body)
+            }
+            Block::List { items, .. } => items.iter_mut().for_each(|i| each_runs(i, f)),
+            Block::Terms(items) => {
+                for (term, meaning) in items {
+                    f(term);
+                    each_runs(meaning, f);
+                }
+            }
+            Block::Quote(body) | Block::Aligned(_, body) => each_runs(body, f),
+            Block::Table(t) => {
+                for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
+                    each_runs(&mut cell.blocks, f);
+                }
+            }
+            Block::Figure {
+                content, caption, ..
+            } => {
+                each_runs(std::slice::from_mut(content), f);
+                if let Some(caption) = caption {
+                    f(caption);
+                }
+            }
+            Block::Picture(_)
+            | Block::Code { .. }
+            | Block::Math(_)
+            | Block::Rule
+            | Block::PageBreak
+            | Block::Outline => {}
+        }
+    }
+}
+
+/// Calls `f` on every run, outside in.
+pub fn each_run(runs: &mut [Inline], f: &mut dyn FnMut(&mut Inline)) {
+    for i in runs {
+        f(i);
+        match i {
+            Inline::Marked(_, body)
+            | Inline::Coloured(_, body)
+            | Inline::Link { body, .. }
+            | Inline::Jump { body, .. }
+            | Inline::Styled { body, .. } => each_run(body, f),
+            Inline::Footnote { body, .. } => each_runs(body, &mut |r| each_run(r, f)),
+            _ => {}
         }
     }
 }

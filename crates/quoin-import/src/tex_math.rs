@@ -155,7 +155,7 @@ fn tokens(tex: &str) -> Vec<Token> {
 /// A piece of the result. Delimiters and separators are kept apart until
 /// it is known whether they stand inside a call's brackets.
 #[derive(Debug, Clone, PartialEq)]
-enum Item {
+pub(crate) enum Item {
     Plain(String),
     Opening(String),
     Closing(String),
@@ -317,7 +317,6 @@ impl Parser {
     }
 
     fn one(&mut self, token: Token, out: &mut Vec<Item>) {
-        let plain = |s: &str| Item::Plain(s.to_string());
         match token {
             Token::Space | Token::Close => {}
             Token::Sup | Token::Sub => {}
@@ -331,18 +330,7 @@ impl Parser {
                 let group = self.items(&Stop::Brace);
                 out.extend(group);
             }
-            Token::Char(c) => out.push(match c {
-                '(' | '[' => Item::Opening(c.to_string()),
-                ')' | ']' => Item::Closing(c.to_string()),
-                ',' => Item::Comma,
-                ';' => Item::Semicolon,
-                '~' => plain("space"),
-                '/' => plain("\\/"),
-                '#' | '$' | '@' | '`' | '\\' => Item::Plain(format!("\\{c}")),
-                '"' => plain("quote.double"),
-                '\'' => Item::Prime(1),
-                c => Item::Plain(c.to_string()),
-            }),
+            Token::Char(c) => out.push(character(c)),
             Token::Command(name) => self.command(&name, out),
         }
     }
@@ -603,10 +591,28 @@ impl Parser {
     }
 }
 
+/// One character of an equation.
+pub(crate) fn character(c: char) -> Item {
+    let plain = |s: &str| Item::Plain(s.to_string());
+    match c {
+        '(' | '[' | '{' | '⟨' | '⌊' | '⌈' => Item::Opening(c.to_string()),
+        ')' | ']' | '}' | '⟩' | '⌋' | '⌉' => Item::Closing(c.to_string()),
+        ',' => Item::Comma,
+        ';' => Item::Semicolon,
+        '&' => Item::Amp,
+        '~' => plain("space"),
+        '/' => plain("\\/"),
+        '#' | '$' | '@' | '`' | '\\' | '^' | '_' => Item::Plain(format!("\\{c}")),
+        '"' => plain("quote.double"),
+        '\'' => Item::Prime(1),
+        c => Item::Plain(c.to_string()),
+    }
+}
+
 /// Items as Typst, one space between them. Inside a call's brackets a
 /// comma or a bracket without its partner has to be escaped, or it would
 /// end the argument.
-fn join(items: &[Item], in_call: bool) -> String {
+pub(crate) fn join(items: &[Item], in_call: bool) -> String {
     // A line break at the end would escape whatever closes the group.
     let end = items.iter().rposition(|i| *i != Item::Row);
     let items = &items[..end.map_or(0, |e| e + 1)];
@@ -713,7 +719,7 @@ const CALLS: &[(&str, &str)] = &[
 ];
 
 /// Names that are the same in both.
-const FUNCTIONS: &[&str] = &[
+pub(crate) const FUNCTIONS: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "zeta", "eta", "iota", "kappa", "lambda", "mu", "nu", "xi",
     "pi", "rho", "sigma", "tau", "upsilon", "chi", "psi", "omega", "Gamma", "Delta", "Theta",
     "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega", "sin", "cos", "tan", "cot",

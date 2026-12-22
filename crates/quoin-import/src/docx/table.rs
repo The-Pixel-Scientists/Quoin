@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Tables, whose merged cells Word spreads over the grid.
+
+use roxmltree::Node;
+
+use super::Word;
+use super::blocks::without_mark;
+use super::styles::twips;
+use crate::model::{Align, Block, Cell, Inline, Mark, Table};
+use crate::notes::Kind;
+use crate::xml::{attr, child, elements, is_on};
+
+impl Word<'_> {
+    pub(super) fn table(&mut self, node: Node) -> Block {
+        let grid: Vec<f64> = child(node, "tblGrid")
+            .into_iter()
+            .flat_map(elements)
+            .filter(|n| n.tag_name().name() == "gridCol")
+            .map(|n| twips(n, "w").unwrap_or(0.0))
+            .collect();
+        struct Row {
+            header: bool,
+            /// Cells with the column each starts in, and whether it goes on
+            /// from the one above.
+            cells: Vec<(usize, Cell, bool)>,
+            width: usize,
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        let mut stack: Vec<Node> = vec![node];
+        let mut trs = Vec::new();
+        // Rows may sit inside wrappers.
+        while let Some(n) = stack.pop() {
+            let mut inner = Vec::new();
+            for c in elements(n) {
+                match c.tag_name().name() {
+                    "tr" => trs.push(c),
+                    "sdt" | "sdtContent" | "customXml" | "ins" => inner.push(c),
+                    _ => {}
+                }
+            }
+            stack.extend(inner.into_iter().rev());
+        }
+        trs.sort_by_key(|n| n.range().start);
+        for tr in trs {
+            let settings = child(tr, "trPr");
+            if settings.and_then(|s| child(s, "del")).is_some() {
+                self.notes.add(Kind::TrackedChanges, "");
+                continue;
+            }
+            let number = |name: &str| {
+                settings
+                    .and_then(|s| child(s, name))
+                    .and_then(|n| attr(n, "val"))
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0)
+                    .min(200)
+            };
+            let mut at = number("gridBefore");
+            let mut cells = Vec::new();
+            for blank in 0..at {
+                cells.push((blank, Cell::new(Vec::new()), false));
+            }
+            let tcs = elements(tr).flat_map(|n| match n.tag_name().name() {
+                "tc" => vec![n],
+                "sdt" => child(n, "sdtContent")
+                    .into_iter()
+                    .flat_map(elements)
+                    .filter(|n| n.tag_name().name() == "tc")
+                    .collect(),
+                _ => Vec::new(),
+            });
+            for tc in tcs {
+                let settings = child(tc, "tcPr");
+                let span = settings
+                    .and_then(|s| child(s, "gridSpan"))
+                    .and_then(|n| attr(n, "val"))
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 200);
+                let merge = settings.and_then(|s| child(s, "vMerge"));
+                let goes_on = merge.is_some_and(|m| attr(m, "val") != Some("restart"));
+                let mut cell = Cell::new(self.story(tc));
+                cell.columns = span;
+                // One side for the whole cell reads better than one for
+                // each paragraph in it.
+                let sides: Vec<Align> = cell
+                    .blocks
+                    .iter()
+                    .map(|b| match b {
+                        Block::Aligned(side, _) => *side,
+                        _ => Align::Auto,
+                    })
+                    .collect();
+                if let Some(side) = sides.first()
+                    && *side != Align::Auto
+                    && sides.iter().all(|s| s == side)
+                {
+                    cell.align = *side;
+                    cell.blocks = cell
+                        .blocks
+                        .into_iter()
+                        .flat_map(|b| match b {
+                            Block::Aligned(_, inner) => inner,
+                            other => vec![other],
+                        })
+                        .collect();
+                }
+                cells.push((at, cell, goes_on));
+                at += span;
+            }
+            rows.push(Row {
+                header: settings
+                    .and_then(|s| child(s, "tblHeader"))
+                    .is_some_and(is_on),
+                cells,
+                width: at,
+            });
+        }
+        let columns = rows.iter().map(|r| r.width).max().unwrap_or(0);
+        for row in &mut rows {
+            for at in row.width..columns {
+                row.cells.push((at, Cell::new(Vec::new()), false));
+            }
+        }
+        // A cell that goes on from the one above makes that one longer.
+        for r in 0..rows.len() {
+            for c in 0..rows[r].cells.len() {
+                let (at, ref cell, goes_on) = rows[r].cells[c];
+                let span = cell.columns;
+                if goes_on {
+                    continue;
+                }
+                let mut length = 1;
+                while rows.get(r + length).is_some_and(|below| {
+                    below
+                        .cells
+                        .iter()
+                        .any(|(a, c, on)| *a == at && c.columns == span && *on)
+                }) {
+                    length += 1;
+                }
+                rows[r].cells[c].1.rows = length;
+                for below in &mut rows[r + 1..r + length] {
+                    // Taken, so the check below keeps only strays.
+                    if let Some(i) = below.cells.iter().position(|(a, _, _)| *a == at) {
+                        below.cells.remove(i);
+                    }
+                }
+            }
+        }
+        let mut heads = rows.iter().take_while(|r| r.header).count();
+        if heads == 0
+            && rows.len() > 1
+            && looks_like_header(node, rows[0].cells.iter().map(|(_, c, _)| c))
+        {
+            heads = 1;
+        }
+        // The table's design makes its headings bold, which is lost with it.
+        if designed(node) {
+            for (_, cell, _) in rows[..heads].iter_mut().flat_map(|r| &mut r.cells) {
+                for b in &mut cell.blocks {
+                    if let Block::Paragraph(runs) = b {
+                        let plain = without_mark(std::mem::take(runs), Mark::Strong);
+                        *runs = vec![Inline::Marked(Mark::Strong, plain)];
+                    }
+                }
+            }
+        }
+        // A heading row that a cell reaches out of cannot repeat, nor can a
+        // table that is all heading.
+        let reaches = |heads: usize| {
+            rows[..heads]
+                .iter()
+                .enumerate()
+                .any(|(i, r)| r.cells.iter().any(|(_, c, _)| i + c.rows > heads))
+        };
+        if heads == rows.len() || reaches(heads) {
+            heads = 0;
+        }
+        let mut table = Table::default();
+        for (i, row) in rows.into_iter().enumerate() {
+            let cells = row.cells.into_iter().map(|(_, c, _)| c);
+            if i < heads {
+                table.header.push(cells.collect());
+            } else {
+                table.rows.push(cells.collect());
+            }
+        }
+        if grid.len() == columns && grid.iter().all(|w| *w > 0.0) {
+            let least = grid.iter().copied().fold(f64::MAX, f64::min);
+            table.widths = grid
+                .iter()
+                .map(|w| (w / least * 100.0).round() / 100.0)
+                .collect();
+        }
+        // A side every body cell of a column shares belongs to the column.
+        lift_alignment(&mut table, columns);
+        Block::Table(table)
+    }
+}
+
+/// Whether a table's first row reads as its heading: Word says so for most
+/// tables, so it also has to look like one.
+pub(super) fn looks_like_header<'a>(
+    table: Node,
+    mut cells: impl Iterator<Item = &'a Cell>,
+) -> bool {
+    let look = child(table, "tblPr").and_then(|p| child(p, "tblLook"));
+    let first_row = look.is_some_and(|l| match attr(l, "firstRow") {
+        Some(v) => matches!(v, "1" | "true" | "on"),
+        None => attr(l, "val")
+            .and_then(|v| u32::from_str_radix(v, 16).ok())
+            .is_some_and(|v| v & 0x20 != 0),
+    });
+    let bold = |c: &Cell| {
+        c.blocks.iter().all(|b| match b {
+            Block::Paragraph(runs) => runs.iter().all(|r| match r {
+                Inline::Marked(Mark::Strong, _) => true,
+                Inline::Coloured(_, inner) => {
+                    matches!(inner.as_slice(), [Inline::Marked(Mark::Strong, _)])
+                }
+                Inline::Text(t) => t.trim().is_empty(),
+                _ => false,
+            }),
+            _ => false,
+        })
+    };
+    if first_row && designed(table) {
+        return cells.any(|c| !c.blocks.is_empty());
+    }
+    let cells: Vec<&Cell> = cells.collect();
+    cells.iter().any(|c| !c.blocks.is_empty()) && cells.iter().all(|c| bold(c))
+}
+
+/// Whether a table has a style with a look of its own.
+pub(super) fn designed(table: Node) -> bool {
+    child(table, "tblPr")
+        .and_then(|p| child(p, "tblStyle"))
+        .and_then(|s| attr(s, "val"))
+        .is_some_and(|s| !matches!(s, "TableGrid" | "TableNormal" | "TableGridLight"))
+}
+
+pub(super) fn lift_alignment(table: &mut Table, columns: usize) {
+    let simple = table
+        .rows
+        .iter()
+        .flatten()
+        .all(|c| c.columns == 1 && c.rows == 1);
+    if !simple || table.rows.is_empty() {
+        return;
+    }
+    let sides: Vec<Align> = (0..columns)
+        .map(|i| {
+            let mut column = table.rows.iter().filter_map(|r| r.get(i));
+            let first = column.next().map_or(Align::Auto, |c| c.align);
+            if column.all(|c| c.align == first) {
+                first
+            } else {
+                Align::Auto
+            }
+        })
+        .collect();
+    for row in &mut table.rows {
+        for (cell, side) in row.iter_mut().zip(&sides) {
+            if *side != Align::Auto {
+                cell.align = Align::Auto;
+            }
+        }
+    }
+    // Heading cells follow their column where they can.
+    for row in &mut table.header {
+        let mut at = 0;
+        for cell in row {
+            if sides.get(at) == Some(&cell.align) {
+                cell.align = Align::Auto;
+            }
+            at += cell.columns;
+        }
+    }
+    if sides.iter().any(|s| *s != Align::Auto) {
+        table.align = sides;
+    }
+}

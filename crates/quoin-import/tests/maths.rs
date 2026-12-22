@@ -14,8 +14,7 @@ fn compiles(equations: &[String]) {
         .collect::<String>();
     check(&Imported {
         main,
-        files: Vec::new(),
-        notes: Vec::new(),
+        ..Default::default()
     });
 }
 

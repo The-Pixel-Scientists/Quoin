@@ -1,0 +1,649 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The runs of a paragraph: words and their marks, links, fields,
+//! footnotes and pictures.
+
+use roxmltree::Node;
+
+use super::styles::Look;
+use super::{MAX_DEPTH, Word};
+use crate::model::{Inline, Mark, Picture, plain};
+use crate::notes::Kind;
+use crate::omml;
+use crate::pictures::MAX_PICTURE_BYTES;
+use crate::xml::{attr, child, elements};
+
+/// A field, or anything else that holds runs, being read.
+pub(super) struct Field {
+    pub(super) instruction: String,
+    /// Past the instruction, in what the field last showed.
+    pub(super) showing: bool,
+    /// How many wraps were open when what it shows began.
+    pub(super) wraps: usize,
+}
+
+pub(super) enum Wrap {
+    Link(String),
+    Jump(String),
+    /// What a field shows, with nothing to add to it.
+    Nothing,
+}
+
+/// The runs of one paragraph.
+#[derive(Default)]
+pub(super) struct Line {
+    pub(super) done: Vec<Inline>,
+    pub(super) open: Vec<(Wrap, Vec<Inline>)>,
+    pub(super) bookmarks: Vec<String>,
+    /// The name and number at the start of a caption, and how many runs
+    /// they take up.
+    pub(super) caption: Option<(String, usize)>,
+    pub(super) page_break: bool,
+}
+
+impl Line {
+    pub(super) fn push(&mut self, inline: Inline) {
+        match self.open.last_mut() {
+            Some((_, body)) => body.push(inline),
+            None => self.done.push(inline),
+        }
+    }
+
+    pub(super) fn close_to(&mut self, count: usize) {
+        while self.open.len() > count {
+            let Some((wrap, body)) = self.open.pop() else {
+                return;
+            };
+            match wrap {
+                Wrap::Link(url) => self.push(Inline::Link {
+                    url,
+                    body: without_link_look(body),
+                }),
+                Wrap::Jump(label) => self.push(Inline::Jump {
+                    label,
+                    body: without_link_look(body),
+                }),
+                Wrap::Nothing => body.into_iter().for_each(|i| self.push(i)),
+            }
+        }
+    }
+}
+
+/// Links look like links without help, so the blue and the line under them
+/// that Word writes out go.
+pub(super) fn without_link_look(body: Vec<Inline>) -> Vec<Inline> {
+    body.into_iter()
+        .flat_map(|i| match i {
+            Inline::Marked(Mark::Underline, inner) | Inline::Coloured(_, inner) => {
+                without_link_look(inner)
+            }
+            Inline::Marked(mark, inner) => vec![Inline::Marked(mark, without_link_look(inner))],
+            other => vec![other],
+        })
+        .collect()
+}
+
+impl Word<'_> {
+    /// Everything in a paragraph, or in something that wraps runs in one.
+    pub(super) fn runs(&mut self, node: Node, line: &mut Line, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for n in elements(node) {
+            match n.tag_name().name() {
+                "r" => self.run(n, line),
+                "hyperlink" => {
+                    let url = attr(n, "id")
+                        .and_then(|id| self.relations.get(id))
+                        .filter(|r| r.external)
+                        .map(|r| r.target.clone());
+                    let wrap = match (url, attr(n, "anchor")) {
+                        (Some(url), Some(anchor)) if !url.contains('#') => {
+                            Wrap::Link(format!("{url}#{anchor}"))
+                        }
+                        (Some(url), _) => Wrap::Link(url),
+                        (None, Some(anchor)) => Wrap::Jump(anchor.to_string()),
+                        (None, None) => Wrap::Nothing,
+                    };
+                    let count = line.open.len();
+                    line.open.push((wrap, Vec::new()));
+                    self.runs(n, line, depth + 1);
+                    line.close_to(count);
+                }
+                "fldSimple" => {
+                    let instruction = attr(n, "instr").unwrap_or_default().to_string();
+                    self.fields.push(Field {
+                        instruction,
+                        showing: false,
+                        wraps: 0,
+                    });
+                    self.field_shows(line);
+                    self.runs(n, line, depth + 1);
+                    self.field_ends(line);
+                }
+                "ins" | "moveTo" => {
+                    self.notes.add(Kind::TrackedChanges, "");
+                    self.runs(n, line, depth + 1);
+                }
+                "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
+                "bookmarkStart" => {
+                    if let Some(name) = attr(n, "name") {
+                        line.bookmarks.push(name.to_string());
+                    }
+                }
+                "oMath" => {
+                    if let Some(m) = omml::convert(n) {
+                        line.push(Inline::Math(m));
+                    }
+                }
+                "oMathPara" => {
+                    for m in elements(n).filter(|m| m.tag_name().name() == "oMath") {
+                        if let Some(m) = omml::convert(m) {
+                            line.push(Inline::DisplayMath(m));
+                        }
+                    }
+                }
+                "sdt" => {
+                    if let Some(inside) = child(n, "sdtContent") {
+                        self.runs(inside, line, depth + 1);
+                    }
+                }
+                "AlternateContent" => {
+                    if let Some(inside) = child(n, "Choice").or_else(|| child(n, "Fallback")) {
+                        self.runs(inside, line, depth + 1);
+                    }
+                }
+                "smartTag" | "customXml" | "dir" | "bdo" => self.runs(n, line, depth + 1),
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn run(&mut self, node: Node, line: &mut Line) {
+        let settings = child(node, "rPr");
+        let mut look = Look::read(settings, None);
+        let mut own = None;
+        if let Some(id) = settings
+            .and_then(|p| child(p, "rStyle"))
+            .and_then(|s| attr(s, "val"))
+            && let Some(style) = self.styles.by_id.get(id)
+        {
+            let name = style.name.as_str();
+            // Links and note marks look the part without help, and "Char"
+            // styles are the run half of a paragraph style.
+            let skip = matches!(
+                name,
+                "hyperlink"
+                    | "followedhyperlink"
+                    | "footnote reference"
+                    | "endnote reference"
+                    | "page number"
+            ) || name.ends_with(" char");
+            if !skip {
+                if style.custom && self.styles.look(id).mono != Some(true) {
+                    own = self.own_style(id, true);
+                } else {
+                    look = look.over(self.styles.look(id));
+                }
+            }
+        }
+        if look.hidden == Some(true) {
+            self.notes.add(Kind::HiddenText, "");
+            return;
+        }
+        let mut runs = Vec::new();
+        for n in elements(node) {
+            self.run_part(n, line, &mut runs, &look, own.as_deref(), 0);
+        }
+        flush(line, &mut runs, &look, own.as_deref());
+    }
+
+    pub(super) fn run_part(
+        &mut self,
+        n: Node,
+        line: &mut Line,
+        runs: &mut Vec<Inline>,
+        look: &Look,
+        own: Option<&str>,
+        depth: usize,
+    ) {
+        let text = |t: &str| Inline::Text(t.to_string());
+        match n.tag_name().name() {
+            "t" => runs.push(text(n.text().unwrap_or_default())),
+            "tab" | "ptab" => runs.push(text(" ")),
+            "br" | "cr" => match attr(n, "type") {
+                Some("page") => line.page_break = true,
+                Some("column") => {}
+                _ => runs.push(Inline::LineBreak),
+            },
+            "noBreakHyphen" => runs.push(text("\u{2011}")),
+            "softHyphen" => runs.push(text("\u{ad}")),
+            "sym" => {
+                let c = symbol(attr(n, "font"), attr(n, "char"));
+                if c == '□' {
+                    self.notes.add(Kind::Symbols, "");
+                }
+                runs.push(text(&c.to_string()));
+            }
+            "fldChar" => {
+                flush(line, runs, look, own);
+                match attr(n, "fldCharType") {
+                    Some("begin") => self.fields.push(Field {
+                        instruction: String::new(),
+                        showing: false,
+                        wraps: line.open.len(),
+                    }),
+                    Some("separate") => self.field_shows(line),
+                    Some("end") => self.field_ends(line),
+                    _ => {}
+                }
+            }
+            "instrText" => {
+                if let Some(f) = self.fields.last_mut().filter(|f| !f.showing) {
+                    f.instruction.push_str(n.text().unwrap_or_default());
+                }
+            }
+            name @ ("footnoteReference" | "endnoteReference") => {
+                let element = name.trim_end_matches("Reference").to_string();
+                if element == "endnote" {
+                    self.notes.add(Kind::Endnotes, "");
+                }
+                let id = attr(n, "id").unwrap_or_default().to_string();
+                if let Some(body) = self.footnotes.remove(&(element, id)) {
+                    flush(line, runs, look, own);
+                    line.push(Inline::Footnote {
+                        // Nothing points at it again.
+                        name: String::new(),
+                        body,
+                    });
+                }
+            }
+            "commentReference" => {
+                let id = attr(n, "id").unwrap_or_default();
+                self.notes.add(Kind::Comments, id);
+            }
+            "drawing" => {
+                flush(line, runs, look, own);
+                self.drawing(n, line);
+            }
+            "pict" | "object" => {
+                flush(line, runs, look, own);
+                self.old_picture(n, line);
+            }
+            "AlternateContent" if depth < 4 => {
+                if let Some(inside) = child(n, "Choice").or_else(|| child(n, "Fallback")) {
+                    for n in elements(inside) {
+                        self.run_part(n, line, runs, look, own, depth + 1);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What a field shows starts here; what it is says what to make of it.
+    pub(super) fn field_shows(&mut self, line: &mut Line) {
+        let Some(f) = self.fields.last_mut() else {
+            return;
+        };
+        f.showing = true;
+        f.wraps = line.open.len();
+        let words = instruction(&f.instruction);
+        let mut rest = words.iter().skip(1);
+        let wrap = match words.first().map(|w| w.to_ascii_uppercase()).as_deref() {
+            Some("HYPERLINK") => {
+                let mut url = None;
+                let mut anchor = None;
+                while let Some(w) = rest.next() {
+                    match w.as_str() {
+                        "\\l" => anchor = rest.next().cloned(),
+                        "\\o" | "\\t" | "\\m" => {
+                            rest.next();
+                        }
+                        w if w.starts_with('\\') => {}
+                        w => url = Some(w.to_string()),
+                    }
+                }
+                match (url, anchor) {
+                    (Some(url), Some(a)) => Wrap::Link(format!("{url}#{a}")),
+                    (Some(url), None) => Wrap::Link(url),
+                    (None, Some(a)) => Wrap::Jump(a),
+                    (None, None) => Wrap::Nothing,
+                }
+            }
+            Some("REF") => match rest.next() {
+                Some(name) => Wrap::Jump(name.clone()),
+                None => Wrap::Nothing,
+            },
+            _ => Wrap::Nothing,
+        };
+        line.open.push((wrap, Vec::new()));
+    }
+
+    pub(super) fn field_ends(&mut self, line: &mut Line) {
+        let Some(f) = self.fields.pop() else {
+            return;
+        };
+        let words = instruction(&f.instruction);
+        let name = words.first().map(|w| w.to_ascii_uppercase());
+        if f.showing {
+            line.close_to(f.wraps);
+        }
+        match name.as_deref() {
+            Some("SEQ") if line.open.is_empty() && line.caption.is_none() => {
+                let name = words.get(1).cloned().unwrap_or_default();
+                line.caption = Some((name, line.done.len()));
+            }
+            Some(
+                "TOC" | "HYPERLINK" | "REF" | "PAGEREF" | "SEQ" | "STYLEREF" | "PAGE" | "NUMPAGES"
+                | "INDEX" | "XE" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
+            )
+            | None => {}
+            Some("CITATION" | "ADDIN" | "BIBLIOGRAPHY") => {
+                self.notes.add(Kind::Fields, "citations")
+            }
+            Some("DATE" | "TIME" | "CREATEDATE" | "SAVEDATE" | "PRINTDATE") => {
+                self.notes.add(Kind::Fields, "dates")
+            }
+            Some("AUTHOR" | "USERNAME" | "USERINITIALS" | "LASTSAVEDBY") => {
+                self.notes.add(Kind::Fields, "names")
+            }
+            Some(_) => self.notes.add(Kind::Fields, "other values"),
+        }
+    }
+
+    pub(super) fn drawing(&mut self, node: Node, line: &mut Line) {
+        let find = |name: &str| node.descendants().find(|n| n.tag_name().name() == name);
+        let about = find("docPr");
+        let alt = about
+            .and_then(|d| attr(d, "descr").or_else(|| attr(d, "title")))
+            .unwrap_or_default()
+            .to_string();
+        let length = |n: Node| {
+            let across: f64 = attr(n, "cx")?.parse().ok()?;
+            Some(across / 360_000.0).filter(|w| *w > 0.05)
+        };
+        // A group may hold several pictures and boxes.
+        let mut pictures = Vec::new();
+        let mut boxes = Vec::new();
+        outermost(node, &mut |n| match n.tag_name().name() {
+            "blip" => {
+                pictures.push(n);
+                true
+            }
+            "txbxContent" => {
+                boxes.push(n);
+                true
+            }
+            _ => false,
+        });
+        let one = pictures.len() == 1;
+        for blip in &pictures {
+            // The sharp version first, where Word keeps two.
+            let sharp = blip
+                .descendants()
+                .find(|n| n.tag_name().name() == "svgBlip");
+            let ids: Vec<String> = sharp
+                .into_iter()
+                .chain([*blip])
+                .filter_map(|b| attr(b, "embed").or_else(|| attr(b, "link")))
+                .map(str::to_string)
+                .collect();
+            let own = blip
+                .ancestors()
+                .find(|n| n.tag_name().name() == "pic")
+                .and_then(|p| child(p, "spPr"))
+                .and_then(|p| child(p, "xfrm"))
+                .and_then(|x| child(x, "ext"))
+                .and_then(length);
+            let whole = find("extent").and_then(length);
+            let width = if one && boxes.is_empty() {
+                whole
+            } else {
+                own.or(whole)
+            };
+            self.picture(&ids, alt.clone(), width, line);
+        }
+        let found = !pictures.is_empty() || !boxes.is_empty();
+        for text in boxes {
+            self.text_box(text);
+        }
+        if found {
+            return;
+        }
+        let name = about.and_then(|d| attr(d, "name")).unwrap_or("a drawing");
+        self.notes.add(Kind::Drawings, name);
+        if !alt.is_empty() {
+            line.push(Inline::Text(alt));
+        }
+    }
+
+    fn text_box(&mut self, node: Node) {
+        let outer = std::mem::take(&mut self.boxes);
+        let blocks = self.story(node);
+        self.boxes = outer;
+        if !blocks.is_empty() {
+            self.notes.add(Kind::TextBoxes, "");
+            self.boxes.extend(blocks);
+        }
+    }
+
+    /// Pictures and text boxes as Word wrote them before 2010.
+    pub(super) fn old_picture(&mut self, node: Node, line: &mut Line) {
+        let find = |name: &str| node.descendants().find(|n| n.tag_name().name() == name);
+        if let Some(id) = find("imagedata").and_then(|i| attr(i, "id")) {
+            let shape = find("shape");
+            let alt = shape.and_then(|s| attr(s, "alt")).unwrap_or_default();
+            let width = shape.and_then(|s| attr(s, "style")).and_then(|s| {
+                let value = s.split(';').find_map(|p| p.trim().strip_prefix("width:"))?;
+                let points: f64 = value.trim().strip_suffix("pt")?.parse().ok()?;
+                Some(points / 72.0 * 2.54)
+            });
+            self.picture(&[id.to_string()], alt.to_string(), width, line);
+        } else if let Some(text) = find("txbxContent") {
+            self.text_box(text);
+        } else if find("shape").is_some() || find("group").is_some() {
+            self.notes.add(Kind::Drawings, "a drawing");
+        }
+    }
+
+    /// The first of `ids` that Quoin can show.
+    pub(super) fn picture(
+        &mut self,
+        ids: &[String],
+        alt: String,
+        width: Option<f64>,
+        line: &mut Line,
+    ) {
+        let mut missed = None;
+        for id in ids {
+            let Some(relation) = self.relations.get(id).cloned() else {
+                continue;
+            };
+            if relation.external {
+                self.notes.add(Kind::PictureOnline, &relation.target);
+                let words = if alt.is_empty() {
+                    &relation.target
+                } else {
+                    &alt
+                };
+                line.push(Inline::Link {
+                    body: vec![Inline::Text(words.clone())],
+                    url: relation.target,
+                });
+                return;
+            }
+            let name = relation.target;
+            let path = self
+                .package
+                .bytes(&name, MAX_PICTURE_BYTES)
+                .and_then(|b| self.pictures.add(&name, b));
+            match path {
+                Some(path) => {
+                    line.push(Inline::Picture(Picture { path, alt, width }));
+                    return;
+                }
+                None => missed = Some(name),
+            }
+        }
+        if let Some(name) = missed {
+            let name = name.rsplit('/').next().unwrap_or(&name);
+            self.notes.add(Kind::PictureUnreadable, name);
+            if !alt.is_empty() {
+                line.push(Inline::Text(alt));
+            }
+        }
+    }
+}
+
+/// Writes what `runs` holds into the line, looking as `look` says.
+pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: Option<&str>) {
+    if runs.is_empty() {
+        return;
+    }
+    let mut body = std::mem::take(runs);
+    let words_only = body.iter().all(|r| matches!(r, Inline::Text(_)));
+    if look.mono == Some(true) && words_only && !plain(&body).trim().is_empty() {
+        line.push(Inline::Code(plain(&body)));
+        return;
+    }
+    // Always in the same order, so that neighbours in the same marks join.
+    for (on, mark) in [
+        (
+            look.raised.is_some(),
+            look.raised.unwrap_or(Mark::Superscript),
+        ),
+        (look.small_caps == Some(true), Mark::SmallCaps),
+        (look.strike == Some(true), Mark::Strike),
+        (look.underline == Some(true), Mark::Underline),
+        (look.highlight == Some(true), Mark::Highlight),
+        (look.italic == Some(true), Mark::Emphasis),
+        (look.bold == Some(true), Mark::Strong),
+    ] {
+        if on {
+            body = vec![Inline::Marked(mark, body)];
+        }
+    }
+    if let Some(c) = &look.colour {
+        body = vec![Inline::Coloured(c.clone(), body)];
+    }
+    if let Some(name) = own {
+        body = vec![Inline::Styled {
+            style: name.to_string(),
+            body,
+        }];
+    }
+    body.into_iter().for_each(|i| line.push(i));
+}
+
+/// A field's instruction in words, with quoted ones whole.
+pub(super) fn instruction(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' | '“' | '”' => {
+                if quoted {
+                    out.push(std::mem::take(&mut word));
+                }
+                quoted = !quoted;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+            }
+            c => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+pub(super) fn is_page_field(text: &str) -> bool {
+    instruction(text)
+        .first()
+        .is_some_and(|w| w.eq_ignore_ascii_case("PAGE"))
+}
+
+/// A character from Word's symbol fonts, which keep their pictures where
+/// other fonts have letters. □ stands for one that has no match here.
+pub(super) fn symbol(font: Option<&str>, code: Option<&str>) -> char {
+    let Some(code) = code.and_then(|c| u32::from_str_radix(c, 16).ok()) else {
+        return '□';
+    };
+    let low = if (0xf000..=0xf0ff).contains(&code) {
+        code - 0xf000
+    } else {
+        code
+    };
+    match font.unwrap_or_default().to_ascii_lowercase().as_str() {
+        "wingdings" => match low {
+            0xfc => '✓',
+            0xfb => '✗',
+            0xfe => '☑',
+            0xfd => '☒',
+            0xa8 | 0x6f | 0x71 => '☐',
+            0xa7 | 0x6e => '▪',
+            0x6c | 0x9f => '●',
+            0x4a => '☺',
+            0x4c => '☹',
+            0x28 => '☎',
+            0x2a => '✉',
+            0xe0 | 0xe8 | 0xf0 => '→',
+            0xdf | 0xe7 | 0xef => '←',
+            0xe1 | 0xe9 | 0xf1 => '↑',
+            0xe2 | 0xea | 0xf2 => '↓',
+            0xd8 => '➢',
+            0x76 => '❖',
+            0xab => '★',
+            _ => '□',
+        },
+        "symbol" => match low {
+            0xb7 => '•',
+            0xb1 => '±',
+            0xb3 => '≥',
+            0xa3 => '≤',
+            0xb9 => '≠',
+            0xbb => '≈',
+            0xb4 => '×',
+            0xb0 => '°',
+            0xa5 => '∞',
+            0xae => '→',
+            0xac => '←',
+            0xde => '⇒',
+            0xe5 => '∑',
+            0xd6 => '√',
+            0xa0 => '€',
+            0x41..=0x7a => {
+                // Greek, by the letters it is typed with.
+                const LATIN: &str = "ABCDEFGHIKLMNOPQRSTUWXYZabcdefghiklmnopqrstuwxyz";
+                const GREEK: &str = "ΑΒΧΔΕΦΓΗΙΚΛΜΝΟΠΘΡΣΤΥΩΞΨΖαβχδεφγηικλμνοπθρστυωξψζ";
+                char::from_u32(low)
+                    .and_then(|c| LATIN.chars().position(|l| l == c))
+                    .and_then(|i| GREEK.chars().nth(i))
+                    .unwrap_or('□')
+            }
+            _ => '□',
+        },
+        // An ordinary font: the character is itself.
+        _ => char::from_u32(code)
+            .filter(|c| !('\u{e000}'..='\u{f8ff}').contains(c) && !c.is_control())
+            .unwrap_or('□'),
+    }
+}
+
+/// Shows `take` everything in `node`, going no deeper into what it takes.
+fn outermost<'a, 'i>(node: Node<'a, 'i>, take: &mut impl FnMut(Node<'a, 'i>) -> bool) {
+    let mut next: Vec<Node> = elements(node).collect();
+    next.reverse();
+    while let Some(n) = next.pop() {
+        if !take(n) {
+            let at = next.len();
+            next.extend(elements(n));
+            next[at..].reverse();
+        }
+    }
+}

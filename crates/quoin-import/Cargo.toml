@@ -11,7 +11,9 @@ publish = false
 [dependencies]
 base64 = "0.22.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+roxmltree = "0.21.3"
 typst-syntax = "=0.15.1"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 quoin-compile = { path = "../quoin-compile" }
