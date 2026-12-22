@@ -738,7 +738,7 @@ fn range(from: usize, to: usize) -> Range<usize> {
 }
 
 /// Why an edit was refused, as the interface shows it.
-fn describe(e: EditError) -> String {
+pub(crate) fn describe(e: EditError) -> String {
     match e {
         EditError::Locked | EditError::ChangesLocked => {
             "That part is Typst the visual editor leaves alone. Click it to edit its Typst.".into()

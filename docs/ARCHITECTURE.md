@@ -139,7 +139,8 @@ its own line:
 - `x` and `y` run from the page's top left corner to the frame's, before it
   is turned. The frame takes no room in the text.
 - `frame` comes from `quoin-frames.typ`, a small file Quoin copies into the
-  document's folder, so the document compiles the same without Quoin.
+  document's folder, so the document compiles the same without Quoin. It is
+  under MIT-0, so it places no conditions on the document it is copied into.
 - A frame is on the page its call falls on, and moves with the text around
   the call if the text grows. Its words are read at that place, by a screen
   reader too. That is why frames are not drawn in Typst's page foreground,
@@ -154,6 +155,16 @@ is. After each compile `quoin-compile` reads the notes back, and the shell
 matches each to its call, so the interface knows which source to change when
 a frame is dragged. A frame whose place is worked out by code, or drawn by a
 loop, is shown but cannot be dragged.
+
+In Expert mode, Arrange frames puts a layer over the page preview
+(`app/src/frames/`). A drag moves only an outline, and letting go sends one
+edit, so it is one undo. Edges snap to the margins, the page's middle, other
+frames, and the template's grid: `columns`, `rows` and `gutter` (in
+millimetres) under `[grid]` in `template/look.toml`, or twelve columns 5 mm
+apart. With no `rows`, frames snap to the lines of the text instead. A frame
+let go over another page has its call moved to a paragraph on that page.
+Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
+Basic mode a frame's words are edited like any others, with no handles.
 
 ## The editing model
 

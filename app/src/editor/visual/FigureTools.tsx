@@ -180,6 +180,13 @@ const FRAME_SETTINGS: Record<string, { name: string; label: string; hint: string
     { name: 'y', label: 'Top and bottom', hint: 'A length, such as 1em' },
   ],
   align: [],
+  frame: [
+    { name: 'x', label: 'Across', hint: 'From the page’s left edge, such as 20mm' },
+    { name: 'y', label: 'Down', hint: 'From the page’s top edge, such as 35mm' },
+    { name: 'width', label: 'Width', hint: 'A length, such as 60mm' },
+    { name: 'height', label: 'Height', hint: 'A length, such as 40mm' },
+    { name: 'rotate', label: 'Turn', hint: 'An angle, such as 5deg' },
+  ],
 };
 
 /** The frame's settings, as a dialog: each sends one edit, and the shell checks it. */

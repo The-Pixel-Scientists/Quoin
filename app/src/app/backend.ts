@@ -37,11 +37,35 @@ export interface Diagnostic {
   hints?: string[];
 }
 
+/** A frame on a page and its call in the source (issue #34). Lengths are points from the page's top left corner. */
+export interface PlacedFrame {
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Degrees clockwise. */
+  rotate: number;
+  margins: { top: number; right: number; bottom: number; left: number };
+  /** From one line of the text around it to the next. */
+  line: number;
+  file: string;
+  /** A byte offset inside its words. */
+  offset: number;
+  /** The call's byte range. */
+  from: number;
+  to: number;
+  /** False when code sets its place, so it cannot be dragged. */
+  movable: boolean;
+}
+
 export interface Compiled {
   /** Missing when the document has errors: keep showing the last good pages. */
   pages?: PageOut[];
   diagnostics: Diagnostic[];
   millis: number;
+  /** Missing when the pages are, or when there is no compiler. */
+  frames?: PlacedFrame[];
 }
 
 /** A point on a page: the page from 0, and points from its top left. */
@@ -148,6 +172,8 @@ export interface Backend {
   editorView(file: string, text: string): Promise<EditorView>;
   /** One visual edit; rejects with why when the mapper refuses it. */
   editorEdit(file: string, edit: Edit): Promise<EditorView>;
+  /** Puts a frame on a page (issue #34): a new one, or the one whose call is `moved`. */
+  putFrame?(file: string, spot: { page: number; x: number; y: number; width: number; height: number }, moved: [number, number] | null): Promise<EditorView>;
   /** The coloured stretches of a piece of Typst, as byte ranges. */
   highlight(text: string): Promise<Token[]>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
@@ -214,6 +240,7 @@ export const desktopBackend: Backend = {
   visual: true,
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
+  putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),

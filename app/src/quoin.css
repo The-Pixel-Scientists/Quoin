@@ -530,3 +530,82 @@
   background: color-mix(in oklab, var(--color-warning) 18%, transparent);
   border-bottom: 2px solid color-mix(in oklab, var(--color-warning) 60%, transparent);
 }
+
+/* Frames on the page (issue #34). They lie on the page's white paper, so
+   their colours follow the page, not the scheme. */
+.q-frames {
+  --frame: #2457d6;
+  --guide: #c2185b;
+}
+:root[data-page='dark'] .q-frames {
+  --frame: #8ab0ff;
+  --guide: #ff8ab8;
+}
+.q-frame-box {
+  border: 1px dashed var(--frame);
+  background: transparent;
+}
+.q-frame-box:hover {
+  background: color-mix(in srgb, var(--frame) 8%, transparent);
+}
+.q-frame-box:focus-visible {
+  outline: 3px solid var(--frame);
+  outline-offset: 2px;
+}
+.q-frame-on {
+  border: 2px solid var(--frame);
+}
+.q-frame-handle,
+.q-frame-turn {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  translate: -50% -50%;
+  background: #ffffff;
+  border: 2px solid var(--frame);
+  touch-action: none;
+}
+/* A larger target than what shows. */
+.q-frame-handle::after,
+.q-frame-turn::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+.q-frame-turn {
+  left: 50%;
+  top: -24px;
+  border-radius: 50%;
+  cursor: grab;
+}
+.q-guide {
+  background: var(--guide);
+  pointer-events: none;
+}
+.q-frame-size {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #17181b;
+  color: #ffffff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.q-grid-column {
+  fill: var(--frame);
+  fill-opacity: 0.05;
+}
+.q-grid-row {
+  fill: none;
+  stroke: var(--frame);
+  stroke-opacity: 0.25;
+}
+.q-grid-line {
+  stroke: var(--frame);
+  stroke-opacity: 0.12;
+}
+.q-grid-margin {
+  fill: none;
+  stroke: var(--frame);
+  stroke-opacity: 0.35;
+}

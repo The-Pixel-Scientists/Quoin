@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
-import type { Backend, Diagnostic, DocumentInfo, ExportFormat } from './backend.ts';
+import type { Backend, Diagnostic, DocumentInfo, ExportFormat, PlacedFrame } from './backend.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
@@ -46,6 +46,8 @@ interface Store {
   text: string;
   unsaved: string[];
   pages: Page[];
+  /** Frames on those pages (issue #34). */
+  frames: PlacedFrame[];
   diagnostics: Diagnostic[];
   millis: number | null;
   /** From the oldest keystroke not yet on the page to its pages arriving, in ms (issue #47). */
@@ -90,6 +92,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [text, setText] = useState('');
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const [pages, setPages] = useState<Page[]>([]);
+  const [frames, setFrames] = useState<PlacedFrame[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
@@ -150,6 +153,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
           }
           drawn.current = keep;
           setPages(next);
+          // The same empty list each time, so a document without frames draws no more than before.
+          setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
           setStale(false);
         } else {
           setStale(true);
@@ -170,6 +175,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       drawn.current = new Map();
       setDoc(info);
       setPages([]);
+      setFrames([]);
       setDiagnostics([]);
       setUnsaved([]);
       setStale(false);
@@ -343,8 +349,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

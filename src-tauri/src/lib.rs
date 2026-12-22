@@ -75,7 +75,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
-            frames::insert_frame,
+            frames::put_frame,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,

@@ -177,6 +177,8 @@ export interface EditorView {
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
   caret?: number;
+  /** The call of the frame just placed, as byte offsets (issue #34). */
+  frame?: [number, number];
   /** Words and characters in the text a reader sees. */
   counts?: { words: number; characters: number; blocks: number };
   /** The document's settings for its form (#124). */
@@ -216,6 +218,9 @@ export type Edit =
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
+  | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
+  | { op: 'layerFrame'; from: number; to: number; page: [number, number][]; layer: 'forward' | 'backward' | 'front' | 'back' }
+  | { op: 'deleteFrame'; from: number; to: number }
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'replaceMath'; from: number; to: number; math: string }
   | { op: 'insertMath'; at: number; math: string }
@@ -275,7 +280,7 @@ export interface FramePlace {
 }
 
 /** What a frame's tag calls each layout call. */
-const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned' };
+const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned', frame: 'Frame on the page' };
 
 /** Layout calls drawn as a frame whose content is edited in place (issue #58). */
 export const FRAME_CALLS = ['block', 'box', 'grid', 'columns', 'place', 'stack', 'pad', 'align'];
@@ -666,13 +671,20 @@ function paragraphBody(b: BlockView): (Arg & { type: 'content' }) | null {
   return styledBody(only);
 }
 
+/** What the document calls Quoin's frames on the page (issue #34), or null when it has none. */
+export function pageFrameName(source: string): string | null {
+  const found = /#import\s+"[./]*quoin-frames\.typ"\s*:\s*frame(?:\s+as\s+([\w-]+))?/.exec(source);
+  return found ? (found[1] ?? 'frame') : null;
+}
+
 /** A block that is one layout call holding content, with perhaps a label after it. */
-function frameOf(b: BlockView, source: Uint8Array): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number } | null {
+function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number } | null {
   if (b.kind.type !== 'paragraph') return null;
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [first, second, ...rest] = parts;
   if (!first || first.type !== 'call' || rest.length > 0 || (second && second.type !== 'label')) return null;
-  if (!FRAME_CALLS.includes(first.name)) return null;
+  const onPage = first.name === pageFrame;
+  if (!onPage && !FRAME_CALLS.includes(first.name)) return null;
   const args = first.args ?? [];
   const contents: (Arg & { type: 'content' })[] = [];
   for (const a of positional(args)) {
@@ -689,7 +701,7 @@ function frameOf(b: BlockView, source: Uint8Array): { call: Inline & { type: 'ca
   const cols = first.name === 'grid' || first.name === 'columns' ? named(args, 'columns') : undefined;
   const fromPositional = first.name === 'columns' ? positional(args).find((a) => a.type === 'value') : undefined;
   const count = cols?.type === 'value' ? columnCount(cols.source) : fromPositional?.type === 'value' ? columnCount(fromPositional.source) : 1;
-  return { call: first, parts: contents, frame: { call: first.range, callee: first.name, settings }, columns: first.name === 'grid' ? count : 1 };
+  return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1 };
 }
 
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
@@ -701,6 +713,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
+  const pageFrame = pageFrameName(view.source);
   const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
@@ -893,7 +906,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       continue;
     }
 
-    const frame = frameOf(b, sourceBytes);
+    const frame = frameOf(b, sourceBytes, pageFrame);
     if (frame) {
       // <frame> opens at pos; each part opens one further in.
       let at = pos + 1;
@@ -904,7 +917,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         parts.push(schema.nodes['part']!.create({ from: part.range.start, to: part.range.end }, content));
         at = end + 1;
       }
-      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.call.name, columns: frame.columns }, parts));
+      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.frame.callee, columns: frame.columns }, parts));
       pos = at + 1;
       continue;
     }
