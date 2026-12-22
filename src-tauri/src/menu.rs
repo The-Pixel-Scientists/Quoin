@@ -36,6 +36,7 @@ pub const SAVE_AS_EVENT: &str = "file://save-as";
 pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("undo", "Undo"),
     ("redo", "Redo"),
+    ("select-all", "Select All"),
     ("new-from-template", "New from Template…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
@@ -160,7 +161,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .cut()
         .copy()
         .paste()
-        .select_all();
+        .item(&item("select-all", "Select All", Some("CmdOrCtrl+A"))?);
     // Preferences sit in the app menu on macOS, at the foot of Edit elsewhere.
     #[cfg(not(target_os = "macos"))]
     let edit = edit

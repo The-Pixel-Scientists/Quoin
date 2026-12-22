@@ -32,3 +32,22 @@
   --color-focus: #2457d6;
   --color-quoin-red: #d6452b;
 }
+
+/* Basic writes on one page: the text sits on a sheet on the canvas, the
+   way the printed page will, and the exact pages are a click away. */
+.quoin-writing[data-page-mode] .q-visual {
+  background: var(--color-surface);
+  box-shadow:
+    0 1px 3px var(--color-page-shadow),
+    0 0 0 1px rgb(0 0 0 / 0.06);
+  border-radius: 2px;
+  max-width: 46em;
+  min-height: calc(100% - 1rem);
+  padding: 3.5em clamp(1.5em, 8%, 4em) 4em;
+  margin-bottom: 2rem;
+}
+@media (max-width: 52rem) {
+  .quoin-writing[data-page-mode] .q-visual {
+    padding: 2em 1.5em;
+  }
+}
