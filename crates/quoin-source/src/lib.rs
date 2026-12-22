@@ -426,6 +426,32 @@ impl Document {
         if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
+        // A space after "-", "+" or "1." alone at the start of a paragraph
+        // starts a list, as in most word processors (#122).
+        if text == " " && block.kind == BlockKind::Paragraph && block.range.start < at {
+            let typed = &self.src.text()[block.range.start..at];
+            let marker = match typed {
+                "\\-" | "-" | "\\*" | "*" => Some("- "),
+                "\\+" | "+" => Some("+ "),
+                t if t
+                    .trim_end_matches('.')
+                    .trim_end_matches('\\')
+                    .bytes()
+                    .all(|c| c.is_ascii_digit())
+                    && t.ends_with('.')
+                    && t.len() > 1 =>
+                {
+                    Some("+ ")
+                }
+                _ => None,
+            };
+            if let Some(marker) = marker {
+                return Ok(Patch {
+                    range: block.range.start..at,
+                    text: marker.to_string(),
+                });
+            }
+        }
         let before = self.src.text()[..at].chars().next_back();
         let after = self.src.text()[at..].chars().next();
         Ok(Patch {
@@ -651,6 +677,7 @@ impl Document {
 
     /// Patch to make the text in `range` strong. Uses `*...*` where that
     /// parses cleanly, otherwise `#strong[...]`.
+    /// Text that is strong already, and nothing more, is made plain again.
     pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
         self.wrap(range, '*', "strong")
     }
@@ -752,9 +779,30 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         self.owned_block_for(&range)?;
-        let inner = &self.src.text()[range.clone()];
-        let before = self.src.text()[..range.start].chars().next_back();
-        let after = self.src.text()[range.end..].chars().next();
+        let s = self.src.text();
+        let inner = &s[range.clone()];
+        // Already wrapped exactly this way: take the markup off again, so a
+        // second Ctrl+B turns bold off (#119).
+        let opener = format!("#{func}[");
+        if s[..range.start].ends_with(&opener) && s[range.end..].starts_with(']') {
+            return Ok(Patch {
+                range: range.start - opener.len()..range.end + 1,
+                text: inner.to_string(),
+            });
+        }
+        let d = delim.len_utf8();
+        if s[..range.start].ends_with(delim)
+            && !s[..range.start - d].ends_with('\\')
+            && s[range.end..].starts_with(delim)
+            && !inner.contains(delim)
+        {
+            return Ok(Patch {
+                range: range.start - d..range.end + d,
+                text: inner.to_string(),
+            });
+        }
+        let before = s[..range.start].chars().next_back();
+        let after = s[range.end..].chars().next();
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let text =
             if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
@@ -769,6 +817,24 @@ impl Document {
     /// becomes two, and a list item gets a new item after it.
     pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
+        // Return on an empty item ends the list: the item becomes the empty
+        // line after it (#122).
+        if is_item(&block.kind) {
+            let s = self.src.text();
+            let text = &s[block.range.clone()];
+            let body = text.split_once(' ').map_or("", |(_, b)| b);
+            if body.trim().is_empty() && !text.trim_end().contains('\n') {
+                let line_start = s[..block.range.start].rfind('\n').map_or(0, |i| i + 1);
+                let mut end = block.range.start + text.trim_end().len();
+                while s[end..].starts_with([' ', '\t']) {
+                    end += 1;
+                }
+                return Ok(Patch {
+                    range: line_start..end,
+                    text: "\n\n".into(),
+                });
+            }
+        }
         let text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
@@ -777,6 +843,10 @@ impl Document {
             BlockKind::Heading(_) => "\n\n".to_string(),
             _ => return Err(EditError::WrongKind),
         };
+        // Inside bold or italic text the split closes the markup on the old
+        // line and opens it again on the new one; at either end of it the
+        // split moves outside (#120).
+        let (at, closes, opens) = self.split_markup(at);
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
         let src = self.src.text().as_bytes();
@@ -790,8 +860,67 @@ impl Document {
         }
         Ok(Patch {
             range: start..end,
-            text,
+            text: format!("{closes}{text}{opens}"),
         })
+    }
+
+    /// Where a split at `at` goes given the bold and italic markup around
+    /// it, with the markup to close before it and open again after it.
+    fn split_markup(&self, at: usize) -> (usize, String, String) {
+        // Markup around `at`, innermost first: (whole range, opener, closer).
+        let mut around: Vec<(Range<usize>, String, String)> = Vec::new();
+        let src = self.src.text();
+        fn walk(
+            node: &SyntaxNode,
+            offset: usize,
+            at: usize,
+            src: &str,
+            out: &mut Vec<(Range<usize>, String, String)>,
+        ) {
+            let mut here = offset;
+            for child in node.children() {
+                let r = here..here + child.len();
+                here = r.end;
+                if !(r.start < at && at < r.end) {
+                    continue;
+                }
+                match child.kind() {
+                    SyntaxKind::Strong | SyntaxKind::Emph => {
+                        let d = src[r.start..r.start + 1].to_string();
+                        out.insert(0, (r.clone(), d.clone(), d));
+                    }
+                    SyntaxKind::FuncCall => {
+                        let text = &src[r.clone()];
+                        for f in ["strong[", "emph["] {
+                            if text.starts_with(f)
+                                && text.ends_with(']')
+                                && src[..r.start].ends_with('#')
+                            {
+                                out.insert(0, (r.start - 1..r.end, format!("#{f}"), "]".into()));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                walk(child, r.start, at, src, out);
+            }
+        }
+        walk(self.src.root(), 0, at, src, &mut around);
+        let mut at = at;
+        let mut closes = String::new();
+        let mut opens = String::new();
+        for (whole, open, close) in around {
+            let inner = whole.start + open.len()..whole.end - close.len();
+            if !closes.is_empty() || (inner.start < at && at < inner.end) {
+                closes.push_str(&close);
+                opens.insert_str(0, &open);
+            } else if at <= inner.start {
+                at = whole.start;
+            } else {
+                at = whole.end;
+            }
+        }
+        (at, closes, opens)
     }
 
     /// The spaces between the start of the line and `at`.
@@ -971,6 +1100,25 @@ impl Document {
             }
         }
         Ok(patch)
+    }
+
+    /// Patch to start a heading or list item on the empty line Return
+    /// leaves (#122), with the cursor to go after its marker.
+    pub fn start_block(&self, at: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        if block.kind != BlockKind::Break {
+            return Err(EditError::WrongKind);
+        }
+        let marker = match kind {
+            BlockKind::Heading(level) if (1..=6).contains(&level) => {
+                format!("{} ", "=".repeat(level as usize))
+            }
+            BlockKind::Heading(_) => return Err(EditError::BadLevel),
+            BlockKind::ListItem => "- ".to_string(),
+            BlockKind::EnumItem => "+ ".to_string(),
+            _ => return Err(EditError::WrongKind),
+        };
+        self.write_in_blank(block.range.clone(), at, marker)
     }
 
     /// Patch to replace the maths at `range` (a whole `$...$`) with new

@@ -102,6 +102,8 @@ export interface EditorView {
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   caret?: number;
+  /** What stays selected after the edit, as source bytes [from, to]. */
+  selection?: [number, number];
 }
 
 /** Block kinds the person can choose for a one-line block. */
@@ -117,6 +119,7 @@ export type Edit =
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
+  | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }

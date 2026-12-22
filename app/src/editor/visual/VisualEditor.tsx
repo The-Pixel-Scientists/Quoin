@@ -183,7 +183,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       shownView.current = next;
       const state = EditorState.create({ doc: b.doc, plugins: v.state.plugins });
       let selection;
-      if (next.caret !== undefined) {
+      if (next.selection) {
+        selection = range(b.doc, toPm(b, next.selection[0]), toPm(b, next.selection[1]));
+      } else if (next.caret !== undefined) {
         selection = near(b.doc, toPm(b, next.caret));
       } else if (keep) {
         selection = range(b.doc, toPm(b, keep.from), toPm(b, keep.to));
@@ -510,7 +512,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       setKind: (kind) => {
         void run((bb, state) => {
           const block = blockAt(bb, state.selection.head);
-          return block && block.editable && block.role === 'block' && block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
+          if (!block || !block.editable || block.role !== 'block') return [];
+          // The empty line Return leaves becomes the heading or item (#122).
+          if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
+          return block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
         });
       },
       reveal: (offset) => {

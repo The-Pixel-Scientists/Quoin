@@ -49,6 +49,11 @@ pub enum Edit {
         block: usize,
         kind: Kind,
     },
+    /// A heading or list item on the empty line Return leaves.
+    StartBlock {
+        at: usize,
+        kind: Kind,
+    },
     MakeStrong {
         from: usize,
         to: usize,
@@ -219,6 +224,10 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// What stays selected after an edit that keeps a selection, such as
+    /// bold or italic, as byte offsets `[from, to]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<[usize; 2]>,
 }
 
 /// One file open in the visual editor.
@@ -264,6 +273,7 @@ impl EditorDoc {
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             caret,
+            selection: None,
         }
     }
 
@@ -307,6 +317,7 @@ impl EditorDoc {
             Edit::JoinWithNext { block } => d.join_with_next(*block),
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
+            Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
             Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
             Edit::IndentItem { block } => d.indent_item(*block),
@@ -362,11 +373,18 @@ impl EditorDoc {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } | Edit::PasteText { .. } => {
+            Edit::InsertText { .. } | Edit::PasteText { .. } | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
             Edit::JoinWithNext { .. } => Some(patch.range.start + patch.text.len()),
+            // An empty item that ended its list leaves the cursor on the
+            // empty line, after the second line break.
+            Edit::SplitBlock { .. }
+                if !self.doc.source()[patch.range.clone()].trim().is_empty() =>
+            {
+                Some(patch.range.start + 1)
+            }
             Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
@@ -374,6 +392,18 @@ impl EditorDoc {
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
+            _ => None,
+        };
+        // Bold and italic keep the same words selected, wherever the
+        // markup moved them (#119).
+        let selection = match edit {
+            Edit::MakeStrong { from, to } | Edit::MakeEmph { from, to } => {
+                let inner = &self.doc.source()[range(*from, *to)];
+                patch.text.find(inner).map(|i| {
+                    let start = patch.range.start + i;
+                    [start, start + inner.len()]
+                })
+            }
             _ => None,
         };
         let locked = matches!(edit, Edit::ReplaceLocked { .. });
@@ -391,7 +421,9 @@ impl EditorDoc {
             self.undo.remove(0);
         }
         self.redo.clear();
-        Ok(self.view(caret))
+        let mut view = self.view(caret);
+        view.selection = selection;
+        Ok(view)
     }
 }
 
@@ -924,5 +956,24 @@ mod tests {
             doc.edit(&refused).unwrap_err(),
             "The document's settings do not offer that style. Check quoin.toml."
         );
+    }
+
+    #[test]
+    fn bold_keeps_the_same_words_selected_and_a_second_press_undoes_it() {
+        // #119.
+        let mut doc = EditorDoc::open("One two three four.", None);
+        let at = doc.source().find("four").unwrap();
+        let v = doc
+            .edit(&Edit::MakeStrong {
+                from: at,
+                to: at + 4,
+            })
+            .unwrap();
+        let [a, b] = v.selection.unwrap();
+        assert_eq!(&v.source[a..b], "four");
+        let v = doc.edit(&Edit::MakeStrong { from: a, to: b }).unwrap();
+        assert_eq!(v.source, "One two three four.");
+        let [a, b] = v.selection.unwrap();
+        assert_eq!(&v.source[a..b], "four");
     }
 }

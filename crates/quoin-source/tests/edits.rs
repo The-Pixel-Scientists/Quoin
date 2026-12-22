@@ -685,3 +685,94 @@ fn pasted_lines_keep_apart_as_lists_tables_and_paragraphs() {
         .unwrap();
     assert_eq!(doc.source(), "Alpha. A wrapped line.\n\nNext.");
 }
+
+#[test]
+fn bold_and_italic_twice_turn_off_again() {
+    // #119.
+    for (src, word, once) in [
+        ("One two three four.", "four", "One two three *four*."),
+        ("One two fourth.", "four", "One two #strong[four]th."),
+    ] {
+        let mut doc = open(src);
+        let at = doc.source().find(word).unwrap();
+        doc.apply(&doc.make_strong(at..at + word.len()).unwrap())
+            .unwrap();
+        assert_eq!(doc.source(), once);
+        let at = doc.source().find(word).unwrap();
+        doc.apply(&doc.make_strong(at..at + word.len()).unwrap())
+            .unwrap();
+        assert_eq!(doc.source(), src);
+    }
+    // Bold inside italic stays italic.
+    let mut doc = open("A _big *cat*_ here.");
+    let at = doc.source().find("cat").unwrap();
+    doc.apply(&doc.make_strong(at..at + 3).unwrap()).unwrap();
+    assert_eq!(doc.source(), "A _big cat_ here.");
+}
+
+#[test]
+fn enter_in_or_after_bold_text_splits_cleanly() {
+    // #120.
+    let cases = [
+        ("One two *four*", "four", 4, "One two *four*\n\n"),
+        (
+            "One two *four* more",
+            "four",
+            2,
+            "One two *fo*\n\n*ur* more",
+        ),
+        (
+            "A *bold _and em_ text*.",
+            "and",
+            1,
+            "A *bold _a_*\n\n*_nd em_ text*.",
+        ),
+        ("A #strong[big] one", "big", 3, "A #strong[big]\n\none"),
+        ("A #emph[big one]", "big", 3, "A #emph[big]\n\n#emph[one]"),
+        ("Go *now*", "now", 0, "Go\n\n*now*"),
+    ];
+    for (src, word, k, expect) in cases {
+        let mut doc = open(src);
+        let at = doc.source().find(word).unwrap() + k;
+        doc.apply(&doc.split_block(at).unwrap()).unwrap();
+        assert_eq!(doc.source(), expect, "{src}");
+        assert_eq!(doc.error_count(), 0, "{src}");
+    }
+}
+
+#[test]
+fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
+    // #122: the empty line Return leaves becomes an item or heading.
+    let mut doc = open("Intro.\n\n\n");
+    let at = "Intro.\n\n".len();
+    doc.apply(&doc.start_block(at, BlockKind::ListItem).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "Intro.\n\n- \n");
+    let mut doc = open("Intro.\n\n\nMore.");
+    doc.apply(&doc.start_block(at, BlockKind::Heading(2)).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "Intro.\n\n== \n\nMore.");
+    // Return on an empty item ends the list.
+    let mut doc = open("- one\n- ");
+    let at = doc.source().len();
+    doc.apply(&doc.split_block(at).unwrap()).unwrap();
+    assert_eq!(doc.source(), "- one\n\n\n");
+    let mut doc = open("- one\n- \n- two");
+    let at = "- one\n- ".len();
+    doc.apply(&doc.split_block(at).unwrap()).unwrap();
+    assert_eq!(doc.source(), "- one\n\n\n\n- two");
+    // "- " and "1. " typed at the start of a paragraph start a list.
+    for (typed, marker) in [("-", "- "), ("1.", "+ "), ("+", "+ ")] {
+        let mut doc = open("Intro.\n\n\n");
+        let mut at = "Intro.\n\n".len();
+        let p = doc.insert_text(at, typed).unwrap();
+        doc.apply(&p).unwrap();
+        at = p.range.start + p.text.trim_end_matches('\n').len();
+        doc.apply(&doc.insert_text(at, " ").unwrap()).unwrap();
+        assert_eq!(doc.source(), format!("Intro.\n\n{marker}\n"), "{typed}");
+    }
+    // Elsewhere a dash stays a dash.
+    let mut doc = open("Tea -");
+    doc.apply(&doc.insert_text(5, " ").unwrap()).unwrap();
+    assert_eq!(doc.source(), "Tea - ");
+}
