@@ -5,6 +5,7 @@ pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
+pub mod frames;
 pub mod menu;
 pub mod presets;
 pub mod spell;
@@ -67,6 +68,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
+            frames::insert_frame,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,

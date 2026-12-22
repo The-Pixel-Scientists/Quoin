@@ -134,6 +134,10 @@ every file in `tests/corpus`.
 | Live data | `#data-value(...)` in the sentence, or a figure holding `data-table(...)` or `data-chart(...)` as a block of its own, with the import it needs at the top of the file; undo takes both back in one step |
 | Change live data | Rewrites the call from the dialog's choices and keeps arguments the dialog does not know, such as `height` |
 | Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
+| Add a frame | `#frame(...)[]` on its own line, at a place in the text that falls on the page it was drawn on, and the import of `frame` the first time |
+| Move, size or turn a frame | Only the values that changed, in the unit each already had, or millimetres |
+| Layer a frame | Trades places with other frame calls on its page; the text between them stays |
+| Delete a frame | The call, what it holds, and the blank line after it |
 | Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 
 Table edits work on `table` and `grid`. They leave headers, footers and
