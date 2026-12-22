@@ -17,15 +17,17 @@ import type { ClashPlace, Clashes, Keep, Settled } from './publishing.ts';
 /** Without the empty lines around it. What a line starts with says how deep it is in a list. */
 const shown = (text: string) => text.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
 
-const paragraphs = (text: string) => text.trim().split(/\n\s*\n/).length;
-
 const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
-/** What a side is called. An empty line is hard to see, and says nothing in a screen reader, so a side that differs only by one says so. */
+/** What a side is called. Spaces are hard to see, and a screen reader says nothing of them, so a side that differs only by those says how. */
 function sideName(name: string, text: string, other: string) {
-  const more = paragraphs(text) - paragraphs(other);
-  if (more === 0 || !sameWords(text, other)) return name;
-  return more > 0 ? `${name}, with an empty line` : `${name}, without the empty line`;
+  if (!sameWords(text, other)) return name;
+  const lines = (t: string) => shown(t).split(/\r?\n/);
+  const empty = (t: string) => lines(t).filter((l) => !l.trim()).length;
+  const ends = (t: string) => lines(t).reduce((n, l) => n + l.length - l.trimEnd().length, 0);
+  if (empty(text) !== empty(other)) return `${name}, with ${empty(text) === 0 ? 'no empty line' : empty(text) === 1 ? 'one empty line' : `${empty(text)} empty lines`}`;
+  if (ends(text) !== ends(other)) return `${name}, with ${ends(text) > ends(other) ? 'more' : 'fewer'} spaces at the ends of lines`;
+  return name;
 }
 
 function Words({ text, other }: { text: string; other: string }) {

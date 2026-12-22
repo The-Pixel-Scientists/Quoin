@@ -46,6 +46,14 @@ pub fn run() {
                 window.state::<unsaved::Unsaved>().forget(window.label());
             }
         })
+        // A page that starts again has lost what was being written in it.
+        .on_page_load(|webview, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Started
+                && let Some(unsaved) = webview.try_state::<unsaved::Unsaved>()
+            {
+                unsaved.forget(webview.label());
+            }
+        })
         .setup(|app| {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());

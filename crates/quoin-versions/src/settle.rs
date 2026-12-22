@@ -321,8 +321,11 @@ impl Versions {
             Some(base) => text(base)?,
             None => Some(String::new()),
         };
+        let path = String::from_utf8_lossy(&ours.path);
         match (base, text(ours)?, text(theirs)?) {
-            (Some(base), Some(ours), Some(theirs)) => join_text(&base, &ours, &theirs),
+            (Some(base), Some(ours), Some(theirs)) => {
+                join_text(&base, &ours, &theirs, spaces_in(&path, &ours, &theirs))
+            }
             _ => Ok(None),
         }
     }
@@ -440,8 +443,26 @@ fn join_words(base: &str, ours: &str, theirs: &str) -> Option<String> {
     Some(out.iter().map(|w| format!("{w}\n")).collect())
 }
 
+/// What spaces at the ends of lines, and empty lines, say in a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spaces {
+    /// Only where a paragraph ends, as in Typst.
+    Breaks,
+    /// Anything at all, as in a listing, or in Markdown.
+    Exact,
+}
+
+fn spaces_in(path: &str, ours: &str, theirs: &str) -> Spaces {
+    let listing = |text: &str| text.contains('`') || text.contains("raw(");
+    if path.ends_with(".typ") && !listing(ours) && !listing(theirs) {
+        Spaces::Breaks
+    } else {
+        Spaces::Exact
+    }
+}
+
 /// Joins two texts that both began as `base`.
-fn join_text(base: &str, ours: &str, theirs: &str) -> Result<Option<Vec<Piece>>> {
+fn join_text(base: &str, ours: &str, theirs: &str, spaces: Spaces) -> Result<Option<Vec<Piece>>> {
     // Git marks the places with rows of these. A row longer than any in the
     // texts cannot be mistaken for the writer's own.
     let longest = [base, ours, theirs]
@@ -509,13 +530,17 @@ fn join_text(base: &str, ours: &str, theirs: &str) -> Result<Option<Vec<Piece>>>
         }
     }
     Ok(Some(with_breaks(
-        pieces.into_iter().flat_map(narrowed).collect(),
+        pieces
+            .into_iter()
+            .flat_map(|p| narrowed(p, spaces))
+            .collect(),
+        spaces,
     )))
 }
 
 /// Git takes places a few lines apart as one. To a writer those lines are
 /// other paragraphs, so what both sides have the same comes out of it.
-fn narrowed(piece: Piece) -> Vec<Piece> {
+fn narrowed(piece: Piece, spaces: Spaces) -> Vec<Piece> {
     let Piece::Clash { yours, theirs } = &piece else {
         return vec![piece];
     };
@@ -530,9 +555,8 @@ fn narrowed(piece: Piece) -> Vec<Piece> {
                 theirs[op.new_range()].concat(),
             );
             // The same lines, but for how they end.
-            if yours.lines().count() == theirs.lines().count()
-                && written(&yours).eq(written(&theirs))
-            {
+            let line = |l| line_says(l, spaces);
+            if yours.lines().map(line).eq(theirs.lines().map(line)) {
                 Piece::Joined(yours)
             } else {
                 Piece::Clash { yours, theirs }
@@ -541,16 +565,22 @@ fn narrowed(piece: Piece) -> Vec<Piece> {
         .collect()
 }
 
+fn line_says(line: &str, spaces: Spaces) -> &str {
+    match spaces {
+        Spaces::Breaks => line.trim_end(),
+        Spaces::Exact => line,
+    }
+}
+
 /// The lines that have words on them, without how they end.
 fn written(text: &str) -> impl Iterator<Item = &str> {
     text.lines().map(str::trim_end).filter(|l| !l.is_empty())
 }
 
-/// Settles the places where only empty lines differ. How many there are says
-/// nothing in Typst, but whether there is one says where a paragraph ends.
-/// Where that differs, the place takes in the lines around it, since nobody
-/// can choose between an empty line and none without seeing them.
-fn with_breaks(pieces: Vec<Piece>) -> Vec<Piece> {
+/// Settles the places where only spaces and empty lines differ. Where that
+/// says something, the place takes in the lines around it, since nobody can
+/// choose between an empty line and none without seeing them.
+fn with_breaks(pieces: Vec<Piece>, spaces: Spaces) -> Vec<Piece> {
     let mut rest = VecDeque::from(pieces);
     let mut out: Vec<Piece> = Vec::new();
     while let Some(piece) = rest.pop_front() {
@@ -558,45 +588,51 @@ fn with_breaks(pieces: Vec<Piece>) -> Vec<Piece> {
             Piece::Clash { yours, theirs } if written(&yours).eq(written(&theirs)) => {
                 (yours, theirs)
             }
+            Piece::Joined(text) => {
+                push_joined(&mut out, &text);
+                continue;
+            }
             piece => {
                 out.push(piece);
                 continue;
             }
         };
-        // Right beside another place, it is part of that one.
-        if let Some(Piece::Clash {
-            yours: a,
-            theirs: b,
-        }) = out.last_mut()
+        while let Some(Piece::Joined(_)) = rest.get(1)
+            && let Some(Piece::Joined(first)) = rest.front()
         {
-            a.push_str(&yours);
-            b.push_str(&theirs);
-            continue;
-        }
-        if let Some(Piece::Clash {
-            yours: a,
-            theirs: b,
-        }) = rest.front_mut()
-        {
-            a.insert_str(0, &yours);
-            b.insert_str(0, &theirs);
-            continue;
+            let first = first.clone();
+            rest.pop_front();
+            if let Some(Piece::Joined(text)) = rest.front_mut() {
+                text.insert_str(0, &first);
+            }
         }
         let before = match out.last() {
-            Some(Piece::Joined(text)) => text.split_inclusive('\n').next_back(),
-            _ => None,
-        }
-        .unwrap_or_default()
-        .to_string();
+            Some(Piece::Joined(text)) => text[last_words(text)..].to_string(),
+            _ => String::new(),
+        };
         let after = match rest.front() {
-            Some(Piece::Joined(text)) => text.split_inclusive('\n').next(),
-            _ => None,
-        }
-        .unwrap_or_default()
-        .to_string();
+            Some(Piece::Joined(text)) => text[..first_words(text)].to_string(),
+            _ => String::new(),
+        };
+        let blank = |text: &str| text.trim().is_empty();
+        let pieces_before = out.len() - usize::from(!before.is_empty());
+        let pieces_after = rest.len() - usize::from(!after.is_empty());
         let around = |text: &str| format!("{before}{text}{after}");
-        if paragraphs(&around(&yours)) == paragraphs(&around(&theirs)) {
-            out.push(Piece::Joined(yours));
+        let told = |text: &str| -> Vec<String> {
+            let text = around(text);
+            let mut lines = says(&text, spaces);
+            // Empty lines at either end of a file set nothing apart.
+            if pieces_after == 0 {
+                while lines.last().is_some_and(|l| blank(l)) {
+                    lines.pop();
+                }
+            }
+            let start = lines.iter().take_while(|l| pieces_before == 0 && blank(l));
+            let start = start.count();
+            lines[start..].iter().map(ToString::to_string).collect()
+        };
+        if told(&yours) == told(&theirs) {
+            push_joined(&mut out, &yours);
             continue;
         }
         if let Some(Piece::Joined(text)) = out.last_mut() {
@@ -608,22 +644,80 @@ fn with_breaks(pieces: Vec<Piece>) -> Vec<Piece> {
         let some = |p: &Piece| !matches!(p, Piece::Joined(text) if text.is_empty());
         out.retain(some);
         rest.retain(some);
-        out.push(Piece::Clash {
-            yours: around(&yours),
-            theirs: around(&theirs),
-        });
+        // With no words between it and another place, it is part of that one.
+        match (out.last_mut(), rest.front_mut()) {
+            (
+                Some(Piece::Clash {
+                    yours: a,
+                    theirs: b,
+                }),
+                _,
+            ) if blank(&before) => {
+                a.push_str(&format!("{before}{yours}"));
+                b.push_str(&format!("{before}{theirs}"));
+                push_joined(&mut out, &after);
+            }
+            (
+                _,
+                Some(Piece::Clash {
+                    yours: a,
+                    theirs: b,
+                }),
+            ) if blank(&after) => {
+                a.insert_str(0, &format!("{yours}{after}"));
+                b.insert_str(0, &format!("{theirs}{after}"));
+                push_joined(&mut out, &before);
+            }
+            _ => out.push(Piece::Clash {
+                yours: around(&yours),
+                theirs: around(&theirs),
+            }),
+        }
     }
     out
 }
 
-/// The lines of each paragraph, without how they end.
-fn paragraphs(text: &str) -> Vec<Vec<&str>> {
-    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+fn push_joined(out: &mut Vec<Piece>, more: &str) {
+    if more.is_empty() {
+        return;
+    }
+    match out.last_mut() {
+        Some(Piece::Joined(text)) => text.push_str(more),
+        _ => out.push(Piece::Joined(more.to_string())),
+    }
+}
+
+/// Where the last line with words on it starts, or 0.
+fn last_words(text: &str) -> usize {
+    let mut at = text.len();
+    for line in text.split_inclusive('\n').rev() {
+        at -= line.len();
+        if !line.trim().is_empty() {
+            break;
+        }
+    }
+    at
+}
+
+/// Where the first line with words on it ends, or the end.
+fn first_words(text: &str) -> usize {
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        at += line.len();
+        if !line.trim().is_empty() {
+            break;
+        }
+    }
+    at
+}
+
+/// The lines of a text, down to what they say in its kind of file.
+fn says(text: &str, spaces: Spaces) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.lines().map(|l| line_says(l, spaces)).collect();
+    if spaces == Spaces::Breaks {
+        lines.dedup_by(|a, b| a.is_empty() && b.is_empty());
+    }
     lines
-        .split(|l| l.is_empty())
-        .filter(|p| !p.is_empty())
-        .map(<[&str]>::to_vec)
-        .collect()
 }
 
 fn longest_row(text: &str, of: char) -> usize {
@@ -683,7 +777,9 @@ mod tests {
     use super::*;
 
     fn joined(base: &str, ours: &str, theirs: &str) -> Vec<Piece> {
-        join_text(base, ours, theirs).unwrap().unwrap()
+        join_text(base, ours, theirs, Spaces::Breaks)
+            .unwrap()
+            .unwrap()
     }
 
     fn all(pieces: &[Piece], keep: Keep) -> String {
@@ -733,10 +829,15 @@ mod tests {
             for piece in &pieces {
                 if let Piece::Clash { yours, theirs } = piece {
                     assert!(!yours.trim().is_empty() && !theirs.trim().is_empty());
-                    assert_ne!(paragraphs(yours), paragraphs(theirs));
+                    assert_ne!(says(yours, Spaces::Breaks), says(theirs, Spaces::Breaks));
                 }
             }
         }
+        // An empty line beside another place is not at the end of the file.
+        let theirs = "B\n\nC\nB\r\nC\n";
+        let pieces = joined("Old\n", "C\n\nB\n\n\n", theirs);
+        let kept = all(&pieces, Keep::Theirs);
+        assert_eq!(says(&kept, Spaces::Breaks), says(theirs, Spaces::Breaks));
         // Nothing to ask about: one empty line or two, and how a file ends.
         for (base, ours, theirs) in [
             ("Old\n", "A\n\nB\n", "A\n\n\nB\n"),
@@ -751,6 +852,30 @@ mod tests {
             );
             assert_eq!(all(&pieces, Keep::Yours), ours);
         }
+    }
+
+    #[test]
+    fn spaces_are_asked_about_where_they_say_something() {
+        let (one, two) = ("```\nA\n\nB\n```\n", "```\nA\n\n\nB\n```\n");
+        for (path, ours, theirs) in [
+            ("main.typ", one, two),
+            ("notes.md", "A\nB\n", "A  \nB\n"),
+            ("notes.md", "A\n\nB\n", "A\n\n\nB\n"),
+        ] {
+            let spaces = spaces_in(path, ours, theirs);
+            assert_eq!(spaces, Spaces::Exact);
+            let pieces = join_text("Old\n", ours, theirs, spaces).unwrap().unwrap();
+            assert!(
+                pieces.iter().any(|p| matches!(p, Piece::Clash { .. })),
+                "{pieces:?}"
+            );
+            assert_eq!(all(&pieces, Keep::Yours), ours, "{pieces:?}");
+            assert_eq!(all(&pieces, Keep::Theirs), theirs, "{pieces:?}");
+        }
+        // How lines end says nothing anywhere.
+        let pieces = join_text("Old\n", "A\nB\n", "A\r\nB\r\n", Spaces::Exact);
+        assert_eq!(pieces.unwrap().unwrap(), [Piece::Joined("A\nB\n".into())]);
+        assert_eq!(spaces_in("main.typ", "A\n", "B\n"), Spaces::Breaks);
     }
 
     #[test]

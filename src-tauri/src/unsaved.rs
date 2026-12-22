@@ -112,7 +112,7 @@ impl Unsaved {
             kept.insert(file, KeptFile { text, saved });
         }
         let kept = Kept {
-            root: root.to_path_buf(),
+            root: resolved(root),
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -136,6 +136,7 @@ impl Unsaved {
     /// files already. A copy with nothing new in it is cleared away.
     fn left(&self, root: &Path) -> Option<Left> {
         let folder = self.folder.as_deref()?;
+        let resolved = resolved(root);
         let windows = self.windows();
         let mut newest: Option<Left> = None;
         for entry in fs::read_dir(folder).ok()?.flatten() {
@@ -151,7 +152,7 @@ impl Unsaved {
             let Some(kept) = fs::read(&path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
-                .filter(|k| k.root == root)
+                .filter(|k| k.root == resolved)
             else {
                 continue;
             };
@@ -189,8 +190,9 @@ impl Unsaved {
         }
     }
 
-    /// Forgets a window that has gone. A copy it still has stays on disk: the
-    /// person never answered for it.
+    /// Forgets a window that has gone, or whose page starts again without the
+    /// writing it had. A copy it still has stays on disk: the person never
+    /// answered for it.
     pub fn forget(&self, label: &str) {
         let mut windows = self.windows();
         windows.closing.remove(label);
@@ -200,6 +202,12 @@ impl Unsaved {
 
 fn path_of(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("{id}.json"))
+}
+
+/// The folder itself, whichever way the person got to it: by a link, or from
+/// where a terminal happened to be.
+fn resolved(root: &Path) -> PathBuf {
+    fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
 }
 
 fn valid(id: &str) -> bool {
@@ -320,6 +328,33 @@ mod tests {
         assert_eq!(next.left(&p.root.join("other")), None);
         remove(&p.folder, &left.id).unwrap();
         assert_eq!(next.left(&p.root), None);
+    }
+
+    #[test]
+    fn a_page_that_starts_again_is_offered_what_it_lost() {
+        let p = place();
+        let now = started(&p);
+        now.keep("main", &p.root, files("lost")).unwrap();
+        now.forget("main");
+        assert_eq!(now.left(&p.root).unwrap().files[0].text, "lost");
+        // What is written next goes beside it, not over it.
+        now.keep("main", &p.root, files("next")).unwrap();
+        assert_eq!(now.left(&p.root).unwrap().files[0].text, "lost");
+    }
+
+    #[test]
+    fn it_is_found_by_any_path_to_the_same_folder() {
+        let p = place();
+        let round = p.root.join("..").join("doc");
+        started(&p).keep("main", &round, files("mine")).unwrap();
+        assert!(started(&p).left(&p.root).is_some());
+        assert!(started(&p).left(&round).is_some());
+        #[cfg(unix)]
+        {
+            let link = p.folder.with_file_name("link");
+            std::os::unix::fs::symlink(&p.root, &link).unwrap();
+            assert!(started(&p).left(&link).is_some());
+        }
     }
 
     #[test]
