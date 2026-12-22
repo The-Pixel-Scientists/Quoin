@@ -98,6 +98,33 @@ describe('first open', () => {
   });
 });
 
+describe('the start screen', () => {
+  it('opens a sample as a document of the person’s own', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = fakeBackend({ 'main.typ': '= Walking to school' });
+    const asked: string[] = [];
+    const { container } = render(
+      <App
+        backend={{
+          ...backend,
+          open: () => Promise.reject(new Error('Nothing yet')),
+          samples: async () => [{ id: 'report', name: 'Walking to school', description: 'A short report.' }],
+          openSample: async (id) => {
+            asked.push(id);
+            return backend.open('');
+          },
+        }}
+      />,
+    );
+    const samples = await screen.findByRole('region', { name: 'Samples' });
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    await userEvent.setup().click(within(samples).getByRole('button', { name: /Walking to school/ }));
+    expect(await screen.findByRole('textbox', { name: 'Text of main.typ' })).toBeTruthy();
+    expect(asked).toEqual(['report']);
+  });
+});
+
 describe('the document', () => {
   it('shows the source beside its page', async () => {
     localStorage.setItem('quoin.mode', 'expert');

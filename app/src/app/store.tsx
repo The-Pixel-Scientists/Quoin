@@ -63,6 +63,8 @@ interface Store {
   importAt: (path: string, source: string) => Promise<string[] | null>;
   /** Counts documents made in this window, so the newest can be made ready to type in. */
   made: number;
+  /** Opens the person's own copy of a sample (issue #38). */
+  openSample: (id: string) => Promise<void>;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -228,6 +230,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }, 'The new document could not be made'),
     [backend, run],
   );
+  const openSample = useCallback((id: string) => run(() => backend.openSample!(id), 'The sample could not be opened'), [backend, run]);
 
   const importAt = useCallback(
     async (path: string, source: string) => {
@@ -406,8 +409,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

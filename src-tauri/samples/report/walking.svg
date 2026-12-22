@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 236" width="480" height="236" role="img" aria-label="Share of children who walked, 2024 and 2026">
+<g font-family="Libertinus Sans, Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328">
+<rect x="96" y="8" width="12" height="12" fill="#b9c0c8"/><text x="114" y="19">2024</text><rect x="166" y="8" width="12" height="12" fill="#b83a20"/><text x="184" y="19">2026</text>
+<text x="86" y="68" text-anchor="end">Mill Lane</text>
+<rect x="96" y="40" width="199" height="20" fill="#b9c0c8"/><text x="301" y="55">41%</text>
+<rect x="96" y="62" width="282" height="20" fill="#b83a20"/><text x="384" y="77">58%</text>
+<text x="86" y="132" text-anchor="end">St Anne’s</text>
+<rect x="96" y="104" width="253" height="20" fill="#b9c0c8"/><text x="355" y="119">52%</text>
+<rect x="96" y="126" width="277" height="20" fill="#b83a20"/><text x="379" y="141">57%</text>
+<text x="86" y="196" text-anchor="end">Riverside</text>
+<rect x="96" y="168" width="160" height="20" fill="#b9c0c8"/><text x="262" y="183">33%</text>
+<rect x="96" y="190" width="175" height="20" fill="#b83a20"/><text x="277" y="205">36%</text>
+<line x1="96" y1="34" x2="96" y2="220" stroke="#6b737c"/></g></svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img" aria-label="Plan of the garden">
+<rect width="400" height="260" fill="#eef1ea"/><rect x="0" y="0" width="400" height="52" fill="#8d959d"/>
+<rect x="170" y="52" width="60" height="208" fill="#d9cdb8"/>
+<rect x="24" y="76" width="122" height="70" rx="6" fill="#7c9a5b"/><rect x="24" y="166" width="122" height="70" rx="6" fill="#7c9a5b"/>
+<rect x="254" y="76" width="122" height="70" rx="6" fill="#7c9a5b"/><circle cx="315" cy="201" r="36" fill="#6f9fb5"/>
+<g font-family="Libertinus Sans, Helvetica, Arial, sans-serif" font-size="15" text-anchor="middle" fill="#1f2328"><text x="200" y="32" fill="#ffffff">Library</text><text x="85" y="116">Herbs</text><text x="85" y="206">Beans</text><text x="315" y="116">Flowers</text><text x="315" y="206">Pond</text><text x="200" y="160">Path</text></g></svg>
