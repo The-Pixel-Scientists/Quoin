@@ -20,8 +20,9 @@ export interface PlacedThread {
 export interface Comments {
   /** The threads in `file`, in the order their text comes; detached ones last. */
   placed: PlacedThread[];
-  add: (from: number, to: number, text: string) => void;
-  reply: (id: string, text: string) => void;
+  /** Answers whether it was saved. */
+  add: (from: number, to: number, text: string) => Promise<boolean>;
+  reply: (id: string, text: string) => Promise<boolean>;
   setResolved: (id: string, resolved: boolean) => void;
   remove: (id: string) => void;
 }
@@ -81,25 +82,34 @@ export function useComments({
   }, [backend, root, diskChanges, setThreads]);
 
   /** One change at a time, each made to what the file holds then. */
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const change = useCallback(
-    (how: (all: CommentThread[]) => CommentThread[]) => {
+    (how: (all: CommentThread[]) => CommentThread[]): Promise<boolean> => {
       const t = latest.current;
+      let before = current.current;
       const made = (all: CommentThread[]) => (t.file ? reanchor(how(all), t.file, t.text) : how(all));
       setThreads(made(current.current));
-      queue.current = queue.current.then(async () => {
+      const saved = queue.current.then(async () => {
         // The file is hidden, so nothing says when a synced folder or a git
         // pull brings in someone else's comments: read it again, or this
         // change would be written over theirs.
         const got = readComments(await sidecar(backend));
+        before = got.threads;
         if (got.warnings.length > 0) {
-          setThreads(got.threads);
           throw new Error(`${COMMENTS_FILE} has something in it that Quoin cannot read, and saving would lose that. Put it right or move it away first.`);
         }
         const next = made(got.threads);
         setThreads(next);
         await backend.write(COMMENTS_FILE, writeComments(next));
-      }).catch((e: unknown) => warned.current(`The comment was not saved: ${e instanceof Error ? e.message : String(e)}`));
+        return true;
+      }).catch((e: unknown) => {
+        // Shown as the file has them, so that nothing looks saved that is not.
+        setThreads(before);
+        warned.current(`The comment was not saved: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      });
+      queue.current = saved;
+      return saved;
     },
     [backend, setThreads],
   );
@@ -107,17 +117,21 @@ export function useComments({
   const message = useCallback((body: string) => ({ author: author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
 
   const add = useCallback(
-    (from: number, to: number, body: string) => {
+    async (from: number, to: number, body: string) => {
       const t = latest.current;
-      if (!body.trim() || to <= from || !t.file) return;
+      if (!body.trim() || to <= from || !t.file) return false;
       const at = t.file;
-      change((all) => [...all, { id: newThreadId(), file: at, ...selectorFor(t.text, from, to), messages: [message(body)] }]);
+      return change((all) => [...all, { id: newThreadId(), file: at, ...selectorFor(t.text, from, to), messages: [message(body)] }]);
     },
     [change, message],
   );
-  const reply = useCallback((id: string, body: string) => {
-    if (body.trim()) change((all) => all.map((t) => (t.id === id ? { ...t, messages: [...t.messages, message(body)] } : t)));
-  }, [change, message]);
+  const reply = useCallback(
+    async (id: string, body: string) => {
+      if (!body.trim()) return false;
+      return change((all) => all.map((t) => (t.id === id ? { ...t, messages: [...t.messages, message(body)] } : t)));
+    },
+    [change, message],
+  );
   const setResolved = useCallback(
     (id: string, resolved: boolean) =>
       change((all) =>

@@ -476,6 +476,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
           if (entry.saved || entry.text === fresh) {
             texts.current.set(f, fromDisk(fresh));
             if (f === shownFile.current) setText(fresh);
+            // The shell may hold text of its own for it, from before a save.
+            queue.current = queue.current.then(() => backend.setSource(f, fresh)).catch(() => undefined);
           } else if (fresh !== entry.disk) {
             texts.current.set(f, { ...entry, disk: fresh });
             kept.push(f);
@@ -486,6 +488,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         setDoc((d) => (d ? { ...d, files } : d));
         setDiskChanges((n) => n + 1);
         if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`, 'neutral', true);
+        await queue.current;
         await compile();
       } catch (e) {
         say(`Changes made outside Quoin could not be loaded: ${message(e)}`, 'danger');

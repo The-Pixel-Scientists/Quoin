@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { AddComment } from '../comments/AddComment.tsx';
 import { COMMENTS_FILE } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
 import type { Comments } from '../comments/useComments.ts';
@@ -113,6 +114,38 @@ describe('typing while Quoin is busy', () => {
     expect(store().text).toBe('One, mine');
     expect(store().unsaved).toEqual(['main.typ']);
     expect(store().toasts.at(-1)!.text).toMatch(/changed outside Quoin/);
+  });
+
+  it('leaves the pages with nothing older than the disk after a save and a change outside Quoin', async () => {
+    const { backend, folders, hold } = disk({ '/a': { 'main.typ': 'One' } });
+    // What the shell draws from: text it was sent, until a save that matches.
+    let sent: string | null = null;
+    backend.setSource = async (_, text) => void (sent = text);
+    const write = backend.write;
+    backend.write = async (f, text) => {
+      await write(f, text);
+      if (sent === text) sent = null;
+    };
+    const drawn: string[] = [];
+    backend.compile = async () => {
+      drawn.push(sent ?? folders['/a']!['main.typ']!);
+      return { diagnostics: [], millis: 1 };
+    };
+    const store = await storeOn(backend);
+    act(() => store().edit('One two'));
+    let saving!: Promise<boolean>;
+    const go = hold('write main.typ');
+    act(() => void (saving = store().save()));
+    act(() => store().edit('One two three'));
+    await act(async () => {
+      go();
+      await saving;
+    });
+    expect(store().unsaved).toEqual([]);
+    folders['/a']!['main.typ'] = 'Pulled';
+    await act(() => store().changedOnDisk(['main.typ']));
+    expect(store().text).toBe('Pulled');
+    expect(drawn.at(-1)).toBe('Pulled');
   });
 
   it('is not put in another file when that is opened before the answer comes', async () => {
@@ -251,9 +284,25 @@ describe('comments', () => {
     const broken = '{"threads": [<<<<<<< HEAD';
     const { backend, folders } = disk({ '/a': { 'main.typ': 'One', [COMMENTS_FILE]: broken } });
     const { comments, said } = await commentsOn(backend);
-    await act(async () => comments().add(0, 3, 'Mine'));
+    let saved: boolean | undefined;
+    await act(async () => void (saved = await comments().add(0, 3, 'Mine')));
+    expect(saved).toBe(false);
     expect(folders['/a']![COMMENTS_FILE]).toBe(broken);
     expect(said.at(-1)).toMatch(/^The comment was not saved/);
     expect(comments().placed).toEqual([]);
+  });
+
+  it('stay in their box until they are saved', async () => {
+    const answers = [false, true];
+    const added: string[] = [];
+    let closed = 0;
+    render(<AddComment quote="One" onAdd={async (text) => (added.push(text), answers.shift()!)} onClose={() => (closed += 1)} />);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
+    fireEvent.change(box, { target: { value: 'Long and careful' } });
+    const add = async () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add comment' })));
+    await add();
+    expect([closed, box.value]).toEqual([0, 'Long and careful']);
+    await add();
+    expect([closed, added]).toEqual([1, ['Long and careful', 'Long and careful']]);
   });
 });

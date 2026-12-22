@@ -457,6 +457,8 @@ describe('the visual editor (issue #12)', () => {
       onEdit: async (then) => ((ask = then), () => {}),
       onCalled: async () => () => {},
     };
+    let choose!: (path: string | null) => void;
+    backend.addPicture = () => new Promise((then) => (choose = then));
     render(<App backend={backend} />);
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
@@ -466,6 +468,13 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(answers).toEqual([[1, false, true]]));
     expect(edits).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // The same while a picture is being chosen, before there is a dialog.
+    await user.click(screen.getByRole('button', { name: 'Picture' }));
+    await act(async () => ask({ id: 9, file: 'main.typ' }));
+    await waitFor(() => expect(answers.at(-1)).toEqual([9, false, true]));
+    await act(async () => choose(null));
+
     await act(async () => ask({ id: 2, file: 'main.typ' }));
     await waitFor(() => expect(answers.at(-1)).toEqual([2, true, false]));
 

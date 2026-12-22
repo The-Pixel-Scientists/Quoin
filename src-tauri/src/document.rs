@@ -244,39 +244,76 @@ pub fn list_files(root: &Path) -> Vec<String> {
 
 /// Writes a file whole or not at all: to a temporary file beside it, then
 /// renamed over it. The bytes are on the disk before the rename, so a power
-/// cut leaves the old file or the new one, never an empty one. A link stays
-/// a link: the file it leads to is the one written.
+/// cut leaves the old file or the new one, never an empty one.
+///
+/// A link is replaced and never followed. Quoin writes files of its own into
+/// a document that came from someone else, and a link in it could lead to
+/// any file on this computer. [`save_text`] is for the person's own files.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let linked = path
-        .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink());
-    let target = if linked {
-        fs::canonicalize(path)?
-    } else {
-        path.to_path_buf()
-    };
-    if let Some(dir) = target.parent() {
+    if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let mut tmp = target.as_os_str().to_owned();
+    let mut tmp = path.as_os_str().to_owned();
     tmp.push(".quoin-tmp");
     let tmp = PathBuf::from(tmp);
+    // One left by a crash, or a link put there to be written through.
+    let _ = fs::remove_file(&tmp);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
     let written = (|| {
-        let mut file = fs::File::create(&tmp)?;
         file.write_all(bytes)?;
-        // Who may read the file stays as it was.
+        // Who may read the file stays as it was, where the disk has a say in
+        // that: some shared folders do not.
         #[cfg(unix)]
-        if let Ok(old) = fs::metadata(&target) {
-            file.set_permissions(old.permissions())?;
+        if let Ok(old) = fs::symlink_metadata(path)
+            && old.is_file()
+        {
+            let _ = file.set_permissions(old.permissions());
         }
-        file.sync_all()?;
+        flushed(file.sync_all())?;
         drop(file);
-        fs::rename(&tmp, &target)
+        fs::rename(&tmp, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// What came of flushing a file to its disk. Some shared folders cannot be
+/// asked to, and that is no reason not to save.
+fn flushed(answer: std::io::Result<()>) -> std::io::Result<()> {
+    use std::io::ErrorKind::{InvalidInput, Unsupported};
+    /// "Inappropriate ioctl for device", which macOS answers with.
+    const NOT_FOR_THIS: i32 = 25;
+    match answer {
+        Err(e)
+            if matches!(e.kind(), Unsupported | InvalidInput)
+                || (cfg!(unix) && e.raw_os_error() == Some(NOT_FOR_THIS)) =>
+        {
+            Ok(())
+        }
+        answer => answer,
+    }
+}
+
+/// Saves a file the person is writing, at `path` in the document at `root`.
+/// A link to a file kept elsewhere, such as one bibliography for several
+/// documents, stays a link: the file it leads to is the one written. Files
+/// in `.quoin` are Quoin's own.
+fn save_text(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+    let linked = path
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink());
+    if linked
+        && !path.starts_with(root.join(".quoin"))
+        && let Ok(real) = fs::canonicalize(path)
+    {
+        return write_atomic(&real, text.as_bytes());
+    }
+    write_atomic(path, text.as_bytes())
 }
 
 /// Copies a document folder for Save As. The target may exist only if it
@@ -584,7 +621,7 @@ pub fn write_file<R: Runtime>(
     let mut open = open.lock().map_err(|e| e.to_string())?;
     let target = inside(&open.location.root, &path)?;
     open.note_own_write(&target);
-    write_atomic(&target, text.as_bytes()).map_err(|e| e.to_string())?;
+    save_text(&open.location.root, &target, &text).map_err(|e| e.to_string())?;
     open.compiler.saved_source(&path, &text);
     Ok(())
 }
@@ -766,7 +803,7 @@ mod tests {
         fs::create_dir(dir.join("doc")).unwrap();
         let link = dir.join("doc/refs.bib");
         symlink(&shared, &link).unwrap();
-        write_atomic(&link, b"new").unwrap();
+        save_text(&dir.join("doc"), &link, "new").unwrap();
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
         assert_eq!(fs::read_to_string(&shared).unwrap(), "new");
         let mode = fs::metadata(&shared).unwrap().permissions().mode();
@@ -774,7 +811,34 @@ mod tests {
         // A save that fails leaves nothing behind.
         assert!(write_atomic(&dir.join("doc"), b"x").is_err());
         assert!(!dir.join("doc.quoin-tmp").exists());
+
+        // Quoin's own files never go through a link that came with the
+        // document, wherever it is put.
+        let own = dir.join("doc/.quoin/words.txt");
+        fs::create_dir(own.parent().unwrap()).unwrap();
+        for at in [own.clone(), dir.join("doc/.quoin/words.txt.quoin-tmp")] {
+            symlink(&shared, &at).unwrap();
+            save_text(&dir.join("doc"), &own, "words").unwrap();
+            write_atomic(&own, b"words").unwrap();
+            assert!(own.symlink_metadata().unwrap().is_file());
+            assert_eq!(fs::read_to_string(&shared).unwrap(), "new");
+            fs::remove_file(&own).unwrap();
+        }
+        assert!(!dir.join("doc.quoin-tmp").exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_flush_can_still_be_saved_to() {
+        use std::io::{Error, ErrorKind};
+        assert!(flushed(Ok(())).is_ok());
+        assert!(flushed(Err(ErrorKind::Unsupported.into())).is_ok());
+        assert!(flushed(Err(ErrorKind::StorageFull.into())).is_err());
+        assert!(flushed(Err(Error::other("lost"))).is_err());
+        #[cfg(unix)]
+        for (code, fine) in [(22, true), (25, true), (5, false), (28, false)] {
+            assert_eq!(flushed(Err(Error::from_raw_os_error(code))).is_ok(), fine);
+        }
     }
 
     #[test]

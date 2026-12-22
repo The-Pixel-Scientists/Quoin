@@ -290,6 +290,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
   const [addRefused, setAddRefused] = useState<string | null>(null);
+  /** The picture is being chosen, in a window that is not Quoin's. */
+  const choosing = useRef(false);
   const add = useCallback(
     async (kind: 'picture' | 'table') => {
       const sel = pane.current?.selection();
@@ -299,11 +301,17 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         setAdding({ kind, at: sel.to, path: null });
         return;
       }
+      choosing.current = true;
       try {
         const path = await backend.addPicture?.();
-        if (path) setAdding({ kind, at: sel.to, path });
+        if (!path) return;
+        // Held here until the dialog is drawn and holds it.
+        holding.current = true;
+        setAdding({ kind, at: sel.to, path });
       } catch (e) {
         say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      } finally {
+        choosing.current = false;
       }
     },
     [backend, say],
@@ -416,17 +424,17 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
   holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null;
-  const isHeld = useCallback(() => holding.current, []);
+  const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
     setVisualTarget({
       file,
       ready: () => pane.current !== null,
-      busy: () => pane.current !== null && (pane.current.composing() || holding.current),
+      busy: () => pane.current !== null && (pane.current.composing() || isHeld()),
       apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.'),
     });
     return () => setVisualTarget(null);
-  }, [inEditor, file]);
+  }, [inEditor, file, isHeld]);
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
@@ -814,10 +822,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
-        onAdd={(body) => {
-          if (!commentOn) return;
-          comments.add(commentOn.from, commentOn.to, body);
+        onAdd={async (body) => {
+          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body))) return false;
           showPanel?.('comments');
+          return true;
         }}
         onClose={() => {
           setCommentOn(null);
