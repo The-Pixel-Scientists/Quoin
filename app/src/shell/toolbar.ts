@@ -10,6 +10,7 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'reference', title: 'Cross-reference' },
   { id: 'citation', title: 'Citation' },
   { id: 'math', title: 'Equation' },
+  { id: 'data', title: 'Data' },
   { id: 'link', title: 'Link' },
   { id: 'comment', title: 'Comment' },
   { id: 'name', title: 'Name it' },

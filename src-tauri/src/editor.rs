@@ -10,12 +10,12 @@
 use std::ops::Range;
 
 use quoin_source::{
-    BlockKind, BlockView, Config, Document, EditError, Geometry, Layer, Patch, PhraseError, Styles,
-    Target,
+    BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Patch,
+    PhraseError, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::assistant::Change;
+use crate::assistant::Change as Asked;
 
 /// One edit the person made, at byte offsets in the file's source.
 #[derive(Debug, Clone, Deserialize)]
@@ -178,6 +178,10 @@ pub enum Edit {
     InsertReference {
         at: usize,
         label: String,
+        /// A bibliography file the document has to read for `label` to be
+        /// found; it is added to the document's bibliography.
+        #[serde(default)]
+        file: Option<String>,
     },
     /// Turns the text at `from..to` into a link to `url`.
     MakeLink {
@@ -211,6 +215,28 @@ pub enum Edit {
     Assistant {
         id: u64,
     },
+    /// Puts a number, table or chart from a data file at `at` (#27). A
+    /// table or chart becomes a figure with `caption`; a chart may have
+    /// `alt`, words for people who cannot see it.
+    InsertData {
+        at: usize,
+        item: DataItem,
+        #[serde(default)]
+        caption: String,
+        #[serde(default)]
+        alt: String,
+    },
+    /// Changes what the live data call at exactly `from..to` asks for.
+    ReplaceData {
+        from: usize,
+        to: usize,
+        item: DataItem,
+    },
+    /// Makes room to write in the slot `name` and puts the cursor there
+    /// (#31).
+    OpenSlot {
+        name: String,
+    },
     /// Moves, sizes or turns the frame at `from..to` (#34): points from
     /// the page's top left corner, and degrees clockwise. What is left out
     /// stays as it is.
@@ -231,13 +257,36 @@ pub enum Edit {
         page: Vec<(usize, usize)>,
         layer: LayerStep,
     },
-    /// Takes away the frame at `from..to` and what it holds.
+    /// Takes away the frame at `from..to` and what it holds. A linked
+    /// frame's words stay in its chain.
     DeleteFrame {
         from: usize,
         to: usize,
     },
+    /// Runs the text of the frame at `from..to` on into the one at `into`.
+    /// `page` lists the calls of the frames on its page.
+    LinkFrame {
+        from: usize,
+        to: usize,
+        into: (usize, usize),
+        page: Vec<(usize, usize)>,
+    },
+    /// Takes the frame at `from..to` out of its chain, or with `rest` every
+    /// frame after it. The words stay in the chain.
+    UnlinkFrame {
+        from: usize,
+        to: usize,
+        rest: bool,
+    },
     Undo,
     Redo,
+}
+
+impl Edit {
+    /// Whether the document needs the live data functions after this.
+    pub fn uses_data(&self) -> bool {
+        matches!(self, Self::InsertData { .. } | Self::ReplaceData { .. })
+    }
 }
 
 /// Which way a frame moves among those on its page.
@@ -296,6 +345,12 @@ pub struct View {
     pub targets: Vec<Target>,
     /// The paragraph and character styles the document's settings declare.
     pub styles: Styles,
+    /// Every number, table and chart that comes from a data file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub data: Vec<DataUse>,
+    /// The template's slots and what the file puts in them (#30).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<Slot>,
     /// Where the cursor goes after an edit, as a byte offset, when the
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -333,22 +388,28 @@ pub struct EditorDoc {
     redo: Vec<Step>,
 }
 
-/// One step of undo or redo. A step that changed locked Typst in the
-/// drawer goes back the same way.
+/// One step of undo or redo: its patches, in the order to apply them. A
+/// patch that changed locked Typst goes back the same way.
 struct Step {
-    patch: Patch,
-    locked: bool,
+    changes: Vec<Change>,
     /// Made by a connected assistant, not the person.
     assistant: bool,
+}
+
+struct Change {
+    patch: Patch,
+    locked: bool,
 }
 
 /// The most edits kept for undo.
 const MOST_UNDO: usize = 500;
 
 impl EditorDoc {
-    pub fn open(source: &str, settings: Option<&str>) -> Self {
+    /// Opens `source` with the names `declarations` hold: the document's
+    /// `quoin.toml` and its template's `typst.toml`, those it has.
+    pub fn open<'a>(source: &str, declarations: impl IntoIterator<Item = &'a str>) -> Self {
         let mut config = Config::default();
-        if let Some(toml) = settings {
+        for toml in declarations {
             // A settings file the mapper cannot read leaves the defaults;
             // the compiler reports what is wrong with it.
             let _ = config.add_declarations(toml);
@@ -374,6 +435,8 @@ impl EditorDoc {
             blocks: self.doc.view(),
             targets: self.doc.targets(),
             styles: self.doc.styles(),
+            data: self.doc.data_uses(),
+            slots: self.doc.slots(),
             caret,
             assistant: false,
             counts: self.doc.counts(),
@@ -388,18 +451,21 @@ impl EditorDoc {
     }
 
     /// Makes a change a connected assistant asked for, as one step of undo.
-    pub(crate) fn assistant(&mut self, change: &Change) -> Result<View, PhraseError> {
+    pub(crate) fn assistant(&mut self, change: &Asked) -> Result<View, PhraseError> {
         let d = &self.doc;
         let patch = match change {
-            Change::Replace { block, find, with } => d.replace_phrase(*block, find, with),
-            Change::Insert { after, kind, text } => d.insert_block(*after, kind.clone(), text),
-            Change::Remove { block } => d.remove_block(*block),
+            Asked::Replace { block, find, with } => d.replace_phrase(*block, find, with),
+            Asked::Insert { after, kind, text } => d.insert_words(*after, kind.clone(), text),
+            Asked::Remove { block } => d.remove_block(*block),
         }?;
-        let back = self.doc.apply(&patch)?;
-        self.keep(Step {
-            patch: back,
+        let change = Change {
+            patch,
             locked: false,
+        };
+        let back = apply_all(&mut self.doc, &[change])?;
+        self.keep(Step {
             assistant: true,
+            ..back
         });
         Ok(self.view(None))
     }
@@ -416,7 +482,7 @@ impl EditorDoc {
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
         let d = &self.doc;
-        let mut marked_caret = None;
+        let mut set_caret = None;
         let mut frame = None;
         let patch = match edit {
             Edit::InsertMarked { at, text, mark, on } => {
@@ -430,7 +496,7 @@ impl EditorDoc {
                     d.insert_unmarked(*at, text, delim)
                 };
                 made.map(|(patch, caret)| {
-                    marked_caret = Some(caret);
+                    set_caret = Some(caret);
                     patch
                 })
             }
@@ -443,12 +509,7 @@ impl EditorDoc {
                 let Some(step) = from.pop() else {
                     return Ok(self.view(None));
                 };
-                let applied = if step.locked {
-                    self.doc.apply_locked(&step.patch)
-                } else {
-                    self.doc.apply(&step.patch)
-                };
-                let back = match applied {
+                let back = match apply_all(&mut self.doc, &step.changes) {
                     Ok(back) => back,
                     Err(e) => {
                         from.push(step);
@@ -456,12 +517,13 @@ impl EditorDoc {
                     }
                 };
                 to.push(Step {
-                    patch: back,
-                    locked: step.locked,
                     assistant: step.assistant,
+                    ..back
                 });
-                let patch = step.patch;
-                let mut view = self.view(Some(patch.range.start + patch.text.len()));
+                // The cursor goes to the change the person made; an import
+                // that came with it is the shorter way from the top.
+                let caret = caret_after(&step.changes);
+                let mut view = self.view(caret);
                 view.assistant = step.assistant;
                 return Ok(view);
             }
@@ -491,7 +553,7 @@ impl EditorDoc {
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
             Edit::ReplaceMath { from, to, math } => d.replace_math(range(*from, *to), math),
             Edit::InsertMath { at, math } => d.insert_math(*at, math),
-            Edit::InsertReference { at, label } => d.insert_reference(*at, label),
+            Edit::InsertReference { at, label, .. } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
             Edit::SetParagraphStyle { block, style } => {
@@ -501,6 +563,17 @@ impl EditorDoc {
                 d.set_character_style(range(*from, *to), style)
             }
             Edit::ClearCharacterStyle { at } => d.clear_character_style(*at),
+            Edit::OpenSlot { name } => match d.open_slot(name) {
+                // There is room already: only the cursor moves.
+                Ok((p, at)) if p.range.is_empty() && p.text.is_empty() => {
+                    return Ok(self.view(Some(at)));
+                }
+                Ok((p, at)) => {
+                    set_caret = Some(at);
+                    Ok(p)
+                }
+                Err(e) => Err(e),
+            },
             Edit::SetText {
                 from,
                 to,
@@ -533,6 +606,13 @@ impl EditorDoc {
                 column,
             } => d.table_split_cell(range(*from, *to), *row, *column),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
+            Edit::InsertData {
+                at,
+                item,
+                caption,
+                alt,
+            } => d.insert_data(*at, item, caption, alt),
+            Edit::ReplaceData { from, to, item } => d.replace_data(*from..*to, item),
             Edit::SetFrame {
                 from,
                 to,
@@ -567,9 +647,23 @@ impl EditorDoc {
                     })
             }
             Edit::DeleteFrame { from, to } => d.delete_frame(range(*from, *to)),
+            Edit::LinkFrame {
+                from,
+                to,
+                into,
+                page,
+            } => {
+                let page: Vec<Range<usize>> = page.iter().map(|&(a, b)| range(a, b)).collect();
+                d.link_frame(range(*from, *to), range(into.0, into.1), &page)
+                    .map(|(patch, at)| {
+                        frame = Some((at.start, at.end));
+                        patch
+                    })
+            }
+            Edit::UnlinkFrame { from, to, rest } => d.unlink_frame(range(*from, *to), *rest),
         }
         .map_err(describe)?;
-        let caret = marked_caret.or(match edit {
+        let caret = set_caret.or(match edit {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
@@ -592,6 +686,10 @@ impl EditorDoc {
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
+            Edit::InsertData { .. } => {
+                Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            Edit::OpenSlot { .. } => set_caret,
             _ => None,
         });
         // Bold and italic keep the same words selected, wherever the
@@ -610,17 +708,34 @@ impl EditorDoc {
             edit,
             Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. }
         );
-        let back = if locked {
-            self.doc.apply_locked(&patch)
-        } else {
-            self.doc.apply(&patch)
+        let mut changes = vec![Change { patch, locked }];
+        let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
+        let mut caret = caret;
+        // What the edit needs elsewhere in the file to work.
+        let needed = match edit {
+            Edit::InsertReference {
+                file: Some(file), ..
+            } => self.doc.list_bibliography(file),
+            _ if edit.uses_data() => self.doc.import_data(),
+            _ => None,
+        };
+        if let Some(patch) = needed {
+            let needed = [Change {
+                patch,
+                locked: true,
+            }];
+            match apply_all(&mut self.doc, &needed) {
+                Ok(first) => back.changes.splice(0..0, first.changes),
+                Err(e) => {
+                    // All or nothing: the edit alone would be an error.
+                    let _ = apply_all(&mut self.doc, &back.changes);
+                    return Err(describe(e));
+                }
+            };
+            changes.extend(needed);
+            caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
-        .map_err(describe)?;
-        self.keep(Step {
-            patch: back,
-            locked,
-            assistant: false,
-        });
+        self.keep(back);
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -630,16 +745,66 @@ impl EditorDoc {
     /// Adds a frame with a patch from [`Document::insert_frame`], whose call
     /// is at `call` afterwards.
     pub fn add_frame(&mut self, patch: &Patch, call: Range<usize>) -> Result<View, String> {
-        let back = self.doc.apply(patch).map_err(describe)?;
-        self.keep(Step {
-            patch: back,
+        let change = Change {
+            patch: patch.clone(),
             locked: false,
-            assistant: false,
-        });
+        };
+        let back = apply_all(&mut self.doc, &[change]).map_err(describe)?;
+        self.keep(back);
         let mut view = self.view(None);
         view.frame = Some((call.start, call.end));
         Ok(view)
     }
+}
+
+/// Applies `changes` in order and answers the step that takes them back.
+/// On error nothing changes.
+fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
+    let mut back: Vec<Change> = Vec::new();
+    for Change { patch, locked } in changes {
+        let applied = if *locked {
+            doc.apply_locked(patch)
+        } else {
+            doc.apply(patch)
+        };
+        match applied {
+            Ok(patch) => back.insert(
+                0,
+                Change {
+                    patch,
+                    locked: *locked,
+                },
+            ),
+            Err(e) => {
+                let _ = apply_all(doc, &back);
+                return Err(e);
+            }
+        }
+    }
+    Ok(Step {
+        changes: back,
+        assistant: false,
+    })
+}
+
+/// Where the cursor goes after undo or redo: the end of the person's own
+/// change, not of an import that went with it.
+fn caret_after(changes: &[Change]) -> Option<usize> {
+    let own = changes.iter().position(|c| !c.locked).unwrap_or(0);
+    let patch = &changes.get(own)?.patch;
+    let end = patch.range.start + patch.text.len();
+    Some(moved_by(end, &changes[own + 1..]))
+}
+
+/// Where offset `at` is once `changes` are made before it.
+fn moved_by(at: usize, changes: &[Change]) -> usize {
+    changes.iter().fold(at, |at, Change { patch, .. }| {
+        if patch.range.start <= at {
+            (at + patch.text.len()).saturating_sub(patch.range.len())
+        } else {
+            at
+        }
+    })
 }
 
 /// The coloured stretches of a piece of Typst, for the locked-block drawer.
@@ -653,7 +818,7 @@ fn range(from: usize, to: usize) -> Range<usize> {
 }
 
 /// Why an edit was refused, as the interface shows it.
-fn describe(e: EditError) -> String {
+pub(crate) fn describe(e: EditError) -> String {
     match e {
         EditError::Locked | EditError::ChangesLocked => {
             "That part is Typst the visual editor leaves alone. Click it to edit its Typst.".into()
@@ -670,6 +835,7 @@ fn describe(e: EditError) -> String {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
         }
         EditError::NameTaken => "That name is taken, or this already has one.".into(),
+        EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
         }
@@ -847,6 +1013,52 @@ mod tests {
     }
 
     #[test]
+    fn live_data_brings_its_import_and_undoes_in_one_step() {
+        let start = "Hello world.\n";
+        let mut doc = EditorDoc::open(start, None);
+        let insert = |at: usize| -> Edit {
+            serde_json::from_str(&format!(
+                r#"{{"op":"insertData","at":{at},"item":{{"type":"cell","file":"data/a.csv","column":"n","row":1,"percent":true}}}}"#
+            ))
+            .unwrap()
+        };
+        let v = edit(&mut doc, insert(6));
+        let call = r#"#data-value("/data/a.csv", row: 1, column: "n", percent: true)"#;
+        let import = "#import \"/quoin-data.typ\": data-value, data-table, data-chart\n\n";
+        assert_eq!(v.source, format!("{import}Hello {call}world.\n"));
+        // The cursor is after the number, wherever the import moved it.
+        assert_eq!(v.caret, Some(v.source.find("world").unwrap()));
+        assert_eq!(v.data.len(), 1);
+
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source.as_str(), v.caret), (start, Some(6)));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.source, format!("{import}Hello {call}world.\n"));
+        assert_eq!(v.caret, Some(v.source.find("world").unwrap()));
+
+        // A second one needs no second import.
+        let at = v.source.find(".\n").unwrap();
+        let v = edit(&mut doc, insert(at));
+        assert_eq!(v.source.matches("#import").count(), 1);
+
+        let first = v.data[0].range.clone();
+        let change = serde_json::from_str(&format!(
+            r#"{{"op":"replaceData","from":{},"to":{},"item":{{"type":"value","file":"b.json","at":["x","y"]}}}}"#,
+            first.start, first.end
+        ))
+        .unwrap();
+        let v = edit(&mut doc, change);
+        assert!(
+            v.source
+                .contains(r#"Hello #data-value("/b.json", "x.y")world"#)
+        );
+        for _ in 0..3 {
+            edit(&mut doc, Edit::Undo);
+        }
+        assert_eq!(doc.source(), start);
+    }
+
+    #[test]
     fn undo_and_redo_walk_back_and_forth() {
         let mut doc = EditorDoc::open("Hello\n", None);
         edit(
@@ -1016,6 +1228,8 @@ mod tests {
                 now["settings"] = s.into();
             }
             if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+                // In order, so that writing them again changes only what changed.
+                now.sort_all_objects();
                 let text = serde_json::to_string_pretty(&now).unwrap() + "\n";
                 std::fs::write(&path, text).unwrap();
             } else {
@@ -1026,6 +1240,26 @@ mod tests {
             }
         }
         assert!(seen >= 2, "found only {seen} sample views");
+    }
+
+    #[test]
+    fn a_citation_brings_its_bibliography_file_and_undo_takes_both_back() {
+        let source = "As shown.\n\n#bibliography(\"refs.bib\")\n";
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(
+            &mut doc,
+            Edit::InsertReference {
+                at: 8,
+                label: "ada".into(),
+                file: Some("zotero.bib".into()),
+            },
+        );
+        assert_eq!(
+            v.source,
+            "As shown#ref(<ada>).\n\n#bibliography((\"refs.bib\", \"/zotero.bib\"))\n"
+        );
+        assert_eq!(v.caret, Some(8 + "#ref(<ada>)".len()));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
     }
 
     #[test]
@@ -1047,6 +1281,7 @@ mod tests {
             Edit::InsertReference {
                 at,
                 label: "method".into(),
+                file: None,
             },
         );
         assert!(

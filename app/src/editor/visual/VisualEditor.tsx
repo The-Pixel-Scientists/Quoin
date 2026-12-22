@@ -20,7 +20,7 @@ import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { findIn } from './find.ts';
-import type { BlockMap, Built, ChosenKind, Citation, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -91,6 +91,10 @@ interface Props {
   onAsk?: (what: (typeof ASKS)[number]) => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
+  /** What each use of live data looks like now, by its source (issue #27). */
+  drawings?: ReadonlyMap<string, DataDrawing>;
+  /** The person asked to change a number, table or chart from a data file. */
+  onData?: (use: DataUse) => void;
   /** Words to underline as misspelt (issue #22). */
   misspelt?: ReadonlySet<string>;
   /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
@@ -152,6 +156,7 @@ function startHint(doc: PMNode, built: Built): Decoration[] {
 type Intent = (built: Built, state: EditorState) => Edit[];
 
 const NO_CITATIONS: readonly Citation[] = [];
+const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
@@ -205,19 +210,21 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
   cites.current = citations;
-  const built = useRef<Built>(build(view, citations));
+  const looks = useRef(drawings);
+  looks.current = drawings;
+  const built = useRef<Built>(build(view, citations, drawings));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts, hideSettings });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -226,7 +233,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onMath({ range, source });
     return true;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, shortcuts, hideSettings };
+  /** Opens a number, table or chart from a data file for changing. */
+  const openData = useCallback((node: PMNode) => {
+    const chip = node.type.name === 'chip' && String(node.attrs['kind']).startsWith('data');
+    if (!(chip || node.type.name === 'data') || !latest.current.onData) return false;
+    const from = node.attrs['from'] as number;
+    // A chip's range has the `#`; the use's has not.
+    const use = shownView.current.data?.find((u) => u.range.start === from || (chip && u.range.start === from + 1));
+    if (use) latest.current.onData(use);
+    return use !== undefined;
+  }, []);
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -266,7 +283,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (next: EditorView, keep?: { from: number; to: number }) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next, cites.current);
+      const b = build(next, cites.current, looks.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -369,7 +386,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view, cites.current);
+    const b = build(view, cites.current, looks.current);
     built.current = b;
     shownSource.current = view.source;
     const v = new PMView(host.current, {
@@ -424,6 +441,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
         if (openMath(node)) return true;
+        // A card has buttons; one click selects it. A chip opens.
+        if (node.type.name === 'chip' && openData(node)) return true;
+        // A slot's name leads to its first line, made if there is none.
+        if (node.type.name === 'slot') {
+          run(() => [{ op: 'openSlot', name: node.attrs['name'] as string }]);
+          return true;
+        }
         const locked = lockedOf(node);
         if (!locked) return false;
         latest.current.onLocked?.(locked);
@@ -481,16 +505,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         },
-        // The alt text button on a picture card.
+        // The buttons on a picture or data card.
         mousedown: (_view, e) => {
-          if (!(e.target instanceof Element) || !e.target.closest('[data-action="alt"]')) return false;
+          if (!(e.target instanceof Element) || !e.target.closest('[data-action]')) return false;
           e.preventDefault();
           return true;
         },
         click: (_view, e) => {
-          const button = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-action="alt"]') : null;
+          const button = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-action]') : null;
           if (!button) return false;
           e.preventDefault();
+          if (button.dataset['action'] === 'data') {
+            const use = shownView.current.data?.find((u) => String(u.range.start) === button.dataset['from']);
+            if (use) latest.current.onData?.(use);
+            return true;
+          }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
           if (p) latest.current.onAlt?.(p);
           return true;
@@ -509,7 +538,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
-          if (sel instanceof NodeSelection && openMath(sel.node)) return true;
+          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node))) return true;
           if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
@@ -525,8 +554,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const here = blockAt(built.current, sel.head);
           // An empty paragraph is already the new line Enter would make.
           if (here?.blank) return true;
-          if (here?.role === 'part') latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
-          if (here && here.role !== 'block') return true;
+          // A frame on the page holds as many paragraphs as fit (issue #39).
+          const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
+          if (here?.role === 'part' && !onPage) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
+          if (here && here.role !== 'block' && !onPage) return true;
+          // An empty paragraph there is already the new line, too.
+          if (onPage && here.runs.length === 0) return true;
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             if (!r) return [];
@@ -545,9 +578,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!sel.empty) return replaceSelection(null)(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
+            // Paragraphs in a frame on the page join by losing the break between them.
+            const joint = key === 'Backspace' && sel.head === block.pmFrom ? block : key === 'Delete' && sel.head === block.pmTo ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
+            if (block.role === 'part' && joint?.breakBefore && joint.index === block.index) return [{ op: 'deleteRange', from: joint.breakBefore.start, to: joint.breakBefore.end }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // An empty paragraph goes as a whole, and so does one next to the cursor.
-            const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
+            // The one line of an empty slot stays, so there is somewhere to write.
+            const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.keep ? [] : b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
             const blank = takeBlank(block);
             if (blank) return blank;
             if (key === 'Backspace' && sel.head === block.pmFrom) {
@@ -614,15 +651,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     v.updateState(v.state);
   }, [misspelt, commented]);
 
-  // New bibliography entries change how citations read; the cursor stays.
+  // New bibliography entries change how citations read, and new drawings
+  // what comes from data files; the cursor stays.
   const drawnCites = useRef(citations);
+  const drawnData = useRef(drawings);
   useEffect(() => {
     const v = pm.current;
-    if (!v || drawnCites.current === citations) return;
+    if (!v || (drawnCites.current === citations && drawnData.current === drawings)) return;
     drawnCites.current = citations;
+    drawnData.current = drawings;
     const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
     show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
-  }, [citations, show]);
+  }, [citations, drawings, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {

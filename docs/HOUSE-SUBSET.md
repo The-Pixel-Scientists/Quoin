@@ -32,7 +32,8 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
 `outline`, `bibliography`, `rgb`, `luma` and `cmyk`, and the simple
 layout calls `block`, `box`, `grid` (with `grid.cell`), `columns`, `place`,
-`stack`, `pad` and `text`, plus any function the document's
+`stack`, `pad` and `text`, and the live data functions `data-value`,
+`data-table` and `data-chart`, plus any function the document's
 template declares for its slots and frames.
 
 **Names the document or its template declare.** Calls to a function, or
@@ -67,6 +68,12 @@ text with the style's name beside it. A character style's call,
 one call: the editor wraps the paragraph or the selected words, renames the
 call, or takes it away. A style is an owned function too, so it needs no
 entry under `functions`.
+
+**Slots.** A template's `[[tool.quoin.slots]]` name the places its writing
+goes (#30, [Templates](TEMPLATES.md)). `#slot("summary")` alone on a line
+starts one. The editor shows the slot's name in its place, and the blocks
+after it, up to the next marker, are ordinary blocks. A marker never joins
+the paragraph before or after it.
 
 Arguments of an owned call that fall outside the house subset become
 chips inside the call, so the rest stays editable: a figure whose body is a
@@ -130,11 +137,16 @@ every file in `tests/corpus`.
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
+| Live data | `#data-value(...)` in the sentence, or a figure holding `data-table(...)` or `data-chart(...)` as a block of its own, with the import it needs at the top of the file; undo takes both back in one step |
+| Change live data | Rewrites the call from the dialog's choices and keeps arguments the dialog does not know, such as `height` |
 | Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
+| Write in an empty slot | Leaves an empty line after the slot's marker, adding the marker first when the document has none |
 | Add a frame | `#frame(...)[]` on its own line, at a place in the text that falls on the page it was drawn on, and the import of `frame` the first time |
 | Move, size or turn a frame | Only the values that changed, in the unit each already had, or millimetres |
-| Layer a frame | Trades places with other frame calls on its page; the text between them stays |
-| Delete a frame | The call, what it holds, and the blank line after it |
+| Layer a frame | Trades places with other frame calls on its page; the text between them stays, and linked frames keep their order |
+| Run a frame's text on into another | `link: "story-1"` on both, and on the same page the second call moves to just after the first |
+| Take a frame out of a chain | Its `link`, and its words move to the next frame of the chain, or the one before |
+| Delete a frame | The call, what it holds, and the blank line after it. A linked frame's words stay in the chain |
 | Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 
 Table edits work on `table` and `grid`. They leave headers, footers and

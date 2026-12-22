@@ -1,0 +1,15 @@
+[package]
+name = "quoin-versions"
+version = "0.1.0"
+description = "Keeps versions of a document folder in git, so a writer can look back and go back"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# libgit2 is built in, so nobody needs git installed. Its own network code
+# is left out (no `https` or `ssh` feature).
+git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
+serde = { version = "1", features = ["derive"] }

@@ -285,7 +285,7 @@ impl Document {
     /// Patch to add a block of `kind` holding `text` after `after` (and
     /// anything nested under it, for a list item in the same list), or at
     /// the end when that is `None`.
-    pub fn insert_block(
+    pub fn insert_words(
         &self,
         after: Option<usize>,
         kind: BlockKind,

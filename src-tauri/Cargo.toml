@@ -20,7 +20,9 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 quoin-compile = { path = "../crates/quoin-compile" }
+quoin-import = { path = "../crates/quoin-import" }
 quoin-source = { path = "../crates/quoin-source" }
+quoin-versions = { path = "../crates/quoin-versions" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
@@ -33,6 +35,9 @@ spellbook = "0.4"
 base64 = "0.22.1"
 dirs = "6"
 getrandom = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# reqwest wants a TLS provider even for plain HTTP; the updater uses this one.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

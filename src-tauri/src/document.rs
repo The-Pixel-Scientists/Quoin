@@ -58,9 +58,9 @@ impl Open {
         folder_name(&self.location)
     }
 
-    /// The text of the document's settings file, if it has one.
-    pub(crate) fn settings(&self) -> Option<String> {
-        fs::read_to_string(self.location.root.join(SETTINGS_FILE)).ok()
+    /// The names its settings and its template declare, as TOML.
+    pub(crate) fn declarations(&self) -> Vec<String> {
+        editor_declarations(&self.location.root)
     }
 
     /// The document in `root`, with no window.
@@ -141,6 +141,19 @@ impl Documents {
             .location
             .root
             .clone())
+    }
+
+    /// Drops what is held of `files`, which have new text on disk, so the
+    /// next compile and the visual editor read them again.
+    pub fn read_again(&self, label: &str, files: &[String]) -> Result<(), String> {
+        let open = self.get(label)?;
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        for file in files {
+            open.editors.remove(file);
+            open.compiler.forget_source(file);
+        }
+        open.compiler.refresh();
+        Ok(())
     }
 
     /// Forgets a closed window's document.
@@ -285,7 +298,7 @@ fn info(location: &Location) -> DocumentInfo {
 
 /// Opens `location` in `window`: starts its compiler, titles the window and
 /// records it as recent.
-async fn open_in<R: Runtime>(
+pub(crate) async fn open_in<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     location: Location,
@@ -763,6 +776,19 @@ mod tests {
     }
 }
 
+/// The template's manifest, relative to the document: a Typst package's
+/// `typst.toml` whose `[tool.quoin]` names the template's slots and styles.
+pub const TEMPLATE_MANIFEST: &str = "template/typst.toml";
+
+/// The files that say what the visual editor may own: the document's
+/// settings, then its template's manifest.
+fn editor_declarations(root: &Path) -> Vec<String> {
+    [SETTINGS_FILE, TEMPLATE_MANIFEST]
+        .iter()
+        .filter_map(|f| fs::read_to_string(root.join(f)).ok())
+        .collect()
+}
+
 /// The visual editor's view of `path`, opened from `text`, the file's text
 /// as the interface holds it (issue #12).
 #[tauri::command]
@@ -775,16 +801,17 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let settings = open.settings();
+    let declarations = open.declarations();
+    let declared = || declarations.iter().map(String::as_str);
     let doc = open
         .editors
         .entry(path)
         .and_modify(|e| {
             if e.source() != text {
-                *e = EditorDoc::open(&text, settings.as_deref());
+                *e = EditorDoc::open(&text, declared());
             }
         })
-        .or_insert_with(|| EditorDoc::open(&text, settings.as_deref()));
+        .or_insert_with(|| EditorDoc::open(&text, declared()));
     Ok(doc.view(None))
 }
 
@@ -800,14 +827,22 @@ pub fn editor_edit<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut guard = open.lock().map_err(|e| e.to_string())?;
     let open = &mut *guard;
+    if matches!(edit, Edit::LinkFrame { .. }) {
+        crate::frames::bring(open)?;
+    }
     let doc = open
         .editors
         .get_mut(&path)
         .ok_or("The visual editor is not open on that file.")?;
+    let uses_data = edit.uses_data();
     let view = match edit {
         Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc)?,
         edit => doc.edit(&edit)?,
     };
+    if uses_data {
+        crate::data::add_library(&open.location.root)?;
+        open.compiler.refresh();
+    }
     open.compiler
         .set_source(&path, &view.source)
         .map_err(|e| e.to_string())?;

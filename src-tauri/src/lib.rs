@@ -2,17 +2,21 @@
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
 pub mod assistant;
+pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
 pub mod frames;
 pub mod guard;
+pub mod import;
 pub mod menu;
 pub mod presets;
 pub mod spell;
 pub mod starters;
 pub mod update;
+pub mod versions;
 pub mod watch;
+mod zotero;
 
 use std::path::Path;
 
@@ -67,6 +71,12 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            data::data_files,
+            data::draw_data,
+            files::add_file,
+            zotero::zotero_search,
+            zotero::zotero_add,
+            zotero::zotero_refresh,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,
@@ -75,13 +85,15 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
-            frames::insert_frame,
+            frames::put_frame,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,
             document::export_document,
             document::jump_from_click,
             document::jump_from_cursor,
+            import::pick_import_file,
+            import::import_document,
             menu::pick_document_command,
             menu::pick_folder_command,
             menu::pick_new_folder_command,
@@ -98,6 +110,12 @@ pub fn run() {
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,
+            versions::versions_status,
+            versions::versions_start,
+            versions::versions_save,
+            versions::versions_list,
+            versions::versions_restore,
+            versions::versions_on_save,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

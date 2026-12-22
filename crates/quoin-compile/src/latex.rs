@@ -15,7 +15,10 @@ use std::io::{Cursor, Write};
 
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
-use crate::dom::{attr, collapse, collect_rows, data_uri, find_title, is_block, pixel_size, tag};
+use crate::dom::{
+    attr, collapse, collect_rows, data_uri, drawn, figure_alt, find_title, is_block, pixel_size,
+    tag,
+};
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
@@ -37,6 +40,8 @@ struct Writer {
     title: Option<String>,
     /// (file name in pictures/, bytes, or None for a stand-in).
     pictures: Vec<(String, Vec<u8>)>,
+    /// The alt text of the figure being written, for what is drawn in it.
+    figure_alt: Option<String>,
     /// Inside a table cell, where paragraphs must not break the row.
     in_cell: bool,
 }
@@ -183,6 +188,7 @@ impl Writer {
                 self.out.truncate(trimmed);
                 self.out.push_str("\n\\end{figure}");
                 self.paragraph_break();
+                self.figure_alt = None;
             }
             "blockquote" => {
                 self.paragraph_break();
@@ -256,14 +262,23 @@ impl Writer {
 
     fn inline(&mut self, node: &HtmlNode) {
         match node {
-            HtmlNode::Tag(_) => {}
+            HtmlNode::Tag(_) => {
+                if let Some(alt) = figure_alt(node) {
+                    self.figure_alt = Some(alt);
+                }
+            }
             HtmlNode::Text(text, _) => {
                 let at_start =
                     self.out.is_empty() || self.out.ends_with('\n') || self.out.ends_with('{');
                 let text = collapse(text, at_start);
                 self.out.push_str(&escape(&text));
             }
-            HtmlNode::Frame(_) => self.out.push_str("\\emph{[a drawn element]}"),
+            HtmlNode::Frame(frame) => {
+                if let Some(png) = drawn(frame) {
+                    let alt = self.figure_alt.clone().unwrap_or_default();
+                    self.put_picture("png", png, frame.inner.width().to_pt(), &alt);
+                }
+            }
             HtmlNode::Element(el) => {
                 let name = tag(el);
                 if let Some(id) = attr(el, "id").map(label) {
@@ -332,31 +347,36 @@ impl Writer {
 
     fn picture(&mut self, el: &HtmlElement) {
         let alt = attr(el, "alt").unwrap_or("");
-        let n = self.pictures.len() + 1;
         match attr(el, "src").and_then(data_uri) {
             // LaTeX takes PNG and JPEG as they are.
             Some((ext @ ("png" | "jpeg"), bytes)) => {
-                let file = format!("picture{n}.{}", if ext == "jpeg" { "jpg" } else { ext });
-                // 96 pixels to the inch is 0.75 pt a pixel; never wider than the text.
-                let width = match pixel_size(ext, &bytes) {
-                    Some((w, _)) if f64::from(w) * 0.75 < 400.0 => {
-                        format!("{:.1}pt", f64::from(w) * 0.75)
-                    }
-                    _ => "\\linewidth".to_owned(),
-                };
-                // The alt text goes in a comment: graphicx's own alt key is too new for many setups.
-                let _ = writeln!(
-                    self.out,
-                    "\\includegraphics[width={width}]{{pictures/{file}}}% {}",
-                    alt.replace(['\n', '\r'], " ")
-                );
-                self.pictures.push((file, bytes));
+                // 96 pixels to the inch is 0.75 pt a pixel.
+                let width = pixel_size(ext, &bytes).map_or(f64::MAX, |(w, _)| f64::from(w) * 0.75);
+                self.put_picture(ext, bytes, width, alt);
             }
             _ => {
                 // SVG and GIF need converting first; say so where the picture goes.
                 let _ = write!(self.out, "\\fbox{{\\emph{{Picture: {}}}}}", escape(alt));
             }
         }
+    }
+
+    /// Puts a picture `width` points wide in the line, never wider than the text.
+    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, width: f64, alt: &str) {
+        let n = self.pictures.len() + 1;
+        let file = format!("picture{n}.{}", if ext == "jpeg" { "jpg" } else { ext });
+        let width = if width < 400.0 {
+            format!("{width:.1}pt")
+        } else {
+            "\\linewidth".to_owned()
+        };
+        // The alt text goes in a comment: graphicx's own alt key is too new for many setups.
+        let _ = writeln!(
+            self.out,
+            "\\includegraphics[width={width}]{{pictures/{file}}}% {}",
+            alt.replace(['\n', '\r'], " ")
+        );
+        self.pictures.push((file, bytes));
     }
 
     fn table(&mut self, el: &HtmlElement) {

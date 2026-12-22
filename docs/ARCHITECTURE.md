@@ -25,6 +25,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
 | Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
 | Assistant connection | Rust, JSON-RPC over stdio | An optional MCP server for an assistant the person brings, off by default |
+| Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
 ## Interface patterns
@@ -102,6 +103,84 @@ wins, and it is one step of undo. It is not saved until they save.
 Preferences lists each call by tool, time and outcome. The list stays in
 memory and holds no words from a document.
 
+## Versions
+
+A version is a git commit, made by `crates/quoin-versions` with libgit2
+built in, so git need not be installed. The interface says version, not
+commit: many writers have never met git, and those who have can use any git
+program on the same folder.
+
+- **Nothing is kept until asked.** Saving the first version makes the
+  repository, unless the folder is already in one. The panel says first how
+  many files that takes in. A folder that holds everything, such as
+  Downloads, is refused.
+- **Only the document.** Inside a larger repository, a version holds this
+  folder's files and no others, and work staged elsewhere stays staged.
+- **Going back loses nothing.** Quoin saves a version of how things are,
+  puts the older files back, and saves that as a new version on top. No
+  history is ever rewritten. If an ignored file would be written over,
+  Quoin stops and says so.
+- **Nothing runs.** libgit2 runs no hooks and no filter programs, so a
+  folder from someone else cannot run code. Files that need such a program
+  (Git LFS) are refused rather than stored wrongly.
+- **Per document.** Saving a version with every save is kept in the
+  repository's own settings (`quoin.versiononsave`), which are not shared.
+
+## Live data
+
+A document can take numbers, tables and charts from CSV, TSV and JSON files
+in its folder. The page always shows what the file says now, so a new export
+or a rerun analysis changes the document without anyone retyping a number.
+
+The work is done by three Typst functions, `data-value`, `data-table` and
+`data-chart`, in `quoin-data.typ`. Quoin puts that file in the document's
+folder on first use and never changes it afterwards. The document then
+compiles anywhere Typst does, needs no package or network, and keeps drawing
+as it did when it was written. The file is under MIT-0, so it places no
+conditions on the document it is copied into.
+
+```typst
+#import "/quoin-data.typ": data-value, data-table, data-chart
+
+In Wales #data-value("/data/survey.csv", row: "Wales", column: "share", percent: true) agreed.
+
+#figure(
+  data-chart("/data/survey.csv", kind: "bar", x: "region", y: "share"),
+  caption: [Agreement by region],
+  alt: "Bars for four regions. Northern Ireland is highest at 71%.",
+)
+```
+
+- A JSON file can hold single values, reached by a path such as
+  `"response.rate"`, and tables: a list of records, a list of rows with the
+  names first, or a record of columns. `at:` leads to a table further in.
+- Rows and list items count from 1. A row can also be named by what its
+  first column says, so it is still found after the file is sorted.
+- When the file no longer has what the document asks for, Typst stops with a
+  message that names the file and the column. It never prints a wrong or
+  empty number.
+- The shell watches the folder, so a changed file redraws the page. The
+  visual editor asks the shell to draw each use with the same functions
+  (`draw_data`), so it shows what the page shows.
+
+## Citing from Zotero
+
+The citation dialog can search Zotero on the same computer, over the local
+API Zotero offers other programs (`localhost:23119`). Its owner has to allow
+that in Zotero's settings, and Quoin only reads.
+
+- A cited item is copied into `zotero.bib` in the document's folder, so the
+  document compiles without Zotero and on any computer. Paths to attached
+  files are left out of the copy.
+- `.quoin/zotero.json` keeps which item each entry came from. Quoin reads
+  those items again when the document opens and when its window is returned
+  to, and writes `zotero.bib` only if one changed.
+- A citation key never changes once it is used, whatever Zotero calls the
+  item later. An item deleted in Zotero, or a library this person cannot
+  see, leaves the document's copy as it was.
+- A document with no Zotero entries never contacts Zotero unless the person
+  chooses it in the dialog.
+
 ## Frames on the page
 
 A frame is a box at a fixed place on a page. In the source it is one call on
@@ -116,7 +195,8 @@ its own line:
 - `x` and `y` run from the page's top left corner to the frame's, before it
   is turned. The frame takes no room in the text.
 - `frame` comes from `quoin-frames.typ`, a small file Quoin copies into the
-  document's folder, so the document compiles the same without Quoin.
+  document's folder, so the document compiles the same without Quoin. It is
+  under MIT-0, so it places no conditions on the document it is copied into.
 - A frame is on the page its call falls on, and moves with the text around
   the call if the text grows. Its words are read at that place, by a screen
   reader too. That is why frames are not drawn in Typst's page foreground,
@@ -132,6 +212,51 @@ matches each to its call, so the interface knows which source to change when
 a frame is dragged. A frame whose place is worked out by code, or drawn by a
 loop, is shown but cannot be dragged.
 
+In Expert mode, Arrange frames puts a layer over the page preview
+(`app/src/frames/`). A drag moves only an outline, and letting go sends one
+edit, so it is one undo. Edges snap to the margins, the page's middle, other
+frames, and the template's grid: `columns`, `rows` and `gutter` (in
+millimetres) under `[grid]` in `template/look.toml`, or twelve columns 5 mm
+apart. With no `rows`, frames snap to the lines of the text instead. A frame
+let go over another page has its call moved to a paragraph on that page.
+Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
+Basic mode a frame's words are edited like any others, with no handles.
+
+### Linked frames
+
+Frames with the same `link` share their text. It fills the first, runs on
+into the next, and so on, in the order the calls are written, which is the
+order of the pages:
+
+```typst
+#frame(x: 20mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[All the
+words, as long as they are.]
+
+#frame(x: 90mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[]
+```
+
+Typst cannot carry text from one box to another, so `quoin-frames.typ`
+measures how much each frame holds and cuts the text there. The first frame
+measures for the whole chain and leaves the pieces in a note for the others.
+
+- Paragraphs are cut between words, and lists between or inside items. A
+  heading is never left at the end of a frame.
+- Tables, pictures, equations and calls move whole, so one taller than its
+  frame runs past the frame's edge.
+- A single line of a paragraph can be left at the top or the end of a frame.
+- Text with no room left runs past the edge of the last frame, and the page
+  preview says so.
+- Set and show rules among the words apply to the rest of the story, as they
+  do in other text.
+
+Words that were cut are written anew by the helper, so Typst no longer knows
+where they came from. `quoin-compile` finds them again by the words around
+them (`stories.rs`), so a click on the page still lands on the right word.
+
+Taking a frame out of a chain, or deleting it, leaves its words in the
+chain. Linked frames keep their order when layers change, since the order of
+the calls is also the order of the text.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,
@@ -142,6 +267,23 @@ a chip, edited in a source drawer, and never rewritten.
 
 Edits are small text patches. A file opened and saved with no changes is
 byte-for-byte the same; CI checks this against a corpus of real documents.
+
+## Import
+
+Importing makes a new document folder and never changes the original. Each
+format has a reader that produces the same model of blocks and runs, and one
+writer turns that model into Typst in the house subset, so the visual editor
+can edit everything that came across. Pictures are copied into `assets/`.
+Anything that could not come across is listed for the person once the
+document opens; nothing is left out silently.
+
+TeX maths in Markdown becomes Typst maths. A command the converter does not
+know shows as its own name in the equation, and is in that list.
+
+Quoin has its own readers rather than bundling Pandoc (decided 22 December
+2026, #26). Pandoc reads more, but it is a separate program of about
+200 MB to ship, sign and update on each system, and its Typst would still
+need rewriting to fit the house subset.
 
 ## A document
 
@@ -161,8 +303,11 @@ functions = ["note", "theorem"]
 values = ["accent"]
 ```
 
-A template package can declare the same `[editor]` lists under
-`[tool.quoin]` in its `typst.toml`.
+A document's template is a Typst package in its `template/` folder, whose
+`typst.toml` declares the same lists, and its slots, under `[tool.quoin]`.
+[Templates](TEMPLATES.md) is the format. The page preview compiles with
+`sys.inputs.quoin` set to `"preview"`, which is how a template knows to show
+its empty slots; exports leave it out.
 
 ## Decisions
 

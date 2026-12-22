@@ -163,7 +163,10 @@ impl Document {
         }
         let columns = columns.unwrap_or(1);
         let slots: usize = spans.iter().sum();
-        if columns == 0 || slots % columns != 0 || spans.iter().any(|&s| s == 0 || s > columns) {
+        if columns == 0
+            || !slots.is_multiple_of(columns)
+            || spans.iter().any(|&s| s == 0 || s > columns)
+        {
             return Err(EditError::Locked);
         }
         Ok(Shape {

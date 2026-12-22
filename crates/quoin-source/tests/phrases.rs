@@ -17,7 +17,7 @@ fn replaced(s: &str, find: &str, with: &str) -> Result<String, PhraseError> {
 fn inserted(s: &str, after: Option<&str>, kind: BlockKind, text: &str) -> String {
     let mut d = open(s);
     let after = after.map(|a| block_reading(&d, a));
-    let p = d.insert_block(after, kind, text).unwrap();
+    let p = d.insert_words(after, kind, text).unwrap();
     d.apply(&p).unwrap();
     d.source().to_string()
 }
