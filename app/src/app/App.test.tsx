@@ -1125,7 +1125,7 @@ describe('a document just made, in Basic', () => {
     await act(async () => {
       await store.createAt('/docs/next');
     });
-    await screen.findByText('next', { selector: 'header p' });
+    await screen.findByText('next', { selector: 'header p span' });
     expect(await screen.findByRole('button', { name: 'Pages', pressed: false })).toBeTruthy();
     // After that the choice is the person's again.
     await user.click(screen.getByRole('button', { name: 'Pages' }));

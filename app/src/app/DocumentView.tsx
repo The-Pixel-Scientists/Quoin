@@ -616,11 +616,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-divider px-7 py-3">
         <div className="flex min-w-0 flex-col">
-          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{doc.name}</p>
-          <h1 className="flex items-center gap-2 truncate text-xl font-semibold tracking-tight">
-            {file}
-            {unsaved.includes(file) && <span className="text-sm font-normal text-muted">Not saved</span>}
-          </h1>
+          {/* The mark keeps its place while there is nothing to say, so the
+              first letter typed cannot push the buttons onto another line. */}
+          <p className="flex items-baseline gap-2 text-xs text-muted">
+            <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+            {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
+          </p>
+          <h1 className="truncate text-xl font-semibold tracking-tight">{file}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {backend.visual && (
