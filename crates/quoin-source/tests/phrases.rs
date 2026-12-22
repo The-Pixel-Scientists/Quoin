@@ -123,6 +123,22 @@ fn a_phrase_must_be_there_once() {
 }
 
 #[test]
+fn a_change_that_reads_alike_is_still_made_and_no_change_is_refused() {
+    assert_eq!(
+        replaced("It is 10 km away.\n", "10 km", "10\u{a0}km").unwrap(),
+        "It is 10\u{a0}km away.\n"
+    );
+    assert_eq!(
+        replaced("Say \"yes\" now.\n", "\"yes\"", "“yes”").unwrap(),
+        "Say “yes” now.\n"
+    );
+    assert_eq!(
+        replaced("It is 10 km away.\n", "10 km", "10 km"),
+        Err(PhraseError::Same)
+    );
+}
+
+#[test]
 fn words_inside_a_footnote_change_and_locked_source_does_not() {
     let s = "Text#footnote[See the *old* report.] and #my-thing(1) end.\n";
     let d = open(s);

@@ -6,7 +6,7 @@
 // threads are folded away until asked for. A thread whose words have gone
 // from the file stays, marked as detached, until someone deletes it.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -23,6 +23,7 @@ const short = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s);
 function Thread({ placed, comments, onShow }: { placed: PlacedThread; comments: Comments; onShow: (from: number, to: number) => void }) {
   const { thread, at } = placed;
   const [answer, setAnswer] = useState('');
+  const sending = useRef(false);
   const label = `Comment on “${short(thread.quote)}”`;
   return (
     <li aria-label={label} className={cx('flex flex-col gap-2 rounded-md border border-divider bg-surface p-3', thread.resolved && 'opacity-80')}>
@@ -51,8 +52,13 @@ function Thread({ placed, comments, onShow }: { placed: PlacedThread; comments: 
           className="flex flex-col gap-1.5"
           onSubmit={(e) => {
             e.preventDefault();
-            comments.reply(thread.id, answer);
-            setAnswer('');
+            if (sending.current) return;
+            sending.current = true;
+            // It stays in the box until it is saved.
+            void comments
+              .reply(thread.id, answer)
+              .then((saved) => saved && setAnswer((now) => (now === answer ? '' : now)))
+              .finally(() => (sending.current = false));
           }}
         >
           <textarea

@@ -24,6 +24,8 @@ pub enum PhraseError {
     /// The words that change are part plain and part emphasised, or touch
     /// maths, a reference or anything else that is not plain text.
     CrossesMarkup,
+    /// The text reads as asked already.
+    Same,
     /// Nothing would be left of the block.
     Empties,
     /// The source mapper refused it.
@@ -164,6 +166,9 @@ impl Document {
         if with.contains(['\n', '\r']) {
             return Err(EditError::LineBreak.into());
         }
+        if find == with {
+            return Err(PhraseError::Same);
+        }
         let want: Vec<char> = find.chars().collect();
         if want.is_empty() {
             return Err(PhraseError::NotFound);
@@ -194,14 +199,14 @@ impl Document {
             1 => found.remove(0),
             _ => return Err(PhraseError::Several(found.iter().map(|f| f.0).collect())),
         };
-        // Leave alone what the two phrases share at either end.
+        // Leave alone what the two phrases share at either end. They are
+        // compared as given, so that a plain space can become one that does
+        // not break, though the two read alike.
         let new: Vec<char> = with.chars().collect();
         let shared = new.len().min(want.len());
-        let head = (0..shared)
-            .take_while(|&k| alike(row[first + k].ch, new[k]))
-            .count();
+        let head = (0..shared).take_while(|&k| want[k] == new[k]).count();
         let tail = (0..shared - head)
-            .take_while(|&k| alike(row[first + want.len() - 1 - k].ch, new[new.len() - 1 - k]))
+            .take_while(|&k| want[want.len() - 1 - k] == new[new.len() - 1 - k])
             .count();
         let changed = first + head..first + want.len() - tail;
         let middle: String = new[head..new.len() - tail].iter().collect();
@@ -221,6 +226,9 @@ impl Document {
             ),
             range,
         };
+        if s[patch.range.clone()] == patch.text {
+            return Err(PhraseError::Same);
+        }
         self.reads_back(&patch, |before, after| {
             before.len() == after.len()
                 && before.iter().zip(after).all(|(b, a)| {

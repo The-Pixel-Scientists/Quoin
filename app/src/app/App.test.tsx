@@ -412,7 +412,7 @@ describe('the visual editor (issue #12)', () => {
     const at = sample.source.indexOf('Café notes');
     const sidecar = { format: 1, threads: [{ id: 'c-1', file: 'main.typ', quote: 'Café notes', prefix: sample.source.slice(0, at), suffix: '', near: at, messages: [{ author: 'Ann', at: '2026-12-21T19:00:00.000Z', text: 'A better title?' }] }] };
     const read = backend.read;
-    backend.read = async (f) => (f === '.quoin/comments.json' ? JSON.stringify(sidecar) : read(f));
+    backend.read = async (f) => (f === '.quoin/comments.json' ? (calls.write.filter(([w]) => w === f).at(-1)?.[1] ?? JSON.stringify(sidecar)) : read(f));
     render(<App backend={backend} />);
     const user = userEvent.setup();
     const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
@@ -443,6 +443,68 @@ describe('the visual editor (issue #12)', () => {
 
     const result = await axe.run(screen.getByRole('region', { name: 'Comments' }), { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('holds an assistant’s change while a dialog remembers a place in the text, and makes it when only the pages show (issue #50)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    let ask!: (asked: { id: number; file: string }) => void;
+    const answers: [number, boolean, boolean | undefined][] = [];
+    backend.assistant = {
+      status: async () => ({ enabled: true, changes: true, config: {}, calls: [] }),
+      set: async () => ({ enabled: true, changes: true, config: {}, calls: [] }),
+      kept: async (...answer) => void answers.push(answer as (typeof answers)[number]),
+      onEdit: async (then) => ((ask = then), () => {}),
+      onCalled: async () => () => {},
+    };
+    let choose!: (path: string | null) => void;
+    backend.addPicture = () => new Promise((then) => (choose = then));
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.click(screen.getByRole('button', { name: 'Footnote' }));
+    const dialog = await screen.findByRole('dialog', { name: /footnote/i });
+    await act(async () => ask({ id: 1, file: 'main.typ' }));
+    await waitFor(() => expect(answers).toEqual([[1, false, true]]));
+    expect(edits).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // The same while a picture is being chosen, before there is a dialog.
+    await user.click(screen.getByRole('button', { name: 'Picture' }));
+    await act(async () => ask({ id: 9, file: 'main.typ' }));
+    await waitFor(() => expect(answers.at(-1)).toEqual([9, false, true]));
+    await act(async () => choose(null));
+
+    await act(async () => ask({ id: 2, file: 'main.typ' }));
+    await waitFor(() => expect(answers.at(-1)).toEqual([2, true, false]));
+
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(screen.queryByRole('textbox', { name: 'Visual editor for main.typ' })).toBeNull();
+    await act(async () => ask({ id: 3, file: 'main.typ' }));
+    await waitFor(() => expect(answers.at(-1)).toEqual([3, true, false]));
+    expect(edits).toEqual([
+      { op: 'assistant', id: 2 },
+      { op: 'assistant', id: 3 },
+    ]);
+  });
+
+  it.each(['Footnote', 'Table', 'Equation'])('gives the keyboard back to the writing after the %s button’s dialog', async (name) => {
+    localStorage.setItem('quoin.mode', 'basic');
+    // The page may be drawn before the dialog has given the focus back.
+    const early = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((then) => (then(0), 0));
+    try {
+      render(<App backend={visualBackend().backend} />);
+      const user = userEvent.setup();
+      const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+      await user.click(screen.getByRole('button', { name }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await act(() => new Promise((then) => setTimeout(then, 20)));
+      expect(document.activeElement).toBe(writing);
+    } finally {
+      early.mockRestore();
+    }
   });
 
   it('trims the Insert bar and pastes a snippet, both kept in the preset (issue #42)', async () => {

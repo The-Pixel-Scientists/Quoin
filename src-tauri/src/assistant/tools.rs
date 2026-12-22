@@ -215,6 +215,7 @@ pub fn refusal(e: PhraseError) -> String {
             blocks.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
         ),
         PhraseError::CrossesMarkup => "The words that change are partly emphasised, or touch maths, a reference or something else that is not plain text. Change the plain words on each side of it one at a time.".into(),
+        PhraseError::Same => "It reads that way already, so there was nothing to change.".into(),
         PhraseError::Empties => "Nothing would be left of that block. Use delete_block to take it out.".into(),
         PhraseError::Edit(EditError::Locked | EditError::ChangesLocked) => "That holds Typst that Quoin leaves alone, so only the person can change it.".into(),
         PhraseError::Edit(EditError::LineBreak) => "Text may not hold line breaks. Add one block for each paragraph with insert_block.".into(),

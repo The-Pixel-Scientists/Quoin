@@ -151,6 +151,25 @@ describe('the visual editor', () => {
     expect(onAlt).toHaveBeenCalledWith(picture);
   });
 
+  it('keeps its place when the focus comes back from a dialog, whatever the browser does', async () => {
+    const { ref, box } = setup();
+    const place = at('#mystery');
+    act(() => ref.current!.reveal(place));
+    const was = getSelection()!;
+    const had = [was.anchorNode?.textContent, was.anchorNode?.childNodes[was.anchorOffset]?.textContent ?? was.anchorOffset];
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    // As a dialog gives it back in WebKit: the cursor goes to the top.
+    box.focus();
+    getSelection()!.collapse(box.querySelector('h1, h2, p')!.firstChild, 0);
+    // Put right before the browser tells anyone, which is a task later.
+    await Promise.resolve();
+    const { anchorNode, anchorOffset } = getSelection()!;
+    expect([anchorNode?.textContent, anchorNode?.childNodes[anchorOffset]?.textContent ?? anchorOffset]).toEqual(had);
+    expect(ref.current!.selection()).toMatchObject({ from: place, to: place });
+    field.remove();
+  });
+
   it('queues edits from the toolbar like any other', async () => {
     const { ref, edits } = setup();
     act(() => {

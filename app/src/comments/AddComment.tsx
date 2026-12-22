@@ -8,13 +8,18 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 
-export function AddComment({ quote, onAdd, onClose }: { quote: string | null; onAdd: (text: string) => void; onClose: () => void }) {
+export function AddComment({ quote, onAdd, onClose }: { quote: string | null; /** Answers whether it was saved. What was written stays here until it is. */ onAdd: (text: string) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
   useEffect(() => setText(''), [quote]);
-  const add = () => {
-    if (!text.trim()) return;
-    onAdd(text);
-    onClose();
+  const add = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    try {
+      if (await onAdd(text)) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
   const shown = quote && quote.length > 120 ? `${quote.slice(0, 117)}…` : quote;
   return (
@@ -26,7 +31,7 @@ export function AddComment({ quote, onAdd, onClose }: { quote: string | null; on
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={add} disabled={!text.trim()}>
+          <Button variant="primary" onClick={() => void add()} disabled={!text.trim() || saving}>
             Add comment
           </Button>
         </>
@@ -42,7 +47,7 @@ export function AddComment({ quote, onAdd, onClose }: { quote: string | null; on
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
-              add();
+              void add();
             }
           }}
           className="rounded-md border border-divider bg-surface px-2.5 py-2 text-sm font-normal"

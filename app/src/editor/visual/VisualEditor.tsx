@@ -62,6 +62,8 @@ export interface VisualEditorHandle {
    * only answered, not also said.
    */
   apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
+  /** Whether an input method is part way through a word. */
+  composing: () => boolean;
   /** The selection in source bytes, and the block it is in. */
   selection: () => { from: number; to: number; place: Place | null } | null;
 }
@@ -85,6 +87,8 @@ interface Props {
   send: (edit: Edit) => Promise<EditorView>;
   /** The new view after an edit, for the store and the preview. */
   onView: (view: EditorView) => void;
+  /** Whether something open remembers a place in the text, so an assistant's change must wait. */
+  isHeld?: () => boolean;
   /** An edit was refused. */
   onRefused: (why: string) => void;
   /** The cursor moved, as a source byte offset. */
@@ -239,7 +243,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -253,7 +257,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -262,6 +266,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onMath({ range, source });
     return true;
   }, []);
+  /** A mouse button has just gone down in the page, which moves the cursor itself. */
+  const clicking = useRef(false);
   /** Opens a number, table or chart from a data file for changing. */
   const openData = useCallback((node: PMNode) => {
     const chip = node.type.name === 'chip' && String(node.attrs['kind']).startsWith('data');
@@ -272,7 +278,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -363,6 +369,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (answer) {
           // An assistant's change is somewhere else, so the cursor stays on its words.
           const elsewhere = edits.some((e) => e.op === 'assistant');
+          if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           show(answer, elsewhere ? movedWith(before, answer.source, keep) : keep);
           latest.current.onView(answer);
         }
@@ -493,6 +500,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        // WebKit puts the cursor at the top of the document whenever the
+        // focus comes back other than by a click, as it does from a dialog,
+        // and the next words would go there. This puts it where it was, once
+        // WebKit has moved it and before anything hears of the move.
+        focus(view) {
+          if (!clicking.current) queueMicrotask(() => !view.isDestroyed && view.hasFocus() && view.focus());
+          return false;
+        },
         dragstart(view) {
           latest.current.onDrag?.(pressedOn.current ?? selectedIn(built.current, view.state));
           return false;
@@ -554,6 +569,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         },
         // The buttons on a picture or data card.
         mousedown: (view, e) => {
+          clicking.current = true;
+          setTimeout(() => (clicking.current = false));
           // A drag begins a few pixels later, by when the selection may have
           // started to follow the pointer.
           pressedOn.current = selectedIn(built.current, view.state);
@@ -752,8 +769,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
-      // An assistant's change never breaks into a word an input method is composing.
-      apply: (edit, quiet) => (edit.op === 'assistant' && composing.current ? Promise.resolve('Typing is in progress.') : run(() => [edit], quiet)),
+      composing: () => composing.current !== null,
+      apply: (edit, quiet) => {
+        if (edit.op !== 'assistant') return run(() => [edit], quiet);
+        // An assistant's change never breaks into a word an input method is
+        // composing, nor moves text a dialog is about. Asked in its turn: one
+        // may have begun while the change waited.
+        let held = false;
+        return run(() => ((held = composing.current !== null || (latest.current.isHeld?.() ?? false)) ? [] : [edit]), quiet).then((why) => (held ? 'The person is busy there.' : why));
+      },
       find: (query, matchCase, index) => {
         const v = pm.current;
         const found = v ? findIn(v.state.doc, query, matchCase) : [];

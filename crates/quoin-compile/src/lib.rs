@@ -478,7 +478,21 @@ impl Compiler {
             .collect()
     }
 
-    /// Goes back to the disk copy of one file, after it is saved.
+    /// Notes that `text` is now on disk as `path`, and goes back to the disk
+    /// copy. Text newer than what was saved, typed meanwhile, is kept.
+    pub fn saved_source(&mut self, path: &str, text: &str) {
+        let newer = project_file(path)
+            .ok()
+            .and_then(|id| self.world.overlay.get(&id))
+            .is_some_and(|source| source.text() != text);
+        if newer {
+            self.world.files.reset();
+        } else {
+            self.forget_source(path);
+        }
+    }
+
+    /// Goes back to the disk copy of one file.
     pub fn forget_source(&mut self, path: &str) {
         if let Ok(id) = project_file(path) {
             self.world.overlay.remove(&id);

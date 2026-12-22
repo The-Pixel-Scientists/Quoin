@@ -12,6 +12,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
+import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
@@ -186,11 +187,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made } = useStore();
-  const readyNew = useRef(false);
-  const seen = useRef(made);
-  useEffect(() => {
-    if (made !== seen.current) (seen.current = made), (readyNew.current = true);
-  }, [made]);
+  const readyNew = useRef(made !== null && made === doc?.root);
   useEffect(() => {
     // The first view drawn after the document was made is the new one.
     if (!readyNew.current || !shown) return;
@@ -271,6 +268,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (what: Asking) => {
       const sel = pane.current?.selection();
       if (!sel || !shown) return;
+      // A dialog gives the focus back to whatever had it. That has to be the
+      // writing, not the button that was clicked, or the next words typed go
+      // nowhere.
+      pane.current?.focus();
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
       if (what === 'math') {
         setMathAt({ at: sel.to });
@@ -293,20 +294,30 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
   const [addRefused, setAddRefused] = useState<string | null>(null);
+  /** The picture is being chosen, in a window that is not Quoin's. */
+  const choosing = useRef(false);
   const add = useCallback(
     async (kind: 'picture' | 'table') => {
       const sel = pane.current?.selection();
       if (!sel) return;
       setAddRefused(null);
       if (kind === 'table') {
+        pane.current?.focus();
         setAdding({ kind, at: sel.to, path: null });
         return;
       }
+      choosing.current = true;
       try {
         const path = await backend.addPicture?.();
-        if (path) setAdding({ kind, at: sel.to, path });
+        if (!path) return;
+        // Held here until the dialog is drawn and holds it.
+        holding.current = true;
+        pane.current?.focus();
+        setAdding({ kind, at: sel.to, path });
       } catch (e) {
         say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      } finally {
+        choosing.current = false;
       }
     },
     [backend, say],
@@ -380,12 +391,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       requestAnimationFrame(() => {
         const el = editor.current;
         if (!el) return;
-        const [a, b] = charRange(el.value, [from, to]);
-        el.focus();
-        el.setSelectionRange(a, b);
+        void textOf(target).then((source) => {
+          const [a, b] = charRange(source, [from, to]);
+          el.focus();
+          el.setSelectionRange(toBox(source, a), toBox(source, b));
+        });
       });
     },
-    [file, openFile, visual, shown],
+    [file, openFile, visual, shown, textOf],
   );
 
   /** Shows where a source byte offset lands on the pages. */
@@ -414,11 +427,20 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // While this file is in the visual editor, an assistant's change to it goes
   // through the editor's own queue, between the person's keystrokes (issue #50).
   const inEditor = visual && shown?.file === file;
+  /** A dialog is open that remembers where in the text it was asked for. */
+  const holding = useRef(false);
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null;
+  const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
-    setVisualTarget({ file, apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.') });
+    setVisualTarget({
+      file,
+      ready: () => pane.current !== null,
+      busy: () => pane.current !== null && (pane.current.composing() || isHeld()),
+      apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.'),
+    });
     return () => setVisualTarget(null);
-  }, [inEditor, file]);
+  }, [inEditor, file, isHeld]);
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
@@ -742,7 +764,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             </Button>
           )}
           {onBar('snippet') && snippets.some((sn) => sn.text) && (
-            <Button variant="quiet" onClick={() => setChoosingSnippet(true)}>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                pane.current?.focus();
+                setChoosingSnippet(true);
+              }}
+            >
               Snippet
             </Button>
           )}
@@ -806,10 +834,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
-        onAdd={(body) => {
-          if (!commentOn) return;
-          comments.add(commentOn.from, commentOn.to, body);
+        onAdd={async (body) => {
+          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body))) return false;
           showPanel?.('comments');
+          return true;
         }}
         onClose={() => {
           setCommentOn(null);
@@ -864,7 +892,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}

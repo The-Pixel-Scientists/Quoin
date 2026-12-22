@@ -104,6 +104,24 @@ fn unsaved_text_wins_until_it_is_forgotten() {
 }
 
 #[test]
+fn saving_keeps_text_typed_while_the_file_was_written() {
+    let folder = Folder::new("saved-newer", &[("main.typ", "Old")]);
+    let mut compiler = open(&folder);
+    compiler
+        .set_source("main.typ", "Older, then newer")
+        .unwrap();
+    fs::write(folder.path().join("main.typ"), "Older").unwrap();
+    compiler.saved_source("main.typ", "Older");
+    assert_eq!(
+        compiler.all_unsaved(),
+        [("main.typ".to_string(), "Older, then newer".to_string())]
+    );
+    fs::write(folder.path().join("main.typ"), "Older, then newer").unwrap();
+    compiler.saved_source("main.typ", "Older, then newer");
+    assert!(compiler.all_unsaved().is_empty());
+}
+
+#[test]
 fn errors_name_the_file_and_the_bytes() {
     let folder = Folder::new(
         "errors",
