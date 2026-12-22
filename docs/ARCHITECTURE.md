@@ -70,6 +70,29 @@ in any other editor, leave them to be found again; if the words themselves
 go, the thread stays and is shown as detached until someone deletes it.
 The name on each message is the person's own, set in Preferences.
 
+## Versions
+
+A version is a git commit, made by `crates/quoin-versions` with libgit2
+built in, so git need not be installed. The interface says version, not
+commit: many writers have never met git, and those who have can use any git
+program on the same folder.
+
+- **Nothing is kept until asked.** Saving the first version makes the
+  repository, unless the folder is already in one. The panel says first how
+  many files that takes in. A folder that holds everything, such as
+  Downloads, is refused.
+- **Only the document.** Inside a larger repository, a version holds this
+  folder's files and no others, and work staged elsewhere stays staged.
+- **Going back loses nothing.** Quoin saves a version of how things are,
+  puts the older files back, and saves that as a new version on top. No
+  history is ever rewritten. If an ignored file would be written over,
+  Quoin stops and says so.
+- **Nothing runs.** libgit2 runs no hooks and no filter programs, so a
+  folder from someone else cannot run code. Files that need such a program
+  (Git LFS) are refused rather than stored wrongly.
+- **Per document.** Saving a version with every save is kept in the
+  repository's own settings (`quoin.versiononsave`), which are not shared.
+
 ## Live data
 
 A document can take numbers, tables and charts from CSV, TSV and JSON files

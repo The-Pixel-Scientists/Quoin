@@ -29,6 +29,8 @@ import { PANELS } from '../layout/presets.ts';
 import type { PanelId, Preset } from '../layout/presets.ts';
 import { useWorkspace } from '../layout/useWorkspace.ts';
 import { runEditCommand } from '../shell/editCommands.ts';
+import { VersionsDialog } from '../versions/VersionsView.tsx';
+import { useVersions } from '../versions/useVersions.ts';
 import { StoreProvider, useStore } from './store.tsx';
 
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
@@ -75,6 +77,24 @@ function Window() {
   const { toggle } = workspace;
   const preview = workspace.layout.preview !== 'hidden';
   const desktop = backend.kind === 'desktop';
+  // Versions (issue #29): a panel in Expert, a dialog in Basic.
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionAsked, setVersionAsked] = useState(0);
+  const canVersion = backend.versions !== undefined && doc !== null;
+  const versionsShown = canVersion && (expert ? workspace.layout.versions !== 'hidden' : versionsOpen);
+  const versions = useVersions(versionsShown);
+  const toggleVersions = useCallback(() => {
+    if (expert) toggle('versions');
+    else setVersionsOpen((o) => !o);
+  }, [expert, toggle]);
+  /** Shows the versions with the cursor in the note. */
+  const askVersion = useCallback(() => {
+    if (!canVersion) return;
+    if (!versionsShown) toggleVersions();
+    setVersionAsked((n) => n + 1);
+  }, [canVersion, versionsShown, toggleVersions]);
+  const versionActions = useRef({ askVersion, toggleVersions });
+  versionActions.current = { askVersion, toggleVersions };
   /** Set while asking about unsaved writing as the window closes (true when quitting). */
   const [closing, setClosing] = useState<boolean | null>(null);
   const isUnsaved = unsaved.length > 0;
@@ -186,6 +206,11 @@ function Window() {
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
+        else if (action === 'versions') versionActions.current.toggleVersions();
+        else if (action === 'save-version') {
+          hintAfterClick('save-version');
+          versionActions.current.askVersion();
+        }
         // These menu items carry no accelerator (the page owns the keys), so
         // they came from a click: name the shortcut.
         else if (action === 'toggle-preview') {
@@ -247,6 +272,7 @@ function Window() {
         take('zoom-out', () => zoomBy(-1)) ||
         take('zoom-reset', () => setZoom(null)) ||
         take('preview', () => toggle('preview')) ||
+        (desktop && take('save-version', () => versionActions.current.askVersion())) ||
         (!desktop && (take('save', () => void save()) || take('preferences', () => setPreferences(true)) || take('shortcuts', () => setShortcuts(true))))
       );
     };
@@ -267,6 +293,12 @@ function Window() {
     }
     if (doc) {
       all.push({ id: 'save', group: 'Actions', title: 'Save', icon: 'save', run: () => void save() });
+      if (canVersion) {
+        all.push(
+          { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'history git log go back restore undo older', run: toggleVersions },
+        );
+      }
       if (desktop) {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
@@ -289,12 +321,12 @@ function Window() {
         if (p.id !== current.id) all.push({ id: `preset-${p.id}`, group: 'Workspace', title: `Use the ${p.name} workspace`, icon: 'chevron', words: 'preset layout panels', run: () => choose(p.id) });
       }
       for (const panel of PANELS) {
-        if (panel.id === 'preview') continue; // has its own command above
+        if (panel.id === 'preview' || panel.id === 'versions') continue; // have their own commands above
         const shown = layout[panel.id] !== 'hidden';
         all.push({ id: `panel-${panel.id}`, group: 'Workspace', title: `${shown ? 'Hide' : 'Show'} the ${panel.title.toLowerCase()}`, icon: 'chevron', words: 'panel', run: () => toggle(panel.id) });
       }
       for (const panel of PANELS) {
-        if (layout[panel.id] === 'hidden' || panel.docks.length < 2) continue;
+        if (layout[panel.id] === 'hidden' || panel.docks.length < 2 || (panel.id === 'versions' && !canVersion)) continue;
         const side = layout[panel.id] === 'start' ? 'right' : 'left';
         all.push({ id: `move-${panel.id}`, group: 'Workspace', title: `Move the ${panel.title.toLowerCase()} to the ${side}`, icon: 'chevron', words: 'panel dock side', run: () => move(panel.id) });
       }
@@ -314,13 +346,13 @@ function Window() {
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView onTogglePreview={() => toggle('preview')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} />
+          <DocumentView onTogglePreview={() => toggle('preview')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
         )}
@@ -340,6 +372,7 @@ function Window() {
         onRemove={removeStarter}
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
+      {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
       <CloseAsk
         quitting={closing}

@@ -165,7 +165,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
               Comments
             </h3>
             <label className="flex flex-col gap-1.5 text-sm font-semibold">
-              Your name on comments
+              Your name on comments and versions
               <input
                 value={prefs.author}
                 maxLength={80}

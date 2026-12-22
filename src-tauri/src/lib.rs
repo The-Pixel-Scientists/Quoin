@@ -12,6 +12,7 @@ pub mod presets;
 pub mod spell;
 pub mod starters;
 pub mod update;
+pub mod versions;
 pub mod watch;
 mod zotero;
 
@@ -98,6 +99,12 @@ pub fn run() {
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,
+            versions::versions_status,
+            versions::versions_start,
+            versions::versions_save,
+            versions::versions_list,
+            versions::versions_restore,
+            versions::versions_on_save,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

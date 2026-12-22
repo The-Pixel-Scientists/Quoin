@@ -9,6 +9,7 @@ import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
+import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
 /** One coloured stretch of Typst; the class is Typst's own, such as `typ-func`. */
@@ -214,6 +215,8 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** Saved versions of the open document (issue #29). */
+  versions?: VersionsBackend;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -251,6 +254,14 @@ export const desktopBackend: Backend = {
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   bibliography: () => call('bibliography'),
+  versions: {
+    status: () => call('versions_status'),
+    start: (note, author) => call('versions_start', { note, author }),
+    save: (note, author) => call('versions_save', { note, author }),
+    list: (after) => call('versions_list', { after }),
+    restore: (id, author) => call('versions_restore', { id, author }),
+    setOnSave: (on) => call('versions_on_save', { on }),
+  },
   data: {
     files: () => call('data_files'),
     draw: (items, width) => call('draw_data', { items, width }),
