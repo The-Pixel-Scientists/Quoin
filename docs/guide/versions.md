@@ -26,13 +26,23 @@ pages run longer than the document does.
 ## Go back to one
 
 Choose **Go back to this** beside the version. If anything has changed since
-the last version, Quoin saves that first, so going back never loses work.
+the last version, Quoin saves that first, so going back never loses work. If
+something stops it part way, such as a full disk, Quoin puts the document back
+as it was and says why.
 
 ## Where they are kept
 
 Versions stay on your computer, in the document's folder. They are git commits,
 so anyone who uses git can work with them in the usual way. You do not need to
 have git, or to know it.
+
+Quoin keeps every file exactly as it is, line endings included. In a git
+repository you made elsewhere, it follows that repository's own rules for line
+endings, as your git program does.
+
+A folder that holds everything, such as your home folder or Downloads, cannot
+have versions, even if it is already a git repository. Give the document a
+folder of its own with **Save As** first.
 
 If the folder is lost, its versions are lost with it, unless you publish them.
 

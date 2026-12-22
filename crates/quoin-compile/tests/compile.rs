@@ -367,6 +367,47 @@ fn fonts_say_where_they_come_from() {
 }
 
 #[test]
+fn a_font_put_in_the_document_is_found_without_opening_it_again() {
+    let folder = Folder::new("fonts-later", &[("main.typ", "Hi")]);
+    let mut compiler = open(&folder);
+    let from = |c: &Compiler| {
+        let all = c.font_families();
+        all.iter()
+            .find(|f| f.name == "Sample Face 3")
+            .map(|f| f.from)
+    };
+    assert_eq!(from(&compiler), None);
+
+    // One of ours under a name no computer has.
+    let sans = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/SourceSans3-Regular.ttf");
+    let mut font = std::fs::read(sans).unwrap();
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect::<Vec<u8>>()
+    };
+    for (old, new) in [
+        (wide("Source Sans 3"), wide("Sample Face 3")),
+        (b"Source Sans 3".to_vec(), b"Sample Face 3".to_vec()),
+    ] {
+        for at in 0..font.len() - old.len() {
+            if font[at..].starts_with(&old) {
+                font[at..at + new.len()].copy_from_slice(&new);
+            }
+        }
+    }
+    std::fs::create_dir_all(folder.path().join("fonts")).unwrap();
+    std::fs::write(folder.path().join("fonts/sample.ttf"), font).unwrap();
+    compiler.refresh_after(&["main.typ".into()]);
+    assert_eq!(from(&compiler), None, "looked for fonts when none changed");
+    compiler.refresh_after(&["fonts/sample.ttf".into()]);
+    assert_eq!(from(&compiler), Some(FontHome::Document));
+    std::fs::remove_file(folder.path().join("fonts/sample.ttf")).unwrap();
+    compiler.refresh_after(&["fonts/sample.ttf".into()]);
+    assert_eq!(from(&compiler), None);
+}
+
+#[test]
 fn settings_name_the_main_file() {
     let folder = Folder::new(
         "settings",

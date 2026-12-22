@@ -13,7 +13,7 @@ use quoin_versions::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-use crate::document::Documents;
+use crate::document::{Documents, list_files};
 
 /// One version command at a time, whichever window asks.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -61,7 +61,7 @@ fn refusal(root: &Path, shared: &[PathBuf]) -> Option<String> {
     })
 }
 
-fn shared_folders<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
+pub(crate) fn shared_folders<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
     let path = app.path();
     [
         path.home_dir(),
@@ -78,10 +78,19 @@ fn shared_folders<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
 }
 
 pub fn status(root: &Path, shared: &[PathBuf]) -> Result<Status, String> {
+    // Asked first: a folder of everything may already be a repository, as
+    // when someone keeps their settings in git.
+    if let Some(why) = refusal(root, shared) {
+        return Ok(Status::No {
+            folder: FolderSize::default(),
+            refusal: Some(why),
+            git_author: quoin_versions::default_author(),
+        });
+    }
     match Versions::open(root).map_err(|e| e.to_string())? {
         None => Ok(Status::No {
             folder: folder_size(root),
-            refusal: refusal(root, shared),
+            refusal: None,
             git_author: quoin_versions::default_author(),
         }),
         Some(v) => Ok(Status::Yes {
@@ -97,6 +106,32 @@ pub(crate) fn kept(root: &Path) -> Result<Versions, String> {
     Versions::open(root)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "No versions of this document are kept yet.".into())
+}
+
+/// The same, to change them, which a folder of everything never allows.
+pub(crate) fn kept_to_change(root: &Path, shared: &[PathBuf]) -> Result<Versions, String> {
+    match refusal(root, shared) {
+        Some(why) => Err(why),
+        None => kept(root),
+    }
+}
+
+/// Has the window read files again after `work` changed them on disk. When
+/// it failed, which files it had reached is not known, so that is all of them.
+pub(crate) fn read_changed<R: Runtime, T, E: From<String>>(
+    window: &WebviewWindow<R>,
+    work: Result<T, E>,
+    files: impl FnOnce(&T) -> &[String],
+) -> Result<T, E> {
+    let documents = window.state::<Documents>();
+    match &work {
+        Ok(done) => documents.read_again(window.label(), files(done))?,
+        Err(_) => {
+            let root = documents.root(window.label())?;
+            documents.read_again(window.label(), &list_files(&root))?;
+        }
+    }
+    work
 }
 
 /// Runs `work` on the open document's folder, away from the window's thread.
@@ -159,8 +194,11 @@ pub async fn versions_save<R: Runtime>(
     note: String,
     author: String,
 ) -> Result<Option<Version>, String> {
+    let shared = shared_folders(window.app_handle());
     on_document(&window, move |root| {
-        kept(root)?.save(&note, &author).map_err(|e| e.to_string())
+        kept_to_change(root, &shared)?
+            .save(&note, &author)
+            .map_err(|e| e.to_string())
     })
     .await
 }
@@ -187,14 +225,14 @@ pub async fn versions_restore<R: Runtime>(
     id: String,
     author: String,
 ) -> Result<Restored, String> {
+    let shared = shared_folders(window.app_handle());
     let done = on_document(&window, move |root| {
-        kept(root)?.restore(&id, &author).map_err(|e| e.to_string())
+        kept_to_change(root, &shared)?
+            .restore(&id, &author)
+            .map_err(|e| e.to_string())
     })
-    .await?;
-    window
-        .state::<Documents>()
-        .read_again(window.label(), &done.files)?;
-    Ok(done)
+    .await;
+    read_changed(&window, done, |d| &d.files)
 }
 
 /// Turns saving a version with every save on or off, for this document.
@@ -231,6 +269,21 @@ mod tests {
         assert!(refusal(&document, &shared).is_none());
         assert!(refusal(Path::new("/"), &[]).is_some());
         let _ = fs::remove_dir_all(downloads);
+    }
+
+    #[test]
+    fn a_folder_of_everything_is_refused_even_when_git_has_it() {
+        let home = temp("dotfiles");
+        fs::write(home.join("letter.typ"), "Dear all").unwrap();
+        fs::write(home.join("passwords.txt"), "secret").unwrap();
+        Versions::start(&home).unwrap();
+        let shared = [home.clone()];
+        let json = serde_json::to_value(status(&home, &shared).unwrap()).unwrap();
+        assert_eq!(json["kept"], "no");
+        assert!(json["refusal"].as_str().unwrap().contains("Save As"));
+        assert!(kept_to_change(&home, &shared).is_err());
+        assert!(kept_to_change(&home, &[]).is_ok());
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

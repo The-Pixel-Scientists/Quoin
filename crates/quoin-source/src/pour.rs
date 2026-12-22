@@ -11,11 +11,66 @@ use std::ops::Range;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{
-    BlockKind, Document, EditError, Patch, Slot, SlotKind, callee_name, count_errors, escape_text,
-    string_literal,
+    BlockKind, Document, EditError, Patch, Slot, SlotKind, callee_name, count_errors,
+    mark_at_start, string_literal,
 };
 
 const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
+/// Whether `range` cuts `node` only where there are words: it may hold a
+/// call or an equation whole, with its `#`, or lie in words that a call has
+/// between brackets, but never start or end inside code.
+fn in_words(node: &LinkedNode<'_>, range: &Range<usize>) -> bool {
+    let meets = |r: &Range<usize>| r.start < range.end && r.end > range.start;
+    let mut hash = None;
+    for child in node.children().filter(|c| c.kind() != SyntaxKind::Space) {
+        let r = child.range();
+        let from = hash.take().unwrap_or(r.start);
+        if child.kind() == SyntaxKind::Hash {
+            hash = Some(r.start);
+            continue;
+        }
+        if !meets(&r) || (range.start <= from && r.end <= range.end) {
+            continue;
+        }
+        let words = matches!(
+            child.kind(),
+            SyntaxKind::Text
+                | SyntaxKind::Markup
+                | SyntaxKind::Strong
+                | SyntaxKind::Emph
+                | SyntaxKind::Star
+                | SyntaxKind::Underscore
+                | SyntaxKind::Shorthand
+                | SyntaxKind::SmartQuote
+                | SyntaxKind::Escape
+        );
+        let inside = if words {
+            in_words(&child, range)
+        } else {
+            words_within(&child, range).is_some_and(|c| in_words(&c, range))
+        };
+        if !inside {
+            return false;
+        }
+    }
+    true
+}
+
+/// The words between brackets inside `node` that hold the whole `range`.
+fn words_within<'a>(node: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+    node.children().find_map(|c| {
+        let r = c.range();
+        if r.start > range.start || r.end < range.end {
+            return None;
+        }
+        if c.kind() == SyntaxKind::Markup {
+            Some(c)
+        } else {
+            words_within(&c, range)
+        }
+    })
+}
 
 impl Document {
     /// Patch to put plain `text` at the end of the slot `name`. In a slot
@@ -129,6 +184,11 @@ impl Document {
         if block.kind != BlockKind::Paragraph || words.is_empty() || words.len() >= whole.len() {
             return None;
         }
+        // A picture or other call is code: without its `#`, or away from the
+        // brackets it sits in, it would turn into words.
+        if !in_words(&LinkedNode::new(self.src.root()), range) {
+            return None;
+        }
         // Half of a bold phrase cannot stand alone.
         if count_errors(&typst_syntax::parse(words)) > 0 {
             return None;
@@ -137,17 +197,9 @@ impl Document {
         let cut = rest.delete_range(range.clone()).ok()?;
         rest.apply(&cut).ok()?;
         // "= 5" in the middle of a sentence is not a heading at its start.
-        let first = words.split(SPACE).next().unwrap_or_default();
-        let marks = first.trim_matches(|c: char| "=-+/.".contains(c) || c.is_ascii_digit());
-        let moved = if marks.is_empty() {
-            let plain = first.replace('\\', "");
-            let start = match plain.chars().next() {
-                Some(c @ ('=' | '+' | '/')) => format!("\\{c}{}", &plain[1..]),
-                _ => escape_text(&plain, Some('\n'), None),
-            };
-            format!("{start}{}", &words[first.len()..])
-        } else {
-            words.to_string()
+        let moved = match mark_at_start(words) {
+            Some(at) => format!("{}\\{}", &words[..at], &words[at..]),
+            None => words.to_string(),
         };
         Some((rest.source().to_string(), moved))
     }

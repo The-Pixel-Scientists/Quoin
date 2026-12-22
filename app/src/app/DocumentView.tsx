@@ -15,6 +15,7 @@ import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx'
 import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
+import { wordsIn } from '../layout/wordsIn.ts';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
@@ -481,7 +482,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const slotActions = useMemo<SlotActions>(() => {
     const labelOf = (name: string) => shown?.view.slots?.find((s) => s.name === name)?.label ?? name;
     const put = async (e: Edit, done: string) => {
-      const refused = await pane.current?.apply(e, true);
+      const refused = pane.current ? await pane.current.apply(e, true) : 'Nothing was added: the writing was not on screen. Choose Visual, then try again.';
       say(refused ?? done, refused ? 'danger' : 'success');
       return !refused;
     };
@@ -509,7 +510,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         const words = data.getData('text/plain');
         void (async () => {
           for (const f of files) {
-            if (/\.(txt|text)$/i.test(f.name)) await put({ op: 'textToSlot', name, text: await f.text() }, `Added the text of ${f.name} to ${labelOf(name)}.`);
+            if (/\.(txt|text)$/i.test(f.name)) await put({ op: 'textToSlot', name, text: await wordsIn(f) }, `Added the text of ${f.name} to ${labelOf(name)}.`);
             else if (backend.addDroppedPicture) await place(name, await backend.addDroppedPicture(f));
           }
           if (files.length === 0 && words.trim()) await put({ op: 'textToSlot', name, text: words }, `Added to ${labelOf(name)}.`);

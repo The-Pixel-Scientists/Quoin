@@ -205,8 +205,9 @@ impl Document {
         out
     }
 
-    /// Where writing starts: after the set, show and import rules that open
-    /// the document.
+    /// Where writing starts: after the last of the set, show and import rules
+    /// that open the document. Other code there, such as a chapter brought in
+    /// with `#include`, is the person's.
     fn after_settings(&self) -> usize {
         self.blocks
             .iter()
@@ -216,7 +217,10 @@ impl Document {
                     BlockKind::Break | BlockKind::Comment | BlockKind::Locked
                 )
             })
-            .filter(|b| b.kind == BlockKind::Locked)
+            .filter(|b| {
+                b.kind == BlockKind::Locked
+                    && crate::is_setting(self.src.text()[b.range.clone()].trim())
+            })
             .last()
             .map_or(0, |b| b.range.end)
     }
@@ -274,17 +278,21 @@ impl Document {
     /// starts with. The markers, settings and imports stay. Nothing when it
     /// has no slots.
     pub fn with_empty_slots(&self) -> Option<String> {
-        let slots = self.slots();
-        if slots.is_empty() {
+        let markers = self.markers();
+        if self.config.slots.is_empty() && markers.is_empty() {
             return None;
         }
+        // Not from `slots`, which has one place for each name: writing can
+        // also stand before the first marker, or after a second one of the
+        // same name, and none of it may stay.
         let s = self.src.text();
-        let mut places: Vec<&Range<usize>> = slots
-            .iter()
-            .filter(|x| x.marker.is_some() || !x.empty)
-            .map(|x| &x.content)
-            .collect();
-        places.sort_by_key(|r| r.start);
+        let until = |i: usize| markers.get(i).map_or(s.len(), |(_, r)| r.start);
+        let early = self.after_settings().min(until(0))..until(0);
+        let mut places = Vec::new();
+        if !s[early.clone()].trim().is_empty() {
+            places.push(early);
+        }
+        places.extend((0..markers.len()).map(|i| markers[i].1.end..until(i + 1)));
         let mut out = String::new();
         let mut at = 0;
         for place in places {

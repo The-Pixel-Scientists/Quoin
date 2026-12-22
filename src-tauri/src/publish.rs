@@ -8,14 +8,16 @@
 //! until Quoin closes, and the interface says so.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use quoin_versions::{Address, BroughtIn, Destination, Kind, Login, PublishError, Published};
 use serde::Serialize;
 use tauri::{Manager, Runtime, WebviewWindow};
 
-use crate::document::Documents;
-use crate::versions::{kept, on_folder, one_at_a_time};
+use crate::versions::{
+    kept, kept_to_change, on_folder, one_at_a_time, read_changed, shared_folders,
+};
 
 /// What the keychain lists the tokens under.
 const SERVICE: &str = "org.thepixelscientists.quoin.publish";
@@ -34,7 +36,17 @@ trait Safe {
     /// Whether it was kept.
     fn put(&self, name: &str, secret: &str) -> bool;
     fn get(&self, name: &str) -> Option<String>;
-    fn remove(&self, name: &str);
+    fn remove(&self, name: &str) -> Removed;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Removed {
+    /// Nothing is kept under the name any more.
+    Gone,
+    /// There is nowhere on this computer to have kept it.
+    NoSafe,
+    /// It may be there still.
+    Refused,
 }
 
 /// Keychain Access on a Mac, Credential Manager on Windows, and the Secret
@@ -48,9 +60,16 @@ impl Safe for Keychain {
     fn get(&self, name: &str) -> Option<String> {
         keyring::Entry::new(SERVICE, name).ok()?.get_password().ok()
     }
-    fn remove(&self, name: &str) {
-        if let Ok(entry) = keyring::Entry::new(SERVICE, name) {
-            let _ = entry.delete_credential();
+    fn remove(&self, name: &str) -> Removed {
+        use keyring::Error::{NoDefaultStore, NoEntry, PlatformFailure};
+        match keyring::Entry::new(SERVICE, name).and_then(|e| e.delete_credential()) {
+            Ok(()) | Err(NoEntry) => Removed::Gone,
+            // Only Linux can be without a keychain. A locked one says so with
+            // an error of its own.
+            Err(NoDefaultStore | PlatformFailure(_)) if cfg!(target_os = "linux") => {
+                Removed::NoSafe
+            }
+            Err(_) => Removed::Refused,
         }
     }
 }
@@ -81,9 +100,11 @@ impl<S: Safe> Tokens<S> {
         KeptIn::Memory
     }
 
-    fn forget(&self, address: &str) {
+    /// Answers whether the token is gone. The keychain can hold an older one
+    /// than the one in memory, from before it was locked.
+    fn forget(&self, address: &str) -> bool {
         self.held(|m| m.remove(address));
-        self.safe.remove(address);
+        self.safe.remove(address) != Removed::Refused
     }
 
     fn login(&self, address: &str) -> Option<Login> {
@@ -136,9 +157,10 @@ pub async fn publish_set_destination<R: Runtime>(
     address: String,
     token: String,
 ) -> Result<Option<KeptIn>, String> {
+    let shared = shared_folders(window.app_handle());
     on_folder(&window, move |root| {
         let token = tidy(&token)?;
-        let versions = kept(root)?;
+        let versions = kept_to_change(root, &shared)?;
         let _turn = one_at_a_time();
         let before = versions.destination().map_err(|e| e.to_string())?;
         let address = versions
@@ -148,6 +170,7 @@ pub async fn publish_set_destination<R: Runtime>(
             && before.kind == Kind::Web
             && before.address != address.text
         {
+            // Best effort: it is of no use here now, and nothing says it went.
             TOKENS.forget(&before.address);
         }
         Ok(token
@@ -161,10 +184,12 @@ pub async fn publish_set_destination<R: Runtime>(
 #[tauri::command]
 pub async fn publish_forget_token<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
     on_folder(&window, |root| {
-        if let Some(there) = kept(root)?.destination().map_err(|e| e.to_string())? {
-            TOKENS.forget(&there.address);
+        match kept(root)?.destination().map_err(|e| e.to_string())? {
+            Some(there) if !TOKENS.forget(&there.address) => Err(
+                "This computer’s keychain would not remove it. Unlock the keychain and try again, or remove it there yourself.".into(),
+            ),
+            _ => Ok(()),
         }
-        Ok(())
     })
     .await
 }
@@ -180,32 +205,52 @@ fn login(versions: &quoin_versions::Versions) -> Result<Option<Login>, PublishEr
 pub async fn publish_versions<R: Runtime>(
     window: WebviewWindow<R>,
 ) -> Result<Published, PublishError> {
-    on_folder(&window, |root| {
-        let versions = kept(root).map_err(PublishError::from)?;
+    let shared = shared_folders(window.app_handle());
+    on_folder(&window, move |root| {
+        let versions = kept_to_change(root, &shared).map_err(PublishError::from)?;
         versions.publish(login(&versions)?.as_ref())
     })
     .await
 }
 
-/// Brings in versions other people have published. The interface has saved
-/// its text before it asks.
+/// Fetches what other people have published. The document is not touched, so
+/// the person can go on writing meanwhile.
 #[tauri::command]
-pub async fn publish_bring_in<R: Runtime>(
+pub async fn publish_fetch<R: Runtime>(window: WebviewWindow<R>) -> Result<(), PublishError> {
+    let shared = shared_folders(window.app_handle());
+    on_folder(&window, move |root| {
+        let versions = kept_to_change(root, &shared).map_err(PublishError::from)?;
+        versions.fetch(login(&versions)?.as_ref())
+    })
+    .await
+}
+
+const ANOTHER_DOCUMENT: &str =
+    "Another document was opened meanwhile, so nothing was brought in to either.";
+
+/// Adds the versions fetched last to the document at `root`. The interface
+/// has saved its text and holds the writing still before it asks. Another
+/// document may have been opened while they were fetched, and that one is
+/// left alone.
+#[tauri::command]
+pub async fn publish_join<R: Runtime>(
     window: WebviewWindow<R>,
+    root: PathBuf,
     author: String,
 ) -> Result<BroughtIn, PublishError> {
-    let done = on_folder(&window, move |root| {
-        let versions = kept(root).map_err(PublishError::from)?;
-        versions.fetch(login(&versions)?.as_ref())?;
+    let shared = shared_folders(window.app_handle());
+    let done = on_folder(&window, move |now| {
+        if now != root {
+            return Err(PublishError::from(ANOTHER_DOCUMENT.to_string()));
+        }
+        let root = now;
         let _turn = one_at_a_time();
-        versions.join_published(&author)
+        kept_to_change(root, &shared)
+            .map_err(PublishError::from)?
+            .join_published(&author)
     })
-    .await?;
-    window
-        .state::<Documents>()
-        .read_again(window.label(), &done.files)
-        .map_err(PublishError::from)?;
-    Ok(done)
+    .await;
+    read_changed(&window, done, |d| &d.files)
 }
 
 #[cfg(test)]
@@ -214,26 +259,31 @@ mod tests {
 
     #[derive(Default)]
     struct Drawer {
-        broken: bool,
+        /// What it answers instead of doing as asked.
+        broken: Option<Removed>,
         held: Mutex<HashMap<String, String>>,
     }
 
     impl Safe for Drawer {
         fn put(&self, name: &str, secret: &str) -> bool {
-            if !self.broken {
+            if self.broken.is_none() {
                 self.held.lock().unwrap().insert(name.into(), secret.into());
             }
-            !self.broken
+            self.broken.is_none()
         }
         fn get(&self, name: &str) -> Option<String> {
-            self.held.lock().unwrap().get(name).cloned()
+            let held = self.held.lock().unwrap().get(name).cloned();
+            held.filter(|_| self.broken.is_none())
         }
-        fn remove(&self, name: &str) {
-            self.held.lock().unwrap().remove(name);
+        fn remove(&self, name: &str) -> Removed {
+            self.broken.unwrap_or_else(|| {
+                self.held.lock().unwrap().remove(name);
+                Removed::Gone
+            })
         }
     }
 
-    fn tokens(broken: bool) -> Tokens<Drawer> {
+    fn tokens(broken: Option<Removed>) -> Tokens<Drawer> {
         Tokens {
             safe: Drawer {
                 broken,
@@ -247,7 +297,10 @@ mod tests {
 
     #[test]
     fn a_token_is_kept_for_one_address() {
-        for (broken, place) in [(false, KeptIn::Keychain), (true, KeptIn::Memory)] {
+        for (broken, place) in [
+            (None, KeptIn::Keychain),
+            (Some(Removed::NoSafe), KeptIn::Memory),
+        ] {
             let t = tokens(broken);
             assert!(t.login(HERE).is_none());
             assert_eq!(t.keep(&Address::parse(HERE).unwrap(), "abc"), place);
@@ -256,14 +309,32 @@ mod tests {
             // Same site, another repository: asked for again.
             assert!(t.login("https://example.org/eve/report.git").is_none());
             assert!(t.login("git@example.org:ada/report.git").is_none());
-            t.forget(HERE);
+            assert!(t.forget(HERE));
             assert!(t.login(HERE).is_none());
         }
     }
 
     #[test]
+    fn a_token_the_keychain_will_not_give_up_is_not_called_gone() {
+        let mut t = tokens(None);
+        t.keep(&Address::parse(HERE).unwrap(), "abc");
+        t.safe.broken = Some(Removed::Refused);
+        assert!(!t.forget(HERE));
+        // Asked for again while it was locked: the old one is still there.
+        assert_eq!(
+            t.keep(&Address::parse(HERE).unwrap(), "new"),
+            KeptIn::Memory
+        );
+        assert!(!t.forget(HERE));
+        t.safe.broken = None;
+        assert_eq!(t.login(HERE).unwrap().token, "abc");
+        assert!(t.forget(HERE));
+        assert!(t.forget(HERE), "forgetting twice is not a failure");
+    }
+
+    #[test]
     fn a_name_in_the_address_signs_in() {
-        let t = tokens(false);
+        let t = tokens(None);
         let named = "https://ada@example.org/report.git";
         t.keep(&Address::parse(named).unwrap(), "abc");
         assert_eq!(t.login(named).unwrap().user, "ada");

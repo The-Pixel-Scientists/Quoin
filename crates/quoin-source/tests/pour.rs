@@ -133,6 +133,42 @@ fn some_words_of_a_paragraph_move_on_their_own() {
 }
 
 #[test]
+fn a_picture_inside_a_figure_moves_with_its_figure() {
+    for figure in [
+        "#figure(image(\"a.png\"))",
+        "#figure(caption: [Cat], image(\"a.png\"))",
+        "#figure(image(\"a.png\"), caption: [Cat])",
+    ] {
+        let text = format!("#slot(\"cover\")\n\n#slot(\"body\")\n\n{figure}\n");
+        assert_eq!(
+            moved(&text, "image(\"a.png\")", "cover"),
+            format!("#slot(\"cover\")\n\n{figure}|\n\n#slot(\"body\")\n")
+        );
+    }
+    let text = "#slot(\"cover\")\n\n#slot(\"body\")\n\nSee #image(\"a.png\") here\n";
+    // Without its `#` a call is only words, so the paragraph goes whole.
+    let out = moved(text, "image(\"a.png\")", "cover");
+    assert!(
+        out.contains("cover\")\n\nSee #image(\"a.png\") here|"),
+        "{out}"
+    );
+    let out = moved(text, "#image(\"a.png\")", "cover");
+    assert!(out.contains("cover\")\n\n#image(\"a.png\")|"), "{out}");
+}
+
+#[test]
+fn words_beside_a_move_stay_words() {
+    let text = "#slot(\"title\")\n\n#slot(\"body\")\n\nFounded 1999. Then closed\n\nTotal = 5 --- or more\n";
+    let out = moved(text, "Founded ", "title");
+    assert!(out.contains("body\")\n\n1999\\. Then closed"), "{out}");
+    let out = moved(text, "Total ", "title");
+    assert!(out.contains("\n\n\\= 5 --- or more"), "{out}");
+    // A dash is a dash wherever it stands.
+    let out = moved(text, "--- or more", "title");
+    assert!(out.contains("title\")\n\n--- or more|"), "{out}");
+}
+
+#[test]
 fn whole_blocks_move_as_they_are_written() {
     let out = moved(FULL, "First words, then more.", "title");
     assert!(

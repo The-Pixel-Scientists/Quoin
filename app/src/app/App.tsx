@@ -281,10 +281,13 @@ function Window() {
     [workspace],
   );
 
-  // A file dropped where nothing takes it would replace the whole window.
+  // A file or link dropped where nothing takes it would replace the whole
+  // window. A link may still go into a text field, which takes its address.
   useEffect(() => {
     const stay = (e: DragEvent) => {
-      if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) {
+      const types = e.dataTransfer?.types ?? [];
+      const field = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]');
+      if (e.dataTransfer && !e.defaultPrevented && (types.includes('Files') || (types.includes('text/uri-list') && !field))) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'none';
       }

@@ -135,6 +135,32 @@ fn two_people_can_publish_to_one_place() {
 }
 
 #[test]
+fn versions_come_in_from_the_address_that_is_shown() {
+    let (ada, a) = document("fork-ada");
+    let (mine, other) = (Folder::new("fork-mine"), Folder::new("fork-other"));
+    a.set_destination(other.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    a.set_destination(mine.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    // Set by hand to fetch from one place and send to another.
+    let repo = Repository::open(&*ada).unwrap();
+    repo.remote_set_url("origin", other.to_str().unwrap())
+        .unwrap();
+    repo.remote_set_pushurl("origin", mine.to_str()).unwrap();
+    let there = a.destination().unwrap().unwrap();
+    assert_eq!(there.address, mine.to_str().unwrap());
+
+    for (place, words) in [(&mine, "Mine"), (&other, "Other")] {
+        let (dir, v) = colleague(&format!("fork-{words}-copy"), place);
+        dir.write("main.typ", words);
+        v.save(words, "Ben").unwrap();
+        v.publish(None).unwrap();
+    }
+    assert_eq!(a.bring_in(None, "Ada").unwrap().versions, 1);
+    assert_eq!(ada.read("main.typ"), "Mine");
+}
+
+#[test]
 fn clashing_words_leave_the_document_alone() {
     let (ada, a) = document("clash-ada");
     let shared = Folder::new("clash-shared");
@@ -218,7 +244,10 @@ mod servers {
             };
             match name.to_ascii_lowercase().as_str() {
                 "content-length" => length = value.parse().unwrap(),
-                "authorization" => auth = Some(value.to_string()),
+                "authorization" => {
+                    assert!(auth.is_none(), "two sign-ins in one request");
+                    auth = Some(value.to_string());
+                }
                 _ => {}
             }
         }
@@ -323,6 +352,26 @@ mod servers {
         let why = c.bring_in(Some(&login("good")), "Ben").unwrap_err();
         assert!(why.message.contains("different document"), "{why}");
         assert_eq!(copy.read("main.typ"), "x");
+    }
+
+    #[test]
+    fn a_name_in_the_address_does_not_sign_in_twice() {
+        let (_dir, v) = document("named-doc");
+        let there = bare("named-there");
+        let server = serve(&there);
+        let named = server.address.replace("http://", "http://ada@");
+        v.set_destination(&format!("{named}/ada/report.git"))
+            .unwrap();
+        assert_eq!(v.publish(None).unwrap_err().why, Why::Token);
+        v.publish(Some(&login("good"))).unwrap();
+        assert_eq!(tip(&there, "main").as_deref(), Some("First"));
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen[0].1, None, "a name alone was sent as a sign-in");
+        assert!(
+            seen[1..]
+                .iter()
+                .all(|(_, auth)| auth.as_deref() == Some(GOOD))
+        );
     }
 
     #[test]

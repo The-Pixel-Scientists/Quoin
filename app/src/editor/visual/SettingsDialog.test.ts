@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { cleanup, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { settingEdits, typstString } from './SettingsDialog.tsx';
+import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
   const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '' };
@@ -26,5 +28,15 @@ describe('document settings as a form (#124)', () => {
 
   it('writes Typst strings', () => {
     expect(typstString('a\\b')).toBe('"a\\\\b"');
+  });
+
+  it('leaves to a template what the template sets', () => {
+    const show = (templated: boolean) => render(createElement(SettingsDialog, { open: true, settings: {}, templated, onClose: () => {}, apply: async () => null }));
+    show(false);
+    for (const name of ['Title', 'Author', 'Paper', 'Margins', 'Language', 'Text size']) expect(screen.getByLabelText(name)).toBeTruthy();
+    cleanup();
+    show(true);
+    for (const name of ['Author', 'Language']) expect(screen.getByLabelText(name)).toBeTruthy();
+    for (const name of ['Title', 'Paper', 'Margins', 'Text size']) expect(screen.queryByLabelText(name)).toBeNull();
   });
 });

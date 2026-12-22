@@ -133,6 +133,38 @@ fn a_template_starts_with_its_slots_empty() {
 }
 
 #[test]
+fn no_writing_stays_in_a_template_whatever_its_order() {
+    // Before the first marker, though the main slot has a marker too.
+    let early = "#show: briefing\n\nEarly words\n\n#slot(\"title\")\n\nA title\n\n#slot(\"body\")\n\nMore\n";
+    assert_eq!(
+        open(early).with_empty_slots().unwrap(),
+        "#show: briefing\n\n\n\n#slot(\"title\")\n\n\n\n#slot(\"body\")\n"
+    );
+    // After a second marker of the same name.
+    let twice = "#slot(\"body\")\n\nOne\n\n#slot(\"title\")\n\nA title\n\n#slot(\"body\")\n\nTwo\n";
+    assert_eq!(
+        open(twice).with_empty_slots().unwrap(),
+        "#slot(\"body\")\n\n\n\n#slot(\"title\")\n\n\n\n#slot(\"body\")\n"
+    );
+}
+
+#[test]
+fn chapters_kept_in_other_files_are_writing() {
+    let text = "#import \"template/lib.typ\": *\n#show: briefing\n\n#include \"one.typ\"\n#include \"two.typ\"\n";
+    let doc = open(text);
+    assert!(!doc.slots()[2].empty);
+    assert_eq!(
+        doc.with_empty_slots().unwrap(),
+        "#import \"template/lib.typ\": *\n#show: briefing\n"
+    );
+    let marked = open("#show: briefing\n\n#include \"one.typ\"\n\n#slot(\"title\")\n\nA\n");
+    assert_eq!(
+        marked.with_empty_slots().unwrap(),
+        "#show: briefing\n\n\n\n#slot(\"title\")\n"
+    );
+}
+
+#[test]
 fn only_a_bare_marker_at_the_top_counts() {
     let doc = open("Say #slot(\"title\") here\n\n- #slot(\"body\")\n\n#slot(title)\n");
     assert!(doc.view().iter().all(|b| b.slot.is_none()));

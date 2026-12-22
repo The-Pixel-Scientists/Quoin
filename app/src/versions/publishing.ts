@@ -29,7 +29,10 @@ export interface PublishBackend {
   setDestination(address: string, token: string): Promise<'keychain' | 'memory' | null>;
   forgetToken(): Promise<void>;
   publish(): Promise<{ sent: boolean }>;
-  bringIn(author: string): Promise<{ versions: number; files: string[] }>;
+  /** Fetches what other people have published, leaving the document alone. */
+  fetch(): Promise<void>;
+  /** Adds what was fetched last to the document. */
+  join(root: string, author: string): Promise<{ versions: number; files: string[] }>;
 }
 
 export const versionsOf = (n: number) => (n === 1 ? '1 version' : `${n.toLocaleString('en-GB')} versions`);

@@ -168,6 +168,18 @@ fn client() -> Result<&'static Client, String> {
         .map_err(Clone::clone)
 }
 
+/// `url` without the name it may hold. The HTTP client would turn the name
+/// into a sign-in of its own, next to the one from the [`Login`].
+fn without_name(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(mut url) if !url.username().is_empty() => {
+            let _ = url.set_username("");
+            url.into()
+        }
+        _ => url.to_string(),
+    }
+}
+
 struct Web {
     job: Arc<Job>,
     /// Where the repository turned out to be, if it has been renamed. A
@@ -183,7 +195,7 @@ impl SmartSubtransport for Web {
         action: Service,
     ) -> Result<Box<dyn SmartSubtransportStream>, git2::Error> {
         let service = service_name(action);
-        let url = url.trim_end_matches('/').to_string();
+        let url = without_name(url.trim_end_matches('/'));
         if matches!(action, Service::UploadPackLs | Service::ReceivePackLs) {
             let question = format!("/info/refs?service={service}");
             let url = format!("{url}{question}");

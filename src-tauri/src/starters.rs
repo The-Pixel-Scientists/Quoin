@@ -15,7 +15,7 @@
 //! joining a name the page sent onto a path.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use quoin_compile::{Compiler, Location, MAIN_FILE};
 use quoin_source::{DATA_FILE, FRAMES_FILE};
@@ -353,11 +353,14 @@ pub fn slug(name: &str) -> String {
     }
 }
 
-/// Keeps the document in `from` as an own template called `name`. A
-/// template of the same name is replaced only when `replace` is set.
-/// Answers the new template's id.
+/// Keeps the document at `from` as an own template called `name`, without
+/// its writing when `blank`. A template of the same name is replaced only
+/// when `replace` is set. Answers the new template's id.
+///
+/// The template is put together beside the others and takes its place once
+/// it is whole, so when anything fails the one it replaces is still there.
 pub fn save_template(
-    from: &Path,
+    from: &Location,
     templates: &Path,
     name: &str,
     description: &str,
@@ -371,13 +374,13 @@ pub fn save_template(
     let existing = own_templates(templates)
         .into_iter()
         .find(|(i, _)| i.name.eq_ignore_ascii_case(name));
-    let target = match (existing, replace) {
+    let (slug, old) = match (existing, replace) {
         (Some(_), false) => {
             return Err(format!("There is already a template called “{name}”."));
         }
         (Some((_, path)), true) => {
-            fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
-            path
+            let slug = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            (slug.unwrap_or_default(), Some(path))
         }
         (None, _) => {
             let base = slug(name);
@@ -387,28 +390,76 @@ pub fn save_template(
                 slug = format!("{base}-{n}");
                 n += 1;
             }
-            templates.join(slug)
+            (slug, None)
         }
     };
-    match blank.then(|| emptied(from)).transpose()?.flatten() {
-        Some((main, text)) => {
-            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-            for folder in std::iter::once(TEMPLATE_FOLDER.to_string()).chain(font_folders(from)) {
-                let own = from.join(&folder);
-                if own.is_dir() {
-                    copy_tree(&own, &target.join(&folder), from).map_err(|e| e.to_string())?;
-                }
+    // A name with a dot is never listed as a template.
+    let making = templates.join(format!(".{slug}.making"));
+    let _ = fs::remove_dir_all(&making);
+    let done = put_together(from, &making, name, description, blank)
+        .and_then(|()| swap_in(&making, &templates.join(&slug), old.as_deref()));
+    if let Err(why) = done {
+        let _ = fs::remove_dir_all(&making);
+        return Err(why);
+    }
+    Ok(format!("{OWN_PREFIX}{slug}"))
+}
+
+/// Moves the finished folder `made` to `target`, in place of `old` if there
+/// is one, which comes back when the move fails.
+fn swap_in(made: &Path, target: &Path, old: Option<&Path>) -> Result<(), String> {
+    let Some(old) = old else {
+        return fs::rename(made, target).map_err(|e| e.to_string());
+    };
+    let aside = made.with_extension("old");
+    let _ = fs::remove_dir_all(&aside);
+    fs::rename(old, &aside).map_err(|e| e.to_string())?;
+    if let Err(e) = fs::rename(made, target) {
+        let _ = fs::rename(&aside, old);
+        return Err(e.to_string());
+    }
+    let _ = fs::remove_dir_all(&aside);
+    Ok(())
+}
+
+/// Writes a template made from the document at `from` into the folder `to`.
+fn put_together(
+    from: &Location,
+    to: &Path,
+    name: &str,
+    description: &str,
+    blank: bool,
+) -> Result<(), String> {
+    let root = &from.root;
+    if blank {
+        let text = emptied(from)?;
+        fs::create_dir_all(to).map_err(|e| e.to_string())?;
+        for folder in std::iter::once(TEMPLATE_FOLDER.to_string()).chain(font_folders(root)) {
+            let own = root.join(&folder);
+            if own.is_dir() {
+                copy_tree(&own, &to.join(&folder), root).map_err(|e| e.to_string())?;
             }
-            // The helpers of frames and live data go too: the main file may
-            // still import them.
-            for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE] {
-                if from.join(file).is_file() {
-                    fs::copy(from.join(file), target.join(file)).map_err(|e| e.to_string())?;
-                }
-            }
-            write_atomic(&target.join(main), text.as_bytes()).map_err(|e| e.to_string())?;
         }
-        None => copy_tree(from, &target, from).map_err(|e| e.to_string())?,
+        // The helpers of frames and live data go too: the main file may
+        // still import them.
+        for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE] {
+            if root.join(file).is_file() {
+                fs::copy(root.join(file), to.join(file)).map_err(|e| e.to_string())?;
+            }
+        }
+        write_atomic(&to.join(&from.main), text.as_bytes()).map_err(|e| e.to_string())?;
+        copy_named(root, to)?;
+    } else {
+        copy_tree(root, to, root).map_err(|e| e.to_string())?;
+    }
+    // Someone can open a file that its folder would not start from. A
+    // document made from the template has to start from it all the same.
+    if Location::find(to).ok().map(|l| l.main).as_ref() != Some(&from.main) {
+        let settings = to.join(SETTINGS_FILE);
+        let kept = fs::read_to_string(&settings).unwrap_or_default();
+        let text = starting_from(&kept, &from.main);
+        write_atomic(&settings, text.as_bytes()).map_err(|e| e.to_string())?;
+        Location::find(to).map_err(|e| e.to_string())?;
     }
     let mut text = format!("# A Quoin template.\nname = {}\n", toml_string(name));
     if !description.trim().is_empty() {
@@ -417,25 +468,112 @@ pub fn save_template(
             toml_string(description.trim())
         ));
     }
-    write_atomic(&target.join(TEMPLATE_FILE), text.as_bytes()).map_err(|e| e.to_string())?;
-    let slug = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    Ok(format!("{OWN_PREFIX}{slug}"))
+    write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(|e| e.to_string())
 }
 
-/// The main file of the document in `root` and its text with every slot
-/// empty, or nothing when it has no slots.
-fn emptied(root: &Path) -> Result<Option<(String, String)>, String> {
-    let main = Location::find(root).map_err(|e| e.to_string())?.main;
-    let text = fs::read_to_string(root.join(&main)).map_err(|e| e.to_string())?;
+/// `settings` with `main` as the file Typst starts from, in place of the one
+/// it names now if it names one.
+fn starting_from(settings: &str, main: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Named {
+        main: Option<toml::Spanned<toml::Value>>,
+    }
+    let main = toml_string(main);
+    match toml::from_str::<Named>(settings).map(|n| n.main) {
+        Ok(Some(old)) => {
+            let old = old.span();
+            format!("{}{main}{}", &settings[..old.start], &settings[old.end..])
+        }
+        _ => format!("main = {main}\n{settings}"),
+    }
+}
+
+/// Copies from `root` every file that the files already in `to` name, such
+/// as a logo in a page header or a file of the document's own functions,
+/// and those that these name in turn.
+fn copy_named(root: &Path, to: &Path) -> Result<(), String> {
+    let mut waiting = document::list_files(to);
+    while let Some(file) = waiting.pop() {
+        let path = Path::new(&file);
+        let names = match path.extension().and_then(|e| e.to_str()) {
+            Some("typ") => quoin_source::strings_in(&read(&to.join(path))?),
+            Some("toml") => toml_strings(&read(&to.join(path))?),
+            _ => continue,
+        };
+        for name in names {
+            // Typst reads a path from the file it is in, or from the
+            // document's folder when it starts with a slash.
+            let place = match name.strip_prefix('/') {
+                Some(rest) => PathBuf::from(rest),
+                None => path.parent().unwrap_or(Path::new("")).join(&name),
+            };
+            let Some(named) = tidy(&place) else {
+                continue;
+            };
+            let (own, copy) = (root.join(&named), to.join(&named));
+            if !own.is_file() || copy.exists() {
+                continue;
+            }
+            if let Some(folder) = copy.parent() {
+                fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+            }
+            fs::copy(own, copy).map_err(|e| e.to_string())?;
+            waiting.push(named);
+        }
+    }
+    Ok(())
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// `path` without `.` and `..`, with forward slashes. Nothing when it leads
+/// out of the document.
+fn tidy(path: &Path) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(p) => parts.push(p.to_str()?.to_string()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Every string in a TOML file.
+fn toml_strings(text: &str) -> Vec<String> {
+    fn walk(value: toml::Value, out: &mut Vec<String>) {
+        match value {
+            toml::Value::String(s) => out.push(s),
+            toml::Value::Array(a) => a.into_iter().for_each(|v| walk(v, out)),
+            toml::Value::Table(t) => t.into_iter().for_each(|(_, v)| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Ok(table) = text.parse::<toml::Table>() {
+        walk(toml::Value::Table(table), &mut out);
+    }
+    out
+}
+
+/// The main file's text with every slot empty.
+fn emptied(from: &Location) -> Result<String, String> {
+    let text = read(&from.root.join(&from.main))?;
     let mut config = quoin_source::Config::default();
-    for toml in document::editor_declarations(root) {
+    for toml in document::editor_declarations(&from.root) {
         let _ = config.add_declarations(&toml);
     }
-    let empty = quoin_source::Document::open(text, config).with_empty_slots();
-    Ok(empty.map(|text| (main, text)))
+    quoin_source::Document::open(text, config)
+        .with_empty_slots()
+        .ok_or_else(|| {
+            "This document’s template names no slots, so its writing cannot be told apart from the rest and would have gone into the new template. Nothing was saved. Save it with the writing instead, or put the slots in template/typst.toml right first.".into()
+        })
 }
 
 fn font_folders(root: &Path) -> Vec<String> {
@@ -487,8 +625,8 @@ pub fn save_as_template<R: Runtime>(
     replace: bool,
     blank: bool,
 ) -> Result<String, String> {
-    let root = documents.root(window.label())?;
-    save_template(&root, &folder(&app)?, &name, &description, replace, blank)
+    let from = documents.as_written(window.label())?.0;
+    save_template(&from, &folder(&app)?, &name, &description, replace, blank)
 }
 
 #[tauri::command]
@@ -775,7 +913,15 @@ mod tests {
             }
         }
         create(&dir.join("doc"), "letter", &templates).unwrap();
-        let id = save_template(&dir.join("doc"), &templates, "Mine", "", false, true).unwrap();
+        let id = save_template(
+            &Location::find(&dir.join("doc")).unwrap(),
+            &templates,
+            "Mine",
+            "",
+            false,
+            true,
+        )
+        .unwrap();
         assert!(picture(&id, &templates, &work).unwrap().starts_with("<svg"));
         assert!(picture("own-missing", &templates, &work).is_err());
         let _ = fs::remove_dir_all(&dir);
@@ -804,7 +950,15 @@ mod tests {
             .replace("#9a3412", "#005a9c");
         fs::write(&look, &mine).unwrap();
 
-        let id = save_template(&doc, &templates, "House", "", false, true).unwrap();
+        let id = save_template(
+            &Location::find(&doc).unwrap(),
+            &templates,
+            "House",
+            "",
+            false,
+            true,
+        )
+        .unwrap();
         let next = dir.join("Next");
         let location = create(&next, &id, &templates).unwrap();
         assert!(!next.join("assets").exists());
@@ -816,6 +970,110 @@ mod tests {
         assert!(made.contains("#slot(\"summary\")") && !made.contains("Background"));
         let mut compiler = Compiler::open(&location).unwrap();
         assert!(compiler.compile(&Default::default()).pages.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_template_is_replaced_only_by_a_whole_one() {
+        let dir = temp("replace");
+        let templates = dir.join("templates");
+        let doc = dir.join("doc");
+        let from = create(&doc, "report", &templates).unwrap();
+        let id = save_template(&from, &templates, "House", "First", false, true).unwrap();
+        let before = fs::read_to_string(templates.join("house").join(MAIN_FILE)).unwrap();
+
+        // No slots to empty: the writing would go in, so nothing is saved.
+        let plain = dir.join("plain");
+        let plain = create(&plain, "plain", &templates).unwrap();
+        let why = save_template(&plain, &templates, "House", "", true, true).unwrap_err();
+        assert!(why.contains("Nothing was saved"), "{why}");
+        // A mistake in the manifest is the same.
+        let manifest = doc.join("template/typst.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, "[tool.quoin\n").unwrap();
+        assert!(save_template(&from, &templates, "House", "", true, true).is_err());
+        assert_eq!(
+            fs::read_to_string(templates.join("house").join(MAIN_FILE)).unwrap(),
+            before
+        );
+        assert_eq!(fs::read_dir(&templates).unwrap().count(), 1);
+
+        fs::write(&manifest, text).unwrap();
+        let again = save_template(&from, &templates, "house", "Second", true, false).unwrap();
+        assert_eq!(again, id);
+        assert_eq!(list(&templates).last().unwrap().description, "Second");
+        assert_eq!(fs::read_dir(&templates).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_document_started_from_another_file_makes_a_template_all_the_same() {
+        let dir = temp("renamed");
+        let templates = dir.join("templates");
+        let doc = dir.join("doc");
+        create(&doc, "report", &templates).unwrap();
+        // Its settings still name the old one.
+        fs::rename(doc.join(MAIN_FILE), doc.join("report.typ")).unwrap();
+        let from = Location::find(&doc.join("report.typ")).unwrap();
+        for (name, blank) in [("Whole", false), ("Blank", true)] {
+            let id = save_template(&from, &templates, name, "", false, blank).unwrap();
+            let made = create(&dir.join(name), &id, &templates).unwrap();
+            assert_eq!(made.main, "report.typ", "{name}");
+        }
+        assert_eq!(
+            starting_from("# Mine\nmain = 'a.typ' # here\n[editor]\n", "b.typ"),
+            "# Mine\nmain = \"b.typ\" # here\n[editor]\n"
+        );
+        assert_eq!(
+            starting_from("[editor]\nmain = 1\n", "b.typ"),
+            "main = \"b.typ\"\n[editor]\nmain = 1\n"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blank_template_takes_the_files_its_layout_uses() {
+        let dir = temp("uses");
+        let templates = dir.join("templates");
+        let doc = dir.join("doc");
+        create(&doc, "report", &templates).unwrap();
+        // Opened by its own name, beside another Typst file and no main.typ.
+        let text = fs::read_to_string(doc.join(MAIN_FILE)).unwrap();
+        fs::remove_file(doc.join(MAIN_FILE)).unwrap();
+        fs::remove_file(doc.join(SETTINGS_FILE)).unwrap();
+        fs::create_dir_all(doc.join("assets")).unwrap();
+        for file in ["logo.svg", "photo.svg"] {
+            fs::write(
+                doc.join("assets").join(file),
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>"#,
+            )
+            .unwrap();
+        }
+        fs::write(
+            doc.join("macros.typ"),
+            "#import \"more/deep.typ\": deep\n#let logo = image(\"assets/logo.svg\")\n",
+        )
+        .unwrap();
+        fs::create_dir_all(doc.join("more")).unwrap();
+        fs::write(doc.join("more/deep.typ"), "#let deep = 1\n").unwrap();
+        fs::write(
+            doc.join("report.typ"),
+            format!("#import \"macros.typ\": *\n{text}\n#image(\"assets/photo.svg\")\n"),
+        )
+        .unwrap();
+        let from = Location::find(&doc.join("report.typ")).unwrap();
+        assert_eq!(from.main, "report.typ");
+
+        let id = save_template(&from, &templates, "House", "", false, true).unwrap();
+        let next = dir.join("Next");
+        let made = create(&next, &id, &templates).unwrap();
+        assert_eq!(made.main, "report.typ");
+        assert!(next.join("assets/logo.svg").is_file());
+        assert!(next.join("more/deep.typ").is_file());
+        assert!(!next.join("assets/photo.svg").exists(), "a picture went in");
+        let mut compiler = Compiler::open(&made).unwrap();
+        let drawn = compiler.compile(&Default::default());
+        assert!(drawn.pages.is_some(), "{:?}", drawn.diagnostics);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -862,6 +1120,7 @@ mod tests {
         fs::write(source.join(".quoin/words.txt"), "quoin\n").unwrap();
         fs::create_dir_all(source.join(".git")).unwrap();
         fs::write(source.join("logo.svg"), "<svg/>").unwrap();
+        let source = Location::find(&source).unwrap();
 
         let id = save_template(
             &source,

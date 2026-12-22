@@ -506,6 +506,28 @@ impl Compiler {
         self.world.files.reset();
     }
 
+    /// The same, for `files` that changed. Fonts are looked for again when
+    /// one of them may be a font, or says where the fonts are.
+    pub fn refresh_after(&mut self, files: &[String]) {
+        self.refresh();
+        let root = &self.world.files.loader().root;
+        let Ok(settings) = Settings::read(root.path()) else {
+            return;
+        };
+        let folders = settings.font_folders();
+        let font = |file: &String| {
+            file == SETTINGS_FILE
+                || folders
+                    .iter()
+                    .any(|f| Path::new(file).starts_with(f.trim_start_matches("./")))
+        };
+        if files.iter().any(font) {
+            let (fonts, own_fonts) = font_store(root.path(), &folders);
+            self.world.fonts = fonts;
+            self.world.own_fonts = own_fonts;
+        }
+    }
+
     /// Compiles the document and draws its pages. Pages whose hash is in
     /// `known` come back without their SVG.
     pub fn compile(&mut self, known: &HashSet<String>) -> Compiled {

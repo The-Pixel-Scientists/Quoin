@@ -33,7 +33,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** `shown` is whether the panel or dialog is on screen; the list is read only then. */
 export function useVersions(shown: boolean): VersionsState {
-  const { backend, doc, save, unsaved, saves, changedOnDisk, diskChanges, prefs, say } = useStore();
+  const { backend, doc, save, unsaved, saves, replaceOnDisk, diskChanges, prefs, say } = useStore();
   const api = backend.versions;
   const root = doc?.root ?? null;
   const [status, setStatus] = useState<VersionsStatus | null>(null);
@@ -90,17 +90,19 @@ export function useVersions(shown: boolean): VersionsState {
     })();
   }, [saves, api, author, say, shown, read]);
 
-  /** Saves unsaved text first, then runs `work`; false when either fails. */
+  /** Saves unsaved text first, then runs `work`; false when either fails. Null from `work` is a failure already explained. */
   const run = useCallback(
-    async (work: () => Promise<string>, failure: string): Promise<boolean> => {
+    async (work: () => Promise<string | null>, failure: string): Promise<boolean> => {
       setBusy(true);
       try {
         if (unsaved.length > 0 && !(await save(true))) return false;
         const done = await work();
+        if (done === null) return false;
         await read();
         say(done, 'success');
         return true;
       } catch (e) {
+        await read();
         say(`${failure}: ${why(e)}`, 'danger');
         return false;
       } finally {
@@ -122,11 +124,11 @@ export function useVersions(shown: boolean): VersionsState {
   const restore = useCallback(
     (version: Version) =>
       run(async () => {
-        const done = await api!.restore(version.id, author);
-        await changedOnDisk(done.files);
+        const done = await replaceOnDisk(() => api!.restore(version.id, author));
+        if (!done) return null;
         return done.files.length === 0 ? 'The document is already as it was in that version.' : `The document is back to: ${version.note}.`;
-      }, 'The document was left as it is'),
-    [api, author, changedOnDisk, run],
+      }, 'The document could not go back'),
+    [api, author, replaceOnDisk, run],
   );
   const setOnSave = useCallback((on: boolean) => void api!.setOnSave(on).then(read, (e: unknown) => say(`That could not be changed: ${why(e)}`, 'danger')), [api, read, say]);
   const showOlder = useCallback(() => {

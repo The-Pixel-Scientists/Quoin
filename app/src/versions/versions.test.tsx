@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,10 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
+import { StoreProvider, useStore } from '../app/store.tsx';
 import { shorten } from './comparing.ts';
 import type { Comparison } from './comparing.ts';
 import { NotPublished } from './publishing.ts';
 import type { Destination } from './publishing.ts';
+import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
 
@@ -145,6 +147,37 @@ describe('versions in Expert', () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 
+  it('shows what is on disk when going back fails part way', async () => {
+    const { backend, history } = versioned({ kept: true, gitAuthor: 'Ada' });
+    await backend.versions!.save('First', 'Ada');
+    await backend.write('main.typ', 'Second');
+    await backend.versions!.save('Second', 'Ada');
+    backend.versions!.restore = async () => {
+      await backend.write('main.typ', history[1]!.text);
+      throw new Error('The disk is full. Some files could not be put back as they were: main.typ.');
+    };
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await editor();
+    expect(box.value).toBe('Second');
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    await user.click(await screen.findByRole('button', { name: /^Go back to First/ }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Go back to this version?' })).getByRole('button', { name: 'Go back to this version' }));
+    expect(await screen.findByText(/could not go back: The disk is full/)).toBeTruthy();
+    expect(box.value).toBe(history[1]!.text);
+  });
+
+  it('puts the cursor in the note the first time Save version is chosen', async () => {
+    const { backend } = versioned({ kept: true, gitAuthor: 'Ada' });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor();
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('Save a version{Enter}');
+    const note = await screen.findByRole('textbox', { name: /What changed/ });
+    await waitFor(() => expect(document.activeElement).toBe(note));
+  });
+
   it('keeps the document when a version cannot be saved', async () => {
     const { backend, save } = versioned({ kept: true, gitAuthor: 'Ada' });
     save.mockRejectedValueOnce(new Error('A git merge or rebase is part way through in this folder.'));
@@ -188,7 +221,8 @@ describe('publishing', () => {
       token = given;
       return 'keychain' as const;
     });
-    const bringIn = vi.fn(async () => {
+    const fetch = vi.fn(async () => {});
+    const join = vi.fn(async () => {
       behind = false;
       await made.backend.write('main.typ', '= Joined by Ben\n');
       await made.save('Brought in', 'Ada');
@@ -201,7 +235,8 @@ describe('publishing', () => {
       destination: async () => there && { ...there, waiting: sent === 0 ? null : made.history.length - sent },
       setDestination: set,
       forgetToken,
-      bringIn,
+      fetch,
+      join,
       publish: async () => {
         if (token !== 'good') throw new NotPublished(token ? 'The server did not accept the access token.' : 'The server needs an access token.', 'token');
         if (behind) throw new NotPublished('The published copy has versions this one does not.', 'behind');
@@ -210,7 +245,7 @@ describe('publishing', () => {
         return { sent: fresh };
       },
     };
-    return { ...made, set, bringIn, forgetToken };
+    return { ...made, set, fetch, join, forgetToken };
   }
 
   async function open(backend: Backend) {
@@ -271,7 +306,7 @@ describe('publishing', () => {
   });
 
   it('brings in what someone else has published, and shows it', async () => {
-    const { backend, bringIn } = published({ behind: true });
+    const { backend, fetch, join } = published({ behind: true });
     const { user, section, dialog } = await open(backend);
     await user.click(section.getByRole('button', { name: 'Set up publishing' }));
     await user.type(section.getByLabelText('Address'), 'https://example.org/ada/r.git');
@@ -280,9 +315,94 @@ describe('publishing', () => {
     expect((await section.findByRole('alert')).textContent).toMatch(/versions this one does not/);
     await user.click(await section.findByRole('button', { name: 'Bring in new versions' }));
     expect(await section.findByText('Brought in 2 versions.')).toBeTruthy();
-    expect(bringIn).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(join).toHaveBeenCalledOnce();
     await user.click(dialog.getByRole('button', { name: 'Close' }));
     await waitFor(async () => expect((await editor()).value).toContain('Joined by Ben'));
+  });
+
+  it('saves what is typed while versions are fetched, before it joins them', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend, fetch, join } = published();
+    await backend.publishing!.setDestination('https://example.org/ada/r.git', 'good');
+    let arrive!: () => void;
+    fetch.mockImplementationOnce(() => new Promise((r) => (arrive = r)));
+    let joined = '';
+    join.mockImplementationOnce(async () => {
+      joined = `${await backend.read('main.typ')}\n\nBy Ben.`;
+      await backend.write('main.typ', joined);
+      return { versions: 1, files: ['main.typ'] };
+    });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await editor();
+    await user.click(screen.getByRole('button', { name: 'Versions' }));
+    const section = within(await screen.findByRole('region', { name: 'Publish' }));
+    await user.click(await section.findByRole('button', { name: 'Bring in new versions' }));
+    expect(section.getByText('Bringing in versions…')).toBeTruthy();
+    await user.type(box, 'Written meanwhile');
+    expect(join).not.toHaveBeenCalled();
+    arrive();
+    expect(await section.findByText('Brought in 1 version.')).toBeTruthy();
+    expect(joined).toContain('Written meanwhile');
+    expect(box.value).toBe(joined);
+    expect(screen.queryByText(/changed outside Quoin/)).toBeNull();
+  });
+
+  it('brings nothing in to a document opened while versions were on their way', async () => {
+    const { backend, fetch, join } = published();
+    const open = backend.open;
+    backend.open = async (path) => ({ ...(await open(path)), root: path });
+    const write = vi.spyOn(backend, 'write');
+    let arrive!: () => void;
+    fetch.mockImplementationOnce(() => new Promise((r) => (arrive = r)));
+    let store!: ReturnType<typeof useStore>;
+    let publishing!: ReturnType<typeof usePublishing>;
+    const reread = async () => {};
+    function Probe() {
+      store = useStore();
+      publishing = usePublishing({ shown: false, kept: 'x', reread });
+      return null;
+    }
+    render(
+      <StoreProvider backend={backend}>
+        <Probe />
+      </StoreProvider>,
+    );
+    await act(() => store.openPath('/a'));
+    let bringing!: Promise<boolean>;
+    act(() => void (bringing = publishing!.bringIn()));
+    await act(() => store.openPath('/b'));
+    act(() => store.edit('Words in the second one'));
+    await act(async () => {
+      arrive();
+      expect(await bringing).toBe(false);
+    });
+    expect(publishing!.problem!.message).toMatch(/Another document was opened/);
+    expect(join).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.unsaved).toEqual(['main.typ']);
+  });
+
+  it('says what is sent when the folder came with an address', async () => {
+    const { backend } = published();
+    await backend.publishing!.setDestination('https://example.org/ada/r.git', 'good');
+    const { user, section } = await open(backend);
+    expect(section.getByText(/anything you have since taken out/)).toBeTruthy();
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect(await section.findByText('Every version is published.')).toBeTruthy();
+    expect(section.queryByText(/anything you have since taken out/)).toBeNull();
+  });
+
+  it('always says that a larger repository is sent whole', async () => {
+    const { backend } = published();
+    await backend.publishing!.setDestination('https://example.org/ada/r.git', 'good');
+    const status = backend.versions!.status;
+    backend.versions!.status = async () => ({ ...(await status()), largerFolder: '/work' }) as VersionsStatus;
+    const { user, section } = await open(backend);
+    await user.click(section.getByRole('button', { name: 'Publish' }));
+    expect(await section.findByText('Every version is published.')).toBeTruthy();
+    expect(section.getByText(/the whole of its current branch, other files included/)).toBeTruthy();
   });
 });
 
