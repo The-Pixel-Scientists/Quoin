@@ -122,6 +122,17 @@ fn writing_before_the_first_marker_is_in_the_main_slot() {
 }
 
 #[test]
+fn a_template_starts_with_its_slots_empty() {
+    let text = "#import \"template/lib.typ\": *\n#show: briefing\n\nEarly words\n\n#slot(\"title\")\n\nA title\n\n#slot(\"extra\")\n\n#image(\"a.png\")\n";
+    assert_eq!(
+        open(text).with_empty_slots().unwrap(),
+        "#import \"template/lib.typ\": *\n#show: briefing\n\n\n\n#slot(\"title\")\n\n\n\n#slot(\"extra\")\n"
+    );
+    let plain = Document::open("Words\n", Config::default());
+    assert_eq!(plain.with_empty_slots(), None);
+}
+
+#[test]
 fn only_a_bare_marker_at_the_top_counts() {
     let doc = open("Say #slot(\"title\") here\n\n- #slot(\"body\")\n\n#slot(title)\n");
     assert!(doc.view().iter().all(|b| b.slot.is_none()));

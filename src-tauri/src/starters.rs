@@ -18,6 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use quoin_compile::{Location, MAIN_FILE};
+use quoin_source::{DATA_FILE, FRAMES_FILE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
@@ -158,7 +159,7 @@ pub fn own_templates(dir: &Path) -> Vec<(StarterInfo, PathBuf)> {
             let slug = path.file_name()?.to_str()?.to_owned();
             if !e.file_type().ok()?.is_dir()
                 || !crate::presets::valid_id(&slug)
-                || !path.join(MAIN_FILE).is_file()
+                || Location::find(&path).is_err()
             {
                 return None;
             }
@@ -323,6 +324,7 @@ pub fn save_template(
     name: &str,
     description: &str,
     replace: bool,
+    blank: bool,
 ) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -350,7 +352,26 @@ pub fn save_template(
             templates.join(slug)
         }
     };
-    copy_tree(from, &target, from).map_err(|e| e.to_string())?;
+    match blank.then(|| emptied(from)).transpose()?.flatten() {
+        Some((main, text)) => {
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            for folder in std::iter::once(TEMPLATE_FOLDER.to_string()).chain(font_folders(from)) {
+                let own = from.join(&folder);
+                if own.is_dir() {
+                    copy_tree(&own, &target.join(&folder), from).map_err(|e| e.to_string())?;
+                }
+            }
+            // The helpers of frames and live data go too: the main file may
+            // still import them.
+            for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE] {
+                if from.join(file).is_file() {
+                    fs::copy(from.join(file), target.join(file)).map_err(|e| e.to_string())?;
+                }
+            }
+            write_atomic(&target.join(main), text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        None => copy_tree(from, &target, from).map_err(|e| e.to_string())?,
+    }
     let mut text = format!("# A Quoin template.\nname = {}\n", toml_string(name));
     if !description.trim().is_empty() {
         text.push_str(&format!(
@@ -364,6 +385,23 @@ pub fn save_template(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     Ok(format!("{OWN_PREFIX}{slug}"))
+}
+
+/// The main file of the document in `root` and its text with every slot
+/// empty, or nothing when it has no slots.
+fn emptied(root: &Path) -> Result<Option<(String, String)>, String> {
+    let main = Location::find(root).map_err(|e| e.to_string())?.main;
+    let text = fs::read_to_string(root.join(&main)).map_err(|e| e.to_string())?;
+    let mut config = quoin_source::Config::default();
+    for toml in document::editor_declarations(root) {
+        let _ = config.add_declarations(&toml);
+    }
+    let empty = quoin_source::Document::open(text, config).with_empty_slots();
+    Ok(empty.map(|text| (main, text)))
+}
+
+fn font_folders(root: &Path) -> Vec<String> {
+    quoin_compile::Settings::read(root).map_or_else(|_| Vec::new(), |s| s.font_folders())
 }
 
 /// A TOML basic string.
@@ -409,9 +447,10 @@ pub fn save_as_template<R: Runtime>(
     name: String,
     description: String,
     replace: bool,
+    blank: bool,
 ) -> Result<String, String> {
     let root = documents.root(window.label())?;
-    save_template(&root, &folder(&app)?, &name, &description, replace)
+    save_template(&root, &folder(&app)?, &name, &description, replace, blank)
 }
 
 #[tauri::command]
@@ -610,6 +649,44 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_template_can_be_kept_without_the_writing() {
+        let dir = temp("blank");
+        let templates = dir.join("templates");
+        let doc = dir.join("Harbours");
+        create(&doc, "report", &templates).unwrap();
+        let main = doc.join(MAIN_FILE);
+        let text = fs::read_to_string(&main).unwrap();
+        let text = text.replacen(
+            "#set text",
+            "#import \"/quoin-frames.typ\": *\n#set text",
+            1,
+        );
+        fs::write(&main, format!("{text}\n#image(\"assets/a.png\")\n")).unwrap();
+        fs::write(doc.join(FRAMES_FILE), "#let frame(..x) = none\n").unwrap();
+        fs::create_dir_all(doc.join("assets")).unwrap();
+        fs::write(doc.join("assets/a.png"), "x").unwrap();
+        let look = doc.join("template/look.toml");
+        let mine = fs::read_to_string(&look)
+            .unwrap()
+            .replace("#9a3412", "#005a9c");
+        fs::write(&look, &mine).unwrap();
+
+        let id = save_template(&doc, &templates, "House", "", false, true).unwrap();
+        let next = dir.join("Next");
+        let location = create(&next, &id, &templates).unwrap();
+        assert!(!next.join("assets").exists());
+        assert_eq!(
+            fs::read_to_string(next.join("template/look.toml")).unwrap(),
+            mine
+        );
+        let made = fs::read_to_string(next.join(MAIN_FILE)).unwrap();
+        assert!(made.contains("#slot(\"summary\")") && !made.contains("Background"));
+        let mut compiler = Compiler::open(&location).unwrap();
+        assert!(compiler.compile(&Default::default()).pages.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// WCAG's contrast ratio between two `#rrggbb` colours.
     fn contrast(a: &str, b: &str) -> f64 {
         let light = |hex: &str| {
@@ -654,14 +731,22 @@ mod tests {
         fs::create_dir_all(source.join(".git")).unwrap();
         fs::write(source.join("logo.svg"), "<svg/>").unwrap();
 
-        let id = save_template(&source, &templates, "My \"thesis\"", "Chapters", false).unwrap();
+        let id = save_template(
+            &source,
+            &templates,
+            "My \"thesis\"",
+            "Chapters",
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(list(&templates).last().unwrap().name, "My \"thesis\"");
         remove_template(&templates, &id).unwrap();
-        let id = save_template(&source, &templates, "My thesis", "Chapters", false).unwrap();
+        let id = save_template(&source, &templates, "My thesis", "Chapters", false, false).unwrap();
         assert_eq!(id, "own-my-thesis");
-        assert!(save_template(&source, &templates, "my thesis", "", false).is_err());
+        assert!(save_template(&source, &templates, "my thesis", "", false, false).is_err());
         assert_eq!(
-            save_template(&source, &templates, "My thesis", "Again", true).unwrap(),
+            save_template(&source, &templates, "My thesis", "Again", true, false).unwrap(),
             id
         );
 

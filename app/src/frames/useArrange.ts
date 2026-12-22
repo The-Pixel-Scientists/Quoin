@@ -61,8 +61,10 @@ export interface Arranging {
   unlink: () => void;
 }
 
-export function useArrange({ backend, file, text, pages, frames, stale, expert, docRoot, files, diskChanges, onView, onWrite, say }: {
+export function useArrange({ backend, textOf, file, text, pages, frames, stale, expert, docRoot, files, diskChanges, onView, onWrite, say }: {
   backend: Backend;
+  /** A file's text with unsaved changes, so the grid follows the template editor (issue #32). */
+  textOf: (file: string) => Promise<string>;
   file: string | null;
   text: string;
   pages: Page[];
@@ -102,14 +104,19 @@ export function useArrange({ backend, file, text, pages, frames, stale, expert, 
       setGrid(USUAL_GRID);
       return;
     }
-    backend.read(LOOK_FILE).then(
-      (toml) => live && setGrid(readGrid(toml)),
+    textOf(LOOK_FILE).then(
+      (toml) => {
+        if (!live) return;
+        const next = readGrid(toml);
+        setGrid((g) => (g.columns === next.columns && g.rows === next.rows && g.gutter === next.gutter ? g : next));
+      },
       () => live && setGrid(USUAL_GRID),
     );
     return () => {
       live = false;
     };
-  }, [on, backend, docRoot, hasLook, diskChanges]);
+    // New pages may be drawn from a changed look.
+  }, [on, textOf, docRoot, hasLook, diskChanges, pages]);
 
   // New pages: the frames are where the compiler says, and the chosen one
   // is found again by its call, or by its order when the text moved it.

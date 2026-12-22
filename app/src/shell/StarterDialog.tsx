@@ -98,23 +98,28 @@ export function StarterDialog({
 export function SaveTemplateDialog({
   open,
   starters,
+  slots = false,
   onClose,
   onSave,
 }: {
   open: boolean;
   starters: Starter[];
+  /** The document has a template with slots, so its writing can be left out. */
+  slots?: boolean;
   onClose: () => void;
   /** Resolves when kept; rejects with why. */
-  onSave: (name: string, description: string, replace: boolean) => Promise<void>;
+  onSave: (name: string, description: string, replace: boolean, blank: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [blank, setBlank] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
       setName('');
       setDescription('');
+      setBlank(true);
       setError('');
     }
   }, [open]);
@@ -123,7 +128,7 @@ export function SaveTemplateDialog({
   const save = () => {
     if (!name.trim()) return setError('Give the template a name.');
     setBusy(true);
-    onSave(name.trim(), description.trim(), !!clash).then(
+    onSave(name.trim(), description.trim(), !!clash, slots && blank).then(
       () => setBusy(false),
       (e: unknown) => {
         setBusy(false);
@@ -171,6 +176,15 @@ export function SaveTemplateDialog({
           </span>
           <input value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} className={field} />
         </label>
+        {slots && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={blank} onChange={(e) => setBlank(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+            <span>
+              Leave the writing and pictures out
+              <span className="block text-muted">New documents start with the look and empty slots.</span>
+            </span>
+          </label>
+        )}
         {clash && <p className="text-sm text-muted">You already have a template called {clash.name}. Saving replaces it.</p>}
         {shippedClash && !clash && <p className="text-sm text-muted">Quoin has a starter of that name too; yours is listed under Your templates.</p>}
         {error && (

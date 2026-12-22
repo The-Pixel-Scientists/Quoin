@@ -67,6 +67,26 @@ How it works:
 - A slot says what goes somewhere, never where on the page. Boxes placed by
   hand are frames, which the document owns.
 
+## Changing a template without code
+
+Choose **Template** at the top of a document that has one. The template
+editor opens beside the pages, and every change shows on them at once:
+
+- colours, with a warning when words would be hard to read against white
+  paper or the panel colour;
+- fonts, sorted into those that come with Quoin, those in the document's own
+  folder and those on this computer only, which other people may not have;
+- text size, paper, margins and page numbers. Expert adds the space between
+  lines, the size of each heading level, columns and the grid.
+
+Undo and Redo, on the panel or by the usual keys while you are in it, step
+through the changes. They are written to `template/look.toml` when you save
+the document, and nothing else in that file is touched: comments and values
+of your own stay as they are. The editor offers only the values the file has.
+
+**Save as template** keeps the look for new documents. It leaves the writing
+and pictures out unless you ask to keep them.
+
 ## `typst.toml`
 
 The package manifest, with Quoin's part under `[tool.quoin]`:

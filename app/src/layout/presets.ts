@@ -20,7 +20,7 @@ import type { Snippet } from '../shell/toolbar.ts';
 import { CUSTOMISABLE, normalChord } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 
-export type PanelId = 'outline' | 'preview' | 'comments' | 'versions' | 'slots';
+export type PanelId = 'outline' | 'preview' | 'comments' | 'versions' | 'slots' | 'template';
 export type Dock = 'start' | 'end' | 'hidden';
 export type Side = Exclude<Dock, 'hidden'>;
 
@@ -31,6 +31,7 @@ export const PANELS: readonly { id: PanelId; title: string; docks: readonly Side
   { id: 'comments', title: 'Comments', docks: ['end', 'start'] },
   { id: 'versions', title: 'Versions', docks: ['end', 'start'] },
   { id: 'slots', title: 'Slots', docks: ['start', 'end'] },
+  { id: 'template', title: 'Template editor', docks: ['end', 'start'] },
 ];
 
 export type Layout = Record<PanelId, Dock>;
@@ -60,18 +61,18 @@ export interface Preset {
 }
 
 export const SHIPPED: readonly Preset[] = [
-  { id: 'writer', name: 'Writer', shipped: true, layout: { outline: 'hidden', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden' } },
-  { id: 'academic', name: 'Academic', shipped: true, layout: { outline: 'start', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden' } },
-  { id: 'designer', name: 'Designer', shipped: true, layout: { outline: 'hidden', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden' } },
-  { id: 'editor', name: 'Editor', shipped: true, layout: { outline: 'start', preview: 'hidden', comments: 'end', versions: 'hidden', slots: 'hidden' } },
-  { id: 'technical', name: 'Technical', shipped: true, layout: { outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden' } },
+  { id: 'writer', name: 'Writer', shipped: true, layout: { outline: 'hidden', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' } },
+  { id: 'academic', name: 'Academic', shipped: true, layout: { outline: 'start', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' } },
+  { id: 'designer', name: 'Designer', shipped: true, layout: { outline: 'hidden', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' } },
+  { id: 'editor', name: 'Editor', shipped: true, layout: { outline: 'start', preview: 'hidden', comments: 'end', versions: 'hidden', slots: 'hidden', template: 'hidden' } },
+  { id: 'technical', name: 'Technical', shipped: true, layout: { outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' } },
 ];
 
 /** What a preset that leaves a panel out gets: the preview beside the text. */
-export const FILLED_IN: Layout = { outline: 'hidden', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden' };
+export const FILLED_IN: Layout = { outline: 'hidden', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' };
 
 /** Basic mode's one layout: one writing page, with the pages a click away. */
-export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden', slots: 'hidden' };
+export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'hidden', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' };
 
 /** The panels on one side, always in their registered order. */
 export function panelsAt(layout: Layout, dock: Side): PanelId[] {

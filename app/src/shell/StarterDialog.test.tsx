@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
@@ -52,7 +52,19 @@ describe('starting a document from a template (issue #42)', () => {
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'thesis');
     expect(screen.getByText(/already have a template called Thesis/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Replace template' }));
-    expect(onSave).toHaveBeenCalledWith('thesis', '', true);
+    expect(onSave).toHaveBeenCalledWith('thesis', '', true, false);
+  });
+
+  it('leaves the writing out of a template with slots, unless asked to keep it', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<SaveTemplateDialog open slots starters={STARTERS} onClose={() => {}} onSave={onSave} />);
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'House{Enter}');
+    expect(onSave).toHaveBeenLastCalledWith('House', '', false, true);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save template' }).hasAttribute('disabled')).toBe(false));
+    await user.click(screen.getByRole('checkbox', { name: /Leave the writing/ }));
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(onSave).toHaveBeenLastCalledWith('House', '', false, false);
   });
 
   it('shows why the shell refused', async () => {

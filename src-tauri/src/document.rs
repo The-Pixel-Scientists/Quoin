@@ -11,7 +11,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quoin_compile::{Compiler, Diagnostic, ExportFormat, Location, MAIN_FILE, PagePoint, Target};
+use quoin_compile::{
+    Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Target,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
@@ -457,6 +459,17 @@ pub fn bibliography<R: Runtime>(
     Ok(read_bibliography(&root))
 }
 
+/// The font families the open document can use, for the template editor (#32).
+#[tauri::command]
+pub fn font_families<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+) -> Result<Vec<FontFamily>, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    Ok(open.compiler.font_families())
+}
+
 /// Where a document keeps the workspace presets it suggests (#42).
 pub const DOCUMENT_PRESETS: &str = ".quoin/presets";
 
@@ -782,7 +795,7 @@ pub const TEMPLATE_MANIFEST: &str = "template/typst.toml";
 
 /// The files that say what the visual editor may own: the document's
 /// settings, then its template's manifest.
-fn editor_declarations(root: &Path) -> Vec<String> {
+pub(crate) fn editor_declarations(root: &Path) -> Vec<String> {
     [SETTINGS_FILE, TEMPLATE_MANIFEST]
         .iter()
         .filter_map(|f| fs::read_to_string(root.join(f)).ok())

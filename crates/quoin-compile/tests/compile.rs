@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Compiler, Level, Location};
+use quoin_compile::{Compiler, FontHome, Level, Location};
 
 /// A throwaway document folder, removed when dropped.
 struct Folder(PathBuf);
@@ -334,6 +334,20 @@ fn clicks_on_figures_and_tables_lead_to_their_source() {
 }
 
 /// Issue #14: `quoin.toml` names the main file and the font folders.
+#[test]
+fn fonts_say_where_they_come_from() {
+    let folder = Folder::new("fonts", &[("main.typ", "Hi"), ("fonts/note.txt", "x")]);
+    let sans = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/SourceSans3-Regular.ttf");
+    std::fs::copy(sans, folder.path().join("fonts/a.ttf")).unwrap();
+    let all = open(&folder).font_families();
+    let from = |name: &str| all.iter().find(|f| f.name == name).map(|f| f.from);
+    assert_eq!(from("Source Serif 4"), Some(FontHome::Quoin));
+    // One that comes with Quoin is everywhere, whoever else has it.
+    assert_eq!(from("Source Sans 3"), Some(FontHome::Quoin));
+    assert!(all.iter().all(|f| !f.name.ends_with(" Math")));
+    assert!(all.is_sorted_by_key(|f| f.name.to_lowercase()));
+}
+
 #[test]
 fn settings_name_the_main_file() {
     let folder = Folder::new(

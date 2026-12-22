@@ -67,6 +67,10 @@ interface Store {
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
+  /** A file's text as it stands here, unsaved changes included. */
+  textOf: (file: string) => Promise<string>;
+  /** New text for any of the document's files, open or not, saved with the rest. */
+  amend: (file: string, text: string) => void;
   /** Writes every unsaved file. True when nothing is left unsaved. `quiet` for a save that is part of something else: no message, and no version of its own. */
   save: (quiet?: boolean) => Promise<boolean>;
   /** Counts the person's own saves, so a version can follow each (issue #29). */
@@ -281,14 +285,12 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, say],
   );
 
-  const edit = useCallback(
-    (next: string, sent = false) => {
-      if (!file) return;
-      texts.current.set(file, { text: next, saved: false });
+  const change = useCallback(
+    (target: string, next: string, sent: boolean) => {
+      texts.current.set(target, { text: next, saved: false });
       typedAt.current ??= performance.now();
-      setText(next);
+      if (target === file) setText(next);
       markUnsaved();
-      const target = file;
       queue.current = queue.current
         .then(() => (sent ? undefined : backend.setSource(target, next)))
         .then(compile)
@@ -296,6 +298,13 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     },
     [backend, file, compile, say],
   );
+  const edit = useCallback(
+    (next: string, sent = false) => {
+      if (file) change(file, next, sent);
+    },
+    [file, change],
+  );
+  const amend = useCallback((target: string, next: string) => change(target, next, false), [change]);
 
   /** Takes new text for any file of the document that the shell already has. */
   const adopt = useCallback(
@@ -397,8 +406,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

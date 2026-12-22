@@ -14,11 +14,17 @@
 export type EditCommand = 'undo' | 'redo' | 'select-all';
 
 let visual: ((command: EditCommand) => void) | null = null;
+let own: { box: HTMLElement; run: (command: 'undo' | 'redo') => void } | null = null;
 let lastKey = -Infinity;
 
 /** The visual editor registers its undo while it is on screen. */
 export function setVisualEditCommands(run: ((command: EditCommand) => void) | null) {
   visual = run;
+}
+
+/** A panel with an undo of its own, such as the template editor's, used while the focus is in it. */
+export function setPanelEditCommands(panel: typeof own) {
+  own = panel;
 }
 
 /** How long after the page saw the key a menu echo is ignored, in milliseconds. */
@@ -35,6 +41,7 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => not
 export function runEditCommand(command: EditCommand, now = Date.now()) {
   if (now - lastKey < ECHO_MS) return;
   const active = document.activeElement;
+  if (command !== 'select-all' && own?.box.contains(active)) return own.run(command);
   if (active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && active.type === 'text')) {
     if (command === 'select-all') active.select();
     // execCommand is old, but it is still the one way to reach a text box's own undo.

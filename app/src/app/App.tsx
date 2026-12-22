@@ -30,6 +30,7 @@ import { PANELS } from '../layout/presets.ts';
 import type { PanelId, Preset } from '../layout/presets.ts';
 import { useWorkspace } from '../layout/useWorkspace.ts';
 import { runEditCommand } from '../shell/editCommands.ts';
+import { LOOK_FILE } from '../template/look.ts';
 import { VersionsDialog } from '../versions/VersionsView.tsx';
 import { useVersions } from '../versions/useVersions.ts';
 import { StoreProvider, useStore } from './store.tsx';
@@ -136,10 +137,10 @@ function Window() {
     setChoosingStarter(true);
   }, [refreshStarters]);
   const saveTemplate = useCallback(
-    async (name: string, description: string, replace: boolean) => {
+    async (name: string, description: string, replace: boolean, blank: boolean) => {
       // The template is copied from disk, so unsaved typing goes there first.
       await save();
-      await backend.saveAsTemplate!(name, description, replace);
+      await backend.saveAsTemplate!(name, description, replace, blank);
       setSavingTemplate(false);
       refreshStarters();
       say(`Saved ${name} as a template. Choose it from New from template.`, 'success');
@@ -359,6 +360,7 @@ function Window() {
       }
       for (const panel of PANELS) {
         if (panel.id === 'preview' || panel.id === 'versions') continue; // have their own commands above
+        if (panel.id === 'template' && !doc.files.includes(LOOK_FILE)) continue;
         const shown = layout[panel.id] !== 'hidden';
         all.push({ id: `panel-${panel.id}`, group: 'Workspace', title: `${shown ? 'Hide' : 'Show'} the ${panel.title.toLowerCase()}`, icon: 'chevron', words: 'panel', run: () => toggle(panel.id) });
       }
@@ -389,7 +391,7 @@ function Window() {
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
-          <DocumentView onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+          <DocumentView onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
         ) : (
           <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} />
         )}
@@ -408,7 +410,7 @@ function Window() {
         }}
         onRemove={removeStarter}
       />
-      <SaveTemplateDialog open={savingTemplate} starters={starters} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
+      <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
