@@ -10,5 +10,6 @@ publish = false
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
+similar = { version = "3.3.0", default-features = false }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 typst-syntax = "=0.15.1"

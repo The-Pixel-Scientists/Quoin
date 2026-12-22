@@ -24,6 +24,8 @@ mod labels;
 pub use labels::Target;
 mod pour;
 mod reading;
+mod redline;
+pub use redline::{Change, Did, Part, Redline, What, redline};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
 mod settings;

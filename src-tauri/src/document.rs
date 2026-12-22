@@ -143,6 +143,16 @@ impl Documents {
             .clone())
     }
 
+    /// Where the open document is, and its text that is not saved yet.
+    pub(crate) fn as_written(
+        &self,
+        label: &str,
+    ) -> Result<(Location, Vec<(String, String)>), String> {
+        let open = self.get(label)?;
+        let open = open.lock().map_err(|e| e.to_string())?;
+        Ok((open.location.clone(), open.compiler.all_unsaved()))
+    }
+
     /// Drops what is held of `files`, which have new text on disk, so the
     /// next compile and the visual editor read them again.
     pub fn read_again(&self, label: &str, files: &[String]) -> Result<(), String> {

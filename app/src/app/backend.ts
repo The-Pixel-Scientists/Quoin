@@ -11,6 +11,7 @@ import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../ed
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
+import type { CompareBackend } from '../versions/comparing.ts';
 import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
@@ -252,6 +253,8 @@ export interface Backend {
   versions?: VersionsBackend;
   /** Sending them to a git remote. */
   publishing?: PublishBackend;
+  /** What changed between two of them (issue #40). */
+  comparing?: CompareBackend;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
@@ -315,6 +318,11 @@ export const desktopBackend: Backend = {
     list: (after) => call('versions_list', { after }),
     restore: (id, author) => call('versions_restore', { id, author }),
     setOnSave: (on) => call('versions_on_save', { on }),
+  },
+  comparing: {
+    compare: (from, to, marked) => call('compare_versions', { from, to, marked }),
+    exportPdf: (path) => call('export_comparison', { path }),
+    close: () => call('close_comparison'),
   },
   publishing: {
     destination: () => call('publish_destination'),

@@ -424,6 +424,15 @@ impl Compiler {
         Ok(())
     }
 
+    /// The files whose text is not what is on disk, with that text.
+    pub fn all_unsaved(&self) -> Vec<(String, String)> {
+        self.world
+            .overlay
+            .iter()
+            .map(|(id, source)| (file_name(*id), source.text().to_string()))
+            .collect()
+    }
+
     /// Goes back to the disk copy of one file, after it is saved.
     pub fn forget_source(&mut self, path: &str) {
         if let Ok(id) = project_file(path) {
