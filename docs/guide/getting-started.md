@@ -1,0 +1,61 @@
+# Getting started
+
+## Choose how much to see
+
+The first time Quoin opens, it asks for Basic or Expert.
+
+- **Basic** shows the writing tools most documents need.
+- **Expert** also shows every file in the document, the Typst behind each
+  change and how long the pages took to draw.
+
+Both work on the same documents, and you can swap at any time in
+**Preferences** (Ctrl+,).
+
+## Make a document
+
+Choose **New document**, or press Ctrl+N, then pick where it should go. To
+begin from a report, article or letter, choose **From a template** instead.
+
+A Quoin document is a folder. Its text is in `main.typ`, a plain text file in
+the [Typst](https://typst.app/docs/) language, with its pictures and other
+files beside it. You do not need to know Typst to write in Quoin.
+
+To give someone the document itself, send the whole folder. To give them
+something to read, [export it](exporting.md).
+
+If you would rather start with something finished, open one of the
+[samples](samples.md).
+
+## Write
+
+Click on the page and type. Paragraphs, headings and lists look roughly as
+they will in the finished document.
+
+- To turn a paragraph into a heading or a list item, use the menu beside
+  **Pages** at the top.
+- For bold and italic, select the words and press Ctrl+B or Ctrl+I.
+- For footnotes, cross-references, citations, equations, links and comments,
+  use the buttons above the page.
+- Ctrl+Z takes back the last change.
+
+Some parts of a document sit in a grey box, such as a table of contents. These
+are written in Typst. Click one to see what it says and change it.
+
+Words the dictionary does not know are underlined. Press F7 on one, or
+right-click it, for suggestions.
+
+## See the pages
+
+Choose **Pages** at the top, or press `Ctrl+\`, to see the pages exactly as they
+will print. They change as you write. Click a word on a page to go to that
+place in the text.
+
+## Save
+
+Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
+menu makes a copy of the whole document and opens it.
+
+## Find anything
+
+Press Ctrl+K and type a few letters of what you want: a file, or an action
+such as "export" or "zoom". Press Ctrl+/ for a list of every keyboard shortcut.
