@@ -5,6 +5,12 @@ The software in this repository is licensed under the GNU Affero General
 Public License, version 3 or (at your option) any later version (see
 LICENSE).
 
+Two files are not. Quoin copies them into people's documents:
+crates/quoin-source/typst/quoin-frames.typ into those with frames on the
+page, and crates/quoin-compile/typst/quoin-data.typ into those that use live
+data. Both are under MIT-0 (MIT No Attribution), so that they place no
+conditions on those documents.
+
 Documentation in the docs/ folder is licensed under the Creative Commons
 Attribution 4.0 International licence (see LICENSE-docs).
 
@@ -48,6 +54,15 @@ src-tauri/dictionaries/
   by wooorm/dictionaries (dictionary-en-gb 3.0.0, dictionary-en 4.0.0),
   used unchanged. Copyright Kevin Atkinson and others. MIT AND BSD-style
   licence; the full text is in en-GB.LICENSE and en-US.LICENSE beside them.
+
+crates/quoin-compile/fonts/
+  Source Serif 4 (https://github.com/adobe-fonts/source-serif), Copyright 2014
+  The Source Serif 4 Project Authors, and Source Sans 3
+  (https://github.com/adobe-fonts/source-sans), Copyright 2010-2020 Adobe
+  (http://www.adobe.com/), with Reserved Font Name 'Source'. Unchanged, as
+  packaged in @expo-google-fonts/source-serif-4 0.4.2 and
+  @expo-google-fonts/source-sans-3 0.4.2. SIL Open Font License, Version 1.1
+  (see the .OFL.txt files beside the fonts).
 
 mathlive/fonts/ (in the built interface)
   The KaTeX fonts (https://github.com/KaTeX/KaTeX) that MathLive draws

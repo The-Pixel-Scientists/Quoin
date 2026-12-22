@@ -7,16 +7,17 @@
 //! frame, so that it lands on the page the person drew it on.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::{Compiled, Compiler};
 use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
 
 use crate::document::{Documents, Open, write_atomic};
-use crate::editor::{EditorDoc, View};
+use crate::editor::{EditorDoc, View, describe};
 
 /// What marks a [`FRAMES_FILE`] as Quoin's own.
 const OURS: &str = "// Quoin frames, version ";
@@ -162,14 +163,15 @@ fn anchors(doc: &Document, compiler: &Compiler, path: &str, page: usize) -> Vec<
     best
 }
 
-/// Adds an empty frame at `at` on `page` of the file `path`, open in the
-/// visual editor. Each place it might go in the source is compiled to see
-/// that the frame does land on that page.
+/// Puts a frame at `at` on `page` of the file `path`, open in the visual
+/// editor: the one whose call is `moved`, or a new empty one. Each place it
+/// might go in the source is compiled to see that it does land on that page.
 pub(crate) fn add_frame(
     open: &mut Open,
     path: &str,
     page: usize,
     at: Geometry,
+    moved: Option<Range<usize>>,
 ) -> Result<View, String> {
     let editor = open
         .editors
@@ -184,13 +186,32 @@ pub(crate) fn add_frame(
     } else {
         FRAMES_FILE.to_string()
     };
-    let doc = editor.document().clone();
+    let before = editor.document().clone();
+    // A frame that moves is taken out first, turned and sized as asked.
+    let mut doc = before.clone();
+    let call = match moved {
+        Some(call) => {
+            let patch = doc.set_frame(call.clone(), at).map_err(describe)?;
+            let call = call.start..call.end - patch.range.len() + patch.text.len();
+            doc.apply(&patch).map_err(describe)?;
+            let text = doc.source()[call.clone()].to_string();
+            let patch = doc.delete_frame(call).map_err(describe)?;
+            doc.apply(&patch).map_err(describe)?;
+            open.compiler
+                .set_source(path, doc.source())
+                .map_err(|e| e.to_string())?;
+            open.compiler.lay_out();
+            Some(text)
+        }
+        None => None,
+    };
     let mut tried = Trial {
         compiler: &mut open.compiler,
         doc: &doc,
         path,
         import: &import,
         at,
+        call: call.as_deref(),
     };
     let mut found = anchors(&doc, tried.compiler, path, page)
         .into_iter()
@@ -205,18 +226,17 @@ pub(crate) fn add_frame(
             .map(|&i| Some(i))
             .filter(|&after| tried.lands(after) == Some(page));
     }
-    let placed = found.and_then(|after| doc.insert_frame(after, at, &import).ok());
-    if let Some((patch, call)) = placed
+    if let Some((after, at)) = found.and_then(|after| tried.write(after))
         && let Some(editor) = open.editors.get_mut(path)
     {
-        let view = editor.add_frame(&patch, call)?;
+        let view = editor.add_frame(&before.patch_to(after.source()), at)?;
         open.compiler
             .set_source(path, &view.source)
             .map_err(|e| e.to_string())?;
         return Ok(view);
     }
     open.compiler
-        .set_source(path, doc.source())
+        .set_source(path, before.source())
         .map_err(|e| e.to_string())?;
     open.compiler.lay_out();
     Err("No paragraph in this file ends on that page, so a frame has nowhere to go in the text. End a paragraph there first.".into())
@@ -229,14 +249,26 @@ struct Trial<'a> {
     path: &'a str,
     import: &'a str,
     at: Geometry,
+    /// The source of a frame that moves here from another page.
+    call: Option<&'a str>,
 }
 
 impl Trial<'_> {
-    /// The page the frame falls on when it is written after `after`.
-    fn lands(&mut self, after: Option<usize>) -> Option<usize> {
-        let (patch, call) = self.doc.insert_frame(after, self.at, self.import).ok()?;
+    /// The document with the frame written after `after`, and its call.
+    fn write(&self, after: Option<usize>) -> Option<(Document, Range<usize>)> {
+        let (patch, call) = match self.call {
+            Some(call) => self.doc.put_frame(after, call),
+            None => self.doc.insert_frame(after, self.at, self.import),
+        }
+        .ok()?;
         let mut doc = self.doc.clone();
         doc.apply(&patch).ok()?;
+        Some((doc, call))
+    }
+
+    /// The page the frame falls on when it is written after `after`.
+    fn lands(&mut self, after: Option<usize>) -> Option<usize> {
+        let (doc, call) = self.write(after)?;
         self.compiler.set_source(self.path, doc.source()).ok()?;
         self.compiler.lay_out().then_some(())?;
         self.compiler
@@ -258,32 +290,40 @@ fn paragraph_ends(doc: &Document) -> Vec<usize> {
         .collect()
 }
 
-/// Adds an empty frame to `page` (from 0) of the open document. Lengths are
-/// points from the page's top left corner.
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn insert_frame<R: Runtime>(
-    window: WebviewWindow<R>,
-    documents: tauri::State<'_, Documents>,
-    path: String,
+/// Where the interface asks for a frame: a page (from 0), and points from
+/// its top left corner.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Spot {
     page: usize,
     x: f64,
     y: f64,
     width: f64,
     height: f64,
+}
+
+/// Puts a frame at `spot` in the open document: a new empty one, or the one
+/// whose call is `moved`, from another page.
+#[tauri::command]
+pub async fn put_frame<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+    spot: Spot,
+    moved: Option<(usize, usize)>,
 ) -> Result<View, String> {
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut open = open.lock().map_err(|e| e.to_string())?;
         crate::document::inside(&open.location.root, &path)?;
         let at = Geometry {
-            x: Some(x),
-            y: Some(y),
-            width: Some(width),
-            height: Some(height),
+            x: Some(spot.x),
+            y: Some(spot.y),
+            width: Some(spot.width),
+            height: Some(spot.height),
             rotate: None,
         };
-        add_frame(&mut open, &path, page, at)
+        let moved = moved.map(|(from, to)| from..to);
+        add_frame(&mut open, &path, spot.page, at, moved)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -353,7 +393,7 @@ mod tests {
         }
 
         fn add(&mut self, page: usize) -> Result<View, String> {
-            add_frame(&mut self.open, "main.typ", page, somewhere())
+            add_frame(&mut self.open, "main.typ", page, somewhere(), None)
         }
     }
 
@@ -423,6 +463,33 @@ mod tests {
             let view = folder.add(0).unwrap();
             assert_eq!(folder.draw().len(), 1, "{}", view.source);
         }
+    }
+
+    #[test]
+    fn a_frame_dragged_to_another_page_takes_its_words_along() {
+        let mut folder = Folder::new("pages", PAGES);
+        let view = folder.add(0).unwrap();
+        let (from, to) = view.frame.unwrap();
+        let before = folder.edit(Edit::InsertText {
+            at: to - 1,
+            text: "Words".into(),
+        });
+        let place = Geometry {
+            x: Some(50.0 * MM),
+            ..somewhere()
+        };
+        folder.open.compiler.lay_out();
+        let moved = Some(from..to + "Words".len());
+        let view = add_frame(&mut folder.open, "main.typ", 2, place, moved).unwrap();
+        let (from, to) = view.frame.unwrap();
+        assert_eq!(
+            &view.source[from..to],
+            "#frame(x: 50mm, y: 35mm, width: 60mm, height: 40mm)[Words]"
+        );
+        let frames = folder.draw();
+        assert_eq!((frames.len(), frames[0].drawn.page), (1, 2));
+        // One undo puts it back.
+        assert_eq!(folder.edit(Edit::Undo).source, before.source);
     }
 
     #[test]

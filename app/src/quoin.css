@@ -159,6 +159,27 @@
 .q-visual .q-term::before {
   content: '/';
 }
+/* Where a template's slot starts (issue #30): a labelled rule across the
+   page, with what goes there while it is empty. */
+.q-visual .q-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75em;
+  margin: 1.75em 0 0.6em;
+  padding-top: 0.4em;
+  border-top: 1px solid var(--color-divider);
+  color: var(--color-muted);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+.q-visual .q-slot-label {
+  font-weight: 600;
+}
+
 /* Styles the template declares (issue #17): the page shows how they
    look; here a rule and the style's name say which is which. */
 .q-visual .q-styled {
@@ -260,6 +281,53 @@
 .q-visual .ProseMirror-selectednode,
 .q-visual .q-chip.ProseMirror-selectednode {
   outline: 2px solid var(--color-focus);
+}
+
+/* A number or word from a data file (issue #27): reads as part of the
+   sentence, with a mark to say it follows a file. */
+.q-visual .q-chip-data {
+  /* Not clipped, so it sits on the line; see .q-chip-fixed-text. */
+  display: inline;
+  overflow: visible;
+  border: 0;
+  border-bottom: 1px dashed var(--color-muted);
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.q-visual .q-chip-data-problem {
+  overflow: visible;
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  cursor: pointer;
+}
+.q-visual .q-data-drawing {
+  padding: 0.5em;
+  border-radius: 0.35em;
+  background: #ffffff;
+}
+.q-visual .q-data-drawing > svg {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  height: auto;
+}
+.q-visual .q-data-problem {
+  color: var(--color-danger);
+}
+.q-visual .q-data-waiting {
+  color: var(--color-muted);
+}
+.q-visual .q-data-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 0.75em;
+  padding-top: 0.4em;
+  font-size: 0.9em;
+  user-select: none;
 }
 
 /* Figures, pictures and tables (issue #18): a card around the body, with
@@ -461,4 +529,83 @@
 .q-commented {
   background: color-mix(in oklab, var(--color-warning) 18%, transparent);
   border-bottom: 2px solid color-mix(in oklab, var(--color-warning) 60%, transparent);
+}
+
+/* Frames on the page (issue #34). They lie on the page's white paper, so
+   their colours follow the page, not the scheme. */
+.q-frames {
+  --frame: #2457d6;
+  --guide: #c2185b;
+}
+:root[data-page='dark'] .q-frames {
+  --frame: #8ab0ff;
+  --guide: #ff8ab8;
+}
+.q-frame-box {
+  border: 1px dashed var(--frame);
+  background: transparent;
+}
+.q-frame-box:hover {
+  background: color-mix(in srgb, var(--frame) 8%, transparent);
+}
+.q-frame-box:focus-visible {
+  outline: 3px solid var(--frame);
+  outline-offset: 2px;
+}
+.q-frame-on {
+  border: 2px solid var(--frame);
+}
+.q-frame-handle,
+.q-frame-turn {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  translate: -50% -50%;
+  background: #ffffff;
+  border: 2px solid var(--frame);
+  touch-action: none;
+}
+/* A larger target than what shows. */
+.q-frame-handle::after,
+.q-frame-turn::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+.q-frame-turn {
+  left: 50%;
+  top: -24px;
+  border-radius: 50%;
+  cursor: grab;
+}
+.q-guide {
+  background: var(--guide);
+  pointer-events: none;
+}
+.q-frame-size {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #17181b;
+  color: #ffffff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.q-grid-column {
+  fill: var(--frame);
+  fill-opacity: 0.05;
+}
+.q-grid-row {
+  fill: none;
+  stroke: var(--frame);
+  stroke-opacity: 0.25;
+}
+.q-grid-line {
+  stroke: var(--frame);
+  stroke-opacity: 0.12;
+}
+.q-grid-margin {
+  fill: none;
+  stroke: var(--frame);
+  stroke-opacity: 0.35;
 }

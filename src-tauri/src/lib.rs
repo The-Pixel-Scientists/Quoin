@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
+pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
@@ -12,6 +13,7 @@ pub mod spell;
 pub mod starters;
 pub mod update;
 pub mod watch;
+mod zotero;
 
 use std::path::Path;
 
@@ -59,6 +61,12 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            data::data_files,
+            data::draw_data,
+            files::add_file,
+            zotero::zotero_search,
+            zotero::zotero_add,
+            zotero::zotero_refresh,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,
@@ -67,7 +75,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
-            frames::insert_frame,
+            frames::put_frame,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,

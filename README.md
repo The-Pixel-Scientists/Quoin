@@ -36,7 +36,8 @@ says when, with a beta planned for 14 May 2027 and v1.0 for 10 September
 
 Quoin has no AI built in, no accounts and no telemetry. It reaches the
 network only to fetch a Typst package you ask for, check for updates (which
-you can switch off), or push to a git remote you set up. If you want an
+you can switch off), or push to a git remote you set up. Citing from Zotero
+talks only to the copy of Zotero on your own computer. If you want an
 assistant, an optional MCP server is planned
 ([#50](https://github.com/The-Pixel-Scientists/Quoin/issues/50)) so you can
 bring your own; it is off until you switch it on.

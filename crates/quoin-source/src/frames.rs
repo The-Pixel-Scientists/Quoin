@@ -234,7 +234,7 @@ impl Document {
         ))
     }
 
-    /// Patch to add a frame after block `after` (or at the top, when
+    /// Patch to add an empty frame after block `after` (or at the top, when
     /// missing), drawn over every frame before it. Imports Quoin's `frame`
     /// first when the document does not yet; `path` is where the document
     /// finds [`FRAMES_FILE`]. Answers the patch and the new call's range in
@@ -244,6 +244,51 @@ impl Document {
         after: Option<usize>,
         at: Geometry,
         path: &str,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        let mut args = Vec::new();
+        for (key, value) in at.values() {
+            match value {
+                Some(v) if !v.is_finite() => return Err(EditError::OutOfBounds),
+                Some(v) if key == "rotate" && trimmed(v) != "0" => {
+                    args.push(format!("rotate: {}deg", trimmed(v)));
+                }
+                Some(v) if key != "rotate" => args.push(format!("{key}: {}", millimetres(v))),
+                _ => {}
+            }
+        }
+        let (name, import) = match self.frame_name() {
+            Some(name) => (name, String::new()),
+            None if self.has_name(FRAME) => (
+                OTHER_NAME.to_string(),
+                format!("#import \"{path}\": {FRAME} as {OTHER_NAME}\n"),
+            ),
+            None => (FRAME.to_string(), format!("#import \"{path}\": {FRAME}\n")),
+        };
+        self.put_call(after, &format!("#{name}({})[]", args.join(", ")), &import)
+    }
+
+    /// Patch to write a frame that [`Document::delete_frame`] took from this
+    /// document back in, after block `after`: `call` is its source. Answers
+    /// the patch and where the call is afterwards.
+    pub fn put_frame(
+        &self,
+        after: Option<usize>,
+        call: &str,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        let name = self.frame_name().ok_or(EditError::WrongKind)?;
+        if !call.starts_with(&format!("#{name}(")) && !call.starts_with(&format!("#{name}[")) {
+            return Err(EditError::WrongKind);
+        }
+        self.put_call(after, call, "")
+    }
+
+    /// Writes `call` on lines of its own after block `after`, and `import`
+    /// at the top.
+    fn put_call(
+        &self,
+        after: Option<usize>,
+        call: &str,
+        import: &str,
     ) -> Result<(Patch, Range<usize>), EditError> {
         let s = self.source();
         let spot = match after {
@@ -256,29 +301,6 @@ impl Document {
             }
             None => 0,
         };
-        let (name, import) = match self.frame_name() {
-            Some(name) => (name, None),
-            None if self.has_name(FRAME) => (
-                OTHER_NAME.to_string(),
-                Some(format!("#import \"{path}\": {FRAME} as {OTHER_NAME}\n")),
-            ),
-            None => (
-                FRAME.to_string(),
-                Some(format!("#import \"{path}\": {FRAME}\n")),
-            ),
-        };
-        let mut args = Vec::new();
-        for (key, value) in at.values() {
-            match value {
-                Some(v) if !v.is_finite() => return Err(EditError::OutOfBounds),
-                Some(v) if key == "rotate" && trimmed(v) != "0" => {
-                    args.push(format!("rotate: {}deg", trimmed(v)));
-                }
-                Some(v) if key != "rotate" => args.push(format!("{key}: {}", millimetres(v))),
-                _ => {}
-            }
-        }
-        let call = format!("#{name}({})[]", args.join(", "));
         // A blank line either side keeps the frame a block of its own.
         let before = s[..spot].trim_end_matches([' ', '\t']);
         let lead = match before.len() - before.trim_end_matches('\n').len() {
@@ -294,28 +316,22 @@ impl Document {
             1 => "\n",
             _ => "",
         };
-        let written = format!("{lead}{call}{trail}");
-        let (patch, start) = match import {
-            Some(import) => {
-                let text = format!("{import}{}{written}", &s[..spot]);
-                let start = import.len() + spot + lead.len();
-                (
-                    Patch {
-                        range: 0..spot,
-                        text,
-                    },
-                    start,
-                )
-            }
-            None => (
-                Patch {
-                    range: spot..spot,
-                    text: written,
-                },
-                spot + lead.len(),
-            ),
-        };
-        Ok((patch, start..start + call.len()))
+        // The import and the call go in as one patch, so one undo takes
+        // both away.
+        let from = if import.is_empty() { spot } else { 0 };
+        let start = import.len() + spot + lead.len();
+        Ok((
+            Patch {
+                range: from..spot,
+                text: format!("{import}{}{lead}{call}{trail}", &s[from..spot]),
+            },
+            start..start + call.len(),
+        ))
+    }
+
+    /// The smallest patch that turns this document's source into `source`.
+    pub fn patch_to(&self, source: &str) -> Patch {
+        difference(self.source(), source, 0)
     }
 
     /// Patch to take away the frame at `call` and what it holds, with the

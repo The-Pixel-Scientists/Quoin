@@ -1,0 +1,45 @@
+[package]
+name = "quoin-report"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "AGPL-3.0-or-later"
+description = "A report with a title block, a summary panel, contents and numbered pages."
+
+[tool.quoin]
+title = "Report"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+paragraph-styles = ["key-point"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Title"
+hint = "what the report is called"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "subtitle"
+label = "Subtitle"
+hint = "one line that says more"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "byline"
+label = "Byline"
+hint = "your name, organisation and date"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "summary"
+label = "Summary"
+hint = "what the report found, for the reader who stops here"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Report"
+hint = "the report itself"
+kind = "text"
+main = true
