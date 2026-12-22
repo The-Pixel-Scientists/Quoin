@@ -39,7 +39,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'docx',
     label: 'Word document',
-    about: 'For people who edit in Word. Headings, lists, tables, links and pictures and maths carry over with Word\'s own styles; page layout does not.',
+    about: 'For people who edit in Word. Headings, lists, tables, links, pictures and maths carry over with Word\'s own styles; page layout does not.',
     format: { kind: 'docx' },
     ext: 'docx',
   },
