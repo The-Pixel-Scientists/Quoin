@@ -101,6 +101,16 @@ matches each to its call, so the interface knows which source to change when
 a frame is dragged. A frame whose place is worked out by code, or drawn by a
 loop, is shown but cannot be dragged.
 
+In Expert mode, Arrange frames puts a layer over the page preview
+(`app/src/frames/`). A drag moves only an outline, and letting go sends one
+edit, so it is one undo. Edges snap to the margins, the page's middle, other
+frames, and the template's grid: `columns`, `rows` and `gutter` (in
+millimetres) under `[grid]` in `template/look.toml`, or twelve columns 5 mm
+apart. With no `rows`, frames snap to the lines of the text instead. A frame
+let go over another page has its call moved to a paragraph on that page.
+Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
+Basic mode a frame's words are edited like any others, with no handles.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,

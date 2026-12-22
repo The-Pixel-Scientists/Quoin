@@ -34,6 +34,9 @@ import { Outline } from '../layout/Outline.tsx';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
 import type { Layout, PanelId } from '../layout/presets.ts';
+import { ArrangeLayer } from '../frames/ArrangeLayer.tsx';
+import { FrameBar } from '../frames/FrameBar.tsx';
+import { useArrange } from '../frames/useArrange.ts';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
@@ -80,6 +83,8 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
   return null;
 }
 
+const NO_CARETS: PagePoint[] = [];
+const NO_FILES: string[] = [];
 const NO_TARGETS: RefTarget[] = [];
 const NO_CITATIONS: Citation[] = [];
 const NO_WORDS: ReadonlySet<string> = new Set();
@@ -95,7 +100,7 @@ function kindId(kind: BlockKind | null): string | null {
 }
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
-  const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Only the newest caret question counts; older answers are dropped. */
@@ -314,6 +319,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (p: PagePoint) => void backend.jumpFromClick(p.page, p.x, p.y).then(follow, () => {}),
     [backend, follow],
   );
+
+  const writeAt = useCallback((f: string, at: number) => void select(f, at, at), [select]);
+  const sayPlain = useCallback((words: string) => say(words), [say]);
+  const arrange = useArrange({ backend, file, text, pages, frames, stale, expert, docRoot: doc?.root ?? null, files: doc?.files ?? NO_FILES, diskChanges, onView, onWrite: writeAt, say: sayPlain });
 
   if (!doc || !file) return null;
 
@@ -563,7 +572,48 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             );
           return (
             <div key={c} data-panel="preview" className={edge}>
-              <PagePreview pages={pages} zoom={zoom} stale={stale} onFit={onFit} onPoint={onPoint} carets={carets} />
+              <PagePreview
+                pages={pages}
+                zoom={zoom}
+                stale={stale}
+                onFit={onFit}
+                onPoint={arrange.on ? undefined : onPoint}
+                carets={arrange.on ? NO_CARETS : carets}
+                bar={
+                  arrange.available && (
+                    <FrameBar
+                      on={arrange.on}
+                      setOn={arrange.setOn}
+                      snap={arrange.snap}
+                      setSnap={arrange.setSnap}
+                      chosen={arrange.chosen}
+                      layers={arrange.layers}
+                      busy={arrange.busy || stale}
+                      onAdd={arrange.add}
+                      onPlace={(box) => arrange.chosen && arrange.actions.place(arrange.chosen.index, box)}
+                      onLayer={arrange.layer}
+                      onRemove={() => arrange.chosen && arrange.actions.remove(arrange.chosen.index)}
+                      onWrite={() => arrange.chosen && arrange.actions.write(arrange.chosen.index)}
+                    />
+                  )
+                }
+                layer={
+                  arrange.on
+                    ? (page, scale) => (
+                        <ArrangeLayer
+                          page={page}
+                          frames={arrange.items.filter((i) => i.page === page).map((i) => i.item)}
+                          chosen={arrange.chosen?.index ?? null}
+                          grid={arrange.gridOf(page)}
+                          snap={arrange.snap}
+                          scale={scale}
+                          busy={arrange.busy || stale}
+                          actions={arrange.actions}
+                        />
+                      )
+                    : undefined
+                }
+              />
             </div>
           );
         })}
