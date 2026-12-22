@@ -645,6 +645,24 @@ mod export {
     }
 
     #[test]
+    fn a_lone_top_heading_is_the_title() {
+        let text = "#set document(title: [Report])\n= Report\nBy me.\n== Summary\nShort.\n== Findings\nLong.\n";
+        let folder = Folder::new("export-lone", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let book = compiler.export(&ExportFormat::Epub).unwrap();
+        assert!(docx_part(&book[0], "book/text-003.xhtml").contains("Findings"));
+        let contents = docx_part(&book[0], "book/contents.xhtml");
+        assert_eq!(contents.matches("<ol>").count(), 1, "{contents}");
+        let deck = compiler.export(&ExportFormat::Pptx).unwrap();
+        let first = docx_part(&deck[0], "ppt/slides/slide1.xml");
+        assert!(
+            first.contains("ctrTitle") && first.contains("By me."),
+            "{first}"
+        );
+        assert!(docx_part(&deck[0], "ppt/slides/slide3.xml").contains("Findings"));
+    }
+
+    #[test]
     fn an_empty_document_is_still_a_slide() {
         let folder = Folder::new("export-pptx-empty", &[("main.typ", "")]);
         let files = open(&folder).export(&ExportFormat::Pptx).unwrap();

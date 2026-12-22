@@ -24,14 +24,15 @@ use typst::foundations::{Datetime, Smart};
 use typst::model::{Document, LateLinkResolver};
 use typst_html::{HtmlDocument, HtmlElement, HtmlFrame, HtmlNode};
 
-use crate::dom::{attr, data_uri, embedded, escape, figure_alt, tag, text_of};
+use crate::dom::{attr, data_uri, dividing_level, embedded, escape, figure_alt, tag, text_of};
 
 /// Writes `document` as the bytes of an .epub file. `now` is the moment
 /// it was made, which the format asks for.
 pub fn epub(document: &HtmlDocument, now: Option<Datetime>) -> Result<Vec<u8>, String> {
     let root = document.root();
     let body = child(root, "body").ok_or("the document has no body")?;
-    let chapters = chapters(&body.children);
+    let divides = dividing_level(root);
+    let chapters = chapters(&body.children, divides);
 
     let mut places = HashMap::new();
     for (i, chapter) in chapters.iter().enumerate() {
@@ -42,6 +43,7 @@ pub fn epub(document: &HtmlDocument, now: Option<Datetime>) -> Result<Vec<u8>, S
     let mut book = Book {
         document,
         places,
+        divides,
         at: 0,
         page: Page::default(),
         pictures: Vec::new(),
@@ -81,16 +83,17 @@ struct Chapter<'a> {
     title: Option<String>,
 }
 
-/// Splits the body where a top heading (Typst's level 1, written `<h2>`)
-/// starts, and before the footnotes.
-fn chapters(nodes: &[HtmlNode]) -> Vec<Chapter<'_>> {
+/// Splits the body where a heading of the level that `divides` it starts,
+/// and before the footnotes.
+fn chapters(nodes: &[HtmlNode], divides: u8) -> Vec<Chapter<'_>> {
+    let divides = format!("h{divides}");
     let mut out: Vec<Chapter> = vec![Chapter {
         nodes: Vec::new(),
         title: None,
     }];
     for node in nodes {
         if let HtmlNode::Element(el) = node {
-            let heading = tag(el) == "h2";
+            let heading = tag(el) == divides;
             if heading || attr(el, "role") == Some("doc-endnotes") {
                 out.push(Chapter {
                     nodes: Vec::new(),
@@ -196,6 +199,8 @@ struct Book<'a> {
     document: &'a HtmlDocument,
     /// The chapter each id is in.
     places: HashMap<String, usize>,
+    /// The heading level chapters start at.
+    divides: u8,
     /// The chapter being written.
     at: usize,
     page: Page,
@@ -276,7 +281,7 @@ impl Book<'_> {
                     self.contents.push(Entry {
                         // The document's title sits beside its chapters,
                         // not over them.
-                        level: (name.as_bytes()[1] - b'0').max(2),
+                        level: (name.as_bytes()[1] - b'0').max(self.divides),
                         text,
                         href: format!("{}#{id}", file_name(self.at)),
                     });

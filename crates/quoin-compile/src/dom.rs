@@ -94,6 +94,28 @@ pub(crate) fn find_title(el: &HtmlElement) -> Option<String> {
     })
 }
 
+/// The heading level that divides the document: 2, which is how Typst
+/// writes its top headings, or 3 when the only top heading is the first
+/// one and so stands for the title, as in Quoin's own starters.
+pub(crate) fn dividing_level(root: &HtmlElement) -> u8 {
+    fn collect(el: &HtmlElement, levels: &mut Vec<u8>) {
+        for child in &el.children {
+            let HtmlNode::Element(e) = child else {
+                continue;
+            };
+            match (tag(e).as_bytes(), attr(e, "role")) {
+                (_, Some("doc-toc" | "doc-endnotes")) => {}
+                ([b'h', n @ b'1'..=b'6'], _) => levels.push(n - b'0'),
+                _ => collect(e, levels),
+            }
+        }
+    }
+    let mut levels = Vec::new();
+    collect(root, &mut levels);
+    let title = levels.first() == Some(&2) && levels[1..].iter().all(|l| *l > 2);
+    if title && levels.contains(&3) { 3 } else { 2 }
+}
+
 pub(crate) fn text_of(el: &HtmlElement) -> String {
     let mut out = String::new();
     for c in &el.children {

@@ -23,7 +23,9 @@ use typst::World;
 use typst::model::Document;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
-use crate::dom::{attr, collapse, collect_rows, figure_alt, has_blocks, is_block, tag, text_of};
+use crate::dom::{
+    attr, collapse, collect_rows, dividing_level, figure_alt, has_blocks, is_block, tag, text_of,
+};
 use crate::drawn::{self, Picture};
 use crate::maths;
 use layout::{CODE_ACROSS, lay_out};
@@ -39,6 +41,7 @@ pub fn pptx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, Strin
         notes: HashMap::new(),
         count: 0,
         figure_alt: None,
+        divides: dividing_level(root),
     };
     find_notes(root, false, &mut reader.notes);
     if let Some(body) = root.children.iter().find_map(|c| match c {
@@ -270,6 +273,8 @@ struct Reader<'a> {
     count: usize,
     /// The alt text of the figure being read, for what is drawn in it.
     figure_alt: Option<String>,
+    /// The heading level the document is divided at.
+    divides: u8,
 }
 
 impl Reader<'_> {
@@ -331,7 +336,7 @@ impl Reader<'_> {
                 for c in &el.children {
                     self.inline(c, Look::default(), None, &mut title, &mut drawn);
                 }
-                let level = name.as_bytes()[1] - b'1';
+                let level = (name.as_bytes()[1] - b'1').saturating_sub(self.divides - 2);
                 if top && level <= 2 {
                     let mut section = Section::new(level);
                     section.title = Some(title);
