@@ -22,6 +22,17 @@ empty one says what goes there. Click it and write.
 - On the pages, an empty slot shows as a labelled outline. It is left out of
   everything you export.
 
+Choose **Slots** at the top for a list of them all, with the first words of what
+is in each. From there you can:
+
+- open a slot, and write in it
+- select some writing on the page and choose **Move selection here**
+- choose **Add picture…**, which copies the picture into the document's folder
+
+You can also drag writing, a picture or a text file onto a slot. What is already
+there stays, and the new part goes after it. A slot made for one picture swaps
+the old picture for the new one.
+
 ## Keep a document as a template
 
 Press Ctrl+K, choose **Save as template…** and give it a name. Quoin saves the
