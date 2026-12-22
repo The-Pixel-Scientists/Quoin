@@ -4,7 +4,6 @@
 
 mod common;
 
-use std::fs;
 use std::path::Path;
 
 use common::Folder;
@@ -171,6 +170,7 @@ fn a_different_document_is_not_joined() {
 
 #[cfg(unix)]
 mod servers {
+    use std::fs;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::process::{Command, Stdio};
