@@ -19,6 +19,7 @@ import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.ts
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
+import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/model.ts';
@@ -286,6 +287,40 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       setAsking(what);
     },
     [shown, readBibliography, say, text],
+  );
+  /** A picture or table being added (#121): where, and the picture's path in the folder. */
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
+  const [addRefused, setAddRefused] = useState<string | null>(null);
+  const add = useCallback(
+    async (kind: 'picture' | 'table') => {
+      const sel = pane.current?.selection();
+      if (!sel) return;
+      setAddRefused(null);
+      if (kind === 'table') {
+        setAdding({ kind, at: sel.to, path: null });
+        return;
+      }
+      try {
+        const path = await backend.addPicture?.();
+        if (path) setAdding({ kind, at: sel.to, path });
+      } catch (e) {
+        say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      }
+    },
+    [backend, say],
+  );
+  const doneAdding = useCallback(() => {
+    setAdding(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
+  const sendAdd = useCallback(
+    async (e: Edit) => {
+      const applying = pane.current?.apply(e, true);
+      const why = applying ? await applying : 'The visual editor is not open.';
+      if (why) setAddRefused(why);
+      else doneAdding();
+    },
+    [doneAdding],
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -639,6 +674,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             <span className="italic">Italic</span>
           </Button>
           <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
+          {onBar('picture') && backend.addPicture && (
+            <Button variant="quiet" onClick={() => void add('picture')}>
+              Picture
+            </Button>
+          )}
+          {onBar('table') && (
+            <Button variant="quiet" onClick={() => void add('table')}>
+              Table
+            </Button>
+          )}
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote
@@ -754,16 +799,26 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
+      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {writing && place?.role === 'part' && place.frame && (
-        <div className="border-b border-divider px-7 py-2">
-          <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        // Floats over the top of the writing, so opening it never moves the
+        // text under the pointer (#144).
+        <div className="relative z-10 h-0">
+          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
+            <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+          </div>
         </div>
       )}
       {writing && place?.role === 'cell' && place.cell && (
-        <div className="border-b border-divider px-7 py-2">
-          <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+        // Floats over the top of the writing, so opening it never moves the
+        // text under the pointer (#144).
+        <div className="relative z-10 h-0">
+          <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">
+            <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+          </div>
         </div>
       )}
       {shown?.file === file && (

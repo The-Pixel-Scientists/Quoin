@@ -210,6 +210,27 @@ pub enum Edit {
     ClearCharacterStyle {
         at: usize,
     },
+    /// Puts the picture at `path`, already in the document's folder, at
+    /// `at` as a figure (#121). `alt` is words for people who cannot see it.
+    InsertPicture {
+        at: usize,
+        path: String,
+        #[serde(default)]
+        alt: String,
+        #[serde(default)]
+        caption: String,
+    },
+    /// Puts an empty table of `rows` by `columns` at `at` as a figure,
+    /// its first row headings when `header` is set (#121).
+    InsertTable {
+        at: usize,
+        rows: usize,
+        columns: usize,
+        #[serde(default)]
+        header: bool,
+        #[serde(default)]
+        caption: String,
+    },
     /// The change a connected assistant asked for, by the number the window
     /// was given (#50). The shell holds what it is.
     Assistant {
@@ -622,6 +643,37 @@ impl EditorDoc {
                 column,
             } => d.table_split_cell(range(*from, *to), *row, *column),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
+            Edit::InsertPicture {
+                at,
+                path,
+                alt,
+                caption,
+            } => {
+                // Only a path inside the folder, as add_file answers it.
+                let inside = !path.is_empty()
+                    && !path.starts_with(['/', '\\'])
+                    && !path.contains(':')
+                    && !path.split(['/', '\\']).any(|part| part == "..");
+                if !inside {
+                    return Err("The picture must be in the document's folder.".into());
+                }
+                d.insert_block(*at, &quoin_source::picture_markup(path, alt, caption))
+            }
+            Edit::InsertTable {
+                at,
+                rows,
+                columns,
+                header,
+                caption,
+            } => match quoin_source::table_markup(*rows, *columns, *header, caption) {
+                Some(markup) => d.insert_block(*at, &markup),
+                None => {
+                    return Err(format!(
+                        "A new table has 1 to {} rows and columns.",
+                        quoin_source::MOST_CELLS
+                    ));
+                }
+            },
             Edit::InsertData {
                 at,
                 item,
@@ -706,7 +758,7 @@ impl EditorDoc {
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
-            Edit::InsertData { .. } => {
+            Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             Edit::OpenSlot { .. } => set_caret,
@@ -1499,5 +1551,61 @@ mod tests {
         assert_eq!(v.source, "One two three four.");
         let [a, b] = v.selection.unwrap();
         assert_eq!(&v.source[a..b], "four");
+    }
+
+    #[test]
+    fn a_picture_and_a_table_go_in_as_figures() {
+        // #121.
+        let mut doc = EditorDoc::open("First.\n\nSecond.", None);
+        let at = doc.source().find("First.").unwrap() + 6;
+        let v = doc
+            .edit(&Edit::InsertPicture {
+                at,
+                path: "assets/dog.png".into(),
+                alt: "A dog".into(),
+                caption: String::new(),
+            })
+            .unwrap();
+        assert!(
+            v.source
+                .contains("image(\"/assets/dog.png\", alt: \"A dog\")"),
+            "{}",
+            v.source
+        );
+        let end = v.source.len();
+        let v = doc
+            .edit(&Edit::InsertTable {
+                at: end,
+                rows: 2,
+                columns: 2,
+                header: true,
+                caption: "Sales".into(),
+            })
+            .unwrap();
+        assert!(
+            v.source.contains("table.header([Heading 1], [Heading 2])"),
+            "{}",
+            v.source
+        );
+        assert!(v.source.starts_with("First.\n\n#figure("), "{}", v.source);
+        for path in ["../secret.png", "/etc/x.png", "C:/x.png"] {
+            let refused = doc.edit(&Edit::InsertPicture {
+                at: 0,
+                path: path.into(),
+                alt: String::new(),
+                caption: String::new(),
+            });
+            assert!(refused.is_err(), "{path}");
+        }
+        assert!(
+            doc.edit(&Edit::InsertTable {
+                at: 0,
+                rows: 0,
+                columns: 2,
+                header: false,
+                caption: String::new(),
+            })
+            .is_err()
+        );
     }
 }

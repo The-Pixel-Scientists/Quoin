@@ -227,6 +227,8 @@ export type Edit =
   | { op: 'linkFrame'; from: number; to: number; into: [number, number]; page: [number, number][] }
   | { op: 'unlinkFrame'; from: number; to: number; rest: boolean }
   | { op: 'insertFootnote'; at: number; text: string }
+  | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
+  | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'replaceMath'; from: number; to: number; math: string }
   | { op: 'insertMath'; at: number; math: string }
   | { op: 'insertReference'; at: number; label: string; file?: string }
