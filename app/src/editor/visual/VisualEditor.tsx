@@ -20,6 +20,8 @@ import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { findIn } from './find.ts';
+import { NO_LOOKS, PictureView } from './pictures.ts';
+import type { Looks } from './pictures.ts';
 import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
@@ -96,6 +98,8 @@ interface Props {
   onCaret?: (offset: number) => void;
   /** Where the cursor is, for the toolbar. */
   onPlace?: (place: Place | null) => void;
+  /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
+  onThing?: (what: string) => void;
   /** The person asked to add or change a picture's alt text. */
   onAlt?: (picture: Picture) => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
@@ -106,6 +110,8 @@ interface Props {
   citations?: readonly Citation[];
   /** What each use of live data looks like now, by its source (issue #27). */
   drawings?: ReadonlyMap<string, DataDrawing>;
+  /** The pictures, by the path each is written with (#169). */
+  pictures?: Looks;
   /** The person asked to change a number, table or chart from a data file. */
   onData?: (use: DataUse) => void;
   /** Words to underline as misspelt (issue #22). */
@@ -193,6 +199,19 @@ function pastHidden(state: EditorState, hide: boolean, back = false): Selection 
   return null;
 }
 
+/** What the cursor is on, as the person would say it, for the kind menu (#173). */
+function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
+  const node = state.selection instanceof NodeSelection ? state.selection.node : null;
+  if (node?.type.name === 'picture') return 'Picture';
+  if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
+  if (block?.role === 'cell') return 'Table';
+  if (block?.role === 'caption') return 'Caption';
+  if (block?.role === 'part') return 'Frame';
+  if (block?.kind.type === 'heading') return `Heading ${block.kind.level}`;
+  if (block?.kind.type === 'term_item') return 'Term';
+  return 'Other';
+}
+
 /** Bold and italic at the cursor, or over all of the selection. */
 function marksAt(state: EditorState): Mark[] {
   const out: Mark[] = [];
@@ -249,13 +268,16 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
   cites.current = citations;
   const looks = useRef(drawings);
   looks.current = drawings;
+  const pics = useRef(pictures);
+  pics.current = pictures;
+  const shownPictures = useRef(new Set<PictureView>());
   const built = useRef<Built>(build(view, citations, drawings));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
@@ -263,7 +285,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -284,7 +306,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -319,6 +341,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       place.marks = [...here];
     }
     latest.current.onPlace?.(place);
+    latest.current.onThing?.(thingAt(state, block));
   }, []);
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
@@ -443,6 +466,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       })(),
       // Quoin checks spelling itself, with the dictionary the person chose.
       attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'false' },
+      nodeViews: {
+        picture: (node) => {
+          const one = new PictureView(node, (path) => pics.current.get(path));
+          shownPictures.current.add(one);
+          return Object.assign(one, { destroy: () => shownPictures.current.delete(one) });
+        },
+      },
       decorations(state) {
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
@@ -508,6 +538,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       handleDOMEvents: {
+        // The buttons on a picture or data card take their own keys, so Enter
+        // on one presses it and does not split a paragraph.
+        keydown: (_view, e) => e.target instanceof Element && e.target.closest('[data-action]') !== null,
+        keypress: (_view, e) => e.target instanceof Element && e.target.closest('[data-action]') !== null,
         // WebKit puts the cursor at the top of the document whenever the
         // focus comes back other than by a click, as it does from a dialog,
         // and the next words would go there. This puts it where it was, once
@@ -733,6 +767,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     spelling.current.doc = null;
     v.updateState(v.state);
   }, [misspelt, commented]);
+
+  // A picture that has been read is drawn where it stands.
+  useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
 
   // New bibliography entries change how citations read, and new drawings
   // what comes from data files; the cursor stays.

@@ -1026,13 +1026,20 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::Locked | EditError::ChangesLocked => {
             "That part is Typst the visual editor leaves alone. Click it to edit its Typst.".into()
         }
-        EditError::CrossesBlocks => "That edit crosses from one block into another.".into(),
-        EditError::BreaksSyntax => "That edit would break the Typst around it.".into(),
-        EditError::MultiLine => "Only a one-line block can change its kind.".into(),
+        EditError::CrossesBlocks => {
+            "That goes across more than one paragraph, heading or list item. Change one at a time."
+                .into()
+        }
+        EditError::BreaksSyntax => {
+            "That would not fit with what is around it, so nothing changed.".into()
+        }
+        EditError::MultiLine => {
+            "Only a paragraph, heading or list item on one line can become another kind.".into()
+        }
         EditError::NoNeighbour => "There is nothing next to it to do that with.".into(),
         EditError::BadLevel => "Headings go from level 1 to 6.".into(),
-        EditError::LineBreak => "Line breaks start a new block instead.".into(),
-        EditError::WrongKind => "That does not apply to this kind of block.".into(),
+        EditError::LineBreak => "Line breaks start a new paragraph instead.".into(),
+        EditError::WrongKind => "That cannot be done to this part of the document.".into(),
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
@@ -1698,7 +1705,7 @@ mod tests {
         };
         assert_eq!(
             doc.edit(&broken).unwrap_err(),
-            "That edit would break the Typst around it."
+            "That would not fit with what is around it, so nothing changed."
         );
     }
 

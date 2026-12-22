@@ -192,5 +192,9 @@ describe('the cursor', () => {
     // Two changes, one on each side of the cursor: a frame and its import.
     const words = 'We counted the café twice over the summer, and wrote it down here.';
     expect(movedWith(`${words}\n\nEnd.\n`, `#import "x"\n${words}\n\n#frame()\n\nEnd.\n`, at(40))).toEqual(at(52));
+    // An item brought out of its list, with an empty line made on each side.
+    expect(movedWith('Up\n- Two\nDown', 'Up\n\nTwo\n\nDown', at(5))).toEqual(at(4));
+    expect(movedWith('Up\n- Two\nDown', 'Up\n\nTwo\n\nDown', at(6))).toEqual(at(5));
+    expect(movedWith('  - Two\n- Three', '- Two\n- Three', at(4))).toEqual(at(2));
   });
 });

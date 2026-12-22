@@ -342,7 +342,7 @@ function Window() {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
         { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster', run: chooseStarter },
-        { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
+        { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
         { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'markdown md convert', run: () => void importFile() },
@@ -416,7 +416,7 @@ function Window() {
             <DocumentView key={doc.root} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
-          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
+          <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
@@ -438,7 +438,7 @@ function Window() {
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} />
       <CloseAsk
         quitting={closing}
         files={unsaved}
@@ -481,13 +481,17 @@ function Paused({ on, children }: { on: boolean; children: ReactNode }) {
 }
 
 /** What a window shows before a document is open. */
-function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onOpenPublished, onImport, onRecent, onSample }: { loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onOpenPublished?: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
+function Start({ expert, loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onOpenPublished, onImport, onRecent, onSample }: { expert: boolean; loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onOpenPublished?: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
         <QuoinMark className="size-10" />
         <h1 className="text-3xl font-semibold tracking-tight">Write, and see the pages as you go</h1>
-        <p className="max-w-prose text-muted">A Quoin document is a folder of plain Typst text. Make a new one, or open a folder or a .typ file you already have.</p>
+        <p className="max-w-prose text-muted">
+          {expert
+            ? 'A Quoin document is a folder of plain Typst text. Make a new one, or open a folder or a .typ file you already have.'
+            : 'A Quoin document is a folder: your writing, with its pictures and other files beside it. Make a new one, or open one you already have.'}
+        </p>
       </div>
       <div className="flex flex-wrap gap-2" aria-busy={loading || undefined}>
         <Button variant="primary" onClick={onNew}>
@@ -506,7 +510,7 @@ function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFold
         </Button>
         <Button onClick={onOpen}>
           <Icon name="text" />
-          Open a .typ file
+          {expert ? 'Open a .typ file' : 'Open file'}
         </Button>
         {onOpenPublished && (
           <Button onClick={onOpenPublished}>

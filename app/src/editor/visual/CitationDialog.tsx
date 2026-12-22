@@ -252,7 +252,7 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
             <label className="flex flex-col gap-1.5 font-semibold">
               Citation style for this document
               <select className={field} value={call.style ?? ''} onChange={(e) => e.target.value && void setStyle(e.target.value)}>
-                {call.style === null && <option value="">Typst’s default (IEEE)</option>}
+                {call.style === null && <option value="">IEEE (the usual)</option>}
                 {call.style !== null && !bibliography.styles.some((s) => s.name === call.style) && <option value={call.style}>{call.style}</option>}
                 {bibliography.styles.map((s) => (
                   <option key={s.name} value={s.name}>

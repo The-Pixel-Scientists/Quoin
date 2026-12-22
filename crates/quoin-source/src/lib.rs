@@ -1289,6 +1289,28 @@ impl Document {
                 patch.text.push('\\');
             }
         }
+        if kind == BlockKind::Paragraph && b.kind != BlockKind::Paragraph {
+            // Only an empty line ends a paragraph, so words directly above
+            // or below would run into it.
+            let source = self.src.text();
+            let written = |b: &&Block| b.kind != BlockKind::Break;
+            let one_line = |gap: &str| gap.matches('\n').count() == 1;
+            let above = self.blocks[..block].iter().rev().find(written);
+            let below = self.blocks[block + 1..].iter().find(written);
+            if above.is_some_and(|a| {
+                let end = a.range.start + source[a.range.clone()].trim_end().len();
+                a.kind == BlockKind::Paragraph && one_line(&source[end..b.range.start])
+            }) {
+                patch.text.insert(0, '\n');
+            }
+            if below.is_some_and(|n| {
+                n.kind == BlockKind::Paragraph && one_line(&source[b.range.end..n.range.start])
+            }) {
+                patch.text.push_str(&text[marker_len..]);
+                patch.text.push('\n');
+                patch.range.end = b.range.end;
+            }
+        }
         Ok(patch)
     }
 

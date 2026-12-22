@@ -37,12 +37,12 @@ describe('the locked-block drawer (issue #15)', () => {
 
   it('keeps the drawer open and says why when the change is refused', async () => {
     const onClose = vi.fn();
-    render(<LockedDrawer source="#mystery(1)" colourise={async () => []} onSave={async () => 'That edit would break the Typst around it.'} onClose={onClose} />);
+    render(<LockedDrawer source="#mystery(1)" colourise={async () => []} onSave={async () => 'That would not fit with what is around it, so nothing changed.'} onClose={onClose} />);
     const user = userEvent.setup();
     const area = await screen.findByRole('textbox', { name: 'Typst' });
     await user.type(area, '(');
     await user.click(screen.getByRole('button', { name: 'Save Typst' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('That edit would break the Typst around it.');
+    expect((await screen.findByRole('alert')).textContent).toBe('That would not fit with what is around it, so nothing changed.');
     expect(onClose).not.toHaveBeenCalled();
   });
 

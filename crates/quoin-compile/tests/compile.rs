@@ -905,3 +905,38 @@ mod export {
         );
     }
 }
+
+#[test]
+fn a_picture_is_found_as_typst_finds_it_and_never_outside_the_folder() {
+    let folder = Folder::new(
+        "beside",
+        &[
+            ("doc/main.typ", "= Notes"),
+            ("doc/assets/a.svg", "root"),
+            ("doc/parts/assets/a.svg", "beside"),
+            ("secret.svg", "outside"),
+        ],
+    );
+    let compiler = Compiler::open(&Location::find(&folder.path().join("doc")).unwrap()).unwrap();
+    let got = |from: &str, path: &str| {
+        compiler
+            .file_beside(from, path)
+            .map(|b| String::from_utf8(b).unwrap())
+    };
+    assert_eq!(got("main.typ", "assets/a.svg").as_deref(), Some("root"));
+    assert_eq!(
+        got("parts/one.typ", "/assets/a.svg").as_deref(),
+        Some("root")
+    );
+    assert_eq!(
+        got("parts/one.typ", "assets/a.svg").as_deref(),
+        Some("beside")
+    );
+    assert_eq!(
+        got("parts/one.typ", "../assets/a.svg").as_deref(),
+        Some("root")
+    );
+    for path in ["../secret.svg", "/../secret.svg", "gone.svg", "assets", ""] {
+        assert_eq!(got("main.typ", path), None, "{path}");
+    }
+}

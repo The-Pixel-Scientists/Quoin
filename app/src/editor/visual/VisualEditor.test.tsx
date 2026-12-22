@@ -25,10 +25,11 @@ function setup(answer: (edit: Edit) => Promise<EditorView> = async () => view) {
   const onRefused = vi.fn();
   const onCaret = vi.fn();
   const onPlace = vi.fn();
+  const onThing = vi.fn();
   const ref = createRef<VisualEditorHandle>();
-  const utils = render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={onView} onRefused={onRefused} onCaret={onCaret} onPlace={onPlace} />);
+  const utils = render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={onView} onRefused={onRefused} onCaret={onCaret} onPlace={onPlace} onThing={onThing} />);
   const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
-  return { ...utils, edits, send, onView, onRefused, onCaret, onPlace, ref, box };
+  return { ...utils, edits, send, onView, onRefused, onCaret, onPlace, onThing, ref, box };
 }
 
 describe('the visual editor', () => {
@@ -81,6 +82,30 @@ describe('the visual editor', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 10, kind: { type: 'paragraph' } }]));
   });
 
+  it('joins a paragraph to the one before with Backspace at its start', async () => {
+    const edits: Edit[] = [];
+    const text = (from: number, words: string) => ({ type: 'text' as const, text: words, range: { start: from, end: from + words.length }, exact: true, marks: [] });
+    const paragraph = (index: number, from: number, words: string) => ({ index, kind: { type: 'paragraph' as const }, range: { start: from, end: from + words.length }, depth: 0, inlines: [text(from, words)] });
+    const two: EditorView = { source: 'One.\n\nTwo.\n', blocks: [paragraph(0, 0, 'One.'), { index: 1, kind: { type: 'break' }, range: { start: 4, end: 6 }, depth: 0, inlines: [] }, paragraph(2, 6, 'Two.')] };
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={two} send={async (e) => (edits.push(e), two)} onView={() => {}} onRefused={() => {}} />);
+    act(() => ref.current!.reveal(6));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Backspace' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'joinWithNext', block: 0 }]));
+  });
+
+  it('keeps the cursor on its words when an item moves in or out', async () => {
+    const item = (from: number, depth: number) => ({ index: 0, kind: { type: 'list_item' as const }, range: { start: from, end: from + 5 }, depth, inlines: [{ type: 'text' as const, text: 'Two', range: { start: from + 2, end: from + 5 }, exact: true, marks: [] }] });
+    const nested: EditorView = { source: '  - Two\n', blocks: [item(2, 1)] };
+    const out: EditorView = { source: '- Two\n', blocks: [item(0, 0)] };
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={nested} send={async () => out} onView={() => {}} onRefused={() => {}} />);
+    act(() => ref.current!.reveal(5));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Tab', shiftKey: true });
+    await waitFor(() => expect(document.querySelector('[data-depth="0"]')).toBeTruthy());
+    expect(ref.current!.selection()).toMatchObject({ from: 3, to: 3 });
+  });
+
   it('brings a nested item out a level with Backspace at its start (issue #174)', async () => {
     const { ref, box, edits } = setup();
     act(() => ref.current!.reveal(103));
@@ -103,6 +128,14 @@ describe('the visual editor', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'indentItem', block: 4 }]));
     act(() => ref.current!.reveal(25));
     expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+  });
+
+  it('says what the cursor is on when it is not writing (issue #173)', () => {
+    const { ref, onThing } = setup();
+    act(() => ref.current!.reveal(at('[Ann]') + 2));
+    expect(onThing).toHaveBeenLastCalledWith('Table');
+    act(() => ref.current!.reveal(at('[A *small') + 1));
+    expect(onThing).toHaveBeenLastCalledWith('Caption');
   });
 
   it('changes the kind of the block the cursor is in', async () => {

@@ -30,12 +30,13 @@ import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { DataDialog } from '../editor/visual/DataDialog.tsx';
 import { useZotero } from '../editor/visual/useZotero.ts';
+import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
-import { setVisualTarget } from '../assistant/edits.ts';
+import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { useComments } from '../comments/useComments.ts';
@@ -146,6 +147,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** The visual editor's view and the file it belongs to. */
   const [shown, setShown] = useState<{ file: string; view: EditorView } | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
+  /** What the cursor is on when the kind menu has no entry for it. */
+  const [thing, setThing] = useState('Other');
   const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
   /** The picture whose alt text is being asked for. */
   const [altFor, setAltFor] = useState<Picture | null>(null);
@@ -263,6 +266,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   useZotero(backend, root);
   /** What each number, table and chart from a data file looks like now (issue #27). */
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
+  const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
   /** The use of live data open in its dialog, for changing. */
   const [dataUse, setDataUse] = useState<DataUse | null>(null);
   const changeData = useCallback(
@@ -544,14 +548,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const turns = expert && narrow;
   const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
   /** Where the cursor goes when the writing comes back in place of the pages. */
-  const leftAt = useRef<{ file: string; offset: number } | null>(null);
+  const leftAt = useRef<{ file: string; offset: number; /** The text it is a place in. */ text?: string } | null>(null);
 
   const follow = useCallback(
     (target: Target | null) => {
       if (!target) return;
       // The writing is behind the pages, so the cursor waits there.
       if (target.kind === 'source' && pagesOnly) {
-        leftAt.current = target;
+        leftAt.current = { ...target, ...(target.file === file ? { text } : {}) };
         if (target.file === file) caretAt(target.offset);
         else void openFile(target.file);
         return;
@@ -561,7 +565,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       else if (target.kind === 'page') document.querySelector(`[data-page="${target.page}"]`)?.scrollIntoView({ block: 'start' });
       else say(`That is a link to ${target.url}.`);
     },
-    [select, say, openSlot, pagesOnly, file, caretAt, openFile],
+    [select, say, openSlot, pagesOnly, file, text, caretAt, openFile],
   );
 
   const onPoint = useCallback(
@@ -573,6 +577,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (f: string, at: number) => {
       // In a narrow window the pages are in front of the writing (#132).
       setNarrowPages(false);
+      leftAt.current = { file: f, offset: at };
       void select(f, at, at);
     },
     [select],
@@ -599,16 +604,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     const now = document.activeElement;
     const loose = !now || now === document.body || now.closest('[data-palette]') !== null;
     if (pagesOnly) {
-      leftAt.current = caretWas.current;
+      leftAt.current = caretWas.current && { ...caretWas.current, text };
       if (loose) box.current?.querySelector<HTMLElement>('[data-pages]')?.focus({ preventScroll: true });
       return;
     }
-    const at = leftAt.current?.file === file ? leftAt.current.offset : null;
+    const was = leftAt.current?.file === file ? leftAt.current : null;
+    // An assistant, or a change on disk, may have moved the words meanwhile.
+    const at = was && (was.text === undefined ? was.offset : movedWith(was.text, text, { from: was.offset, to: was.offset }).from);
     if (visual) {
       if (at !== null) pane.current?.reveal(at, !loose);
       else if (loose) pane.current?.focus();
-    } else if (loose && file) void select(file, at ?? 0, at ?? 0);
-  }, [pagesOnly, file, visual, select]);
+    } else if (loose) {
+      if (at !== null && file) void select(file, at, at);
+      else editor.current?.focus();
+    }
+  }, [pagesOnly, file, visual, select, text]);
 
   // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
   // Someone who pressed it out of habit and types on finds the words go
@@ -630,7 +640,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       // A space presses a button or turns a page, so it is not typing here.
       if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
       const on = e.target instanceof Element ? e.target : null;
-      if (on?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (on?.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"]')) return;
+      // A picture's own button is inside the writing and takes no words.
+      if (on?.closest('[contenteditable]')?.getAttribute('contenteditable') === 'true') return;
       // Given the keyboard now, the writing takes this very letter.
       pane.current.focus();
     };
@@ -662,6 +674,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     if (layout.template === 'hidden' && !pagesShown) showPages();
     onToggleTemplate?.();
   };
+  // Basic calls the document by its name, and a chapter by its file's (#173).
+  const title = expert ? file : file === doc.main ? doc.name : file.replace(/\.typ$/, '');
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -683,10 +697,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {/* The mark keeps its place while there is nothing to say, so the
               first letter typed cannot push the buttons onto another line. */}
           <p className="flex items-baseline gap-2 text-xs text-muted">
-            <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+            {title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>}
             {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
           </p>
-          <h1 className="truncate text-xl font-semibold tracking-tight">{file}</h1>
+          <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {backend.visual && (
@@ -716,7 +730,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               }}
               className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60"
             >
-              {kindId(block) === null && <option value="">Not a text block</option>}
+              {kindId(block) === null && <option value="">{thing}</option>}
               {KINDS.map((k) => (
                 <option key={k.id} value={k.id}>
                   {k.label}
@@ -942,7 +956,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {shown?.file === file && (
-        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} expert={expert} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer
@@ -976,7 +990,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

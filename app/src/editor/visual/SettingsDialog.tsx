@@ -89,7 +89,7 @@ function Choice({ label, value, onChange, options, none }: { label: string; valu
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
         <option value="">{none}</option>
-        {!known && <option value={value}>As written in the Typst ({value})</option>}
+        {!known && <option value={value}>As it is now ({value})</option>}
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
@@ -100,7 +100,7 @@ function Choice({ label, value, onChange, options, none }: { label: string; valu
   );
 }
 
-export function SettingsDialog({ open, settings, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; /** The document's template sets its title, paper, margins and text size. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, settings, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins and text size. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -112,6 +112,8 @@ export function SettingsDialog({ open, settings, templated = false, onClose, app
     // Only on opening: the form keeps what the person typed meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  /** What a setting left alone comes to. */
+  const usual = (what: string) => (expert ? `Typst’s default (${what})` : `${what} (the usual)`);
   const put = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = async () => {
@@ -134,7 +136,7 @@ export function SettingsDialog({ open, settings, templated = false, onClose, app
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Document settings"
-      description="These change the whole document. Each one is a line of Typst at the top, which Expert shows."
+      description={`These change the whole document.${expert ? ' Each one is a line of Typst at the top.' : ''}`}
       wide
       actions={
         <>
@@ -157,12 +159,12 @@ export function SettingsDialog({ open, settings, templated = false, onClose, app
             Author
             <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
           </label>
-          {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none="Typst’s default (A4)" />}
-          {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none="Typst’s default (by paper size)" />}
-          <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none="Typst’s default (English)" />
-          {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none="Typst’s default (11 pt)" />}
+          {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
+          {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
+          <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
+          {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
         </div>
-        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins and text size, choose Template.' : <>The title is what PDF readers and screen readers announce, and PDF/UA-1 export needs one.</>}</p>
+        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins and text size, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
       </DialogBody>
       {refused && (
         <p role="alert" className="text-sm text-danger">

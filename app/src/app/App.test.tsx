@@ -549,6 +549,19 @@ describe('the visual editor (issue #12)', () => {
     expect(edits).toEqual([]);
   });
 
+  it('names the document in Basic and the file in Expert (issue #173)', async () => {
+    for (const mode of ['basic', 'expert']) {
+      localStorage.setItem('quoin.mode', mode);
+      const { backend } = visualBackend();
+      const open = backend.open;
+      backend.open = async (path) => ({ ...(await open(path)), name: 'Harbour' });
+      const { unmount } = render(<App backend={backend} />);
+      await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+      expect(document.querySelector('header h1')?.textContent).toBe(mode === 'basic' ? 'Harbour' : 'main.typ');
+      unmount();
+    }
+  });
+
   it('says when Tab leaves the writing, and takes typing back to it (issue #172)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={visualBackend().backend} />);
@@ -558,7 +571,16 @@ describe('the visual editor (issue #12)', () => {
     await user.tab();
     expect(document.activeElement).not.toBe(writing);
     expect(await screen.findByText(/^Tab moved on from the writing\./)).toBeTruthy();
-    // Past the picture's own button, and out of the writing.
+    // The first stop is the picture's own button, which takes no words either.
+    expect(writing.contains(document.activeElement) && document.activeElement?.textContent).toBe('Add alt text');
+    fireEvent.keyDown(document.activeElement!, { key: 'w' });
+    expect(document.activeElement).toBe(writing);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    await user.click(within(await screen.findByRole('dialog', { name: /alt text/i })).getByRole('button', { name: 'Cancel' }));
+    act(() => writing.focus());
+    await user.tab();
+    // Past it, and out of the writing.
     while (writing.contains(document.activeElement)) await user.tab();
     // A space would press a button, so it is left alone.
     fireEvent.keyDown(document.activeElement!, { key: ' ' });
@@ -656,6 +678,42 @@ describe('page and source (issue #13)', () => {
     const editor = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(document.activeElement).toBe(editor));
     await waitFor(() => expect(editor.selectionStart).toBe(5));
+  });
+
+  it('comes back from the pages to the same words when the file changed meanwhile', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = fakeBackend({ 'main.typ': 'One two three' });
+    let changed: (files: string[]) => Promise<void> = async () => {};
+    function Watch() {
+      changed = useStore().changedOnDisk;
+      const { layout, toggle } = useWorkspace(false);
+      return <DocumentView layout={layout} onTogglePreview={() => toggle('preview')} zoom={1} onFit={() => {}} onExport={() => {}} canExport={false} />;
+    }
+    let store!: ReturnType<typeof useStore>;
+    function Open() {
+      store = useStore();
+      return null;
+    }
+    render(
+      <StoreProvider backend={backend}>
+        <Watch />
+        <Open />
+      </StoreProvider>,
+    );
+    await act(async () => void (await store.openPath('/docs/report')));
+    const user = userEvent.setup();
+    const box = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
+    const editor = await box();
+    editor.focus();
+    editor.setSelectionRange(4, 4);
+    editor.dispatchEvent(new Event('select', { bubbles: true }));
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    await backend.write('main.typ', 'Above. One two three');
+    await act(() => changed(['main.typ']));
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    const back = await box();
+    await waitFor(() => expect(document.activeElement).toBe(back));
+    await waitFor(() => expect(back.selectionStart).toBe(11));
   });
 
   it('marks where the caret is on the page, counting bytes as Typst does', async () => {
@@ -1208,7 +1266,7 @@ describe('a document just made, in Basic', () => {
     await act(async () => {
       await store.createAt('/docs/next');
     });
-    await screen.findByText('next', { selector: 'header p span' });
+    await screen.findByRole('heading', { level: 1, name: 'next' });
     expect(await screen.findByRole('button', { name: 'Pages', pressed: false })).toBeTruthy();
     // After that the choice is the person's again.
     await user.click(screen.getByRole('button', { name: 'Pages' }));
