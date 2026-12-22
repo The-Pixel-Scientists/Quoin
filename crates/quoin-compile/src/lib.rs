@@ -14,6 +14,7 @@
 pub mod bibliography;
 mod docx;
 mod dom;
+pub mod frames;
 mod latex;
 
 use std::collections::{HashMap, HashSet};
@@ -441,6 +442,25 @@ impl Compiler {
             diagnostics,
             millis: started.elapsed().as_secs_f64() * 1000.0,
         }
+    }
+
+    /// Compiles without drawing, to see where things land. Answers whether
+    /// the document compiled.
+    pub fn lay_out(&mut self) -> bool {
+        match typst::compile::<PagedDocument>(&self.world).output {
+            Ok(document) => {
+                self.last = Some(document);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The text of the file at `path` as it is compiled: what is being
+    /// edited, or what is on disk.
+    pub fn source(&self, path: &str) -> Option<String> {
+        let id = project_file(path).ok()?;
+        Some(self.world.source(id).ok()?.text().to_owned())
     }
 
     /// Compiles the document to a tagged PDF.
