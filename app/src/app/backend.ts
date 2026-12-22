@@ -356,7 +356,7 @@ export const desktopBackend: Backend = {
     forgetToken: () => call('publish_forget_token'),
     publish: () => call('publish_versions'),
     fetch: () => call('publish_fetch'),
-    join: (author) => call('publish_join', { author }),
+    join: (root, author) => call('publish_join', { root, author }),
   },
   data: {
     files: () => call('data_files'),

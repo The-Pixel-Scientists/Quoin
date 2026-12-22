@@ -457,7 +457,7 @@ fn put_together(
     if Location::find(to).ok().map(|l| l.main).as_ref() != Some(&from.main) {
         let settings = to.join(SETTINGS_FILE);
         let kept = fs::read_to_string(&settings).unwrap_or_default();
-        let text = format!("main = {}\n{kept}", toml_string(&from.main));
+        let text = starting_from(&kept, &from.main);
         write_atomic(&settings, text.as_bytes()).map_err(|e| e.to_string())?;
         Location::find(to).map_err(|e| e.to_string())?;
     }
@@ -469,6 +469,23 @@ fn put_together(
         ));
     }
     write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// `settings` with `main` as the file Typst starts from, in place of the one
+/// it names now if it names one.
+fn starting_from(settings: &str, main: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Named {
+        main: Option<toml::Spanned<toml::Value>>,
+    }
+    let main = toml_string(main);
+    match toml::from_str::<Named>(settings).map(|n| n.main) {
+        Ok(Some(old)) => {
+            let old = old.span();
+            format!("{}{main}{}", &settings[..old.start], &settings[old.end..])
+        }
+        _ => format!("main = {main}\n{settings}"),
+    }
 }
 
 /// Copies from `root` every file that the files already in `to` name, such
@@ -986,6 +1003,31 @@ mod tests {
         assert_eq!(again, id);
         assert_eq!(list(&templates).last().unwrap().description, "Second");
         assert_eq!(fs::read_dir(&templates).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_document_started_from_another_file_makes_a_template_all_the_same() {
+        let dir = temp("renamed");
+        let templates = dir.join("templates");
+        let doc = dir.join("doc");
+        create(&doc, "report", &templates).unwrap();
+        // Its settings still name the old one.
+        fs::rename(doc.join(MAIN_FILE), doc.join("report.typ")).unwrap();
+        let from = Location::find(&doc.join("report.typ")).unwrap();
+        for (name, blank) in [("Whole", false), ("Blank", true)] {
+            let id = save_template(&from, &templates, name, "", false, blank).unwrap();
+            let made = create(&dir.join(name), &id, &templates).unwrap();
+            assert_eq!(made.main, "report.typ", "{name}");
+        }
+        assert_eq!(
+            starting_from("# Mine\nmain = 'a.typ' # here\n[editor]\n", "b.typ"),
+            "# Mine\nmain = \"b.typ\" # here\n[editor]\n"
+        );
+        assert_eq!(
+            starting_from("[editor]\nmain = 1\n", "b.typ"),
+            "main = \"b.typ\"\n[editor]\nmain = 1\n"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -205,8 +205,9 @@ impl Document {
         out
     }
 
-    /// Where writing starts: after the set, show and import rules that open
-    /// the document.
+    /// Where writing starts: after the last of the set, show and import rules
+    /// that open the document. Other code there, such as a chapter brought in
+    /// with `#include`, is the person's.
     fn after_settings(&self) -> usize {
         self.blocks
             .iter()
@@ -216,7 +217,10 @@ impl Document {
                     BlockKind::Break | BlockKind::Comment | BlockKind::Locked
                 )
             })
-            .filter(|b| b.kind == BlockKind::Locked)
+            .filter(|b| {
+                b.kind == BlockKind::Locked
+                    && crate::is_setting(self.src.text()[b.range.clone()].trim())
+            })
             .last()
             .map_or(0, |b| b.range.end)
     }

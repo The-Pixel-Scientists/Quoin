@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,10 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
+import { StoreProvider, useStore } from '../app/store.tsx';
 import { shorten } from './comparing.ts';
 import type { Comparison } from './comparing.ts';
 import { NotPublished } from './publishing.ts';
 import type { Destination } from './publishing.ts';
+import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
 import type { Version, VersionsStatus } from './versions.ts';
 
@@ -345,6 +347,41 @@ describe('publishing', () => {
     expect(joined).toContain('Written meanwhile');
     expect(box.value).toBe(joined);
     expect(screen.queryByText(/changed outside Quoin/)).toBeNull();
+  });
+
+  it('brings nothing in to a document opened while versions were on their way', async () => {
+    const { backend, fetch, join } = published();
+    const open = backend.open;
+    backend.open = async (path) => ({ ...(await open(path)), root: path });
+    const write = vi.spyOn(backend, 'write');
+    let arrive!: () => void;
+    fetch.mockImplementationOnce(() => new Promise((r) => (arrive = r)));
+    let store!: ReturnType<typeof useStore>;
+    let publishing!: ReturnType<typeof usePublishing>;
+    const reread = async () => {};
+    function Probe() {
+      store = useStore();
+      publishing = usePublishing({ shown: false, kept: 'x', reread });
+      return null;
+    }
+    render(
+      <StoreProvider backend={backend}>
+        <Probe />
+      </StoreProvider>,
+    );
+    await act(() => store.openPath('/a'));
+    let bringing!: Promise<boolean>;
+    act(() => void (bringing = publishing!.bringIn()));
+    await act(() => store.openPath('/b'));
+    act(() => store.edit('Words in the second one'));
+    await act(async () => {
+      arrive();
+      expect(await bringing).toBe(false);
+    });
+    expect(publishing!.problem!.message).toMatch(/Another document was opened/);
+    expect(join).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.unsaved).toEqual(['main.typ']);
   });
 
   it('says what is sent when the folder came with an address', async () => {

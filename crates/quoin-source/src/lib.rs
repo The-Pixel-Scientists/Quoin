@@ -1472,24 +1472,29 @@ impl Document {
             return self.delete_across(range);
         }
         let block = self.owned_block_for(&range)?;
-        // What follows may now start the line, where "1999. Then" would
-        // read as a list item. A backslash before the full stop keeps it words.
+        Ok(self.keeping_words(range, block.range.end))
+    }
+
+    /// Patch to delete `range`, in a block that ends at `end`. What follows
+    /// may now start the line, where "1999. Then" would read as a list item.
+    /// A backslash before the full stop keeps it words.
+    fn keeping_words(&self, range: Range<usize>, end: usize) -> Patch {
         let s = self.src.text();
         let line = s[..range.start].rfind('\n').map_or(0, |i| i + 1);
         if !range.is_empty()
             && nothing_but_a_marker(&s[line..range.start])
-            && let Some(at) = mark_at_start(&s[range.end..block.range.end.max(range.end)])
+            && let Some(at) = mark_at_start(&s[range.end..end.max(range.end)])
         {
             let kept = &s[range.end..range.end + at];
-            return Ok(Patch {
+            return Patch {
                 text: format!("{kept}\\"),
                 range: range.start..range.end + at,
-            });
+            };
         }
-        Ok(Patch {
+        Patch {
             range,
             text: String::new(),
-        })
+        }
     }
 
     /// Whether a block the person writes in (not a break) ends at or
@@ -1527,10 +1532,7 @@ impl Document {
                     return Err(EditError::Locked);
                 }
                 let code = s[b.range.clone()].trim();
-                if ["#set ", "#show", "#import ", "#let "]
-                    .iter()
-                    .any(|p| code.starts_with(p))
-                {
+                if is_setting(code) {
                     kept.push(code);
                 }
                 continue;
@@ -1564,6 +1566,15 @@ impl Document {
             for _ in have..3 {
                 text.push('\n');
             }
+        }
+        // The rest of the last block now follows what is left of the first.
+        if text.is_empty()
+            && let Some(last) = self
+                .blocks
+                .iter()
+                .find(|b| b.range.start < range.end && range.end < b.range.end)
+        {
+            return Ok(self.keeping_words(range, last.range.end));
         }
         Ok(Patch { range, text })
     }
@@ -1936,6 +1947,13 @@ pub(crate) fn mark_at_start(text: &str) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+/// Whether the locked `code` shapes the whole document and prints nothing.
+pub(crate) fn is_setting(code: &str) -> bool {
+    ["#set ", "#show", "#import ", "#let "]
+        .iter()
+        .any(|p| code.starts_with(p))
 }
 
 /// Whether `before`, the start of a line, holds no words yet: only spaces,

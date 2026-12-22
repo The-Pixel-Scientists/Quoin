@@ -820,7 +820,10 @@ fn words_left_at_the_start_of_a_line_stay_words() {
         };
         let before = blocks(&doc);
         doc.apply(&patch).unwrap();
-        (doc.source().to_string(), blocks(&doc) - before)
+        (
+            doc.source().to_string(),
+            blocks(&doc).saturating_sub(before),
+        )
     };
     let delete = |text: &str, what: &str| {
         let at = text.find(what).unwrap();
@@ -834,6 +837,19 @@ fn words_left_at_the_start_of_a_line_stay_words() {
     assert_eq!(delete("Total = 5\n", "Total"), " \\= 5\n");
     assert_eq!(delete("One\nTwo - three\n", "Two "), "One\n\\- three\n");
     assert_eq!(delete("- Say + this\n", "Say "), "- \\+ this\n");
+    // Over more than one paragraph too.
+    assert_eq!(
+        delete("First.\n\nTotal = 5\n", "First.\n\nTotal "),
+        "\\= 5\n"
+    );
+    assert_eq!(
+        delete("One\n\nFirst.\n\nIn 1999. Then", "First.\n\nIn "),
+        "One\n\n1999\\. Then"
+    );
+    assert_eq!(
+        delete("One\n\nTwo\n\n= Three\n", "One\n\nTwo\n\n"),
+        "= Three\n"
+    );
     // Nothing else is touched.
     assert_eq!(delete("Say 1999, then", "Say "), "1999, then");
     assert_eq!(delete("Say -- this", "Say "), "-- this");

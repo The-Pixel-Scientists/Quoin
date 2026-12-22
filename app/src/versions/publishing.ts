@@ -32,7 +32,7 @@ export interface PublishBackend {
   /** Fetches what other people have published, leaving the document alone. */
   fetch(): Promise<void>;
   /** Adds what was fetched last to the document. */
-  join(author: string): Promise<{ versions: number; files: string[] }>;
+  join(root: string, author: string): Promise<{ versions: number; files: string[] }>;
 }
 
 export const versionsOf = (n: number) => (n === 1 ? '1 version' : `${n.toLocaleString('en-GB')} versions`);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { NotPublished, versionsOf } from './publishing.ts';
@@ -30,6 +30,8 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
   const { backend, doc, replaceOnDisk, prefs, say } = useStore();
   const api = backend.publishing;
   const root = doc?.root ?? null;
+  const open = useRef(root);
+  open.current = root;
   const author = prefs.author;
   const [destination, setDestination] = useState<Destination | null>();
   const [doing, setDoing] = useState<string | null>(null);
@@ -99,8 +101,11 @@ export function usePublishing({ shown, kept, reread }: { shown: boolean; kept: s
       attempt('Bringing in versions…', async () => {
         // Fetching can take a while and changes nothing, so writing goes on.
         // What is typed meanwhile is saved before the two are joined.
+        const from = open.current;
         await api!.fetch();
-        const came = await replaceOnDisk(() => api!.join(author));
+        // So does opening another document, which these are not for.
+        if (!from || open.current !== from) throw new Error('Another document was opened while versions were on their way, so nothing was brought in. Open the first one again to bring them in.');
+        const came = await replaceOnDisk(() => api!.join(from, author));
         if (!came) throw new Error('Your latest changes could not be saved, so nothing was brought in.');
         await reread();
         return came.versions === 0 ? 'There are no new versions there.' : `Brought in ${versionsOf(came.versions)}.`;
