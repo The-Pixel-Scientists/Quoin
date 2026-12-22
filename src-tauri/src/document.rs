@@ -779,6 +779,10 @@ pub fn editor_edit<R: Runtime>(
         .get_mut(&path)
         .ok_or("The visual editor is not open on that file.")?;
     let view = doc.edit(&edit)?;
+    if edit.uses_data() {
+        crate::data::add_library(&open.location.root)?;
+        open.compiler.refresh();
+    }
     open.compiler
         .set_source(&path, &view.source)
         .map_err(|e| e.to_string())?;

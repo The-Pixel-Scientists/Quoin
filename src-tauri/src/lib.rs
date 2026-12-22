@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
+pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
@@ -59,6 +60,9 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            data::data_files,
+            data::draw_data,
+            files::add_file,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,

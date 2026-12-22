@@ -283,6 +283,53 @@
   outline: 2px solid var(--color-focus);
 }
 
+/* A number or word from a data file (issue #27): reads as part of the
+   sentence, with a mark to say it follows a file. */
+.q-visual .q-chip-data {
+  /* Not clipped, so it sits on the line; see .q-chip-fixed-text. */
+  display: inline;
+  overflow: visible;
+  border: 0;
+  border-bottom: 1px dashed var(--color-muted);
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.q-visual .q-chip-data-problem {
+  overflow: visible;
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  cursor: pointer;
+}
+.q-visual .q-data-drawing {
+  padding: 0.5em;
+  border-radius: 0.35em;
+  background: #ffffff;
+}
+.q-visual .q-data-drawing > svg {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  height: auto;
+}
+.q-visual .q-data-problem {
+  color: var(--color-danger);
+}
+.q-visual .q-data-waiting {
+  color: var(--color-muted);
+}
+.q-visual .q-data-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 0.75em;
+  padding-top: 0.4em;
+  font-size: 0.9em;
+  user-select: none;
+}
+
 /* Figures, pictures and tables (issue #18): a card around the body, with
    the caption below it as text to edit. */
 .q-visual .q-figure {

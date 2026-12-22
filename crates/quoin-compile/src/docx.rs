@@ -16,8 +16,8 @@ use std::io::{Cursor, Write};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, find_title, has_blocks, is_block, pixel_size, tag,
-    text_of,
+    attr, collapse, collect_rows, data_uri, drawn, figure_alt, find_title, has_blocks, is_block,
+    pixel_size, tag, text_of,
 };
 
 /// Writes `document` as the bytes of a .docx file.
@@ -75,6 +75,8 @@ struct Writer {
     /// The style for paragraphs started here, such as inside a figure.
     pending_style: Option<&'static str>,
     pictures: usize,
+    /// The alt text of the figure being written, for what is drawn in it.
+    figure_alt: Option<String>,
 }
 
 fn escape(text: &str) -> String {
@@ -264,6 +266,7 @@ impl Writer {
                 self.children(el);
                 self.finish_paragraph();
                 self.pending_style = before;
+                self.figure_alt = None;
             }
             "figcaption" => {
                 self.start_paragraph(Some("Caption"));
@@ -344,15 +347,19 @@ impl Writer {
 
     fn inline(&mut self, node: &HtmlNode, style: RunStyle) {
         match node {
-            HtmlNode::Tag(_) => {}
+            HtmlNode::Tag(_) => {
+                if let Some(alt) = figure_alt(node) {
+                    self.figure_alt = Some(alt);
+                }
+            }
             HtmlNode::Text(text, _) => self.text(text, style),
-            HtmlNode::Frame(_) => self.text(
-                "[a drawn element]",
-                RunStyle {
-                    italic: true,
-                    ..style
-                },
-            ),
+            HtmlNode::Frame(frame) => {
+                let Some(png) = drawn(frame) else { return };
+                let size = frame.inner.size();
+                let points = (size.x.to_pt(), size.y.to_pt());
+                let alt = self.figure_alt.clone().unwrap_or_default();
+                self.put_picture("png", png, points, &alt);
+            }
             HtmlNode::Element(el) => {
                 let name = tag(el);
                 let mut s = style;
@@ -473,6 +480,13 @@ impl Writer {
             );
             return;
         };
+        // 96 pixels to the inch.
+        self.put_picture(ext, bytes, (f64::from(w) * 0.75, f64::from(h) * 0.75), &alt);
+    }
+
+    /// Puts a picture `points` wide and high in the current paragraph, at
+    /// most six inches wide.
+    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, points: (f64, f64), alt: &str) {
         self.pictures += 1;
         let n = self.pictures;
         let name = format!("picture{n}.{ext}");
@@ -480,15 +494,14 @@ impl Writer {
         self.rels
             .push((id.clone(), REL_IMAGE, format!("media/{name}"), false));
         self.media.push((name, bytes));
-        // 96 pixels to the inch, at most six inches wide.
-        let emu = 914_400_u64 / 96;
-        let (mut cx, mut cy) = (u64::from(w) * emu, u64::from(h) * emu);
+        let emu = |pt: f64| (pt * 12_700.0).round() as u64;
+        let (mut cx, mut cy) = (emu(points.0), emu(points.1));
         let most = 6 * 914_400;
         if cx > most {
             cy = cy * most / cx;
             cx = most;
         }
-        let alt = escape(&alt);
+        let alt = escape(alt);
         let xml = format!(
             "<w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/>\
 <a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
