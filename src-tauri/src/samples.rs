@@ -33,6 +33,7 @@ pub const SAMPLES: &[Sample] = &[
         description: "A short report with a table, a chart, an equation, citations and links between sections.",
         files: &[
             (MAIN_FILE, include_bytes!("../samples/report/main.typ")),
+            ("look.typ", include_bytes!("../samples/report/look.typ")),
             (
                 "sources.bib",
                 include_bytes!("../samples/report/sources.bib"),
@@ -49,6 +50,7 @@ pub const SAMPLES: &[Sample] = &[
         description: "A talk to export as PowerPoint slides: a heading for each slide, and footnotes for speaker notes.",
         files: &[
             (MAIN_FILE, include_bytes!("../samples/talk/main.typ")),
+            ("look.typ", include_bytes!("../samples/talk/look.typ")),
             ("plan.svg", include_bytes!("../samples/talk/plan.svg")),
         ],
     },

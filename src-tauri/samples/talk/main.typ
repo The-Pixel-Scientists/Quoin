@@ -1,10 +1,5 @@
-#set document(
-  title: "A garden behind the library",
-  author: "The Quoin sample desk",
-  description: "A sample talk, written to be exported as PowerPoint slides.",
-)
-#set page(paper: "a4", margin: 2.5cm, numbering: "1")
-#set text(lang: "en", region: "gb", size: 11pt)
+#import "look.typ": look
+#show: look
 
 = A garden behind the library
 

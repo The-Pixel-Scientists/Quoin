@@ -1,24 +1,15 @@
-#set document(
-  title: "Walking to school in Marlow Bridge",
-  author: "The Quoin sample desk",
-  description: "A sample report with a table, a chart, citations and links between sections.",
-)
-#set page(paper: "a4", margin: (x: 2.5cm, y: 2.5cm), numbering: "1")
-#set text(lang: "en", region: "gb", size: 11pt)
-#set par(justify: true)
-#show link: underline
-// What a screen reader says for the one equation in this report.
-#set math.equation(alt: "Two times the square root of p times one minus p, divided by n")
+#import "look.typ": look
+#show: look
 
-= Walking to school in Marlow Bridge
+= Walking to school in Long Bridge
 
-This is a sample. Marlow Bridge does not exist, and every number, name and source in it is made up. Change anything you like: the sample is your own copy.
+This is a sample. Long Bridge does not exist, and every number, name and source in it is made up. Change anything you like: the sample is your own copy.
 
 #outline(target: heading.where(level: 2))
 
 == Summary
 
-More children walked to Marlow Bridge's three schools in 2026 than in 2024. The rise was largest at Mill Lane, where two crossings opened in the spring. We recommend building the third crossing first, and counting again in October.
+More children walked to Long Bridge's three schools in 2026 than in 2024. The rise was largest at Mill Lane, where two crossings opened in the spring. We recommend building the third crossing first, and counting again in October.
 
 == What we counted <method>
 
