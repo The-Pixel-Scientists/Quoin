@@ -44,8 +44,8 @@ switch it on.
 
 ## Guides
 
-[How to use Quoin](docs/guide/README.md): getting started, sample documents,
-exporting and connecting an assistant.
+[How to use Quoin](docs/guide/README.md): getting started, templates, frames,
+data, versions, importing, exporting and connecting an assistant.
 
 ## How it is built
 

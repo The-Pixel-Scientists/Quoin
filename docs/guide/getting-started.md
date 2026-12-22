@@ -14,7 +14,8 @@ Both work on the same documents, and you can swap at any time in
 ## Make a document
 
 Choose **New document**, or press Ctrl+N, then pick where it should go. To
-begin from a report, article or letter, choose **From a template** instead.
+begin from a report, article or letter, choose **From a template** instead
+([Templates](templates.md)).
 
 A Quoin document is a folder. Its text is in `main.typ`, a plain text file in
 the [Typst](https://typst.app/docs/) language, with its pictures and other
@@ -41,6 +42,9 @@ they will in the finished document.
 Some parts of a document sit in a grey box, such as a table of contents. These
 are written in Typst. Click one to see what it says and change it.
 
+**Settings** at the top changes the whole document: its title, paper, margins,
+language and text size.
+
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.
 
@@ -53,7 +57,8 @@ place in the text.
 ## Save
 
 Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
-menu makes a copy of the whole document and opens it.
+menu makes a copy of the whole document and opens it. To keep earlier copies to
+go back to, use [versions](versions.md).
 
 ## Find anything
 

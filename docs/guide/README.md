@@ -5,6 +5,13 @@ How to do things in Quoin, one page for each.
 - [Getting started](getting-started.md): make a document, write in it, see
   its pages and save it.
 - [Sample documents](samples.md): finished documents to open and change.
+- [Templates](templates.md): start from a report, article or letter, fill in
+  its slots, and keep your own.
+- [Frames](frames.md): put a box exactly where you want it on a page.
+- [Numbers, tables and charts from data](data.md): take them from a file, so
+  they change when it does.
+- [Versions](versions.md): keep copies of a document, and go back to one.
+- [Importing](importing.md): bring in a Markdown file.
 - [Exporting](exporting.md): PDF, Word, PowerPoint, EPUB, web page, LaTeX and
   pictures, and what each one keeps.
 - [Connecting an assistant](assistants.md): let an AI assistant you already
