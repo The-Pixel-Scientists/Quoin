@@ -176,6 +176,10 @@ pub enum Edit {
     InsertReference {
         at: usize,
         label: String,
+        /// A bibliography file the document has to read for `label` to be
+        /// found; it is added to the document's bibliography.
+        #[serde(default)]
+        file: Option<String>,
     },
     /// Turns the text at `from..to` into a link to `url`.
     MakeLink {
@@ -477,7 +481,7 @@ impl EditorDoc {
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
             Edit::ReplaceMath { from, to, math } => d.replace_math(range(*from, *to), math),
             Edit::InsertMath { at, math } => d.insert_math(*at, math),
-            Edit::InsertReference { at, label } => d.insert_reference(*at, label),
+            Edit::InsertReference { at, label, .. } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
             Edit::SetParagraphStyle { block, style } => {
@@ -621,22 +625,28 @@ impl EditorDoc {
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         let mut caret = caret;
-        if edit.uses_data()
-            && let Some(patch) = self.doc.import_data()
-        {
-            let import = [Change {
+        // What the edit needs elsewhere in the file to work.
+        let needed = match edit {
+            Edit::InsertReference {
+                file: Some(file), ..
+            } => self.doc.list_bibliography(file),
+            _ if edit.uses_data() => self.doc.import_data(),
+            _ => None,
+        };
+        if let Some(patch) = needed {
+            let needed = [Change {
                 patch,
                 locked: true,
             }];
-            match apply_all(&mut self.doc, &import) {
+            match apply_all(&mut self.doc, &needed) {
                 Ok(first) => back.0.splice(0..0, first.0),
                 Err(e) => {
-                    // All or nothing: without its import the call is an error.
+                    // All or nothing: the edit alone would be an error.
                     let _ = apply_all(&mut self.doc, &back.0);
                     return Err(describe(e));
                 }
             };
-            changes.extend(import);
+            changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
         self.remember(back);
@@ -1153,6 +1163,26 @@ mod tests {
     }
 
     #[test]
+    fn a_citation_brings_its_bibliography_file_and_undo_takes_both_back() {
+        let source = "As shown.\n\n#bibliography(\"refs.bib\")\n";
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(
+            &mut doc,
+            Edit::InsertReference {
+                at: 8,
+                label: "ada".into(),
+                file: Some("zotero.bib".into()),
+            },
+        );
+        assert_eq!(
+            v.source,
+            "As shown#ref(<ada>).\n\n#bibliography((\"refs.bib\", \"/zotero.bib\"))\n"
+        );
+        assert_eq!(v.caret, Some(8 + "#ref(<ada>)".len()));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
     fn footnotes_references_links_and_names_go_through_the_mapper() {
         let mut doc = EditorDoc::open("= Method\n\nSee here.\n", None);
         let v = edit(
@@ -1171,6 +1201,7 @@ mod tests {
             Edit::InsertReference {
                 at,
                 label: "method".into(),
+                file: None,
             },
         );
         assert!(

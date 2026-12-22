@@ -102,6 +102,28 @@ export interface DataFile {
   problem?: string;
 }
 
+/** An item in Zotero to choose from. */
+export interface ZoteroItem {
+  /** Its library's address, such as `users/0`. */
+  library: string;
+  /** The group it is in, or empty for the person's own library. */
+  group: string;
+  item: string;
+  title: string;
+  authors: string;
+  year: string;
+}
+
+export type ZoteroAnswer = { state: 'ready'; items: ZoteroItem[] } | { state: 'closed' } | { state: 'notAllowed' };
+
+/** A Zotero item now in the document's bibliography. */
+export interface ZoteroAdded {
+  key: string;
+  file: string;
+  /** Another file that holds the document's bibliography, and whether it reads `file` yet. */
+  elsewhere: { file: string; reads: boolean } | null;
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -137,6 +159,15 @@ export interface Backend {
     draw(items: (DataItem | string)[], width: number): Promise<DataDrawing[]>;
     /** Asks for a data file and copies it into the folder; its path there, or null if cancelled. */
     add(): Promise<string | null>;
+  };
+  /** Citing from Zotero on this computer. */
+  zotero?: {
+    /** Items matching the words, or the newest when there are none. */
+    search(words: string): Promise<ZoteroAnswer>;
+    /** Copies an item into the document's bibliography, for citing in the file `writing`. */
+    add(item: ZoteroItem, writing: string): Promise<ZoteroAdded>;
+    /** Reads the document's Zotero entries again; whether any changed. Asks Zotero nothing when there are none. */
+    refresh(): Promise<boolean>;
   };
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
@@ -193,6 +224,11 @@ export const desktopBackend: Backend = {
     files: () => call('data_files'),
     draw: (items, width) => call('draw_data', { items, width }),
     add: () => call('add_file', { kind: 'data' }),
+  },
+  zotero: {
+    search: (words) => call('zotero_search', { words }),
+    add: ({ library, item }, writing) => call('zotero_add', { library, item, writing }),
+    refresh: () => call('zotero_refresh'),
   },
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),

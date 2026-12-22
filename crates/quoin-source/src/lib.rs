@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
+mod bibliography;
 mod data;
 pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
 mod find;
