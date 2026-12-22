@@ -11,7 +11,7 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Backend, DataFile } from '../../app/backend.ts';
-import { choiceOf, DataDialog, firstChoice, itemOf, rowKey } from './DataDialog.tsx';
+import { choiceOf, DataDialog, firstChoice, itemOf, onto, rowKey } from './DataDialog.tsx';
 import { build } from './model.ts';
 import type { DataDrawing, DataItem, DataUse, Edit, EditorView } from './model.ts';
 import { DRAWING_WIDTH, useDrawings } from './useDrawings.ts';
@@ -94,6 +94,40 @@ describe('what the form asks for', () => {
   ])('reads %s back from the document unchanged', (_, use) => {
     const plain = (i: object | null) => Object.fromEntries(Object.entries(i ?? {}).filter(([, v]) => v !== null && v !== false));
     expect(plain(itemOf(choiceOf(use.item!, [survey]), survey))).toEqual(plain(use.item!));
+  });
+});
+
+describe('changing what is already there', () => {
+  const next: DataFile = { ...survey, file: 'data/survey-2027.csv' };
+  const other: DataFile = { file: 'data/other.csv', tables: [{ at: [], columns: [{ name: 'town', numeric: false }, { name: 'cost', numeric: true }], rows: [['Bath', '3']], count: 1 }], values: [] };
+
+  it('keeps every choice when the new file has the same columns', () => {
+    const was = { ...choiceOf(chart.item!, [survey]), names: { share: 'Agree' }, yTitle: 'Share', percent: true };
+    expect(onto(was, next)).toEqual({ ...was, file: next.file });
+    const cell = choiceOf({ type: 'cell', file: summary.file, at: ['survey'], column: 'x', row: 'y' }, [summary]);
+    expect(onto({ ...cell, place: 'v["survey","mean"]' }, { ...summary, file: 'b.json' })).toMatchObject({ file: 'b.json', place: 'v["survey","mean"]' });
+  });
+
+  it('keeps the shape and how numbers are written for any other file', async () => {
+    expect(onto({ ...choiceOf(table.item!, [survey]), digits: '1' }, other)).toMatchObject({ shape: 'table', columns: ['town', 'cost'], digits: '1' });
+    // Every column was shown, and the file that says which has gone.
+    expect(onto(choiceOf({ ...table.item!, columns: null } as DataItem, []), other)).toMatchObject({ shape: 'table', columns: ['town', 'cost'] });
+    // A number in the middle of a sentence stays one.
+    const { user } = dialog({ use: share, data: shell([survey, other]) });
+    await user.selectOptions(await screen.findByLabelText('File'), 'data/other.csv');
+    expect(screen.getByLabelText('One number or word')).toHaveProperty('checked', true);
+    expect(screen.getByLabelText('Write 0.5 as 50%')).toHaveProperty('checked', true);
+  });
+
+  it('keeps the separator the document has', async () => {
+    const spaced: DataUse = { ...table, item: { ...table.item!, thousands: ' ' } };
+    const { user, edits } = dialog({ use: spaced });
+    const box = await screen.findByLabelText('Write 1000 as 1 000');
+    expect(box).toHaveProperty('checked', true);
+    await user.click(box);
+    await user.click(box);
+    await user.click(button('Save changes'));
+    await waitFor(() => expect(edits).toEqual([expect.objectContaining({ item: expect.objectContaining({ thousands: ' ' }) })]));
   });
 });
 
@@ -209,6 +243,19 @@ describe('live data in the text', () => {
     const found: string[] = [];
     built.doc.descendants((n) => void (n.attrs['kind'] === 'data-problem' && found.push(n.attrs['label'] as string)));
     expect(found).toEqual(['Not found']);
+  });
+
+  it('does not call one written by hand missing, since only the page knows its names', () => {
+    const problem = { text: '', width: 0, height: 0, problem: 'unknown variable: folder' };
+    const built = build(view, [], new Map([[byHand.source, problem]]));
+    const chips: string[] = [];
+    built.doc.descendants((n) => void (n.type.name === 'chip' && String(n.attrs['kind']).startsWith('data') && chips.push(`${n.attrs['kind'] as string}:${n.attrs['label'] as string}`)));
+    expect(chips).toEqual(['data:…', 'data:Live data']);
+    // The same for a table, which has a card of its own.
+    const uses = view.data!.map((u) => (u.source === table.source ? { range: u.range, source: u.source } : u));
+    const card: unknown[] = [];
+    build({ ...view, data: uses }, [], new Map([[table.source, problem]])).doc.descendants((n) => void (n.type.name === 'data' && n.attrs['problem'] && card.push(n.attrs['problem'])));
+    expect(card).toEqual(['Live data written by hand in Typst. The pages show it.']);
   });
 
   function editor(shown: ReadonlyMap<string, DataDrawing>) {

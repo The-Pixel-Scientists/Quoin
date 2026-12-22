@@ -11,6 +11,7 @@ use std::ops::Range;
 use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
 mod bibliography;
+pub use bibliography::{Listing, Reads, names_file, reads};
 mod data;
 pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
 mod find;

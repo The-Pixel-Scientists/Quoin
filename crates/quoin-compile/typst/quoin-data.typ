@@ -86,6 +86,8 @@
 #let _column(table, name, file) = {
   let at = table.names.position(n => n == name)
   assert(at != none, message: "There is no column \"" + str(name) + "\" in " + _name(file) + ". It has " + _list(table.names))
+  let same = table.names.filter(n => n == name).len()
+  assert(same == 1, message: str(same) + " columns in " + _name(file) + " are called \"" + str(name) + "\". Give each a name of its own in the file")
   at
 }
 
@@ -93,32 +95,47 @@
 
 #let _blank(v) = v == none or (type(v) == str and lower(v.trim()) in ("", "na", "n/a", "nan", "null", "-", ".", ".."))
 
-// The number a cell holds, or none. Reads 1,234.5, 62% and £1,200.
-#let _number(v) = {
-  if type(v) in (int, float) { return v }
+// What a cell says, where a name is wanted.
+#let _label(v) = if v == none { "" } else if type(v) == str { v.trim() } else if type(v) in (int, float) { str(v) } else { repr(v) }
+
+// The number a cell holds and the signs written before and after it, or
+// none. Reads 1,234.5, 62% and £1,200.
+#let _parts(v) = {
+  if type(v) in (int, float) { return (v, "", "") }
   if type(v) != str { return none }
   let s = v.trim().replace("\u{2212}", "-")
-  let m = s.match(regex("^([-+]?)[£$€]?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?\s?%?$"))
-  if m == none or (m.captures.at(1) == "" and m.captures.at(2) == none) { return none }
-  let (sign, whole, part, power) = m.captures
+  let m = s.match(regex("^([-+]?)([£$€]?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?(\s?%?)$"))
+  if m == none or (m.captures.at(2) == "" and m.captures.at(3) == none) { return none }
+  let (sign, before, whole, part, power, after) = m.captures
   whole = whole.replace(",", "")
   let n = if part == none and power == none { int(whole) } else {
     float((if whole == "" { "0" } else { whole }) + (if part == none { "" } else { part }) + (if power == none { "" } else { power }))
   }
-  if sign == "-" { -n } else { n }
+  (if sign == "-" { -n } else { n }, before, after)
 }
 
-// A number in words' company: 1,234.50 or 62%.
-#let _written(v, digits: auto, percent: false, thousands: none) = {
+#let _number(v) = {
+  let parts = _parts(v)
+  if parts == none { none } else { parts.first() }
+}
+
+// A number in words' company: 1,234.50 or 62%. It keeps the signs the file
+// has around it, or takes those in `signs`.
+#let _written(v, digits: auto, percent: false, thousands: none, signs: auto) = {
   if _blank(v) { return "" }
   let as-is = digits == auto and not percent and thousands == none
-  let n = _number(v)
-  if n == none or (as-is and type(v) == str) {
-    return if type(v) == str { v.trim() } else { str(v) }
+  let parts = _parts(v)
+  if parts == none or (as-is and type(v) == str) { return _label(v) }
+  let (n, before, after) = parts
+  if signs != auto { (before, after) = signs }
+  // Something in per cent or in pounds already is not a share of one.
+  let share = percent and before == "" and after == ""
+  if share {
+    n = n * 100
+    after = "%"
   }
-  if percent { n = n * 100 }
   // Sums such as 0.07 * 100 leave a tail in binary that nobody wrote.
-  let places = if digits == auto { if percent { 1 } else { 12 } } else { digits }
+  let places = if digits == auto { if share { 1 } else { 12 } } else { digits }
   let n = calc.round(float(n), digits: places)
   let text = str(calc.abs(n))
   let (whole, part) = if "." in text { text.split(".") } else { (text, "") }
@@ -131,7 +148,7 @@
     for i in range(lead, whole.len(), step: 3) { groups.push(whole.slice(i, i + 3)) }
     whole = groups.join(thousands)
   }
-  (if n < 0 { "\u{2212}" } else { "" }) + whole + (if part != "" { "." + part } else { "" }) + (if percent { "%" } else { "" })
+  (if n < 0 { "\u{2212}" } else { "" }) + before + whole + (if part != "" { "." + part } else { "" }) + after
 }
 
 // One number or word from a file, as text.
@@ -140,7 +157,7 @@
 // column, row: where it is in a table. A row is its number, from 1, or what
 //   its first column says.
 // digits: how many decimal places; auto keeps the file's own.
-// percent: writes 0.62 as 62%.
+// percent: writes 0.62 as 62%. A value that has a % already keeps it.
 // thousands: what goes between thousands, such as ",".
 #let data-value(file, ..path, column: none, row: none, digits: auto, percent: false, thousands: none) = {
   let path = path.pos().at(0, default: none)
@@ -155,7 +172,7 @@
       assert(row >= 1 and row <= table.rows.len(), message: _name(file) + " has no row " + str(row) + ". It has " + str(table.rows.len()))
       table.rows.at(row - 1)
     } else {
-      let hits = table.rows.filter(r => str(r.first()).trim() == row)
+      let hits = table.rows.filter(r => _label(r.at(0, default: none)) == row)
       assert(hits.len() > 0, message: "No row in " + _name(file) + " starts with \"" + row + "\"")
       assert(hits.len() == 1, message: str(hits.len()) + " rows in " + _name(file) + " start with \"" + row + "\". Give the row's number instead")
       hits.first()
@@ -177,7 +194,8 @@
 #let data-table(file, columns: auto, headings: auto, rows: auto, at: none, digits: auto, percent: false, thousands: none) = {
   let table = _table(file, at: at)
   let names = if columns == auto { table.names } else if type(columns) == str { (columns,) } else { columns }
-  let wanted = names.map(n => _column(table, n, file))
+  // Every column by its place, since two may have the same name.
+  let wanted = if columns == auto { range(names.len()) } else { names.map(n => _column(table, n, file)) }
   let headings = if headings == auto { names } else if type(headings) == str { (headings,) } else { headings }
   assert(headings.len() == names.len(), message: "data-table has " + str(names.len()) + " columns and " + str(headings.len()) + " headings")
   let shown = if rows == auto { table.rows } else { table.rows.slice(0, calc.min(rows, table.rows.len())) }
@@ -192,7 +210,7 @@
     ..shown
       .map(r => wanted.enumerate().map(((i, c)) => {
         let v = r.at(c, default: none)
-        if numeric.at(i) { [#_written(v, digits: digits, percent: percent, thousands: thousands)] } else if v == none { [] } else { [#v] }
+        if numeric.at(i) { [#_written(v, digits: digits, percent: percent, thousands: thousands)] } else if v == none { [] } else { [#_label(v)] }
       }))
       .flatten(),
   )
@@ -221,7 +239,7 @@
 
 // An axis of years reads 2,025 as a mistake, so along the bottom only
 // numbers from 10,000 get a comma.
-#let _tick-text(v, percent, from: 1000) = _written(v, percent: percent, thousands: if calc.abs(v) >= from { "," } else { none })
+#let _tick-text(v, percent, from: 1000, signs: auto) = _written(v, percent: percent, thousands: if calc.abs(v) >= from { "," } else { none }, signs: signs)
 
 // A marker: shape goes with colour, so neither carries the meaning alone.
 #let _marker(series, fill, size: 5pt) = {
@@ -235,15 +253,38 @@
 #let _draw(file, table, kind, x, y, names, height, colours, x-title, y-title, percent, digits, values, width) = {
   let x-column = _column(table, x, file)
   let y-columns = y.map(n => _column(table, n, file))
+  // What the file writes around every number drawn goes around the chart's.
+  let signs = ()
+  for r in table.rows {
+    for c in y-columns {
+      let parts = _parts(r.at(c, default: none))
+      if parts == none { continue }
+      let (n, before, after) = parts
+      // Nothing is nothing, in pounds or in per cent.
+      if n != 0 or before + after != "" { signs.push((before, after.trim())) }
+    }
+  }
+  let signs = signs.dedup()
+  // One scale cannot hold pounds and shares, or 62% and 0.5 as they stand.
+  let mixed = signs.len() > 1
+  if mixed {
+    let shares = signs.all(s => s in (("", ""), ("", "%")))
+    assert(shares, message: "The numbers to draw from " + _name(file) + " have different signs, " + _list(signs.map(((b, a)) => b + a).filter(s => s != "")) + ". Draw numbers of one kind in each chart")
+    assert(percent, message: "Some numbers to draw from " + _name(file) + " have a % and others do not. Write them the same way in the file, or use percent: true if the others are shares of 1")
+  }
+  let signs = if signs.len() == 1 { signs.first() } else { ("", "") }
+  let percent = percent and signs == ("", "")
   let cell(r, c) = {
     let v = r.at(c, default: none)
     if _blank(v) { return none }
-    let n = _number(v)
+    let (n, _, after) = if _parts(v) == none { (none, "", "") } else { _parts(v) }
+    // Beside shares of one, 62% is 0.62.
+    if percent and mixed and "%" in after { n = n / 100 }
     assert(n != none, message: "\"" + str(v) + "\" in the column \"" + table.names.at(c) + "\" of " + _name(file) + " is not a number, so it cannot be drawn")
     n
   }
   let series = y-columns.map(c => table.rows.map(r => cell(r, c)))
-  let labels = table.rows.map(r => { let v = r.at(x-column, default: none); if v == none { "" } else { str(v).trim() } })
+  let labels = table.rows.map(r => _label(r.at(x-column, default: none)))
   let known = series.flatten().filter(v => v != none)
   assert(known.len() > 0, message: "There are no numbers to draw in " + _list(y) + " of " + _name(file))
 
@@ -258,7 +299,8 @@
   let ticks = _ticks(low, high, count: if kind == "bar" and width < 8cm { 3 } else { 5 })
   let (from, to) = (ticks.first(), ticks.last())
   let at(v) = (v - from) / (to - from)
-  let written(v) = _written(v, digits: digits, percent: percent, thousands: ",")
+  let written(v) = _written(v, digits: digits, percent: percent, thousands: ",", signs: if percent { auto } else { signs })
+  let tick(v) = _tick-text(v, percent, signs: if percent { auto } else { signs })
 
   if y.len() > 1 {
     for (i, name) in names.enumerate() {
@@ -277,7 +319,7 @@
     let widest = calc.min(calc.max(..labels.map(l => measure(l).width)), width * 0.35)
     let names-shown = labels.map(l => box(width: widest, align(right, text(fill: _ink, l))))
     let inset-left = widest + gap
-    let room = if values { calc.max(..known.map(v => measure(written(v)).width)) + 6pt } else { measure(_tick-text(to, percent)).width / 2 }
+    let room = if values { calc.max(..known.map(v => measure(written(v)).width)) + 6pt } else { measure(tick(to)).width / 2 }
     let plot = width - inset-left - room
     let thick = calc.min(16pt, 34pt / y.len())
     let slot = calc.max(..names-shown.map(n => measure(n).height + gap), (thick + 1.5pt) * y.len() + gap * 1.3)
@@ -287,7 +329,7 @@
       for t in ticks {
         let px = inset-left + plot * at(t)
         place(line(start: (px, 0pt), end: (px, tall), stroke: _grid))
-        let label = _tick-text(t, percent)
+        let label = tick(t)
         place(dx: px - measure(label).width / 2, dy: tall + gap, label)
       }
       let zero = inset-left + plot * at(0)
@@ -315,7 +357,7 @@
   }
 
   // Everything else stands on a horizontal axis.
-  let inset-left = calc.max(..ticks.map(t => measure(_tick-text(t, percent)).width)) + gap
+  let inset-left = calc.max(..ticks.map(t => measure(tick(t)).width)) + gap
   let above = if values { line-height + 4pt } else { line-height / 2 }
   if y-title != none { block(below: gap, width: 100%, text(y-title)) }
 
@@ -356,7 +398,7 @@
     let y-at(v) = above + tall * (1 - at(v))
     for t in ticks {
       place(line(start: (inset-left, y-at(t)), end: (inset-left + plot, y-at(t)), stroke: if t == 0 { _axis } else { _grid }))
-      let label = _tick-text(t, percent)
+      let label = tick(t)
       let m = measure(label)
       place(dx: inset-left - gap - m.width, dy: y-at(t) - m.height / 2, label)
     }

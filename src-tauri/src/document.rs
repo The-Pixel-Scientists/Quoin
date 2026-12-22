@@ -791,6 +791,43 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn data_that_cannot_be_added_changes_nothing() {
+        let dir = temp("no-library");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.typ"), "Words here.\n").unwrap();
+        fs::write(dir.join("a.csv"), "place,n\nWales,2\n").unwrap();
+        let documents = Documents::default();
+        documents.put_for_test("main", &dir);
+        let open = documents.get("main").unwrap();
+        let mut open = open.lock().unwrap();
+        let text = "Words here.\n";
+        let doc = EditorDoc::open(text, std::iter::empty());
+        open.editors.insert("main.typ".into(), doc);
+        let edit: Edit = serde_json::from_value(serde_json::json!({
+            "op": "insertData", "at": 6,
+            "item": { "type": "cell", "file": "a.csv", "column": "n", "row": "Wales" },
+        }))
+        .unwrap();
+        let library = dir.join(quoin_source::DATA_FILE);
+
+        // The file cannot be written.
+        let mut blocked = library.clone().into_os_string();
+        blocked.push(".quoin-tmp");
+        fs::create_dir_all(PathBuf::from(&blocked).join("x")).unwrap();
+        assert!(make_edit(&mut open, "main.typ", true, |d| d.edit(&edit)).is_err());
+        assert_eq!(open.editors["main.typ"].source(), text);
+        fs::remove_dir_all(&blocked).unwrap();
+
+        // The edit is refused.
+        let refused = make_edit(&mut open, "main.typ", true, |_| Err("No.".into()));
+        assert!(refused.is_err() && !library.exists());
+
+        let view = make_edit(&mut open, "main.typ", true, |d| d.edit(&edit)).unwrap();
+        assert!(library.is_file() && view.source.contains("#data-value(\"/a.csv\""));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn saving_keeps_a_link_and_who_may_read_the_file() {
@@ -1008,21 +1045,41 @@ pub fn editor_edit<R: Runtime>(
     if matches!(edit, Edit::LinkFrame { .. }) {
         crate::frames::bring(open)?;
     }
+    let uses_data = edit.uses_data();
+    make_edit(open, &path, uses_data, |doc| match edit {
+        Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
+        edit => doc.edit(&edit),
+    })
+}
+
+/// Has `make` change the editor's copy of `path`, and hands the new text to
+/// Typst. Whatever can fail comes before the change: the window hears of a
+/// failure as nothing having happened, so nothing may have.
+fn make_edit(
+    open: &mut Open,
+    path: &str,
+    uses_data: bool,
+    make: impl FnOnce(&mut EditorDoc) -> Result<View, String>,
+) -> Result<View, String> {
     let doc = open
         .editors
-        .get_mut(&path)
+        .get_mut(path)
         .ok_or("The visual editor is not open on that file.")?;
-    let uses_data = edit.uses_data();
-    let view = match edit {
-        Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc)?,
-        edit => doc.edit(&edit)?,
+    let brought = uses_data && crate::data::add_library(&open.location.root)?;
+    let view = match make(doc) {
+        Ok(view) => view,
+        Err(why) => {
+            if brought {
+                let _ = fs::remove_file(open.location.root.join(quoin_source::DATA_FILE));
+            }
+            return Err(why);
+        }
     };
     if uses_data {
-        crate::data::add_library(&open.location.root)?;
         open.compiler.refresh();
     }
     open.compiler
-        .set_source(&path, &view.source)
+        .set_source(path, &view.source)
         .map_err(|e| e.to_string())?;
     Ok(view)
 }

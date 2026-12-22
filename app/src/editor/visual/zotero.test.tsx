@@ -92,6 +92,31 @@ describe('citing from Zotero', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('cites nothing when it is closed while Zotero is still answering', async () => {
+    let answer = (_: ZoteroAdded) => {};
+    const zotero = {
+      search: vi.fn(async (): Promise<ZoteroAnswer> => ({ state: 'ready', items: [sketch] })),
+      add: vi.fn(() => new Promise<ZoteroAdded>((done) => void (answer = done))),
+      refresh: vi.fn(async () => false),
+    };
+    const apply = vi.fn(async () => null);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const dialog = (open: boolean) => <CitationDialog open={open} at={12} bibliography={{ entries: [], styles: [], problems: [] }} call={null} zotero={zotero} file="main.typ" apply={apply} onClose={onClose} />;
+    const { rerender } = render(dialog(true));
+    await user.click(screen.getByRole('radio', { name: 'Zotero' }));
+    await screen.findByText('Sketch of the Analytical Engine');
+    await user.click(screen.getByRole('button', { name: 'Add citation' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Closed, and opened again for another place before the answer comes.
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await act(async () => answer({ key: 'ada', file: 'zotero.bib', elsewhere: null }));
+    expect(apply).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('is not offered where the shell cannot reach it', () => {
     render(<CitationDialog open at={0} bibliography={{ entries: [], styles: [], problems: [] }} call={null} apply={async () => null} onClose={() => {}} />);
     expect(screen.queryByRole('radio', { name: 'Zotero' })).toBeNull();

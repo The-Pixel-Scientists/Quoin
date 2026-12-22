@@ -10,8 +10,8 @@
 use std::ops::Range;
 
 use quoin_source::{
-    BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Patch,
-    PhraseError, Slot, Styles, Target,
+    BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Listing,
+    Patch, PhraseError, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -793,7 +793,17 @@ impl EditorDoc {
         let needed = match edit {
             Edit::InsertReference {
                 file: Some(file), ..
-            } => self.doc.list_bibliography(file),
+            } => match self.doc.list_bibliography(file) {
+                Listing::Listed => None,
+                Listing::Add(patch) => Some(patch),
+                // A citation of an entry that nothing reads stops the pages.
+                Listing::ByHand => {
+                    let _ = apply_all(&mut self.doc, &back.changes);
+                    return Err(format!(
+                        "The bibliography in this file gets its list of files from other Typst, which Quoin does not change. Add \"/{file}\" to that list in the Typst view, then add the citation again."
+                    ));
+                }
+            },
             _ if edit.uses_data() => self.doc.import_data(),
             _ => None,
         };
@@ -1402,6 +1412,19 @@ mod tests {
         );
         assert_eq!(v.caret, Some(8 + "#ref(<ada>)".len()));
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+
+        // One it cannot follow: it says so, and leaves the text alone.
+        let source = "#let files = (\"refs.bib\",)\n\nAs shown.\n\n#bibliography(files)\n";
+        let mut doc = EditorDoc::open(source, None);
+        let why = doc
+            .edit(&Edit::InsertReference {
+                at: source.find("shown").unwrap(),
+                label: "ada".into(),
+                file: Some("zotero.bib".into()),
+            })
+            .unwrap_err();
+        assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
+        assert_eq!(doc.source(), source);
     }
 
     #[test]
