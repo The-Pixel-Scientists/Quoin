@@ -2,9 +2,9 @@
 //
 // Choosing what to export as (issue #23): a PDF, perhaps to an archive or
 // accessibility standard, a picture of each page, a web page, a Word
-// document, a book for e-readers or LaTeX. Typst's own writers do the work
-// (Word, EPUB and LaTeX are written from its HTML), and the SVG is the
-// same one the preview draws.
+// document, PowerPoint slides, a book for e-readers or LaTeX. Typst's own
+// writers do the work (Word, PowerPoint, EPUB and LaTeX are written from its
+// HTML), and the SVG is the same one the preview draws.
 
 import { useEffect, useState } from 'react';
 
@@ -18,7 +18,7 @@ export interface ExportChoice {
   label: string;
   about: string;
   format: ExportFormat;
-  ext: 'pdf' | 'png' | 'svg' | 'html' | 'docx' | 'epub' | 'zip';
+  ext: 'pdf' | 'png' | 'svg' | 'html' | 'docx' | 'pptx' | 'epub' | 'zip';
 }
 
 export const EXPORT_CHOICES: ExportChoice[] = [
@@ -39,9 +39,16 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'docx',
     label: 'Word document',
-    about: 'For people who edit in Word. Headings, lists, tables, links and pictures carry over with Word\'s own styles; page layout does not, and maths comes across as plain text.',
+    about: 'For people who edit in Word. Headings, lists, tables, links and pictures and maths carry over with Word\'s own styles; page layout does not.',
     format: { kind: 'docx' },
     ext: 'docx',
+  },
+  {
+    id: 'pptx',
+    label: 'PowerPoint slides',
+    about: 'A slide for each main heading and subheading, with its text, lists, pictures and tables. Text that does not fit carries on to another slide, and footnotes go in the speaker notes.',
+    format: { kind: 'pptx' },
+    ext: 'pptx',
   },
   {
     id: 'epub',

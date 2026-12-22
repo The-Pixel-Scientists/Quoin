@@ -1,6 +1,6 @@
 //! Every corpus document makes a Word file whose parts are well-formed
-//! XML (#24), LaTeX whose braces balance (#25), and a book whose links
-//! all lead somewhere. Word, TeX and reading apps refuse a file over one
+//! XML (#24), LaTeX whose braces balance (#25), and slides and a book
+//! whose links all lead somewhere. Office, TeX and reading apps refuse a file over one
 //! stray character, so this checks the writers against real documents
 //! rather than tidy examples. CI runs it with
 //! `cargo test --test writers_corpus -- --ignored`, and gives the books
@@ -17,7 +17,7 @@ use common::{corpus, stand_alone};
 
 #[test]
 #[ignore = "compiles the whole corpus; CI runs it in the export job"]
-fn the_corpus_exports_to_well_formed_word_latex_and_books() {
+fn the_corpus_exports_to_well_formed_word_slides_latex_and_books() {
     let work = std::env::temp_dir().join(format!("quoin-word-corpus-{}", std::process::id()));
     let mut written = 0;
     for (name, text) in &corpus() {
@@ -44,6 +44,10 @@ fn the_corpus_exports_to_well_formed_word_latex_and_books() {
             Ok(files) => files.into_iter().next().unwrap(),
             Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
         };
+        let slides = match compiler.export(&ExportFormat::Pptx) {
+            Ok(files) => files.into_iter().next().unwrap(),
+            Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
+        };
         let files = match compiler.export(&ExportFormat::Docx) {
             Ok(files) => files,
             Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
@@ -58,8 +62,12 @@ fn the_corpus_exports_to_well_formed_word_latex_and_books() {
             let out = out.with_file_name("epub");
             fs::create_dir_all(&out).unwrap();
             fs::write(out.join(name.replace(".typ", ".epub")), &book).unwrap();
+            let out = out.with_file_name("slides");
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join(name.replace(".typ", ".pptx")), &slides).unwrap();
         }
         check_book(name, &book);
+        check_slides(name, &slides);
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         for i in 0..zip.len() {
             let mut part = zip.by_index(i).unwrap();
@@ -140,6 +148,47 @@ fn check_book(name: &str, book: &[u8]) {
             "{name}: {link} leads nowhere"
         );
     }
+}
+
+/// Every part is XML, and everything one part points at is in the file.
+fn check_slides(name: &str, slides: &[u8]) {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(slides)).unwrap();
+    let files: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    for file in files.iter().filter(|f| !f.starts_with("ppt/media/")) {
+        let mut text = String::new();
+        zip.by_name(file)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        let xml = match roxmltree::Document::parse(&text) {
+            Ok(xml) => xml,
+            Err(e) => panic!("{name} {file}: {e}"),
+        };
+        if !file.ends_with(".rels") {
+            continue;
+        }
+        for node in xml
+            .descendants()
+            .filter(|n| n.tag_name().name() == "Relationship")
+        {
+            if node.attribute("TargetMode") == Some("External") {
+                continue;
+            }
+            // From `ppt/slides/_rels/slide1.xml.rels`, say, to `ppt/media`.
+            let mut at: Vec<&str> = file.split('/').collect();
+            at.truncate(at.len() - 2);
+            for step in node.attribute("Target").unwrap().split('/') {
+                if step == ".." {
+                    at.pop();
+                } else {
+                    at.push(step);
+                }
+            }
+            let to = at.join("/");
+            assert!(files.contains(&to), "{name} {file}: no {to}");
+        }
+    }
+    assert!(files.iter().any(|f| f == "ppt/slides/slide1.xml"), "{name}");
 }
 
 /// Opening braces less closing ones, leaving out escaped braces and

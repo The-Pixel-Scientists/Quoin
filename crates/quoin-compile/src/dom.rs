@@ -4,12 +4,10 @@
 //! (Word, LaTeX, EPUB).
 
 use base64::Engine as _;
-use typst::foundations::{Content, Smart, StyleChain};
+use typst::foundations::StyleChain;
 use typst::introspection::Tag;
-use typst::layout::Sides;
 use typst::model::FigureElem;
-use typst_html::{HtmlElement, HtmlFrame, HtmlNode};
-use typst_layout::Page;
+use typst_html::{HtmlElement, HtmlNode};
 
 pub(crate) fn attr<'a>(el: &'a HtmlElement, name: &str) -> Option<&'a str> {
     el.attrs
@@ -211,32 +209,6 @@ pub(crate) fn pixel_size(ext: &str, b: &[u8]) -> Option<(u32, u32)> {
         }
         _ => None,
     }
-}
-
-/// Pixels to the point for drawn elements: 216 to the inch, sharp in print
-/// and still a small file.
-const DRAWN_SCALE: f64 = 3.0;
-
-/// Something Typst draws rather than writes, such as a chart from a data
-/// file, as a PNG on a clear background. `None` for one with no size.
-pub(crate) fn drawn(frame: &HtmlFrame) -> Option<Vec<u8>> {
-    let size = frame.inner.size();
-    if size.x.to_pt() < 1.0 || size.y.to_pt() < 1.0 {
-        return None;
-    }
-    let page = Page {
-        frame: frame.inner.clone(),
-        bleed: Sides::default(),
-        fill: Smart::Custom(None),
-        numbering: None,
-        supplement: Content::empty(),
-        number: 1,
-    };
-    let options = typst_render::RenderOptions {
-        pixel_per_pt: typst::utils::Scalar::new(DRAWN_SCALE),
-        render_bleed: false,
-    };
-    typst_render::render(&page, &options).encode_png().ok()
 }
 
 /// The alt text of the figure that starts at `node`. Typst's HTML has no

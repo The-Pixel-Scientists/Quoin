@@ -29,8 +29,8 @@ says when, with a beta planned for 14 May 2027 and v1.0 for 10 September
   grid.
 - **Use live data.** Numbers, tables and charts read from CSV or JSON files
   in the document folder, so a rerun of your analysis updates the text.
-- **Export.** PDF (including PDF/A and tagged PDF/UA-1), Word, EPUB, web
-  page, LaTeX, PNG and SVG. Import from Word and Markdown.
+- **Export.** PDF (including PDF/A and tagged PDF/UA-1), Word, PowerPoint,
+  EPUB, web page, LaTeX, PNG and SVG. Import from Word and Markdown.
 - **Keep the source.** One click shows the Typst source, and any Typst file
   opens. Anything the editor does not understand is kept exactly as written.
 

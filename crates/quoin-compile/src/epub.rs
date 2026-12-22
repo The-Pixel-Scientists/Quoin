@@ -24,7 +24,7 @@ use typst::foundations::{Datetime, Smart};
 use typst::model::{Document, LateLinkResolver};
 use typst_html::{HtmlDocument, HtmlElement, HtmlFrame, HtmlNode};
 
-use crate::dom::{attr, data_uri, embedded, escape, tag, text_of};
+use crate::dom::{attr, data_uri, embedded, escape, figure_alt, tag, text_of};
 
 /// Writes `document` as the bytes of an .epub file. `now` is the moment
 /// it was made, which the format asks for.
@@ -50,6 +50,7 @@ pub fn epub(document: &HtmlDocument, now: Option<Datetime>) -> Result<Vec<u8>, S
         frames: 0,
         undescribed: false,
         maths: false,
+        figure_alt: None,
     };
     let pages: Vec<Page> = chapters
         .iter()
@@ -206,12 +207,18 @@ struct Book<'a> {
     /// A picture or a drawing came without a description.
     undescribed: bool,
     maths: bool,
+    /// The alt text of the figure being written, for what is drawn in it.
+    figure_alt: Option<String>,
 }
 
 impl Book<'_> {
     fn node(&mut self, node: &HtmlNode, around: Around) {
         match node {
-            HtmlNode::Tag(_) => {}
+            HtmlNode::Tag(_) => {
+                if let Some(alt) = figure_alt(node) {
+                    self.figure_alt = Some(alt);
+                }
+            }
             HtmlNode::Text(text, _) => self.page.xhtml.push_str(&escape(text)),
             HtmlNode::Element(el) => self.element(el, around),
             HtmlNode::Frame(frame) => self.frame(frame),
@@ -304,6 +311,9 @@ impl Book<'_> {
         for c in &el.children {
             self.node(c, around);
         }
+        if name == "figure" {
+            self.figure_alt = None;
+        }
         let _ = write!(self.page.xhtml, "</{name}>");
     }
 
@@ -371,7 +381,6 @@ impl Book<'_> {
     /// Something Typst drew, as a drawing in the text.
     fn frame(&mut self, frame: &HtmlFrame) {
         self.page.drawing = true;
-        self.undescribed = true;
         self.frames += 1;
         let resolver = LateLinkResolver::new(None, self.document.introspector().as_ref());
         let svg = typst_svg::svg_in_html(
@@ -384,7 +393,16 @@ impl Book<'_> {
             resolver.track(),
         );
         let svg = self.settle(&svg);
-        self.page.xhtml.push_str(&svg);
+        match &self.figure_alt {
+            Some(alt) => {
+                let said = format!("<svg role=\"img\" aria-label=\"{}\"", escape(alt));
+                self.page.xhtml.push_str(&svg.replacen("<svg", &said, 1));
+            }
+            None => {
+                self.undescribed = true;
+                self.page.xhtml.push_str(&svg);
+            }
+        }
     }
 
     /// Makes a drawing's own ids its alone, since two drawings with the
