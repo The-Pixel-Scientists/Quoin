@@ -40,7 +40,8 @@ export interface Choice {
   yTitle: string;
   digits: string;
   percent: boolean;
-  thousands: boolean;
+  /** What goes between thousands, or nothing. */
+  thousands: string;
 }
 
 const placeOf = (kind: 't' | 'v', at: readonly string[]) => kind + JSON.stringify(at);
@@ -90,7 +91,7 @@ export function firstChoice(file: DataFile | undefined, shape?: Shape): Choice {
     yTitle: '',
     digits: '',
     percent: false,
-    thousands: false,
+    thousands: '',
   };
 }
 
@@ -104,7 +105,7 @@ export function choiceOf(item: DataItem, files: readonly DataFile[]): Choice {
     place: placeOf(item.type === 'value' ? 'v' : 't', at),
     digits: item.digits == null ? '' : String(item.digits),
     percent: item.percent ?? false,
-    thousands: item.thousands != null,
+    thousands: item.thousands ?? '',
   };
   const renamed = (names: readonly string[], to: readonly string[] | null | undefined) => Object.fromEntries((to ?? []).flatMap((h, i) => (names[i] !== undefined && h !== names[i] ? [[names[i], h]] : [])));
   const all = tableOf(file, base.place)?.columns.map((c) => c.name) ?? [];
@@ -122,11 +123,23 @@ export function choiceOf(item: DataItem, files: readonly DataFile[]): Choice {
   }
 }
 
+/**
+ * The same choice made of another file. Everything is kept where the file
+ * has the same columns, as this year's export does beside last year's.
+ */
+export function onto(c: Choice, file: DataFile | undefined): Choice {
+  const has = tableOf(file, c.place)?.columns.map((x) => x.name);
+  const used = c.shape === 'number' ? [c.column] : c.shape === 'table' ? c.columns : [c.x, ...c.y];
+  const fits = has ? used.every((n) => has.includes(n)) : c.shape === 'number' && file?.values.some((v) => placeOf('v', v.at) === c.place);
+  if (file && fits) return { ...c, file: file.file };
+  return { ...firstChoice(file, c.shape), kind: c.kind, xTitle: c.xTitle, yTitle: c.yTitle, digits: c.digits, percent: c.percent, thousands: c.thousands };
+}
+
 /** What the form asks for, or null while something is still to be chosen. */
 export function itemOf(c: Choice, file: DataFile | undefined): DataItem | null {
   if (!c.file || !c.place) return null;
   const at = pathOf(c.place);
-  const style = { ...(c.digits === '' ? {} : { digits: Number(c.digits) }), ...(c.percent ? { percent: true } : {}), ...(c.thousands ? { thousands: ',' } : {}) };
+  const style = { ...(c.digits === '' ? {} : { digits: Number(c.digits) }), ...(c.percent ? { percent: true } : {}), ...(c.thousands ? { thousands: c.thousands } : {}) };
   const base = { file: c.file, at, ...style };
   if (c.shape === 'number') {
     if (c.place.startsWith('v')) return { ...base, type: 'value' };
@@ -217,6 +230,10 @@ export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
   const [alt, setAlt] = useState('');
   const [drawing, setDrawing] = useState<DataDrawing | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  /** What the document already has between thousands, for a tick taken off and put back. */
+  const separator = use?.item?.thousands || ',';
+  /** Another file for the same thing, or for a new one. */
+  const chooseFile = (file: DataFile | undefined) => setChoice((c) => (use ? onto(c, file) : firstChoice(file)));
   /** The finer choices are open. They start open where some are already made. */
   const [detailed, setDetailed] = useState(false);
   const set = (change: Partial<Choice>) => setChoice((c) => ({ ...c, ...change }));
@@ -290,7 +307,7 @@ export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
       if (!path) return;
       const found = await data.files();
       setFiles(found);
-      setChoice(firstChoice(found.find((f) => f.file === path)));
+      chooseFile(found.find((f) => f.file === path));
       setRefused(null);
     } catch (e) {
       setRefused(`That file could not be added: ${e instanceof Error ? e.message : String(e)}`);
@@ -340,8 +357,8 @@ export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
       </label>
       {choice.shape !== 'chart' && (
         <label className="flex min-h-9 cursor-pointer items-center gap-2">
-          <input type="checkbox" checked={choice.thousands} onChange={(e) => set({ thousands: e.target.checked })} />
-          Write 1000 as 1,000
+          <input type="checkbox" checked={choice.thousands !== ''} onChange={(e) => set({ thousands: e.target.checked ? separator : '' })} />
+          Write 1000 as 1{separator}000
         </label>
       )}
     </div>
@@ -371,7 +388,7 @@ export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
             <div className="flex flex-wrap items-end gap-3">
               {files.length > 0 ? (
                 <Field label="File" className="flex-1">
-                  <select data-autofocus className={field} value={choice.file} onChange={(e) => setChoice(firstChoice(files.find((f) => f.file === e.target.value)))}>
+                  <select data-autofocus className={field} value={choice.file} onChange={(e) => chooseFile(files.find((f) => f.file === e.target.value))}>
                     {!file && <option value={choice.file}>{choice.file ? `${choice.file} (missing)` : 'Choose a file'}</option>}
                     {files.map((f) => (
                       <option key={f.file} value={f.file}>

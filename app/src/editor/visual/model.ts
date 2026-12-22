@@ -579,6 +579,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const use = ctx.data.get(i.range.start + 1) ?? ctx.data.get(i.range.start);
         const drawing = use ? ctx.drawings.get(use.source) : undefined;
         const where = use?.item ? dataWhere(use.item) : 'a data file';
+        if (drawing?.problem && !use?.item) return { label: 'Live data', kind: 'data', title: `${BY_HAND} The pages show it. Click to edit it.` };
         if (drawing?.problem) return { label: 'Not found', kind: 'data-problem', title: `${drawing.problem}. Click to change it.` };
         return { label: drawing?.text || '…', kind: 'data', title: `From ${where}. It follows the file. Click to change it.` };
       }
@@ -644,6 +645,13 @@ export function dataWhere(item: DataItem): string {
   if (item.type === 'cell') return `${typeof item.row === 'number' ? `row ${item.row}` : item.row}, ${item.column} in ${item.file}`;
   return item.file;
 }
+
+/**
+ * Said of live data the dialog could not write back. It may use names that
+ * only the document knows, so failing to draw it alone says nothing about
+ * the page.
+ */
+const BY_HAND = 'Live data written by hand in Typst.';
 
 const DATA_BLOCKS = ['data-table', 'data-chart'];
 
@@ -901,7 +909,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           alt = given?.type === 'value' ? stringValue(given.source) : null;
           pictures.push({ call: fig.call, path: `the chart from ${file}`, alt });
         }
-        children.push(schema.nodes['data']!.create({ from: range.start, to: range.end, chart, file, svg: drawing?.svg ?? null, words: drawing?.text ?? '', problem: drawing?.problem ?? null, altOn: inFigure ? fig.call.start : null, alt }));
+        children.push(schema.nodes['data']!.create({ from: range.start, to: range.end, chart, file, svg: drawing?.svg ?? null, words: drawing?.text ?? '', problem: drawing?.problem && !use?.item ? `${BY_HAND} The pages show it.` : (drawing?.problem ?? null), altOn: inFigure ? fig.call.start : null, alt }));
         at += 1;
       } else if (fig.body.type === 'call') {
         const table = fig.body;

@@ -23,8 +23,11 @@ Replace the file in the document's folder with a new one of the same name.
 The pages change at once, whether or not you were looking at that part.
 
 Keep the column names the same. If a column or row that the document uses has
-gone, Quoin says which one. It never prints a wrong or empty number in its
-place.
+gone, or two columns have the name it asks for, Quoin says so. It never prints
+a wrong or empty number in its place.
+
+A number that the file writes with a sign, such as 62% or £1,200, keeps it on
+the page and beside a chart. **Write 0.5 as 50%** leaves those as they are.
 
 Alt text and captions do not change by themselves. Read them again after the
 data changes.

@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use typst_syntax::ast::{self, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
-use crate::{BlockKind, Document, EditError, Patch, escape_text, mark_at_start, string_literal};
+use crate::{
+    BlockKind, Document, EditError, Patch, callee_name, escape_text, mark_at_start, string_literal,
+};
 
 /// The Typst file that holds the live data functions, at the top of the
 /// document's folder.
@@ -527,16 +529,23 @@ impl Document {
 
     /// Patch to change the live data call at `call` (as
     /// [`Document::data_uses`] gives it) to ask for `item`. Arguments the
-    /// dialog does not know are kept.
+    /// dialog does not know are kept while the function stays the same.
     pub fn replace_data(&self, call: Range<usize>, item: &DataItem) -> Result<Patch, EditError> {
         let root = LinkedNode::new(self.src.root());
         let node = find_call(&root, &call).ok_or(EditError::WrongKind)?;
         if !data_call(node.get()) {
             return Err(EditError::WrongKind);
         }
+        // A chart's height means nothing to a table, which would refuse it.
+        let same = node
+            .children()
+            .next()
+            .and_then(|c| callee_name(c.get()))
+            .as_deref()
+            == Some(item.callee());
         let kept: Vec<String> = node
             .children()
-            .filter(|c| c.kind() == SyntaxKind::Args)
+            .filter(|c| same && c.kind() == SyntaxKind::Args)
             .flat_map(|args| args.children().collect::<Vec<_>>())
             .filter(|a| a.kind() == SyntaxKind::Named)
             .filter(|a| {

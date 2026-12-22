@@ -188,6 +188,24 @@ fn changing_a_call_keeps_what_was_added_by_hand() {
 }
 
 #[test]
+fn another_function_does_not_get_arguments_it_would_refuse() {
+    let s = "#data-chart(\"/a.csv\", kind: \"line\", x: \"a\", y: \"b\", height: 4cm)\n";
+    let mut doc = open(s);
+    let range = doc.data_uses()[0].range.clone();
+    let table = DataItem::Table {
+        file: "a.csv".into(),
+        at: vec![],
+        columns: None,
+        headings: None,
+        rows: None,
+        style: Default::default(),
+    };
+    let patch = doc.replace_data(range, &table).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "#data-table(\"/a.csv\")\n");
+}
+
+#[test]
 fn a_call_with_code_in_it_is_found_and_not_guessed_at() {
     for s in [
         "#data-value(file, \"n\")",

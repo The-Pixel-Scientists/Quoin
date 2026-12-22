@@ -24,13 +24,15 @@ pub enum Drawable {
 
 /// Puts the live data functions in the document's folder, unless it has a
 /// file of that name. One that is there is the document's own: a document
-/// keeps drawing the way it did when it was written.
-pub fn add_library(root: &Path) -> Result<(), String> {
+/// keeps drawing the way it did when it was written. Answers whether it put
+/// one there.
+pub fn add_library(root: &Path) -> Result<bool, String> {
     let path = root.join(DATA_FILE);
     if path.exists() {
-        return Ok(());
+        return Ok(false);
     }
     write_atomic(&path, DATA_LIBRARY.as_bytes())
+        .map(|()| true)
         .map_err(|e| format!("{DATA_FILE} could not be put in the document’s folder: {e}"))
 }
 
@@ -86,11 +88,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("quoin-data-lib-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        add_library(&dir).unwrap();
+        assert!(add_library(&dir).unwrap());
         let path = dir.join(DATA_FILE);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), DATA_LIBRARY);
         std::fs::write(&path, "// Mine now.").unwrap();
-        add_library(&dir).unwrap();
+        assert!(!add_library(&dir).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "// Mine now.");
         let _ = std::fs::remove_dir_all(&dir);
     }

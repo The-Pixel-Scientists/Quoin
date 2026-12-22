@@ -154,6 +154,109 @@ fn what_is_missing_is_said_and_never_guessed() {
 }
 
 #[test]
+fn signs_in_the_file_stay_with_their_numbers() {
+    let folder = Folder::new("signs", "Text.");
+    fs::write(
+        folder.0.join("data/signs.csv"),
+        "place,share,cost,part\nWales,62%,\"£1,200.50\",0.5\nKent,7.25 %,-£30,45%\n",
+    )
+    .unwrap();
+    let c = folder.compiler();
+    let value = |row: &str, column: &str, more: &str| {
+        let call =
+            format!(r#"data-value("/data/signs.csv", row: "{row}", column: "{column}"{more})"#);
+        let drawn = draw(&c, &call);
+        assert_eq!(drawn.problem, None, "{call}");
+        drawn.text
+    };
+    assert_eq!(value("Wales", "share", ""), "62%");
+    assert_eq!(value("Wales", "share", ", percent: true"), "62%");
+    assert_eq!(value("Wales", "share", ", digits: 0"), "62%");
+    assert_eq!(value("Kent", "share", ", percent: true"), "7.25 %");
+    assert_eq!(value("Kent", "share", ", digits: 1"), "7.3 %");
+    assert_eq!(value("Wales", "cost", ", digits: 0"), "£1201");
+    assert_eq!(
+        value("Wales", "cost", r#", digits: 2, thousands: ",""#),
+        "£1,200.50"
+    );
+    assert_eq!(value("Kent", "cost", ", digits: 2"), "\u{2212}£30.00");
+    assert_eq!(value("Wales", "part", ", percent: true"), "50%");
+
+    let chart = |y: &str, more: &str| {
+        let call =
+            format!(r#"data-chart("/data/signs.csv", kind: "bar", x: "place", y: {y}{more})"#);
+        let drawn = draw(&c, &call);
+        assert_eq!(drawn.problem, None, "{call}");
+        drawn.text
+    };
+    for more in ["", ", percent: true"] {
+        let text = chart("\"share\"", more);
+        assert!(text.contains("62%") && !text.contains("6,200"), "{text}");
+    }
+    let text = chart("\"cost\"", "");
+    assert!(text.contains("£1,200.5"), "{text}");
+    // Shares written both ways in one column are drawn to one scale.
+    let text = chart("\"part\"", ", percent: true");
+    assert!(text.contains("50%") && text.contains("45%"), "{text}");
+}
+
+#[test]
+fn columns_of_one_name_are_never_mixed_up() {
+    let folder = Folder::new("twice", "Text.");
+    fs::write(
+        folder.0.join("data/twice.csv"),
+        "place,Total,Total\nWales,1,2\n",
+    )
+    .unwrap();
+    let c = folder.compiler();
+    let all = draw(&c, r#"data-table("/data/twice.csv")"#);
+    assert_eq!(all.text, "place Total Total Wales 1 2");
+    for call in [
+        r#"data-table("/data/twice.csv", columns: ("place", "Total"))"#,
+        r#"data-value("/data/twice.csv", row: 1, column: "Total")"#,
+        r#"data-chart("/data/twice.csv", x: "place", y: "Total")"#,
+    ] {
+        assert_eq!(
+            draw(&c, call).problem.as_deref(),
+            Some(
+                r#"2 columns in data/twice.csv are called "Total". Give each a name of its own in the file"#
+            ),
+            "{call}"
+        );
+    }
+}
+
+#[test]
+fn a_row_is_found_beside_records_without_a_name() {
+    let folder = Folder::new("nameless", "Text.");
+    fs::write(
+        folder.0.join("data/some.json"),
+        r#"[{ "place": "Wales", "n": 2 }, { "n": 3 }, { "place": null, "n": 4 }, { "place": true, "n": 5 }, { "place": 7, "n": 6 }]"#,
+    )
+    .unwrap();
+    let c = folder.compiler();
+    for (row, n) in [("Wales", "2"), ("true", "5"), ("7", "6")] {
+        let call = format!(r#"data-value("/data/some.json", row: "{row}", column: "n")"#);
+        let drawn = draw(&c, &call);
+        assert_eq!((drawn.text.as_str(), drawn.problem), (n, None), "{row}");
+    }
+    let gone = draw(
+        &c,
+        r#"data-value("/data/some.json", row: "Kent", column: "n")"#,
+    );
+    assert_eq!(
+        gone.problem.as_deref(),
+        Some(r#"No row in data/some.json starts with "Kent""#)
+    );
+    for call in [
+        r#"data-table("/data/some.json")"#,
+        r#"data-chart("/data/some.json", x: "place", y: "n")"#,
+    ] {
+        assert_eq!(draw(&c, call).problem, None, "{call}");
+    }
+}
+
+#[test]
 fn tables_and_every_kind_of_chart_draw() {
     let folder = Folder::new("charts", "Text.");
     let c = folder.compiler();
