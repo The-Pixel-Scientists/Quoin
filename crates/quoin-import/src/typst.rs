@@ -8,7 +8,9 @@
 
 use std::fmt::Write as _;
 
-use crate::model::{Align, Block, Doc, Inline, Mark, Picture, Table, plain};
+use crate::model::{
+    Align, Block, Cell, Doc, Inline, Mark, Numbered, Page, PageSize, Picture, Table, plain,
+};
 
 /// The whole `main.typ`.
 pub fn write(doc: &Doc) -> String {
@@ -18,6 +20,8 @@ pub fn write(doc: &Doc) -> String {
         .as_deref()
         .or_else(|| first_heading(&doc.blocks))
         .map(plain)
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| doc.name.clone())
         .unwrap_or_else(|| "Untitled".into());
     let _ = write!(out, "#set document(title: {}", string(title.trim()));
     match doc.authors.as_slice() {
@@ -30,26 +34,54 @@ pub fn write(doc: &Doc) -> String {
             let _ = write!(out, ", author: ({})", names.join(", "));
         }
     }
-    out.push_str(")\n#set page(paper: \"a4\", numbering: \"1\")\n");
+    let _ = writeln!(out, ")\n#set page({})", page(&doc.page));
     let (lang, region) = language(doc.language.as_deref());
     let _ = write!(out, "#set text(lang: {}", string(&lang));
     if let Some(region) = region {
         let _ = write!(out, ", region: {}", string(&region));
     }
+    if let Some(size) = doc.text_size {
+        let _ = write!(out, ", size: {}pt", number(size));
+    }
     out.push_str(")\n");
+    if doc.justified {
+        out.push_str("#set par(justify: true)\n");
+    }
+    match doc.numbered {
+        Some(Numbered::All) => out.push_str("#set heading(numbering: \"1.1\")\n"),
+        Some(Numbered::BelowTitle) => out.push_str(
+            "#set heading(numbering: (_, ..n) => if n.pos().len() > 0 { numbering(\"1.1\", ..n) })\n",
+        ),
+        None => {}
+    }
+    if let Some(colour) = &doc.heading_colour {
+        let _ = writeln!(
+            out,
+            "#show heading: set text(fill: rgb({}))",
+            string(&format!("#{colour}"))
+        );
+    }
+    if !doc.styles.is_empty() {
+        out.push('\n');
+        for s in &doc.styles {
+            let _ = writeln!(out, "#let {}(body) = {}", s.name, s.definition);
+        }
+    }
 
     if let Some(title) = &doc.title {
         let _ = write!(out, "\n= {}\n", content(title));
     }
-    let mut by = doc.authors.join(", ");
-    if let Some(date) = &doc.date {
-        if !by.is_empty() {
-            by.push_str(", ");
+    if doc.byline {
+        let mut by = doc.authors.join(", ");
+        if let Some(date) = &doc.date {
+            if !by.is_empty() {
+                by.push_str(", ");
+            }
+            by.push_str(date);
         }
-        by.push_str(date);
-    }
-    if !by.is_empty() {
-        let _ = write!(out, "\n{}\n", content(&[Inline::Text(by)]));
+        if !by.is_empty() {
+            let _ = write!(out, "\n{}\n", content(&[Inline::Text(by)]));
+        }
     }
     let body = blocks(&doc.blocks);
     if !body.is_empty() {
@@ -58,6 +90,37 @@ pub fn write(doc: &Doc) -> String {
         out.push('\n');
     }
     out
+}
+
+fn page(page: &Page) -> String {
+    let mut out = match &page.size {
+        PageSize::Named(name, flipped) => {
+            let flipped = if *flipped { ", flipped: true" } else { "" };
+            format!("paper: {}{flipped}", string(name))
+        }
+        PageSize::Custom(w, h) => format!("width: {}cm, height: {}cm", number(*w), number(*h)),
+    };
+    if let Some(sides) = page.margins {
+        let [top, right, bottom, left] = sides.map(number);
+        let _ = if top == bottom && left == right {
+            write!(out, ", margin: (x: {left}cm, y: {top}cm)")
+        } else {
+            write!(
+                out,
+                ", margin: (top: {top}cm, right: {right}cm, bottom: {bottom}cm, left: {left}cm)"
+            )
+        };
+    }
+    if page.numbered {
+        out.push_str(", numbering: \"1\"");
+    }
+    out
+}
+
+/// A number with no more than two decimals and no trailing noughts.
+pub fn number(n: f64) -> String {
+    let text = format!("{n:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 fn first_heading(blocks: &[Block]) -> Option<&[Inline]> {
@@ -175,29 +238,70 @@ fn block(b: &Block) -> String {
             format!("{ticks}{lang}\n{text}\n{ticks}")
         }
         Block::Table(t) => table(t),
-        Block::Picture { picture, caption } => {
-            let caption = content(caption);
-            if caption.is_empty() {
-                format!("#{}", image(picture))
+        Block::Picture(picture) => format!("#{}", image(picture)),
+        Block::Figure {
+            content: inside,
+            caption,
+            label,
+        } => {
+            let written = block(inside);
+            // Inside a call the `#` in front of another call goes.
+            let inside = match (&**inside, written.strip_prefix('#')) {
+                (Block::Picture(_) | Block::Table(_), Some(call)) => indent(call),
+                _ => format!("[{}]", indent(&written)),
+            };
+            let mut out = format!("#figure(\n  {inside},\n");
+            if let Some(caption) = caption {
+                let caption = content(caption);
+                let _ = writeln!(out, "  caption: [{caption}],");
+            }
+            out.push(')');
+            if let Some(label) = label {
+                let _ = write!(out, " <{label}>");
+            }
+            out
+        }
+        Block::Styled { style, body } => {
+            let body = content(body);
+            if body.is_empty() {
+                body
             } else {
-                format!(
-                    "#figure(\n  {},\n  caption: [{caption}],\n)",
-                    image(picture)
-                )
+                format!("#{style}[{body}]")
             }
         }
+        Block::Aligned(align, body) => {
+            let body = blocks(body);
+            let side = match align {
+                Align::Centre => "center",
+                Align::Right => "right",
+                Align::Auto | Align::Left => return body,
+            };
+            if body.is_empty() {
+                body
+            } else if body.contains('\n') {
+                format!("#align({side})[\n{}\n]", indent_all(&body))
+            } else {
+                format!("#align({side})[{body}]")
+            }
+        }
+        Block::PageBreak => "#pagebreak()".into(),
+        Block::Outline => "#outline()".into(),
         Block::Math(m) => format!("$ {} $", m.trim()),
         Block::Rule => "#line(length: 100%)".into(),
     }
 }
 
 fn image(p: &Picture) -> String {
+    let mut out = format!("image({}", string(&p.path));
     let alt = p.alt.split_whitespace().collect::<Vec<_>>().join(" ");
-    if alt.is_empty() {
-        format!("image({})", string(&p.path))
-    } else {
-        format!("image({}, alt: {})", string(&p.path), string(&alt))
+    if !alt.is_empty() {
+        let _ = write!(out, ", alt: {}", string(&alt));
     }
+    if let Some(width) = p.width {
+        let _ = write!(out, ", width: {}cm", number(width));
+    }
+    out.push(')');
+    out
 }
 
 /// `number` is the first number, and whether it has to be written out
@@ -257,44 +361,99 @@ fn indent_all(text: &str) -> String {
 }
 
 fn table(t: &Table) -> String {
+    let width = |row: &Vec<Cell>| row.iter().map(|c| c.columns).sum::<usize>();
     let columns = t
         .rows
         .iter()
         .chain(&t.header)
-        .map(Vec::len)
-        .chain([t.align.len()])
+        .map(width)
+        .chain([t.align.len(), t.widths.len()])
         .max()
         .unwrap_or(0);
     if columns == 0 {
         return String::new();
     }
-    let mut out = format!("#table(\n  columns: {columns},\n");
+    // One value in brackets is not an array without its comma.
+    let comma = if columns == 1 { "," } else { "" };
+    let mut out = String::from("#table(\n");
+    if t.widths.len() == columns {
+        let widths: Vec<String> = t
+            .widths
+            .iter()
+            .map(|w| format!("{}fr", number(*w)))
+            .collect();
+        let _ = writeln!(out, "  columns: ({}{comma}),", widths.join(", "));
+    } else {
+        let _ = writeln!(out, "  columns: {columns},");
+    }
     if t.align.iter().any(|a| *a != Align::Auto) {
         let names: Vec<&str> = (0..columns)
-            .map(|i| match t.align.get(i).copied().unwrap_or_default() {
-                Align::Auto => "auto",
-                Align::Left => "left",
-                Align::Centre => "center",
-                Align::Right => "right",
-            })
+            .map(|i| side(t.align.get(i).copied().unwrap_or_default()))
             .collect();
-        // One value in brackets is not an array without its comma.
-        let comma = if columns == 1 { "," } else { "" };
         let _ = writeln!(out, "  align: ({}{comma}),", names.join(", "));
     }
-    let cells = |row: &Vec<Vec<Inline>>| -> Vec<String> {
-        (0..columns)
-            .map(|i| format!("[{}]", row.get(i).map(|c| content(c)).unwrap_or_default()))
-            .collect()
+    let spans = t.rows.iter().chain(&t.header).flatten().any(|c| c.rows > 1);
+    // Rows cut short are filled out, unless a cell from above fills them.
+    let filled = |row: &Vec<Cell>| -> Vec<(bool, String)> {
+        let mut cells: Vec<(bool, String)> = row.iter().map(cell).collect();
+        if !spans {
+            cells.resize(cells.len() + columns - width(row), (false, "[]".into()));
+        }
+        cells
     };
-    if let Some(header) = &t.header {
-        let _ = writeln!(out, "  table.header{},", cells(header).concat());
+    if !t.header.is_empty() {
+        let cells: Vec<(bool, String)> = t.header.iter().flat_map(filled).collect();
+        if cells.iter().any(|(call, _)| *call) || t.header.len() > 1 {
+            let cells: Vec<String> = cells.into_iter().map(|(_, c)| c).collect();
+            let _ = writeln!(out, "  table.header({}),", cells.join(", "));
+        } else {
+            let cells: String = cells.into_iter().map(|(_, c)| c).collect();
+            let _ = writeln!(out, "  table.header{cells},");
+        }
     }
     for row in &t.rows {
-        let _ = writeln!(out, "  {},", cells(row).join(", "));
+        let cells: Vec<String> = filled(row).into_iter().map(|(_, c)| c).collect();
+        // A row wholly covered by cells from above has none of its own.
+        if !cells.is_empty() {
+            let _ = writeln!(out, "  {},", cells.join(", "));
+        }
     }
     out.push(')');
     out
+}
+
+fn side(align: Align) -> &'static str {
+    match align {
+        Align::Auto => "auto",
+        Align::Left => "left",
+        Align::Centre => "center",
+        Align::Right => "right",
+    }
+}
+
+/// A cell, and whether it is a call and not only brackets.
+fn cell(c: &Cell) -> (bool, String) {
+    let body = blocks(&c.blocks);
+    let body = if body.contains('\n') {
+        format!("[\n    {}\n  ]", indent(&indent(&body)))
+    } else {
+        format!("[{body}]")
+    };
+    let mut settings = Vec::new();
+    if c.columns > 1 {
+        settings.push(format!("colspan: {}", c.columns));
+    }
+    if c.rows > 1 {
+        settings.push(format!("rowspan: {}", c.rows));
+    }
+    if c.align != Align::Auto {
+        settings.push(format!("align: {}", side(c.align)));
+    }
+    if settings.is_empty() {
+        (false, body)
+    } else {
+        (true, format!("table.cell({}){body}", settings.join(", ")))
+    }
 }
 
 fn longest_ticks(text: &str) -> usize {
@@ -329,6 +488,17 @@ pub fn content(inlines: &[Inline]) -> String {
 /// line breaks at either end.
 fn tidy(inlines: &[Inline]) -> Vec<Inline> {
     fn push(out: &mut Vec<Inline>, next: Inline) {
+        // The space between two bold words is bold too.
+        if let [.., Inline::Marked(m, _), Inline::Text(t)] = out.as_slice()
+            && let Inline::Marked(n, _) = &next
+            && m == n
+            && t == " "
+        {
+            out.pop();
+            if let Some(Inline::Marked(_, a)) = out.last_mut() {
+                push(a, Inline::Text(" ".into()));
+            }
+        }
         match (out.last_mut(), next) {
             (_, Inline::Text(t)) if t.is_empty() => {}
             (Some(Inline::Text(a)), Inline::Text(b)) => {
@@ -340,6 +510,19 @@ fn tidy(inlines: &[Inline]) -> Vec<Inline> {
                     push(a, i);
                 }
             }
+            (Some(Inline::Coloured(m, a)), Inline::Coloured(n, b)) if *m == n => {
+                for i in b {
+                    push(a, i);
+                }
+            }
+            (Some(Inline::Styled { style: m, body: a }), Inline::Styled { style: n, body: b })
+                if *m == n =>
+            {
+                for i in b {
+                    push(a, i);
+                }
+            }
+            (Some(Inline::Code(a)), Inline::Code(b)) => a.push_str(&b),
             (_, next) => out.push(next),
         }
     }
@@ -361,6 +544,22 @@ fn tidy(inlines: &[Inline]) -> Vec<Inline> {
                     if after {
                         push(out, Inline::Text(" ".into()));
                     }
+                }
+                Inline::Coloured(colour, body) => {
+                    let mut inner = Vec::new();
+                    walk(body, &mut inner);
+                    push(out, Inline::Coloured(colour.clone(), inner));
+                }
+                Inline::Styled { style, body } => {
+                    let mut inner = Vec::new();
+                    walk(body, &mut inner);
+                    push(
+                        out,
+                        Inline::Styled {
+                            style: style.clone(),
+                            body: inner,
+                        },
+                    );
                 }
                 Inline::Code(t) if t.trim().is_empty() => push(out, Inline::Text(" ".into())),
                 other => push(out, other.clone()),
@@ -482,6 +681,7 @@ impl Writer {
                     Mark::Highlight => "highlight",
                     Mark::Superscript => "super",
                     Mark::Subscript => "sub",
+                    Mark::SmallCaps => "smallcaps",
                 };
                 let sign = match mark {
                     Mark::Strong => Some('*'),
@@ -548,9 +748,26 @@ impl Writer {
             }
             Inline::Footnote { name, body } => {
                 let body = blocks(body);
+                if name.is_empty() {
+                    self.call(&format!("footnote[{body}]"));
+                    return;
+                }
                 self.call(&format!("footnote[{body}]<{name}>"));
                 // The label ended the call.
                 self.after_call = false;
+            }
+            Inline::Reference(label) => self.call(&format!("ref(<{label}>)")),
+            Inline::Styled { style, body } => {
+                let body = self.inner(body);
+                if !body.is_empty() {
+                    self.call(&format!("{style}[{body}]"));
+                }
+            }
+            Inline::Coloured(colour, body) => {
+                let body = self.inner(body);
+                if !body.is_empty() {
+                    self.call(&format!("text(fill: rgb(\"#{colour}\"))[{body}]"));
+                }
             }
             Inline::FootnoteAgain(name) => self.call(&format!("footnote(<{name}>)")),
             Inline::Picture(p) => {

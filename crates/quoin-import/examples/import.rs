@@ -23,6 +23,10 @@ fn main() {
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder is made");
         std::fs::write(path, bytes).expect("the file is written");
     }
+    println!(
+        "styles: {:?} {:?}",
+        imported.paragraph_styles, imported.character_styles
+    );
     for note in imported.notes {
         println!("{note}");
     }

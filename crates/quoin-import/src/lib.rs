@@ -7,13 +7,16 @@
 //! can edit all of it whatever it came from. Nothing is written to disk
 //! here: the caller gets the files and decides where they go.
 
+mod docx;
 mod html;
 mod markdown;
 pub mod model;
 mod notes;
+mod omml;
 mod pictures;
 pub mod tex_math;
 mod typst;
+mod xml;
 
 use std::path::Path;
 
@@ -21,18 +24,22 @@ use notes::Notes;
 use pictures::Pictures;
 
 /// The extensions [`import`] reads.
-pub const EXTENSIONS: &[&str] = &["md", "markdown"];
+pub const EXTENSIONS: &[&str] = &["docx", "docm", "dotx", "md", "markdown"];
 
 /// A source file larger than this is refused rather than read into memory.
 const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
 
 /// A document ready to be written to a folder.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Imported {
     /// The text of `main.typ`.
     pub main: String,
     /// Other files, by path relative to the folder.
     pub files: Vec<(String, Vec<u8>)>,
+    /// Styles `main` defines, for the visual editor to offer: those for
+    /// paragraphs, then those for words.
+    pub paragraph_styles: Vec<String>,
+    pub character_styles: Vec<String>,
     /// What did not come across, in sentences for the person.
     pub notes: Vec<String>,
 }
@@ -47,7 +54,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
-        return Err("Choose a Markdown file (.md).".into());
+        return Err("Choose a Word document (.docx) or a Markdown file (.md).".into());
     }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_SOURCE_BYTES {
@@ -57,8 +64,22 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let folder = path.parent().unwrap_or(Path::new("."));
     let mut notes = Notes::default();
     let mut pictures = Pictures::default();
-    let doc = markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes);
+    let mut doc = match ext.as_str() {
+        "md" | "markdown" => markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes),
+        _ => docx::read(bytes, &mut pictures, &mut notes)?,
+    };
+    let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    doc.name = doc.name.or(file_name);
+    let styles = |character: bool| {
+        doc.styles
+            .iter()
+            .filter(|s| s.character == character)
+            .map(|s| s.name.clone())
+            .collect()
+    };
     Ok(Imported {
+        paragraph_styles: styles(false),
+        character_styles: styles(true),
         main: typst::write(&doc),
         files: pictures.files,
         notes: notes.sentences(),

@@ -12,6 +12,16 @@ pub enum Kind {
     MathsUnknown,
     HtmlAsText,
     LinkBroken,
+    TrackedChanges,
+    Comments,
+    HeadersFooters,
+    Endnotes,
+    HiddenText,
+    Drawings,
+    TextBoxes,
+    Symbols,
+    Fields,
+    Sections,
 }
 
 #[derive(Debug, Default)]
@@ -45,7 +55,17 @@ impl Notes {
                     Kind::PictureUnreadable => format!("Quoin can show PNG, JPEG, GIF, SVG, WebP and PDF pictures, so {names} {} left out.", if one { "was" } else { "were" }),
                     Kind::MathsUnknown => format!("Some equations use commands Quoin does not know, which show as their names: {names}."),
                     Kind::HtmlAsText => "Some HTML was read as plain text, so its layout is gone.".into(),
-                    Kind::LinkBroken => format!("Links to {names} lead nowhere in the document, so only their words are kept."),
+                    Kind::LinkBroken => format!("Links to {names} go to places in the text that Quoin cannot link to, so only their words are kept."),
+                    Kind::TrackedChanges => "The document has tracked changes. They are taken as accepted.".into(),
+                    Kind::Comments => format!("{} left out.", if one { "One comment was".to_string() } else { format!("{} comments were", what.len()) }),
+                    Kind::HeadersFooters => format!("Headers and footers were left out: {names}."),
+                    Kind::Endnotes => "Endnotes became footnotes.".into(),
+                    Kind::HiddenText => "Hidden text was left out.".into(),
+                    Kind::Drawings => format!("Drawings made in Word cannot be read, so {names} {} left out. Save each as a picture and add it.", if one { "was" } else { "were" }),
+                    Kind::TextBoxes => "Text boxes now follow the paragraph they were beside.".into(),
+                    Kind::Symbols => "Some characters from symbol fonts have no match and show as □.".into(),
+                    Kind::Fields => format!("Text that Word works out for itself ({names}) is kept as it last read, and no longer updates."),
+                    Kind::Sections => "Sections with their own page size, margins or columns now share the last section's.".into(),
                 }
             })
             .collect()

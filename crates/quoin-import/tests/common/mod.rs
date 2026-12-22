@@ -40,7 +40,7 @@ impl Drop for Folder {
     }
 }
 
-/// What an import promises: it compiles, and past the settings at the top
+/// What an import promises: it compiles, and past the settings and styles at the top
 /// the visual editor can edit all of it but lines and unnumbered matrices.
 #[track_caller]
 pub fn check(imported: &Imported) {
@@ -69,11 +69,24 @@ pub fn check(imported: &Imported) {
             .map(|(a, b)| &imported.main[a.saturating_sub(12)..b])
     );
 
-    let doc = Document::open(imported.main.as_str(), Config::default());
+    let doc = Document::open(
+        imported.main.as_str(),
+        Config {
+            paragraph_styles: imported.paragraph_styles.clone(),
+            character_styles: imported.character_styles.clone(),
+            ..Default::default()
+        },
+    );
     let locked: Vec<&str> = doc
         .locked_texts()
         .into_iter()
-        .filter(|t| !t.starts_with("#set ") && !t.starts_with("#line(") && !t.contains("#none"))
+        .filter(|t| {
+            !t.starts_with("#set ")
+                && !t.starts_with("#let ")
+                && !t.starts_with("#show heading: set ")
+                && !t.starts_with("#line(")
+                && !t.contains("#none")
+        })
         .collect();
     assert!(locked.is_empty(), "locked {:?} in\n{main}", locked.first());
 }

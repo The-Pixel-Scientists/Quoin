@@ -245,6 +245,15 @@ can edit everything that came across. Pictures are copied into `assets/`.
 Anything that could not come across is listed for the person once the
 document opens; nothing is left out silently.
 
+From Word it takes what is written and what each part is, not how Word laid
+it out. Headings, lists, captions, cross-references, footnotes, equations,
+tables and pictures become Typst's own. A style the document made for itself
+becomes a function in `main.typ`, listed in `quoin.toml` so the visual editor
+offers it by name. Page size, margins, page numbers, text size and the
+colour of headings come across; fonts, headers, footers and columns do not.
+Tracked changes are taken as accepted. `.docx`, `.docm` and `.dotx` files
+open; macros are never read.
+
 TeX maths in Markdown becomes Typst maths. A command the converter does not
 know shows as its own name in the equation, and is in that list.
 

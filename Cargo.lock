@@ -3900,7 +3900,9 @@ dependencies = [
  "pulldown-cmark",
  "quoin-compile",
  "quoin-source",
+ "roxmltree",
  "typst-syntax",
+ "zip",
 ]
 
 [[package]]
