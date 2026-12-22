@@ -470,9 +470,9 @@ fn pasted_text_becomes_paragraphs_or_items() {
     doc.apply(&p).unwrap();
     assert_eq!(doc.source(), "- one\n  - two\n  - three\n  - four\n");
 
-    // One line is just typing.
+    // Lines with no blank line between them keep apart (#115).
     let doc = open("AB");
-    assert_eq!(doc.paste_text(1, "x\ny").unwrap().text, "x y");
+    assert_eq!(doc.paste_text(1, "x\ny").unwrap().text, "\n\nx\n\ny\n\n");
 }
 
 #[test]
@@ -648,4 +648,40 @@ fn a_selection_over_several_blocks_deletes_and_joins() {
         doc.delete_range(text.find("Title").unwrap()..mid),
         Err(EditError::Locked)
     );
+}
+
+#[test]
+fn pasted_lines_keep_apart_as_lists_tables_and_paragraphs() {
+    // #115, pasted into the blank line Return leaves at the end.
+    let text = "= Title\n\nAlpha one.\n\n\n";
+    let at = text.len() - 1;
+    let cases = [
+        ("- one\n- two\n", "- one\n- two"),
+        ("1. first\n2) second", "+ first\n+ second"),
+        ("Line one\nLine two", "Line one\n\nLine two"),
+        (
+            "Name\tAge\nAnn\t31\nBob\t40",
+            "#table(\n  columns: 2,\n  [Name], [Age],\n  [Ann], [31],\n  [Bob], [40],\n)",
+        ),
+        ("Intro:\n- a *b*\n- c", "Intro:\n\n- a \\*b\\*\n- c"),
+    ];
+    for (pasted, expect) in cases {
+        let mut doc = open(text);
+        doc.apply(&doc.paste_text(at, pasted).unwrap()).unwrap();
+        assert_eq!(
+            doc.source(),
+            format!("= Title\n\nAlpha one.\n\n{expect}\n"),
+            "{pasted:?}"
+        );
+    }
+    // In the middle of a paragraph the list splits it.
+    let mut doc = open("Alpha one.");
+    let p = doc.paste_text(5, "- x\n- y").unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), "Alpha\n\n- x\n- y\n\n one.");
+    // Prose with blank lines still reads single breaks as wrapping.
+    let mut doc = open("Alpha.");
+    doc.apply(&doc.paste_text(6, " A wrapped\nline.\n\nNext.").unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "Alpha. A wrapped line.\n\nNext.");
 }

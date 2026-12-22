@@ -448,6 +448,51 @@ impl Document {
         self.write_in_blank(blank, at, escape_text(text, Some('\n'), Some('\n')))
     }
 
+    /// Pastes whole blocks at `at`: into the blank line Return leaves, or
+    /// splitting the block there.
+    fn paste_blocks(&self, at: usize, pieces: &[Pasted]) -> Result<Patch, EditError> {
+        let block = self.owned_block_for(&(at..at))?;
+        let mut written = String::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            if i > 0 {
+                let same_list = matches!(
+                    (&pieces[i - 1], piece),
+                    (Pasted::Item(_), Pasted::Item(_)) | (Pasted::Numbered(_), Pasted::Numbered(_))
+                );
+                written.push_str(if same_list { "\n" } else { "\n\n" });
+            }
+            written.push_str(&piece.typst());
+        }
+        if block.kind == BlockKind::Break {
+            return self.write_in_blank(block.range.clone(), at, written);
+        }
+        if matches!(block.kind, BlockKind::Comment | BlockKind::TermItem) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        if !s.is_char_boundary(at) {
+            return Err(EditError::OutOfBounds);
+        }
+        // The text before `at` stays in its block and the text after it
+        // follows the pasted blocks as a paragraph of its own.
+        let tail = s[at..block.range.end].trim();
+        let head_empty = s[block.range.start..at].trim().is_empty();
+        let mut text = String::new();
+        if !head_empty {
+            text.push_str("\n\n");
+        }
+        text.push_str(&written);
+        if !tail.is_empty() || block.range.end < s.len() {
+            text.push_str("\n\n");
+        }
+        // Pasted at the very start, the blocks go in before this one.
+        let start = if head_empty { block.range.start } else { at };
+        Ok(Patch {
+            range: start..at,
+            text,
+        })
+    }
+
     /// Puts already escaped paragraphs into a blank line between blocks,
     /// padded so they stay apart from the block after.
     fn write_in_blank(
@@ -508,9 +553,15 @@ impl Document {
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
     /// (or new items, in a list); single line breaks are read as soft
-    /// wrapping and become spaces, as in Typst itself.
+    /// wrapping and become spaces, as in Typst itself. Text with no blank
+    /// lines keeps each line apart instead (#115): lines that start with a
+    /// list marker become list items, rows of tab-separated cells become a
+    /// table, and other lines become paragraphs.
     pub fn paste_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if let Some(pieces) = pasted_lines(&text) {
+            return self.paste_blocks(at, &pieces);
+        }
         let all: Vec<String> = text
             .split("\n\n")
             .map(|p| p.split('\n').map(str::trim).collect::<Vec<_>>().join(" "))
@@ -1385,6 +1436,94 @@ fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &m
 
 /// Characters that mean something in Typst markup and are always escaped
 /// in inserted text.
+/// One block of pasted text (#115).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pasted {
+    Paragraph(String),
+    Item(String),
+    Numbered(String),
+    Table(Vec<Vec<String>>),
+}
+
+impl Pasted {
+    fn typst(&self) -> String {
+        match self {
+            Pasted::Paragraph(t) => escape_text(t, Some('\n'), Some('\n')),
+            Pasted::Item(t) => format!("- {}", escape_text(t, Some(' '), Some('\n'))),
+            Pasted::Numbered(t) => format!("+ {}", escape_text(t, Some(' '), Some('\n'))),
+            Pasted::Table(rows) => {
+                let columns = rows.first().map_or(1, Vec::len);
+                let mut out = format!("#table(\n  columns: {columns},\n");
+                for row in rows {
+                    let cells: Vec<String> = row
+                        .iter()
+                        .map(|c| format!("[{}]", escape_text(c.trim(), Some('['), Some(']'))))
+                        .collect();
+                    out.push_str(&format!("  {},\n", cells.join(", ")));
+                }
+                out.push(')');
+                out
+            }
+        }
+    }
+}
+
+/// Pasted text read line by line, or `None` when it should be read as
+/// prose (one line, or blank lines between paragraphs and no lists).
+fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
+    let lines: Vec<&str> = text.split('\n').filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() < 2 {
+        return None;
+    }
+    let item = |l: &str| -> Option<String> {
+        let t = l.trim_start();
+        ["- ", "* ", "• ", "– "]
+            .iter()
+            .find_map(|m| t.strip_prefix(m))
+            .map(|r| r.trim().to_string())
+    };
+    let numbered = |l: &str| -> Option<String> {
+        let t = l.trim_start();
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        let rest = &t[digits..];
+        (digits > 0)
+            .then(|| rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")))
+            .flatten()
+            .map(|r| r.trim().to_string())
+    };
+    // Rows of cells: every line has a tab and the same number of cells.
+    let widths: Vec<usize> = lines.iter().map(|l| l.split('\t').count()).collect();
+    if widths[0] >= 2 && widths.iter().all(|w| *w == widths[0]) {
+        let rows = lines
+            .iter()
+            .map(|l| l.split('\t').map(str::to_string).collect())
+            .collect();
+        return Some(vec![Pasted::Table(rows)]);
+    }
+    // With blank lines between them, lines are prose unless every one is a
+    // list item.
+    let all_items = lines
+        .iter()
+        .all(|l| item(l).is_some() || numbered(l).is_some());
+    if text.contains("\n\n") && !all_items {
+        return None;
+    }
+    Some(
+        lines
+            .iter()
+            .map(|l| {
+                if let Some(t) = item(l) {
+                    Pasted::Item(t)
+                } else if let Some(t) = numbered(l) {
+                    Pasted::Numbered(t)
+                } else {
+                    Pasted::Paragraph(l.trim().replace('\t', " "))
+                }
+            })
+            .collect(),
+    )
+}
+
 const ALWAYS_ESCAPE: &[char] = &[
     '\\', '*', '_', '`', '$', '#', '[', ']', '<', '>', '@', '~', '/', '=', '+',
 ];
