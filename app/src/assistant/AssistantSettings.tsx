@@ -17,6 +17,7 @@ import { cx } from '../fairfold/cx.ts';
 const DID: Record<string, string> = {
   list_documents: 'Listed the open documents',
   read_outline: 'Read an outline',
+  list_slots: 'Listed the template’s slots',
   read_text: 'Read text',
   read_source: 'Read Typst source',
   check_document: 'Checked for problems',

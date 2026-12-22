@@ -1,0 +1,36 @@
+# Numbers, tables and charts from data
+
+Quoin can take a number, a table or a chart from a CSV, TSV or JSON file. When
+the file changes, so does the document, and nobody has to retype a number.
+
+## Add some data
+
+1. Put the cursor where it should go, and choose **Data** above the page.
+2. Choose a file. If it is not in the document's folder yet, Quoin copies it
+   there.
+3. Choose to show it as one number or word, a table, or a chart.
+4. Choose the columns, and look at the drawing to see that it is right.
+5. For a table or chart, write a caption. For a chart, write alt text too: say
+   what it shows, for readers who cannot see it.
+6. Choose **Add number**, **Add table** or **Add chart**.
+
+To change a table or chart later, choose **Change table** or **Change chart**
+under it. For a number, click it.
+
+## Keep it up to date
+
+Replace the file in the document's folder with a new one of the same name.
+The pages change at once, whether or not you were looking at that part.
+
+Keep the column names the same. If a column or row that the document uses has
+gone, Quoin says which one. It never prints a wrong or empty number in its
+place.
+
+Alt text and captions do not change by themselves. Read them again after the
+data changes.
+
+## Charts
+
+There are four kinds: columns, bars, lines and points. Columns and bars compare
+amounts, lines show change over time, and points show how two numbers go
+together.

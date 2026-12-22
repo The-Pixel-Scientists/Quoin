@@ -42,6 +42,11 @@ talks only to the copy of Zotero on your own computer. If you want an
 assistant, you can connect your own over MCP; the connection is off until you
 switch it on.
 
+## Guides
+
+[How to use Quoin](docs/guide/README.md): getting started, templates, frames,
+data, versions, importing, exporting and connecting an assistant.
+
 ## How it is built
 
 - **Typesetting.** The [Typst](https://github.com/typst/typst) compiler,

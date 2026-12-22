@@ -13,6 +13,7 @@ pub mod import;
 pub mod menu;
 pub mod presets;
 pub mod publish;
+pub mod samples;
 pub mod spell;
 pub mod starters;
 pub mod update;
@@ -110,6 +111,8 @@ pub fn run() {
             files::take_pending_opens,
             files::pick_save_path,
             presets::load_presets,
+            samples::samples,
+            samples::open_sample,
             starters::starters,
             starters::save_as_template,
             starters::starter_picture,

@@ -108,6 +108,13 @@ export interface Starter {
   own: boolean;
 }
 
+/** A document that ships with Quoin to try things on (issue #38). */
+export interface Sample {
+  id: string;
+  name: string;
+  description: string;
+}
+
 export interface DocumentInfo {
   root: string;
   main: string;
@@ -257,6 +264,9 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates, without its writing when `blank`; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean, blank: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  samples?(): Promise<Sample[]>;
+  /** Opens the person's own copy of a sample, made in Documents the first time. */
+  openSample?(id: string): Promise<DocumentInfo>;
   /** The connection for an assistant the person brings, over MCP (issue #50). */
   assistant?: AssistantLink;
   /** Saved versions of the open document (issue #29). */
@@ -307,6 +317,8 @@ export const desktopBackend: Backend = {
   starterPicture: (id) => call('starter_picture', { id }),
   saveAsTemplate: (name, description, replace, blank) => call('save_as_template', { name, description, replace, blank }),
   removeTemplate: (id) => call('remove_template_command', { id }),
+  samples: () => call('samples'),
+  openSample: (id) => call('open_sample', { id }),
   assistant: {
     status: () => call('assistant_status'),
     set: (change) => call('set_assistant', { enabled: change.enabled ?? null, changes: change.changes ?? null }),

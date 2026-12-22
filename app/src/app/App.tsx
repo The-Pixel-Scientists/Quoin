@@ -23,7 +23,7 @@ import { QuoinMark } from '../ui/QuoinMark.tsx';
 import { ZOOMS } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
-import type { Backend } from './backend.ts';
+import type { Backend, Sample } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
 import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
@@ -38,7 +38,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, importAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
+  const { backend, doc, loading, openPath, createAt, importAt, openSample, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -126,6 +126,10 @@ function Window() {
   const failed = useMemo(() => report(say), [say]);
   const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
+  const [samples, setSamples] = useState<Sample[]>([]);
+  useEffect(() => {
+    backend.samples?.().then(setSamples, () => setSamples([]));
+  }, [backend]);
   const { starters, refresh: refreshStarters } = useStarters(backend);
   const usualStarter = starterFor(starters, expert ? workspace.template : undefined, prefs.template);
   const [choosingStarter, setChoosingStarter] = useState(false);
@@ -384,8 +388,9 @@ function Window() {
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
+    for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed, samples, openSample]);
 
   return (
     <>
@@ -393,7 +398,7 @@ function Window() {
         {doc ? (
           <DocumentView onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
         ) : (
-          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} />
+          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
@@ -432,7 +437,7 @@ function Window() {
 }
 
 /** What a window shows before a document is open. */
-function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onImport, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onImport?: () => void; onRecent: (path: string) => void }) {
+function Start({ loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onImport, onRecent, onSample }: { loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
@@ -478,6 +483,27 @@ function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onImp
                   <Icon name="open" className="text-muted" />
                   <span className="font-medium">{p.split(/[\\/]/).pop()}</span>
                   <span className="truncate text-muted">{p}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {samples.length > 0 && (
+        <section aria-labelledby="samples-heading" className="flex w-full max-w-2xl flex-col gap-2">
+          <h2 id="samples-heading" className="text-xs font-semibold tracking-wide text-muted uppercase">
+            Samples
+          </h2>
+          <p className="px-2.5 text-sm text-muted">Finished documents to look round and change. Opening one puts your own copy in Quoin samples, in your Documents folder.</p>
+          <ul className="flex flex-col gap-0.5">
+            {samples.map((s) => (
+              <li key={s.id}>
+                <button type="button" onClick={() => onSample(s.id)} className="flex min-h-control w-full items-start gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-sunken">
+                  <Icon name="text" className="mt-0.5 shrink-0 text-muted" />
+                  <span className="flex flex-col">
+                    <span className="font-medium">{s.name}</span>
+                    <span className="text-muted">{s.description}</span>
+                  </span>
                 </button>
               </li>
             ))}

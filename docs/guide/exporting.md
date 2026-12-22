@@ -1,0 +1,75 @@
+# Exporting
+
+Choose **Export** at the top, or press Ctrl+E. Pick what to make, then where to
+save it. Quoin starts on the choice you made last time.
+
+## Which one to choose
+
+| You want to | Choose |
+| --- | --- |
+| Print it, or send it for reading | PDF |
+| Meet an accessibility requirement | PDF/UA-1 |
+| Deposit it in an archive or repository | PDF/A-2b, unless they ask for another |
+| Let someone edit it in Word | Word document |
+| Give a talk | PowerPoint slides |
+| Read it on a phone or an e-reader | EPUB book |
+| Put it on a website or in an email | Web page |
+| Send it to a journal, or work on it in Overleaf | LaTeX |
+| Put pages in something else | PNG or SVG pictures |
+
+PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
+words and their structure, and leave out page layout such as columns, margins
+and page breaks.
+
+## PDF/UA-1
+
+PDF/UA-1 is the standard for documents that work with assistive technology.
+Quoin will not make one until the document has:
+
+- a title in its settings
+- alt text on every picture and equation
+- headings that start at the first level and do not skip one
+
+If something is missing, the message says what it is. Passing these checks does
+not prove that a document is easy to use. Read it through, and check that the
+alt text says what the picture shows.
+
+## Word document
+
+Headings, lists, tables, footnotes and links use Word's own styles, so
+restyling the document in Word works as usual. Equations can be edited in Word.
+Drawings and diagrams arrive as pictures.
+
+## PowerPoint slides
+
+- If the document has one main heading at the top, it becomes the title slide.
+- Each heading below that starts a slide.
+- Text, lists, pictures, tables and equations go on the slide of the heading
+  they come under. What does not fit carries on to another slide.
+- Footnotes go in the speaker notes.
+
+Slides suit short text. The sample **A garden behind the library** is written
+as a talk, and is a good one to copy from.
+
+Equations show and can be edited in PowerPoint. Other apps may show them as a
+line of plain text.
+
+## EPUB book
+
+Each top heading starts a chapter. If there is only one, at the top of the
+document, it is taken as the title and the headings below it start the
+chapters. Readers choose their own font and text size.
+
+An EPUB needs a title. Quoin uses the one in the document's settings, or the
+first heading if there is none.
+
+## LaTeX
+
+You get a .zip with `main.tex` and the pictures. Build it with LuaLaTeX or
+XeLaTeX. In Overleaf, upload the .zip as a new project, then choose LuaLaTeX as
+the compiler in the project's settings.
+
+## PNG and SVG pictures
+
+You get one picture for each page. For PNG, 150 pixels an inch is enough for
+screens and 300 suits print. SVG stays sharp at any size.

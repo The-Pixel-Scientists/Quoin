@@ -88,8 +88,8 @@ a port of the computer's own loopback address. The port and a fresh secret
 are in `assistant-link.json` in the config folder, readable by the person's
 account only, and go when the switch does.
 
-The assistant can read the outline, text and source of the open documents'
-`.typ` files, check for problems, and take pictures of pages or the PDF. It
+The assistant can read the outline, text, template slots and source of the open
+documents' `.typ` files, check for problems, and take pictures of pages or the PDF. It
 is never told where a document is on the computer, and cannot read data
 files, hidden files or anything outside the folder.
 
