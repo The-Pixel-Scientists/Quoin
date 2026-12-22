@@ -130,7 +130,8 @@ export function choiceOf(item: DataItem, files: readonly DataFile[]): Choice {
 export function onto(c: Choice, file: DataFile | undefined): Choice {
   const has = tableOf(file, c.place)?.columns.map((x) => x.name);
   const used = c.shape === 'number' ? [c.column] : c.shape === 'table' ? c.columns : [c.x, ...c.y];
-  const fits = has ? used.every((n) => has.includes(n)) : c.shape === 'number' && file?.values.some((v) => placeOf('v', v.at) === c.place);
+  // With its old file gone, a table may have no columns to compare.
+  const fits = has ? used.length > 0 && used.every((n) => has.includes(n)) : c.shape === 'number' && file?.values.some((v) => placeOf('v', v.at) === c.place);
   if (file && fits) return { ...c, file: file.file };
   return { ...firstChoice(file, c.shape), kind: c.kind, xTitle: c.xTitle, yTitle: c.yTitle, digits: c.digits, percent: c.percent, thousands: c.thousands };
 }

@@ -110,6 +110,8 @@ describe('changing what is already there', () => {
 
   it('keeps the shape and how numbers are written for any other file', async () => {
     expect(onto({ ...choiceOf(table.item!, [survey]), digits: '1' }, other)).toMatchObject({ shape: 'table', columns: ['town', 'cost'], digits: '1' });
+    // Every column was shown, and the file that says which has gone.
+    expect(onto(choiceOf({ ...table.item!, columns: null } as DataItem, []), other)).toMatchObject({ shape: 'table', columns: ['town', 'cost'] });
     // A number in the middle of a sentence stays one.
     const { user } = dialog({ use: share, data: shell([survey, other]) });
     await user.selectOptions(await screen.findByLabelText('File'), 'data/other.csv');

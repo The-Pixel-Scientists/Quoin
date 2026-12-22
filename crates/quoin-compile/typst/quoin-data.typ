@@ -96,7 +96,7 @@
 #let _blank(v) = v == none or (type(v) == str and lower(v.trim()) in ("", "na", "n/a", "nan", "null", "-", ".", ".."))
 
 // What a cell says, where a name is wanted.
-#let _label(v) = if v == none { "" } else if type(v) == str { v.trim() } else if type(v) == bool { repr(v) } else { str(v) }
+#let _label(v) = if v == none { "" } else if type(v) == str { v.trim() } else if type(v) in (int, float) { str(v) } else { repr(v) }
 
 // The number a cell holds and the signs written before and after it, or
 // none. Reads 1,234.5, 62% and £1,200.
@@ -258,12 +258,21 @@
   for r in table.rows {
     for c in y-columns {
       let parts = _parts(r.at(c, default: none))
-      if parts != none { signs.push((parts.at(1), parts.at(2).trim())) }
+      if parts == none { continue }
+      let (n, before, after) = parts
+      // Nothing is nothing, in pounds or in per cent.
+      if n != 0 or before + after != "" { signs.push((before, after.trim())) }
     }
   }
   let signs = signs.dedup()
-  let mixed = signs.len() != 1
-  let signs = if mixed { ("", "") } else { signs.first() }
+  // One scale cannot hold pounds and shares, or 62% and 0.5 as they stand.
+  let mixed = signs.len() > 1
+  if mixed {
+    let shares = signs.all(s => s in (("", ""), ("", "%")))
+    assert(shares, message: "The numbers to draw from " + _name(file) + " have different signs, " + _list(signs.map(((b, a)) => b + a).filter(s => s != "")) + ". Draw numbers of one kind in each chart")
+    assert(percent, message: "Some numbers to draw from " + _name(file) + " have a % and others do not. Write them the same way in the file, or use percent: true if the others are shares of 1")
+  }
+  let signs = if signs.len() == 1 { signs.first() } else { ("", "") }
   let percent = percent and signs == ("", "")
   let cell(r, c) = {
     let v = r.at(c, default: none)

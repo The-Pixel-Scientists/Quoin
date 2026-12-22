@@ -158,7 +158,7 @@ fn signs_in_the_file_stay_with_their_numbers() {
     let folder = Folder::new("signs", "Text.");
     fs::write(
         folder.0.join("data/signs.csv"),
-        "place,share,cost,part\nWales,62%,\"£1,200.50\",0.5\nKent,7.25 %,-£30,45%\n",
+        "place,share,cost,part,plain,none\nWales,62%,\"£1,200.50\",0.5,5,0\nKent,7.25 %,-£30,45%,6,£30\n",
     )
     .unwrap();
     let c = folder.compiler();
@@ -198,6 +198,39 @@ fn signs_in_the_file_stay_with_their_numbers() {
     // Shares written both ways in one column are drawn to one scale.
     let text = chart("\"part\"", ", percent: true");
     assert!(text.contains("50%") && text.contains("45%"), "{text}");
+    // Numbers of two kinds are never put on one scale.
+    let refused = |y: &str, more: &str| {
+        draw(
+            &c,
+            &format!(r#"data-chart("/data/signs.csv", x: "place", y: {y}{more})"#),
+        )
+        .problem
+        .unwrap()
+    };
+    let why = refused("\"part\"", "");
+    assert!(why.contains("have a % and others do not"), "{why}");
+    for more in ["", ", percent: true"] {
+        let why = refused("(\"cost\", \"share\")", more);
+        assert!(why.contains("different signs, \"£\" and \"%\""), "{why}");
+        let why = refused("(\"cost\", \"plain\")", more);
+        assert!(why.contains("different signs, \"£\"."), "{why}");
+    }
+    // Nothing needs no sign.
+    let text = chart("\"none\"", "");
+    assert!(text.contains("£30") && text.contains("£0"), "{text}");
+}
+
+#[test]
+fn a_table_shows_what_a_cell_holds_whatever_it_is() {
+    let folder = Folder::new("nested", "Text.");
+    fs::write(
+        folder.0.join("data/nested.json"),
+        r#"[{ "place": "Wales", "waves": [1, 2] }, { "place": "Kent", "waves": { "a": true } }]"#,
+    )
+    .unwrap();
+    let drawn = draw(&folder.compiler(), r#"data-table("/data/nested.json")"#);
+    assert_eq!(drawn.problem, None);
+    assert!(drawn.text.contains("(1, 2)"), "{}", drawn.text);
 }
 
 #[test]

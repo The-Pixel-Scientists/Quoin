@@ -339,8 +339,14 @@ fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<(String, Strin
         .iter()
         .find(|(_, l)| *l == link)
         .map(|(k, _)| k.clone());
-    // The person has taken this entry over, in a file of their own.
-    if let Some((key, theirs)) = known.as_ref().and_then(|k| taken.get_key_value(k)) {
+    // The person has taken this entry over, in a file of their own. While
+    // Quoin's file has it too, theirs is a copy, and Typst refuses a key
+    // that is in two bibliography files.
+    if let Some((key, theirs)) = known
+        .as_ref()
+        .filter(|k| !entries.iter().any(|e| e.key == **k))
+        .and_then(|k| taken.get_key_value(k))
+    {
         return Ok((key.clone(), theirs.clone()));
     }
     let key = known.unwrap_or_else(|| {
@@ -742,6 +748,10 @@ mod tests {
         assert_eq!(keep(&folder.0, &link, &entry).unwrap().1, file);
         assert_eq!(run(refresh(&base, &folder.0)), Ok(false));
         assert!(!folder.0.join("zotero-3.bib").exists());
+        // Nor does a copy of it draw the citation away.
+        fs::write(folder.0.join("backup.bib"), folder.read(&file)).unwrap();
+        assert_eq!(keep(&folder.0, &link, &entry).unwrap().1, file);
+        fs::remove_file(folder.0.join("backup.bib")).unwrap();
 
         // Taken over: the note at the top is gone, and so is Quoin.
         let own = folder.read(&file).replace(HEADER, "");

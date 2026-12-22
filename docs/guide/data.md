@@ -28,6 +28,8 @@ a wrong or empty number in its place.
 
 A number that the file writes with a sign, such as 62% or £1,200, keeps it on
 the page and beside a chart. **Write 0.5 as 50%** leaves those as they are.
+A chart needs numbers of one kind, so Quoin will not draw pounds and per cent
+on one scale.
 
 Alt text and captions do not change by themselves. Read them again after the
 data changes.
