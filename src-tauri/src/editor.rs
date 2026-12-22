@@ -250,10 +250,26 @@ pub enum Edit {
         page: Vec<(usize, usize)>,
         layer: LayerStep,
     },
-    /// Takes away the frame at `from..to` and what it holds.
+    /// Takes away the frame at `from..to` and what it holds. A linked
+    /// frame's words stay in its chain.
     DeleteFrame {
         from: usize,
         to: usize,
+    },
+    /// Runs the text of the frame at `from..to` on into the one at `into`.
+    /// `page` lists the calls of the frames on its page.
+    LinkFrame {
+        from: usize,
+        to: usize,
+        into: (usize, usize),
+        page: Vec<(usize, usize)>,
+    },
+    /// Takes the frame at `from..to` out of its chain, or with `rest` every
+    /// frame after it. The words stay in the chain.
+    UnlinkFrame {
+        from: usize,
+        to: usize,
+        rest: bool,
     },
     Undo,
     Redo,
@@ -575,6 +591,20 @@ impl EditorDoc {
                     })
             }
             Edit::DeleteFrame { from, to } => d.delete_frame(range(*from, *to)),
+            Edit::LinkFrame {
+                from,
+                to,
+                into,
+                page,
+            } => {
+                let page: Vec<Range<usize>> = page.iter().map(|&(a, b)| range(a, b)).collect();
+                d.link_frame(range(*from, *to), range(into.0, into.1), &page)
+                    .map(|(patch, at)| {
+                        frame = Some((at.start, at.end));
+                        patch
+                    })
+            }
+            Edit::UnlinkFrame { from, to, rest } => d.unlink_frame(range(*from, *to), *rest),
         }
         .map_err(describe)?;
         let caret = set_caret.or(match edit {

@@ -17,6 +17,7 @@ mod docx;
 mod dom;
 pub mod frames;
 mod latex;
+mod stories;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -611,6 +612,10 @@ impl Compiler {
         };
         match typst_ide::jump_from_click(&self.world, document, &position)? {
             Jump::File(id, offset) => match id.root() {
+                // Words Quoin's frames cut in two are written in its file.
+                VirtualRoot::Project if file_name(id).ends_with(frames::HELPER) => {
+                    stories::click(document, &self.world, page, position.point)
+                }
                 VirtualRoot::Project => Some(Target::Source {
                     file: file_name(id),
                     offset,
@@ -642,10 +647,14 @@ impl Compiler {
         let Ok(source) = self.world.source(id) else {
             return vec![];
         };
-        typst_ide::jump_from_cursor(document, &source, offset)
+        let mut points: Vec<PagePoint> = typst_ide::jump_from_cursor(document, &source, offset)
             .into_iter()
             .map(PagePoint::from)
-            .collect()
+            .collect();
+        if points.is_empty() {
+            points.extend(stories::cursor(document, &self.world, file, offset));
+        }
+        points
     }
 
     fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {

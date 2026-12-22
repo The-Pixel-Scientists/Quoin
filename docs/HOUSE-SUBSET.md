@@ -143,8 +143,10 @@ every file in `tests/corpus`.
 | Write in an empty slot | Leaves an empty line after the slot's marker, adding the marker first when the document has none |
 | Add a frame | `#frame(...)[]` on its own line, at a place in the text that falls on the page it was drawn on, and the import of `frame` the first time |
 | Move, size or turn a frame | Only the values that changed, in the unit each already had, or millimetres |
-| Layer a frame | Trades places with other frame calls on its page; the text between them stays |
-| Delete a frame | The call, what it holds, and the blank line after it |
+| Layer a frame | Trades places with other frame calls on its page; the text between them stays, and linked frames keep their order |
+| Run a frame's text on into another | `link: "story-1"` on both, and on the same page the second call moves to just after the first |
+| Take a frame out of a chain | Its `link`, and its words move to the next frame of the chain, or the one before |
+| Delete a frame | The call, what it holds, and the blank line after it. A linked frame's words stay in the chain |
 | Character style | Wraps the selected words in `#style[...]` (ending the call with `;` before a `[`), or removes the call around the cursor |
 
 Table edits work on `table` and `grid`. They leave headers, footers and

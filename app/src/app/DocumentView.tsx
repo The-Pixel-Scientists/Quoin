@@ -719,10 +719,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                       setSnap={arrange.setSnap}
                       chosen={arrange.chosen}
                       layers={arrange.layers}
+                      next={arrange.next}
+                      nexts={arrange.nexts}
+                      overs={arrange.overs}
                       busy={arrange.busy || stale}
                       onAdd={arrange.add}
                       onPlace={(box) => arrange.chosen && arrange.actions.place(arrange.chosen.index, box)}
                       onLayer={arrange.layer}
+                      onRunOn={arrange.runOn}
+                      onUnlink={arrange.unlink}
                       onRemove={() => arrange.chosen && arrange.actions.remove(arrange.chosen.index)}
                       onWrite={() => arrange.chosen && arrange.actions.write(arrange.chosen.index)}
                     />
