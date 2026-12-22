@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
+pub mod assistant;
 pub mod document;
 pub mod editor;
 pub mod files;
@@ -36,6 +37,10 @@ pub fn run() {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
             app.manage(update::Updates::load(app.handle()));
+            app.manage(assistant::Assistant::load(app.handle()));
+            if let Err(e) = assistant::follow_switch(app.handle()) {
+                eprintln!("quoin: {e}");
+            }
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
             }
@@ -49,6 +54,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            assistant::assistant_status,
+            assistant::set_assistant,
+            assistant::assistant_kept,
             document::open_document,
             document::new_document,
             document::save_document_as,
@@ -92,6 +100,9 @@ pub fn run() {
         .expect("Quoin could not start");
 
     app.run(|_app, _event| {
+        if let tauri::RunEvent::Exit = _event {
+            _app.state::<assistant::Assistant>().stop();
+        }
         // macOS hands a double-clicked file over as an event, not an argument.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = _event {

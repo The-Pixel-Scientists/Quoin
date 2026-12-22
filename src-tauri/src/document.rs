@@ -44,7 +44,7 @@ pub struct DocumentInfo {
 
 pub(crate) struct Open {
     pub(crate) location: Location,
-    compiler: Compiler,
+    pub(crate) compiler: Compiler,
     /// Files this window has just written, so the watcher skips them.
     own: OwnWrites,
     /// Watches the folder for changes made outside Quoin while open.
@@ -54,6 +54,16 @@ pub(crate) struct Open {
 }
 
 impl Open {
+    /// The folder's name, as the window title shows it.
+    pub(crate) fn name(&self) -> String {
+        folder_name(&self.location)
+    }
+
+    /// The text of the document's settings file, if it has one.
+    pub(crate) fn settings(&self) -> Option<String> {
+        fs::read_to_string(self.location.root.join(SETTINGS_FILE)).ok()
+    }
+
     fn note_own_write(&self, path: &Path) {
         if let Ok(mut own) = self.own.lock() {
             own.retain(|_, at| at.elapsed() < std::time::Duration::from_secs(10));
@@ -78,11 +88,36 @@ impl Documents {
             .ok_or_else(|| "No document is open in this window.".into())
     }
 
+    /// Opens a document without a window or a watch on its folder.
+    #[cfg(test)]
+    pub(crate) fn put_for_test(&self, label: &str, root: &Path) {
+        let location = Location::find(root).unwrap();
+        let compiler = Compiler::open(&location).unwrap();
+        self.put(
+            label,
+            Open {
+                location,
+                compiler,
+                own: OwnWrites::default(),
+                _watch: None,
+                editors: HashMap::new(),
+            },
+        );
+    }
+
     fn put(&self, label: &str, open: Open) {
         self.open
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(label.to_string(), Arc::new(Mutex::new(open)));
+    }
+
+    /// Every open document with its window's label, in the labels' order.
+    pub(crate) fn all(&self) -> Vec<(String, Arc<Mutex<Open>>)> {
+        let open = self.open.lock().unwrap_or_else(|p| p.into_inner());
+        let mut all: Vec<_> = open.iter().map(|(l, o)| (l.clone(), o.clone())).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
     }
 
     /// The open document's folder.
@@ -219,15 +254,19 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     copy(from, to).map_err(|e| e.to_string())
 }
 
+fn folder_name(location: &Location) -> String {
+    location
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| location.main.clone())
+}
+
 fn info(location: &Location) -> DocumentInfo {
     DocumentInfo {
         root: location.root.clone(),
         main: location.main.clone(),
-        name: location
-            .root
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| location.main.clone()),
+        name: folder_name(location),
         files: list_files(&location.root),
     }
 }
@@ -724,7 +763,7 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let settings = fs::read_to_string(open.location.root.join(SETTINGS_FILE)).ok();
+    let settings = open.settings();
     let doc = open
         .editors
         .entry(path)
@@ -742,6 +781,7 @@ pub fn editor_view<R: Runtime>(
 pub fn editor_edit<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
+    assistant: tauri::State<'_, crate::assistant::Assistant>,
     path: String,
     edit: Edit,
 ) -> Result<View, String> {
@@ -752,7 +792,10 @@ pub fn editor_edit<R: Runtime>(
         .editors
         .get_mut(&path)
         .ok_or("The visual editor is not open on that file.")?;
-    let view = doc.edit(&edit)?;
+    let view = match edit {
+        Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc)?,
+        edit => doc.edit(&edit)?,
+    };
     open.compiler
         .set_source(&path, &view.source)
         .map_err(|e| e.to_string())?;

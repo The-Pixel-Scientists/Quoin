@@ -16,6 +16,8 @@ mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
+mod reading;
+pub use reading::PhraseError;
 mod styles;
 pub use styles::{Style, Styles};
 mod table;

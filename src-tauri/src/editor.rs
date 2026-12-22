@@ -9,8 +9,12 @@
 
 use std::ops::Range;
 
-use quoin_source::{BlockKind, BlockView, Config, Document, EditError, Patch, Styles, Target};
+use quoin_source::{
+    BlockKind, BlockView, Config, Document, EditError, Patch, PhraseError, Styles, Target,
+};
 use serde::{Deserialize, Serialize};
+
+use crate::assistant::Change;
 
 /// One edit the person made, at byte offsets in the file's source.
 #[derive(Debug, Clone, Deserialize)]
@@ -176,6 +180,11 @@ pub enum Edit {
     ClearCharacterStyle {
         at: usize,
     },
+    /// The change a connected assistant asked for, by the number the window
+    /// was given (#50). The shell holds what it is.
+    Assistant {
+        id: u64,
+    },
     Undo,
     Redo,
 }
@@ -219,6 +228,10 @@ pub struct View {
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caret: Option<usize>,
+    /// True when undo or redo has just taken an assistant's change back or
+    /// made it again, so the interface can say so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub assistant: bool,
 }
 
 /// One file open in the visual editor.
@@ -233,6 +246,8 @@ pub struct EditorDoc {
 struct Step {
     patch: Patch,
     locked: bool,
+    /// Made by a connected assistant, not the person.
+    assistant: bool,
 }
 
 /// The most edits kept for undo.
@@ -264,7 +279,38 @@ impl EditorDoc {
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             caret,
+            assistant: false,
         }
+    }
+
+    pub fn into_document(self) -> Document {
+        self.doc
+    }
+
+    /// Makes a change a connected assistant asked for, as one step of undo.
+    pub(crate) fn assistant(&mut self, change: &Change) -> Result<View, PhraseError> {
+        let d = &self.doc;
+        let patch = match change {
+            Change::Replace { block, find, with } => d.replace_phrase(*block, find, with),
+            Change::Insert { after, kind, text } => d.insert_block(*after, kind.clone(), text),
+            Change::Remove { block } => d.remove_block(*block),
+        }?;
+        let back = self.doc.apply(&patch)?;
+        self.keep(Step {
+            patch: back,
+            locked: false,
+            assistant: true,
+        });
+        Ok(self.view(None))
+    }
+
+    /// Keeps the step that undoes a new edit.
+    fn keep(&mut self, step: Step) {
+        self.undo.push(step);
+        if self.undo.len() > MOST_UNDO {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
     }
 
     /// Applies an edit. On error nothing changes.
@@ -295,10 +341,15 @@ impl EditorDoc {
                 to.push(Step {
                     patch: back,
                     locked: step.locked,
+                    assistant: step.assistant,
                 });
                 let patch = step.patch;
-                return Ok(self.view(Some(patch.range.start + patch.text.len())));
+                let mut view = self.view(Some(patch.range.start + patch.text.len()));
+                view.assistant = step.assistant;
+                return Ok(view);
             }
+            // Made through [`EditorDoc::assistant`], which knows what it is.
+            Edit::Assistant { .. } => return Err("That change is no longer asked for.".into()),
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
@@ -382,14 +433,11 @@ impl EditorDoc {
             self.doc.apply(&patch)
         }
         .map_err(describe)?;
-        self.undo.push(Step {
+        self.keep(Step {
             patch: back,
             locked,
+            assistant: false,
         });
-        if self.undo.len() > MOST_UNDO {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
         Ok(self.view(caret))
     }
 }

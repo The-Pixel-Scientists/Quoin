@@ -102,6 +102,8 @@ export interface EditorView {
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   caret?: number;
+  /** True when undo or redo has just stepped over a connected assistant's change (issue #50). */
+  assistant?: boolean;
 }
 
 /** Block kinds the person can choose for a one-line block. */
@@ -131,6 +133,7 @@ export type Edit =
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
+  | { op: 'assistant'; id: number }
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'replaceMath'; from: number; to: number; math: string }
   | { op: 'insertMath'; at: number; math: string }

@@ -12,6 +12,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
+import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
 import { READING_SIZES } from '../app/prefs.ts';
@@ -191,6 +192,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
         </section>
         {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
         <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
+        <AssistantSettings />
       </div>
     </Dialog>
   );
