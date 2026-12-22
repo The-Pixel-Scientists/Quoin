@@ -132,6 +132,27 @@
 .q-visual .q-term::before {
   content: '/';
 }
+/* Where a template's slot starts (issue #30): a labelled rule across the
+   page, with what goes there while it is empty. */
+.q-visual .q-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75em;
+  margin: 1.75em 0 0.6em;
+  padding-top: 0.4em;
+  border-top: 1px solid var(--color-divider);
+  color: var(--color-muted);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+.q-visual .q-slot-label {
+  font-weight: 600;
+}
+
 /* Styles the template declares (issue #17): the page shows how they
    look; here a rule and the style's name say which is which. */
 .q-visual .q-styled {

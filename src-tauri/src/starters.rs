@@ -3,9 +3,16 @@
 //! with Quoin, and the person's own templates, which are document folders
 //! kept in `<config>/templates/<id>/`.
 //!
-//! The page names a starter by id only. A shipped one is a single
-//! `main.typ` built into the app; an own one is found by listing the
-//! templates folder, never by joining a name the page sent onto a path.
+//! A shipped starter is a `main.typ` and, but for the plain one, a template
+//! package in `template/` (issue #30, docs/TEMPLATES.md): `typst.toml` names
+//! its slots, `look.toml` holds its colours, type, margins and grid, and
+//! `lib.typ` lays the slots out with `kit.typ`, the helper every template
+//! shares. The package is copied into the document, so the document stands
+//! on its own.
+//!
+//! The page names a starter by id only. A shipped one is built into the
+//! app; an own one is found by listing the templates folder, never by
+//! joining a name the page sent onto a path.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,11 +36,35 @@ pub const DEFAULT_STARTER: &str = "plain";
 /// Files a template leaves behind: notes about the document it came from.
 const LEFT_BEHIND: &[&str] = &[".quoin/comments.json"];
 
+/// The template package's own folder in a document.
+pub const TEMPLATE_FOLDER: &str = "template";
+
 pub struct Shipped {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
     pub main: &'static str,
+    pub template: Option<Package>,
+}
+
+/// A shipped template package, but for the kit they all share.
+pub struct Package {
+    pub manifest: &'static str,
+    pub lib: &'static str,
+    pub look: &'static str,
+}
+
+/// The helper every shipped template carries as `template/kit.typ`.
+pub const KIT: &str = include_str!("../starters/kit.typ");
+
+macro_rules! package {
+    ($id:literal) => {
+        Some(Package {
+            manifest: include_str!(concat!("../starters/", $id, "/template/typst.toml")),
+            lib: include_str!(concat!("../starters/", $id, "/template/lib.typ")),
+            look: include_str!(concat!("../starters/", $id, "/template/look.toml")),
+        })
+    };
 }
 
 pub const SHIPPED: &[Shipped] = &[
@@ -42,26 +73,52 @@ pub const SHIPPED: &[Shipped] = &[
         name: "Plain",
         description: "A title and a blank page.",
         main: include_str!("../starters/plain/main.typ"),
+        template: None,
     },
     Shipped {
         id: "report",
         name: "Report",
-        description: "Summary, background, findings and recommendations, with page numbers and contents.",
+        description: "A title block, a summary panel, contents and numbered pages.",
         main: include_str!("../starters/report/main.typ"),
+        template: package!("report"),
     },
     Shipped {
         id: "article",
         name: "Article",
-        description: "Abstract, introduction, method, results and discussion, set for a journal-style page.",
+        description: "A journal-style page in two columns, with the title and abstract across the top.",
         main: include_str!("../starters/article/main.typ"),
+        template: package!("article"),
     },
     Shipped {
         id: "letter",
         name: "Letter",
-        description: "Addresses, date, greeting and sign-off.",
+        description: "Both addresses, a date, a subject line and a sign-off.",
         main: include_str!("../starters/letter/main.typ"),
+        template: package!("letter"),
     },
 ];
+
+impl Shipped {
+    /// Every file a document made from this starter begins with, by its
+    /// path in the document's folder.
+    pub fn files(&self) -> Vec<(String, &'static str)> {
+        let mut files = vec![
+            (MAIN_FILE.to_string(), self.main),
+            (SETTINGS_FILE.to_string(), STARTER_SETTINGS),
+        ];
+        if let Some(t) = &self.template {
+            for (name, text) in [
+                ("typst.toml", t.manifest),
+                ("lib.typ", t.lib),
+                ("look.toml", t.look),
+                ("kit.typ", KIT),
+            ] {
+                files.push((format!("{TEMPLATE_FOLDER}/{name}"), text));
+            }
+        }
+        files
+    }
+}
 
 const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n\n# Styles the visual editor offers: functions main.typ defines that\n# take one content block, such as #let note(body) = block(body).\n# [editor]\n# paragraph-styles = [\"note\"]\n# character-styles = [\"term\"]\n";
 
@@ -186,10 +243,9 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
     ensure_empty(folder)?;
     if let Some(shipped) = SHIPPED.iter().find(|s| s.id == id) {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-        write_atomic(&folder.join(MAIN_FILE), shipped.main.as_bytes())
-            .map_err(|e| e.to_string())?;
-        write_atomic(&folder.join(SETTINGS_FILE), STARTER_SETTINGS.as_bytes())
-            .map_err(|e| e.to_string())?;
+        for (path, text) in shipped.files() {
+            write_atomic(&folder.join(path), text.as_bytes()).map_err(|e| e.to_string())?;
+        }
         return Location::find(folder).map_err(|e| e.to_string());
     }
     let Some((_, from)) = own_templates(templates)
@@ -350,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn every_shipped_starter_compiles_and_has_a_title() {
+    fn every_shipped_starter_compiles() {
         let dir = temp("shipped");
         let templates = dir.join("templates");
         for s in SHIPPED {
@@ -372,33 +428,170 @@ mod tests {
                 "{} has no pages",
                 s.id
             );
-            assert!(s.main.contains("#set document(title:"), "{}", s.id);
             assert!(doc.join(SETTINGS_FILE).is_file());
+            assert_eq!(
+                doc.join("template/kit.typ").is_file(),
+                s.template.is_some(),
+                "{}",
+                s.id
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A starter's main file as the visual editor opens it.
+    fn mapped(s: &Shipped) -> quoin_source::Document {
+        let mut config = quoin_source::Config::default();
+        config.add_declarations(STARTER_SETTINGS).unwrap();
+        if let Some(t) = &s.template {
+            config.add_declarations(t.manifest).unwrap();
+        }
+        quoin_source::Document::open(s.main, config)
+    }
+
+    #[test]
+    fn the_visual_editor_owns_every_starters_writing() {
+        use quoin_source::BlockKindView;
+        for s in SHIPPED {
+            let locked: Vec<String> = mapped(s)
+                .view()
+                .iter()
+                .filter(|b| matches!(b.kind, BlockKindView::Locked))
+                .map(|b| s.main[b.range.clone()].to_string())
+                .filter(|t| {
+                    !["#set ", "#show: ", "#import \"template/"]
+                        .iter()
+                        .any(|start| t.starts_with(start))
+                })
+                .collect();
+            assert!(locked.is_empty(), "{}: {locked:?}", s.id);
+        }
+    }
+
+    #[test]
+    fn every_template_marks_each_of_its_slots() {
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let slots = mapped(s).slots();
+            assert!(
+                slots.iter().filter(|x| x.main).count() == 1,
+                "{}: one main slot",
+                s.id
+            );
+            for slot in &slots {
+                assert!(slot.declared, "{}: {} is not declared", s.id, slot.name);
+                assert!(slot.marker.is_some(), "{}: no {}", s.id, slot.name);
+                assert!(!slot.hint.is_empty(), "{}: {} has no hint", s.id, slot.name);
+            }
+        }
+    }
+
+    /// Fills every slot of a starter's main file with its own name.
+    fn filled(s: &Shipped) -> String {
+        let mut text = s.main.to_string();
+        for slot in mapped(s).slots().iter().rev() {
+            let at = slot.content.end;
+            text.insert_str(at, &format!("\n\nWords for {}\n\n", slot.name));
+        }
+        text
+    }
+
+    #[test]
+    fn empty_slots_show_in_the_preview_and_never_in_an_export() {
+        let dir = temp("slots");
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let doc = dir.join(s.id);
+            let location = create(&doc, s.id, &dir.join("templates")).unwrap();
+            let mut compiler = Compiler::open(&location).unwrap();
+            let hints: Vec<String> = mapped(s)
+                .slots()
+                .iter()
+                .filter(|x| x.empty)
+                .map(|x| x.hint.clone())
+                .collect();
+            assert!(!hints.is_empty(), "{}", s.id);
+            compiler.compile(&Default::default());
+            // Compared without spaces: a line may break inside a hint.
+            let bare = |t: &str| t.replace(char::is_whitespace, "");
+            let page = bare(&compiler.page_text(0).unwrap());
+            let web = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
+            let web = String::from_utf8(web[0].clone()).unwrap();
+            for hint in &hints {
+                assert!(page.contains(&bare(hint)), "{}: {hint} not shown", s.id);
+                assert!(!web.contains(hint.as_str()), "{}: {hint} exported", s.id);
+            }
+
+            // Filled, every slot's words are on the pages, in the web page
+            // and in Word once each.
+            let text = filled(s);
+            compiler.set_source(MAIN_FILE, &text).unwrap();
+            let out = compiler.compile(&Default::default());
+            let pages: String = (0..out.pages.map_or(0, |p| p.len()))
+                .filter_map(|n| compiler.page_text(n))
+                .collect();
+            let web = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
+            let web = String::from_utf8(web[0].clone()).unwrap();
+            let body = web.split("<body>").nth(1).unwrap_or_default();
+            for slot in mapped(s).slots() {
+                let words = format!("Words for {}", slot.name);
+                assert_eq!(
+                    bare(&pages).matches(&bare(&words)).count(),
+                    1,
+                    "{}: {words}",
+                    s.id
+                );
+                assert_eq!(body.matches(&words).count(), 1, "{}: {words}", s.id);
+            }
         }
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn the_visual_editor_owns_every_starters_writing() {
-        use quoin_source::{BlockKindView, Config, Document};
+    fn a_filled_template_meets_the_accessibility_standard() {
+        let dir = temp("ua");
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let doc = dir.join(s.id);
+            let location = create(&doc, s.id, &dir.join("templates")).unwrap();
+            let mut compiler = Compiler::open(&location).unwrap();
+            compiler.set_source(MAIN_FILE, &filled(s)).unwrap();
+            let format = quoin_compile::ExportFormat::Pdf {
+                standard: Some(quoin_compile::PdfKind::Ua1),
+            };
+            if let Err(why) = compiler.export(&format) {
+                panic!("{}: {why:?}", s.id);
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// WCAG's contrast ratio between two `#rrggbb` colours.
+    fn contrast(a: &str, b: &str) -> f64 {
+        let light = |hex: &str| {
+            let part = |i: usize| {
+                let c = f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0;
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5)
+        };
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn template_colours_have_enough_contrast_to_read() {
         for s in SHIPPED {
-            let doc = Document::open(s.main, Config::default());
-            let blocks = doc.view();
-            let locked: Vec<&str> = blocks
-                .iter()
-                .filter(|b| matches!(b.kind, BlockKindView::Locked))
-                .map(|b| &s.main[b.range.clone()])
-                .filter(|t| !t.starts_with("#set ") && !t.starts_with("#outline("))
-                .collect();
-            assert!(locked.is_empty(), "{}: {locked:?}", s.id);
-            assert!(
-                blocks
-                    .iter()
-                    .any(|b| matches!(b.kind, BlockKindView::Heading { level: 1 }))
-                    || s.id == "letter",
-                "{} has no title heading",
-                s.id
-            );
+            let Some(t) = &s.template else { continue };
+            let look: toml::Table = t.look.parse().unwrap();
+            let colour = |name: &str| look["colours"][name].as_str().unwrap().to_string();
+            for ink in ["text", "headings", "accent"] {
+                for paper in ["#ffffff".to_string(), colour("tint")] {
+                    let ratio = contrast(&colour(ink), &paper);
+                    assert!(ratio >= 4.5, "{}: {ink} on {paper} is {ratio:.1}", s.id);
+                }
+            }
         }
     }
 

@@ -282,6 +282,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
         if (openMath(node)) return true;
+        // A slot's name leads to its first line, made if there is none.
+        if (node.type.name === 'slot') {
+          run(() => [{ op: 'openSlot', name: node.attrs['name'] as string }]);
+          return true;
+        }
         const locked = lockedOf(node);
         if (!locked) return false;
         latest.current.onLocked?.(locked);
@@ -405,7 +410,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!block) return [];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // An empty paragraph goes as a whole, and so does one next to the cursor.
-            const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
+            // The one line of an empty slot stays, so there is somewhere to write.
+            const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.keep ? [] : b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
             const blank = takeBlank(block);
             if (blank) return blank;
             if (key === 'Backspace' && sel.head === block.pmFrom) {

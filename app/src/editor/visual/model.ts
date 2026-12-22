@@ -59,6 +59,29 @@ export interface BlockView {
   inlines: Inline[];
   /** A paragraph's style, when the whole paragraph is one call to it (issue #17). */
   style?: string;
+  /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
+  slot?: string;
+}
+
+/** One of the template's slots, and what the file puts in it (issue #30). */
+export interface Slot {
+  name: string;
+  /** The name as a person reads it. */
+  label: string;
+  /** What goes in it, in a few words. */
+  hint: string;
+  kind: 'line' | 'text' | 'picture';
+  /** Takes any writing no marker claims. */
+  main: boolean;
+  /** False for a name the file uses and the template does not have. */
+  declared: boolean;
+  /** Missing when the file has no marker for it. */
+  marker?: SourceRange;
+  /** From its marker to the next. */
+  content: SourceRange;
+  empty: boolean;
+  /** The first words in it. */
+  text: string;
 }
 
 /** A style the document's template offers (issue #17). */
@@ -101,6 +124,8 @@ export interface EditorView {
   targets?: RefTarget[];
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
+  /** The template's slots; missing for a document with no template. */
+  slots?: Slot[];
   caret?: number;
 }
 
@@ -140,6 +165,7 @@ export type Edit =
   | { op: 'setParagraphStyle'; block: number; style: string | null }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
   | { op: 'clearCharacterStyle'; at: number }
+  | { op: 'openSlot'; name: string }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -228,6 +254,19 @@ export const schema = new Schema({
         { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
+    },
+    // Where one of the template's slots starts (issue #30): its name, and
+    // what goes in it while it is empty. What it holds is the blocks after.
+    slot: {
+      group: 'block',
+      atom: true,
+      selectable: false,
+      attrs: { ...blockAttrs, name: { default: '' }, label: { default: '' }, hint: { default: null } },
+      toDOM: (n) => {
+        const hint = n.attrs['hint'] as string | null;
+        const label = ['span', { class: 'q-slot-label' }, n.attrs['label'] as string];
+        return ['div', { class: 'q-block q-slot', contenteditable: 'false', 'data-slot': n.attrs['name'] as string }, label, ...(hint ? [['span', { class: 'q-slot-hint' }, hint]] : [])];
+      },
     },
     // A figure, or a picture or table standing alone: a card holding its
     // body and, for a figure, its caption.
@@ -345,6 +384,8 @@ export interface BlockMap {
    * it takes out these source bytes.
    */
   blank?: SourceRange;
+  /** The one empty line of an empty slot, which stays so there is somewhere to write. */
+  keep?: boolean;
 }
 
 export interface Built {
@@ -535,6 +576,9 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
    * `outer` carries those marks inward.
    */
   const raw = new TextEncoder().encode(view.source);
+  const slots = new Map((view.slots ?? []).map((s) => [s.name, s]));
+  /** The slot whose marker was the last block drawn, while it is empty. */
+  let emptySlot = false;
   const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
@@ -599,12 +643,20 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
       }
       if (blankOnly && lines >= 3 && at >= 0) {
         nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: at, to: at }));
-        blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: at, end: at }, empty: at, runs: [], editable: true, blank: { start: at, end: b.range.end } });
+        blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: at, end: at }, empty: at, runs: [], editable: true, blank: { start: at, end: b.range.end }, ...(emptySlot ? { keep: true } : {}) });
         pos += 2;
       }
       continue;
     }
     const attrs = { index: b.index, from: b.range.start, to: b.range.end };
+    const slot = b.slot === undefined ? undefined : slots.get(b.slot);
+    emptySlot = slot?.empty ?? false;
+    if (slot) {
+      nodes.push(schema.nodes['slot']!.create({ ...attrs, name: slot.name, label: slot.label, hint: slot.empty && slot.hint ? slot.hint : null }));
+      blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
+      pos += 1;
+      continue;
+    }
     if (b.kind.type === 'locked' || b.kind.type === 'comment') {
       const first = b.inlines[0];
       const label = describeLocked(new TextDecoder().decode(raw.subarray(b.range.start, b.range.end))) ?? (first ? chipLabel(first).label : '');
@@ -770,8 +822,11 @@ export function describeLocked(source: string): string | undefined {
     return args ? `${name}: ${args.length > 60 ? `${args.slice(0, 59)}…` : args}` : name;
   }
   const show = /^#show\b/.test(text);
+  const layout = /^#show:\s*([\w-]+)\s*$/.exec(text);
+  if (layout) return `Page layout: ${layout[1]!.replaceAll('-', ' ')}`;
   if (show) return 'Style rule';
   const use = /^#import\s+"([^"]+)"/.exec(text);
+  if (use?.[1] === 'template/lib.typ') return 'Uses this document’s template';
   if (use) return `Uses ${use[1]}`;
   const def = /^#let\s+([\w-]+)/.exec(text);
   if (def) return `Defines ${def[1]}`;

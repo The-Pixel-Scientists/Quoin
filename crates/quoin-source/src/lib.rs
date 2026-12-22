@@ -16,6 +16,8 @@ mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
+mod slots;
+pub use slots::{Slot, SlotDecl, SlotKind};
 mod styles;
 pub use styles::{Style, Styles};
 mod table;
@@ -99,6 +101,8 @@ pub struct Config {
     /// The template's character styles: functions that style a run of
     /// text inside a paragraph, such as `#term[...]`.
     pub character_styles: Vec<String>,
+    /// The template's slots, in its order (#30).
+    pub slots: Vec<SlotDecl>,
 }
 
 impl Default for Config {
@@ -108,6 +112,7 @@ impl Default for Config {
             infer_local: true,
             paragraph_styles: Vec::new(),
             character_styles: Vec::new(),
+            slots: Vec::new(),
         }
     }
 }
@@ -134,7 +139,9 @@ impl Config {
     /// list of names. A file with neither table adds nothing.
     ///
     /// `paragraph-styles` and `character-styles` name the template's styles
-    /// (#17). A style is a function too, so it is also owned.
+    /// (#17). A style is a function too, so it is also owned. `slots`
+    /// lists the template's slots (#30), which a document fills by calling
+    /// `slot`, so that is owned with them.
     pub fn add_declarations(&mut self, toml_text: &str) -> Result<(), DeclarationError> {
         let doc: toml::Table = toml_text
             .parse()
@@ -144,6 +151,16 @@ impl Config {
             .or_else(|| doc.get("tool").and_then(|t| t.get("quoin")))
             .and_then(|t| t.as_table());
         let Some(table) = table else { return Ok(()) };
+        if let Some(list) = table.get("slots") {
+            for slot in slots::declared(list)? {
+                if !self.slots.iter().any(|s| s.name == slot.name) {
+                    self.slots.push(slot);
+                }
+            }
+            if !self.template_functions.iter().any(|f| f == "slot") {
+                self.template_functions.push("slot".into());
+            }
+        }
         for key in [
             "functions",
             "values",
@@ -254,6 +271,8 @@ pub enum EditError {
     NameTaken,
     /// The template declares no style of that name and kind.
     UnknownStyle,
+    /// Neither the template nor the document has a slot of that name.
+    UnknownSlot,
 }
 
 /// Byte counts for owned and locked source.
@@ -860,7 +879,11 @@ impl Document {
             i += 1;
         }
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
-        if next.kind != BlockKind::Paragraph {
+        // A slot marker stays on a line of its own.
+        if next.kind != BlockKind::Paragraph
+            || self.slot_marker(i).is_some()
+            || self.slot_marker(block).is_some()
+        {
             return Err(EditError::NoNeighbour);
         }
         if one_line
