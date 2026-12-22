@@ -1,9 +1,12 @@
 //! Every corpus document makes a Word file whose parts are well-formed
-//! XML (#24), and LaTeX whose braces balance (#25). Word and TeX both
-//! refuse a file over one stray character, so this checks the writers
-//! against real documents rather than tidy examples. CI runs it with
-//! `cargo test --test writers_corpus -- --ignored`.
+//! XML (#24), LaTeX whose braces balance (#25), and a book whose links
+//! all lead somewhere. Word, TeX and reading apps refuse a file over one
+//! stray character, so this checks the writers against real documents
+//! rather than tidy examples. CI runs it with
+//! `cargo test --test writers_corpus -- --ignored`, and gives the books
+//! to EPUBCheck.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 
@@ -14,7 +17,7 @@ use common::{corpus, stand_alone};
 
 #[test]
 #[ignore = "compiles the whole corpus; CI runs it in the export job"]
-fn the_corpus_exports_to_well_formed_word_and_latex() {
+fn the_corpus_exports_to_well_formed_word_latex_and_books() {
     let work = std::env::temp_dir().join(format!("quoin-word-corpus-{}", std::process::id()));
     let mut written = 0;
     for (name, text) in &corpus() {
@@ -37,6 +40,10 @@ fn the_corpus_exports_to_well_formed_word_and_latex() {
             .read_to_string(&mut tex)
             .unwrap();
         assert_eq!(unbalanced(&tex), 0, "{name}: braces do not balance");
+        let book = match compiler.export(&ExportFormat::Epub) {
+            Ok(files) => files.into_iter().next().unwrap(),
+            Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
+        };
         let files = match compiler.export(&ExportFormat::Docx) {
             Ok(files) => files,
             Err(d) => panic!("{name}: {:?}", d.first().map(|d| &d.message)),
@@ -48,7 +55,11 @@ fn the_corpus_exports_to_well_formed_word_and_latex() {
             let out = out.with_file_name("latex");
             fs::create_dir_all(&out).unwrap();
             fs::write(out.join(name.replace(".typ", ".zip")), &latex).unwrap();
+            let out = out.with_file_name("epub");
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join(name.replace(".typ", ".epub")), &book).unwrap();
         }
+        check_book(name, &book);
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         for i in 0..zip.len() {
             let mut part = zip.by_index(i).unwrap();
@@ -74,6 +85,61 @@ fn the_corpus_exports_to_well_formed_word_and_latex() {
     }
     let _ = fs::remove_dir_all(&work);
     assert!(written >= 12, "only {written} documents with text");
+}
+
+/// Every file is XML, no id is used twice in one, and every link and
+/// picture leads to something in the book.
+fn check_book(name: &str, book: &[u8]) {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(book)).unwrap();
+    let files: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    let mut texts = Vec::new();
+    for file in &files {
+        if [".xhtml", ".opf", ".xml"].iter().any(|e| file.ends_with(e)) {
+            let mut text = String::new();
+            zip.by_name(file)
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
+            texts.push((file.clone(), text));
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut links = Vec::new();
+    for (file, text) in &texts {
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        };
+        let xml = match roxmltree::Document::parse_with_options(text, options) {
+            Ok(xml) => xml,
+            Err(e) => panic!("{name} {file}: {e}"),
+        };
+        for node in xml.descendants() {
+            if let Some(id) = node.attribute("id") {
+                assert!(
+                    ids.insert(format!("{file}#{id}")),
+                    "{name} {file}: {id} twice"
+                );
+            }
+            for key in ["href", "src"] {
+                if let Some(to) = node.attribute(key)
+                    && !to.contains(':')
+                {
+                    links.push(if to.starts_with('#') {
+                        format!("{file}{to}")
+                    } else {
+                        format!("book/{to}")
+                    });
+                }
+            }
+        }
+    }
+    for link in links {
+        assert!(
+            ids.contains(&link) || files.contains(&link),
+            "{name}: {link} leads nowhere"
+        );
+    }
 }
 
 /// Opening braces less closing ones, leaving out escaped braces and

@@ -530,6 +530,79 @@ mod export {
     }
 
     #[test]
+    fn a_book_has_a_file_for_each_chapter_and_links_between_them() {
+        let text = "#set document(title: [Tea & time], author: \"A. Writer\", keywords: (\"tea\",))\n#set text(lang: \"en\", region: \"GB\")\n#set heading(numbering: \"1.\")\n#title()\n= First <first>\nSee @second.#footnote[A note.] $x^2$ #link(\"notes.pdf\")[beside] #link(\"https://example.org/a b\")[site]\n== Part\n#image(\"dot.svg\", alt: \"A dot\")\n#image(\"dot.svg\", alt: \"A dot\")\n= Second <second>\nBack to @first.\n#html.elem(\"script\")[alert(1)]\n#html.frame(circle(radius: 4pt))\n";
+        let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        let folder = Folder::new("export-epub", &[("main.typ", text), ("dot.svg", dot)]);
+        let mut compiler = open(&folder);
+        let files = compiler.export(&ExportFormat::Epub).unwrap();
+        assert_eq!(files.len(), 1);
+        let book = &files[0];
+        // The type comes first and unpacked, at a fixed place in the file.
+        assert_eq!(&book[30..58], b"mimetypeapplication/epub+zip");
+
+        // The title page, two chapters and the notes.
+        let first = docx_part(book, "book/text-002.xhtml");
+        let second = docx_part(book, "book/text-003.xhtml");
+        let notes = docx_part(book, "book/text-004.xhtml");
+        assert!(
+            docx_part(book, "book/text-001.xhtml")
+                .contains("<h1 id=\"heading-1\">Tea &amp; time</h1>")
+        );
+        assert!(first.contains("href=\"text-003.xhtml#second\""), "{first}");
+        assert!(second.contains("href=\"text-002.xhtml#first\""), "{second}");
+        assert!(notes.contains("A note."), "{notes}");
+        assert!(first.contains("epub:type=\"noteref\""), "{first}");
+        assert!(first.contains("<math xmlns="), "{first}");
+        // A file beside the document is not in the book; a site is a link.
+        assert!(first.contains("<a>beside</a>"), "{first}");
+        assert!(first.contains("https://example.org/a%20b"), "{first}");
+        // The same picture twice is kept once.
+        assert_eq!(first.matches("src=\"pictures/picture-1.svg\"").count(), 2);
+        assert_eq!(docx_part(book, "book/pictures/picture-1.svg"), dot);
+        assert!(!second.contains("alert"), "{second}");
+        assert!(second.contains("<svg"), "{second}");
+
+        let contents = docx_part(book, "book/contents.xhtml");
+        assert!(
+            contents.contains("Tea &amp; time</a></li><li><a href=\"text-002.xhtml#first\">1. First</a><ol><li><a href=\"text-002.xhtml#heading-2\">1.1. Part</a></li></ol></li><li>"),
+            "{contents}"
+        );
+        let package = docx_part(book, "book/package.opf");
+        for part in [
+            "<dc:title>Tea &amp; time</dc:title>",
+            "<dc:creator>A. Writer</dc:creator>",
+            "<dc:subject>tea</dc:subject>",
+            "<dc:language>en-GB</dc:language>",
+            "href=\"text-002.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\"",
+            "href=\"text-003.xhtml\" media-type=\"application/xhtml+xml\" properties=\"svg\"",
+            ">MathML</meta>",
+        ] {
+            assert!(package.contains(part), "no {part} in {package}");
+        }
+        // The drawing has no words to stand for it, and the book says so.
+        assert!(!package.contains(">alternativeText<"), "{package}");
+        // The same book again is the same book to a reading app.
+        let id = |p: &str| {
+            let at = p.find("urn:uuid:").unwrap();
+            p[at..at + 45].to_owned()
+        };
+        compiler
+            .set_source("main.typ", &text.replace("Back to", "Again to"))
+            .unwrap();
+        let again = compiler.export(&ExportFormat::Epub).unwrap();
+        assert_eq!(id(&package), id(&docx_part(&again[0], "book/package.opf")));
+    }
+
+    #[test]
+    fn an_empty_document_is_still_a_book() {
+        let folder = Folder::new("export-epub-empty", &[("main.typ", "")]);
+        let files = open(&folder).export(&ExportFormat::Epub).unwrap();
+        assert!(docx_part(&files[0], "book/contents.xhtml").contains("text-001.xhtml"));
+        assert!(docx_part(&files[0], "book/package.opf").contains("<dc:title>Untitled</dc:title>"));
+    }
+
+    #[test]
     fn pictures_come_one_to_a_page_and_match_the_preview() {
         let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);
         let mut compiler = open(&folder);

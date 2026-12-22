@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 //! Reading Typst's HTML document, for the writers that start from it
-//! (Word, LaTeX).
+//! (Word, LaTeX, EPUB).
 
 use base64::Engine as _;
 use typst::foundations::{Content, Smart, StyleChain};
@@ -148,6 +148,36 @@ pub(crate) fn data_uri(src: &str) -> Option<(&'static str, Vec<u8>)> {
         .decode(data.trim())
         .ok()?;
     Some((ext, bytes))
+}
+
+/// The bytes of a `data:` URI with base64 content of the type `mime`.
+pub(crate) fn embedded(src: &str, mime: &str) -> Option<Vec<u8>> {
+    let data = src
+        .strip_prefix("data:")?
+        .strip_prefix(mime)?
+        .strip_prefix(";base64,")?;
+    base64::engine::general_purpose::STANDARD
+        .decode(data.trim())
+        .ok()
+}
+
+/// Text for XML, in an element or a quoted attribute.
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            // Control characters other than tab and newline are not allowed
+            // in XML, nor are the last two of the first plane.
+            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => {}
+            '\u{fffe}' | '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A picture's size in pixels, read from its header.

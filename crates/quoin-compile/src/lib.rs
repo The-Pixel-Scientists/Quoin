@@ -15,6 +15,7 @@ pub mod bibliography;
 pub mod data;
 mod docx;
 mod dom;
+mod epub;
 pub mod frames;
 mod latex;
 mod stories;
@@ -249,6 +250,8 @@ pub enum ExportFormat {
     /// LaTeX for LuaLaTeX or XeLaTeX: a .zip of `main.tex` and its
     /// pictures, ready for Overleaf.
     Latex,
+    /// An EPUB 3 book, for reading apps that lay out the text themselves.
+    Epub,
 }
 
 /// The PDF standards Quoin offers.
@@ -524,7 +527,9 @@ impl Compiler {
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex = format {
+        if let ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex | ExportFormat::Epub =
+            format
+        {
             let world = ExportWorld {
                 document: &self.world,
                 library: &self.world.html_library,
@@ -535,6 +540,7 @@ impl Compiler {
             let written = match format {
                 ExportFormat::Docx => Some(("Word document", docx::docx(&document))),
                 ExportFormat::Latex => Some(("LaTeX", latex::latex(&document))),
+                ExportFormat::Epub => Some(("EPUB", epub::epub(&document, now_utc()))),
                 _ => None,
             };
             if let Some((what, written)) = written {
@@ -600,7 +606,7 @@ impl Compiler {
                     })
                 })
                 .collect(),
-            ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex => {
+            ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex | ExportFormat::Epub => {
                 unreachable!("written above")
             }
             ExportFormat::Svg => {

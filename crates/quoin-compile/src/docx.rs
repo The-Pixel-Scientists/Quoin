@@ -16,8 +16,8 @@ use std::io::{Cursor, Write};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, drawn, figure_alt, find_title, has_blocks, is_block,
-    pixel_size, tag, text_of,
+    attr, collapse, collect_rows, data_uri, drawn, escape, figure_alt, find_title, has_blocks,
+    is_block, pixel_size, tag, text_of,
 };
 
 /// Writes `document` as the bytes of a .docx file.
@@ -77,22 +77,6 @@ struct Writer {
     pictures: usize,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            // Control characters other than tab and newline are not allowed in XML.
-            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => {}
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 impl Writer {
