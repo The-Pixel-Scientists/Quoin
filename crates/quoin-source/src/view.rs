@@ -142,6 +142,24 @@ pub enum Arg {
     },
 }
 
+impl Inline {
+    /// Where this piece ends in the source.
+    fn end(&self) -> usize {
+        match self {
+            Inline::Text { range, .. }
+            | Inline::Chip { range, .. }
+            | Inline::Math { range, .. }
+            | Inline::Raw { range, .. }
+            | Inline::Ref { range, .. }
+            | Inline::Label { range, .. }
+            | Inline::Link { range, .. }
+            | Inline::Linebreak { range }
+            | Inline::Call { range, .. }
+            | Inline::Comment { range } => range.end,
+        }
+    }
+}
+
 impl Document {
     /// The document as the visual editor shows it.
     pub fn view(&self) -> Vec<BlockView> {
@@ -196,6 +214,23 @@ impl Document {
                         w.sequence(rest, &[], &mut v);
                     } else {
                         w.sequence(&nodes, &[], &mut v);
+                    }
+                    // Spaces typed at the end of the line belong to the block
+                    // (see give_trailing_spaces) but to no node in it.
+                    let shown = v.iter().map(Inline::end).max().unwrap_or(b.range.start);
+                    let tail = shown.max(b.range.start)..b.range.end;
+                    if !tail.is_empty()
+                        && self.source()[tail.clone()]
+                            .bytes()
+                            .all(|c| c == b' ' || c == b'\t')
+                    {
+                        w.text(
+                            self.source()[tail.clone()].to_string(),
+                            tail,
+                            true,
+                            &[],
+                            &mut v,
+                        );
                     }
                     v
                 }

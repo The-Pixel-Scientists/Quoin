@@ -817,8 +817,15 @@ export function toSource(built: Built, pm: number, side: 'before' | 'after' = 'b
 
 /** A selection's source range: its start belongs to the run after, its end to the run before. */
 export function toSourceRange(built: Built, from: number, to: number): { from: number; to: number } | undefined {
-  const end = toSource(built, to);
-  const start = toSource(built, from, from < to ? 'after' : 'before');
+  let end = toSource(built, to);
+  let start = toSource(built, from, from < to ? 'after' : 'before');
+  if (from < to) {
+    // A selection that starts or ends on something the editor leaves alone,
+    // as select all does on a document's settings, takes in whole text
+    // blocks up to it; the shell keeps the settings (#114).
+    if (start === undefined) start = built.blocks.find((b) => b.editable && b.role === 'block' && b.pmFrom >= from && b.pmFrom < to)?.src.start;
+    if (end === undefined) end = [...built.blocks].reverse().find((b) => b.editable && b.role === 'block' && b.pmTo <= to && b.pmTo > from)?.src.end;
+  }
   if (start === undefined || end === undefined) return undefined;
   return { from: Math.min(start, end), to: end };
 }

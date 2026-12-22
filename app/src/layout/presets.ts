@@ -65,8 +65,11 @@ export const SHIPPED: readonly Preset[] = [
   { id: 'technical', name: 'Technical', shipped: true, layout: { outline: 'end', preview: 'end', comments: 'hidden' } },
 ];
 
-/** Basic mode's one layout. */
-export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'end', comments: 'hidden' };
+/** What a preset that leaves a panel out gets: the preview beside the text. */
+export const FILLED_IN: Layout = { outline: 'hidden', preview: 'end', comments: 'hidden' };
+
+/** Basic mode's one layout: one writing page, with the pages a click away. */
+export const BASIC_LAYOUT: Layout = { outline: 'hidden', preview: 'hidden', comments: 'hidden' };
 
 /** The panels on one side, always in their registered order. */
 export function panelsAt(layout: Layout, dock: Side): PanelId[] {
@@ -80,7 +83,7 @@ export function homeOf(id: PanelId): Side {
 
 /** Reads a layout from storage, keeping known panels and sides only. */
 export function cleanLayout(raw: unknown): Layout {
-  const out: Layout = { ...BASIC_LAYOUT };
+  const out: Layout = { ...FILLED_IN };
   if (raw && typeof raw === 'object') {
     for (const p of PANELS) {
       const v = (raw as Record<string, unknown>)[p.id];

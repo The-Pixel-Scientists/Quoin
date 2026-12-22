@@ -8,7 +8,7 @@
 // Edits run one at a time in the order they were made, each against the
 // newest answer, so fast typing never lands in the wrong place.
 
-import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
@@ -492,7 +492,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {
-    setVisualEditCommands((command) => void run(() => [{ op: command }]));
+    setVisualEditCommands((command) => {
+      if (command !== 'select-all') return void run(() => [{ op: command }]);
+      const v = pm.current;
+      if (!v) return;
+      v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+      v.focus();
+    });
     return () => setVisualEditCommands(null);
   }, [run]);
 

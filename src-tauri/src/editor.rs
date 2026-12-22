@@ -413,11 +413,12 @@ impl EditorDoc {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } => {
+            Edit::InsertText { .. } | Edit::PasteText { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
-            Edit::PasteText { .. }
-            | Edit::ReplaceText { .. }
+            // Joined: the cursor goes to where the second block's text starts.
+            Edit::JoinWithNext { .. } => Some(patch.range.start + patch.text.len()),
+            Edit::ReplaceText { .. }
             | Edit::SplitBlock { .. }
             | Edit::InsertFootnote { .. }
             | Edit::InsertMath { .. }
@@ -536,6 +537,90 @@ mod tests {
         edit(&mut doc, Edit::Undo);
         let v = edit(&mut doc, Edit::Undo);
         assert_eq!(v.source, text);
+    }
+
+    #[test]
+    fn spaces_typed_at_the_end_of_a_paragraph_stay_between_the_words() {
+        // Found testing through WSL: Typst gives a line's last spaces to the
+        // break after it, so "words. more" came out as "words.more ".
+        for text in [
+            "One.\n\nNext\n",
+            "= Title\n\nNext\n",
+            "- Item\n- Two\n",
+            "Last.",
+        ] {
+            let mut doc = EditorDoc::open(text, None);
+            let mut at = text.find(['\n']).unwrap_or(text.len());
+            for word in [" ", "m", "o", "r", "e", " ", " ", "x"] {
+                let v = edit(
+                    &mut doc,
+                    Edit::InsertText {
+                        at,
+                        text: word.into(),
+                    },
+                );
+                at = v.caret.unwrap();
+                // The cursor is always inside the block the editor shows.
+                let shown = v
+                    .blocks
+                    .iter()
+                    .find(|b| b.range.start <= at && at <= b.range.end);
+                assert!(
+                    shown.is_some_and(|b| !b.inlines.is_empty()),
+                    "{text:?} {at}"
+                );
+            }
+            let first = text.find(['\n']).unwrap_or(text.len());
+            assert_eq!(&doc.doc.source()[first..first + 8], " more  x", "{text:?}");
+        }
+    }
+
+    #[test]
+    fn backspace_after_a_heading_joins_with_the_cursor_before_the_joined_text() {
+        let text = "= Untitled\n\nStart here.\n";
+        let mut doc = EditorDoc::open(text, None);
+        let v = edit(&mut doc, Edit::JoinWithNext { block: 0 });
+        assert_eq!(v.source, "= Untitled Start here.\n");
+        assert_eq!(v.caret, Some("= Untitled ".len()));
+    }
+
+    #[test]
+    fn pasting_paragraphs_after_enter_makes_new_paragraphs() {
+        // Found testing the Windows build: a paste into the empty line that
+        // Return leaves was refused as the wrong kind of block.
+        for (text, at_end) in [
+            ("= Untitled\n\nStart writing here.\n", true),
+            ("Para.\n\nNext\n", false),
+        ] {
+            let mut doc = EditorDoc::open(text, None);
+            let at = if at_end {
+                text.len() - 1
+            } else {
+                text.find('\n').unwrap()
+            };
+            let v = edit(&mut doc, Edit::SplitBlock { at });
+            let caret = v.caret.unwrap();
+            let v = edit(
+                &mut doc,
+                Edit::PasteText {
+                    at: caret,
+                    text: "One *a* #b.\r\n\r\nTwo.".into(),
+                },
+            );
+            assert!(
+                v.source.contains("\n\nOne \\*a\\* \\#b.\n\nTwo."),
+                "{:?}",
+                v.source
+            );
+            let caret = v.caret.unwrap();
+            assert!(v.source[..caret].ends_with("Two."), "{caret}");
+            if !at_end {
+                assert!(v.source.ends_with("Two.\n\nNext\n"), "{:?}", v.source);
+            }
+            edit(&mut doc, Edit::Undo);
+            let v = edit(&mut doc, Edit::Undo);
+            assert_eq!(v.source, text);
+        }
     }
 
     #[test]
