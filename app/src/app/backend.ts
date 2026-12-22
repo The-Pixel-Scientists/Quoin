@@ -111,6 +111,8 @@ export interface Backend {
   highlight(text: string): Promise<Token[]>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
+  /** Asks for a picture and copies it into the document's folder; its path there, or null if cancelled (issue #121). */
+  addPicture?(): Promise<string | null>;
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
     /** The words, of these, to underline. */
@@ -162,6 +164,7 @@ export const desktopBackend: Backend = {
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   bibliography: () => call('bibliography'),
+  addPicture: () => call('add_file', { kind: 'picture' }),
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),

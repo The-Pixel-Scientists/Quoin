@@ -218,3 +218,26 @@ fn alt_text_is_set_as_a_safe_string() {
     assert!(doc.source().ends_with("#image(\"b.png\", alt: \"new\")"));
     assert_eq!(doc.error_count(), 0);
 }
+
+/// Issue #121: a new picture or table is a figure holding its call, so it
+/// gets the same card as one written by hand.
+#[test]
+fn new_pictures_and_tables_are_figures() {
+    let src = format!(
+        "Text.\n\n{}\n\n{}\n",
+        quoin_source::picture_markup("assets/a.png", "A dot", "Dot"),
+        quoin_source::table_markup(2, 2, true, "").unwrap()
+    );
+    let v = open(&src).view();
+    let callees: Vec<String> = v
+        .iter()
+        .filter_map(|b| match b.inlines.first() {
+            Some(Inline::Call { args, .. }) => match args.first() {
+                Some(Arg::Call { callee, .. }) => Some(callee.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(callees, ["image", "table"], "{v:#?}");
+}

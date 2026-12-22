@@ -19,6 +19,7 @@ import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.ts
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
+import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/model.ts';
@@ -27,7 +28,7 @@ import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, Edit, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
@@ -258,6 +259,39 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       setAsking(what);
     },
     [shown, readBibliography, say, text],
+  );
+  /** A picture or table being added (#121): where, and the picture's path in the folder. */
+  const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
+  const [addRefused, setAddRefused] = useState<string | null>(null);
+  const add = useCallback(
+    async (kind: 'picture' | 'table') => {
+      const sel = pane.current?.selection();
+      if (!sel) return;
+      setAddRefused(null);
+      if (kind === 'table') {
+        setAdding({ kind, at: sel.to, path: null });
+        return;
+      }
+      try {
+        const path = await backend.addPicture?.();
+        if (path) setAdding({ kind, at: sel.to, path });
+      } catch (e) {
+        say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      }
+    },
+    [backend, say],
+  );
+  const doneAdding = useCallback(() => {
+    setAdding(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
+  const sendAdd = useCallback(
+    async (e: Edit) => {
+      const why = (await pane.current?.apply(e, true)) ?? 'The visual editor is not open.';
+      if (why) setAddRefused(why);
+      else doneAdding();
+    },
+    [doneAdding],
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -498,6 +532,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             <span className="italic">Italic</span>
           </Button>
           <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
+          {onBar('picture') && backend.addPicture && (
+            <Button variant="quiet" onClick={() => void add('picture')}>
+              Picture
+            </Button>
+          )}
+          {onBar('table') && (
+            <Button variant="quiet" onClick={() => void add('table')}>
+              Table
+            </Button>
+          )}
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote
@@ -595,6 +639,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
+      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {writing && place?.role === 'part' && place.frame && (
