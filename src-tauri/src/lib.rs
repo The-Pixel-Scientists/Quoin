@@ -11,6 +11,7 @@ pub mod guard;
 pub mod import;
 pub mod menu;
 pub mod presets;
+pub mod publish;
 pub mod spell;
 pub mod starters;
 pub mod update;
@@ -117,6 +118,11 @@ pub fn run() {
             versions::versions_list,
             versions::versions_restore,
             versions::versions_on_save,
+            publish::publish_destination,
+            publish::publish_set_destination,
+            publish::publish_forget_token,
+            publish::publish_versions,
+            publish::publish_bring_in,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

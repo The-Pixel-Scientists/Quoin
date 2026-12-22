@@ -11,6 +11,7 @@ import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { PublishSection } from './PublishSection.tsx';
 import type { VersionsState } from './useVersions.ts';
 import { filesOf, sizeOf, when } from './versions.ts';
 import type { Change, Version } from './versions.ts';
@@ -171,6 +172,7 @@ function List({ state, onRestore }: { state: VersionsState; onRestore: (v: Versi
 
 /** `asked` goes up each time the person chooses Save version from a menu. */
 export function VersionsView({ state, asked }: { state: VersionsState; asked: number }) {
+  const { doc } = useStore();
   const [backTo, setBackTo] = useState<Version | null>(null);
   const { status } = state;
   return (
@@ -184,6 +186,7 @@ export function VersionsView({ state, asked }: { state: VersionsState; asked: nu
       <Begin state={state} />
       <SaveForm state={state} asked={asked} />
       {status?.kept === 'yes' && status.largerFolder && <p className="text-sm text-muted">This document is part of the git repository in {status.largerFolder}. Versions saved here are commits on its current branch and hold this document’s files only.</p>}
+      {status?.kept === 'yes' && state.publishing && <PublishSection key={doc?.root} publishing={state.publishing} larger={status.largerFolder !== null} withEmail={status.gitAuthor !== null} />}
       {status?.kept === 'yes' && <List state={state} onRestore={setBackTo} />}
       <Dialog
         open={backTo !== null}

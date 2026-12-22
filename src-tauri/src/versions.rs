@@ -5,7 +5,7 @@
 //! refuses to keep versions of a folder that is plainly not a document.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use quoin_versions::{
     Change, FolderSize, PAGE, Restored, Version, VersionList, Versions, folder_size,
@@ -17,6 +17,10 @@ use crate::document::Documents;
 
 /// One version command at a time, whichever window asks.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// What the Versions panel shows above the list.
 #[derive(Debug, Serialize)]
@@ -89,24 +93,33 @@ pub fn status(root: &Path, shared: &[PathBuf]) -> Result<Status, String> {
     }
 }
 
-fn kept(root: &Path) -> Result<Versions, String> {
+pub(crate) fn kept(root: &Path) -> Result<Versions, String> {
     Versions::open(root)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "No versions of this document are kept yet.".into())
 }
 
 /// Runs `work` on the open document's folder, away from the window's thread.
+pub(crate) async fn on_folder<R: Runtime, T: Send + 'static, E: From<String> + Send + 'static>(
+    window: &WebviewWindow<R>,
+    work: impl FnOnce(&Path) -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
+    let root = window.state::<Documents>().root(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || work(&root))
+        .await
+        .map_err(|e| E::from(e.to_string()))?
+}
+
+/// The same, one at a time.
 async fn on_document<R: Runtime, T: Send + 'static>(
     window: &WebviewWindow<R>,
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let root = window.state::<Documents>().root(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
-        work(&root)
+    on_folder(window, move |root| {
+        let _turn = one_at_a_time();
+        work(root)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Whether versions are kept, and what has changed since the last one.
