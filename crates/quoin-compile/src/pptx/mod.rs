@@ -425,7 +425,12 @@ impl Reader<'_> {
                 }
                 _ => Kind::Bullet { level },
             };
+            let from = self.sections.last().unwrap().pieces.len();
             self.item(&item.children, kind);
+            if let Some(Piece::Text(first)) = self.sections.last_mut().unwrap().pieces.get_mut(from)
+            {
+                note_id(item, first);
+            }
         }
     }
 
