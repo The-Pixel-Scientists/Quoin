@@ -243,7 +243,13 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
     ensure_empty(folder)?;
     if let Some(shipped) = SHIPPED.iter().find(|s| s.id == id) {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let main = named(shipped.main, folder);
         for (path, text) in shipped.files() {
+            let text = if path == MAIN_FILE {
+                main.as_str()
+            } else {
+                text
+            };
             write_atomic(&folder.join(path), text.as_bytes()).map_err(|e| e.to_string())?;
         }
         return Location::find(folder).map_err(|e| e.to_string());
@@ -259,6 +265,34 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
     };
     copy_tree(&from, folder, &from).map_err(|e| e.to_string())?;
     Location::find(folder).map_err(|e| e.to_string())
+}
+
+/// A shipped starter's text with "Untitled" in its title and first heading
+/// replaced by the document's own name (#124).
+fn named(main: &str, folder: &Path) -> String {
+    let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
+        return main.to_string();
+    };
+    let name = name.trim();
+    if name.is_empty() || name.contains(['\n', '\r']) {
+        return main.to_string();
+    }
+    let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
+    let main = main.replacen("title: \"Untitled\"", &format!("title: \"{quoted}\""), 1);
+    // The first heading reading exactly "Untitled", whatever the line
+    // endings (a Windows checkout may give the starters CRLF).
+    let heading = main
+        .match_indices("\n= Untitled")
+        .find(|(i, m)| matches!(main.as_bytes().get(i + m.len()), Some(b'\n' | b'\r') | None));
+    match heading {
+        Some((i, m)) => format!(
+            "{}\n= {}{}",
+            &main[..i],
+            quoin_source::escape_markup(name),
+            &main[i + m.len()..]
+        ),
+        None => main,
+    }
 }
 
 /// A folder name for a template: lower case letters, digits and dashes.
@@ -649,5 +683,18 @@ mod tests {
         assert_eq!(slug("  Annual Report (2027)! "), "annual-report-2027");
         assert_eq!(slug("ÉÉ"), "template");
         assert!(crate::presets::valid_id(&slug(&"a".repeat(200))));
+    }
+
+    #[test]
+    fn a_new_plain_document_takes_its_name_as_title() {
+        let dir = temp("named");
+        let doc = dir.join("Annual report #2");
+        let location = create(&doc, "plain", &dir.join("templates")).unwrap();
+        let _ = location;
+        let text = fs::read_to_string(doc.join(MAIN_FILE)).unwrap();
+        assert!(text.contains("title: \"Annual report #2\""), "{text}");
+        assert!(text.contains("\n= Annual report \\#2"), "{text}");
+        assert!(!text.contains("Untitled"), "{text}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

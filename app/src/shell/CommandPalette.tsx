@@ -6,7 +6,7 @@
 // closes.
 
 import { Dialog } from 'radix-ui';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
@@ -53,6 +53,18 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
   const [active, setActive] = useState(0);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
+  // Where focus was, such as the text being written, to go back to on
+  // closing (#126). Radix only returns focus to its own trigger.
+  const opener = useRef<Element | null>(null);
+  // Followed while closed: by the time an effect runs on opening, Radix
+  // has already moved focus into the palette.
+  useEffect(() => {
+    if (open) return;
+    opener.current = document.activeElement;
+    const note = (e: FocusEvent) => (opener.current = e.target as Element | null);
+    document.addEventListener('focusin', note);
+    return () => document.removeEventListener('focusin', note);
+  }, [open]);
 
   const commands = useMemo<Command[]>(() => {
     const looks: Command[] = [
@@ -108,7 +120,19 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-[rgb(10_11_13/0.35)]" />
-        <Dialog.Content aria-describedby={undefined} className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
+        <Dialog.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            const back = opener.current;
+            if (!(back instanceof HTMLElement) || !back.isConnected) return;
+            event.preventDefault();
+            // A command may have moved focus on purpose, or opened a dialog; leave that be.
+            requestAnimationFrame(() => {
+              const now = document.activeElement;
+              if (!now || now === document.body) back.focus({ preventScroll: true });
+            });
+          }}
+          className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
           <Dialog.Title className="sr-only">Find anything</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Icon name="search" className="size-5 text-muted" />

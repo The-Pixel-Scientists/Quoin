@@ -342,6 +342,11 @@
       }
     }
   ],
+  "counts": {
+    "blocks": 6,
+    "characters": 46,
+    "words": 8
+  },
   "settings": "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"title\"\nlabel = \"Title\"\nhint = \"what the report is called\"\nkind = \"line\"\n\n[[tool.quoin.slots]]\nname = \"summary\"\nlabel = \"Summary\"\nhint = \"what the report found\"\n\n[[tool.quoin.slots]]\nname = \"body\"\nlabel = \"Report\"\nhint = \"the report itself\"\nmain = true\n",
   "slots": [
     {
