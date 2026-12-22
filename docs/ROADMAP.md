@@ -41,6 +41,6 @@ signing certificates.
 
 ## After v1.0
 
-Tracked changes as a redline between git versions, EPUB
-and slides, a live Zotero link and LaTeX import. These are parked until
+Tracked changes as a redline between git versions, a live Zotero link and
+LaTeX import. These are parked until
 v1.0 ships.

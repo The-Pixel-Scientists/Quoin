@@ -16,9 +16,9 @@ use std::io::{Cursor, Write};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, drawn, figure_alt, find_title, is_block, pixel_size,
-    tag,
+    attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size, tag,
 };
+use crate::drawn;
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
@@ -274,9 +274,9 @@ impl Writer {
                 self.out.push_str(&escape(&text));
             }
             HtmlNode::Frame(frame) => {
-                if let Some(png) = drawn(frame) {
+                if let Some(picture) = drawn::drawing(&frame.inner) {
                     let alt = self.figure_alt.clone().unwrap_or_default();
-                    self.put_picture("png", png, frame.inner.width().to_pt(), &alt);
+                    self.put_picture(picture.ext, picture.bytes, picture.width, &alt);
                 }
             }
             HtmlNode::Element(el) => {

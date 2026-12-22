@@ -544,6 +544,174 @@ mod export {
     }
 
     #[test]
+    fn a_book_has_a_file_for_each_chapter_and_links_between_them() {
+        let text = "#set document(title: [Tea & time], author: \"A. Writer\", keywords: (\"tea\",))\n#set text(lang: \"en\", region: \"GB\")\n#set heading(numbering: \"1.\")\n#title()\n= First <first>\nSee @second.#footnote[A note.] $x^2$ #link(\"notes.pdf\")[beside] #link(\"https://example.org/a b\")[site]\n== Part\n#image(\"dot.svg\", alt: \"A dot\")\n#image(\"dot.svg\", alt: \"A dot\")\n= Second <second>\nBack to @first.\n#html.elem(\"script\")[alert(1)]\n#html.frame(circle(radius: 4pt))\n";
+        let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        let folder = Folder::new("export-epub", &[("main.typ", text), ("dot.svg", dot)]);
+        let mut compiler = open(&folder);
+        let files = compiler.export(&ExportFormat::Epub).unwrap();
+        assert_eq!(files.len(), 1);
+        let book = &files[0];
+        // The type comes first and unpacked, at a fixed place in the file.
+        assert_eq!(&book[30..58], b"mimetypeapplication/epub+zip");
+
+        // The title page, two chapters and the notes.
+        let first = docx_part(book, "book/text-002.xhtml");
+        let second = docx_part(book, "book/text-003.xhtml");
+        let notes = docx_part(book, "book/text-004.xhtml");
+        assert!(
+            docx_part(book, "book/text-001.xhtml")
+                .contains("<h1 id=\"heading-1\">Tea &amp; time</h1>")
+        );
+        assert!(first.contains("href=\"text-003.xhtml#second\""), "{first}");
+        assert!(second.contains("href=\"text-002.xhtml#first\""), "{second}");
+        assert!(notes.contains("A note."), "{notes}");
+        assert!(first.contains("epub:type=\"noteref\""), "{first}");
+        assert!(first.contains("<math xmlns="), "{first}");
+        // A file beside the document is not in the book; a site is a link.
+        assert!(first.contains("<a>beside</a>"), "{first}");
+        assert!(first.contains("https://example.org/a%20b"), "{first}");
+        // The same picture twice is kept once.
+        assert_eq!(first.matches("src=\"pictures/picture-1.svg\"").count(), 2);
+        assert_eq!(docx_part(book, "book/pictures/picture-1.svg"), dot);
+        assert!(!second.contains("alert"), "{second}");
+        assert!(second.contains("<svg"), "{second}");
+
+        let contents = docx_part(book, "book/contents.xhtml");
+        assert!(
+            contents.contains("Tea &amp; time</a></li><li><a href=\"text-002.xhtml#first\">1. First</a><ol><li><a href=\"text-002.xhtml#heading-2\">1.1. Part</a></li></ol></li><li>"),
+            "{contents}"
+        );
+        let package = docx_part(book, "book/package.opf");
+        for part in [
+            "<dc:title>Tea &amp; time</dc:title>",
+            "<dc:creator>A. Writer</dc:creator>",
+            "<dc:subject>tea</dc:subject>",
+            "<dc:language>en-GB</dc:language>",
+            "href=\"text-002.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\"",
+            "href=\"text-003.xhtml\" media-type=\"application/xhtml+xml\" properties=\"svg\"",
+            ">MathML</meta>",
+        ] {
+            assert!(package.contains(part), "no {part} in {package}");
+        }
+        // The drawing has no words to stand for it, and the book says so.
+        assert!(!package.contains(">alternativeText<"), "{package}");
+        // The same book again is the same book to a reading app.
+        let id = |p: &str| {
+            let at = p.find("urn:uuid:").unwrap();
+            p[at..at + 45].to_owned()
+        };
+        compiler
+            .set_source("main.typ", &text.replace("Back to", "Again to"))
+            .unwrap();
+        let again = compiler.export(&ExportFormat::Epub).unwrap();
+        assert_eq!(id(&package), id(&docx_part(&again[0], "book/package.opf")));
+    }
+
+    #[test]
+    fn slides_start_at_headings_and_hold_what_is_under_them() {
+        let long = "Words that go on. ".repeat(120);
+        let text = format!(
+            "#set document(title: [Tea], author: \"A. Writer\")\n#title()\n= Why <why>\n- Warm#footnote[In winter.]\n  - Very\n+ One\n+ Two\n\nSee @how and $x^2$.\n= Growing\n#set heading(numbering: \"1.\")\n== How <how>\nLook:\n#figure(image(\"dot.svg\", alt: \"A dot\"), caption: [Dots])\n#table(columns: 2, table.header[A][B], [1], [2], table.cell(colspan: 2)[wide])\n== Long\n{long}\n"
+        );
+        let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        let folder = Folder::new("export-pptx", &[("main.typ", &text), ("dot.svg", dot)]);
+        let files = open(&folder).export(&ExportFormat::Pptx).unwrap();
+        let deck = &files[0];
+        let slide = |n: usize| docx_part(deck, &format!("ppt/slides/slide{n}.xml"));
+
+        // The title slide, with who wrote it.
+        assert!(slide(1).contains("type=\"ctrTitle\"") && slide(1).contains("<a:t>Tea</a:t>"));
+        assert!(slide(1).contains("<a:t>A. Writer</a:t>"), "{}", slide(1));
+        // A slide of lists, with an equation for PowerPoint and its words
+        // for programs that have none.
+        let why = slide(2);
+        assert!(why.contains("lvl=\"1\""), "{why}");
+        assert_eq!(why.matches("buAutoNum type=\"arabicPeriod\"").count(), 4);
+        assert!(why.contains("<a14:m><m:oMath"), "{why}");
+        assert!(why.contains("<a:t>x²</a:t>"), "{why}");
+        // The link leads to the slide the heading is on.
+        let rels = docx_part(deck, "ppt/slides/_rels/slide2.xml.rels");
+        assert!(rels.contains("Target=\"slide4.xml\""), "{rels}");
+        // The footnote is in the speaker notes.
+        assert!(rels.contains("notesSlide2.xml"), "{rels}");
+        assert!(docx_part(deck, "ppt/notesSlides/notesSlide2.xml").contains("1 In winter."));
+        // A heading with only headings under it divides the deck.
+        assert!(slide(3).contains("Growing") && !slide(3).contains("idx=\"1\""));
+        // A picture beside the text, then the table on its own.
+        assert!(slide(4).contains("descr=\"A dot\""), "{}", slide(4));
+        assert!(slide(4).contains("Figure 1: Dots"), "{}", slide(4));
+        assert!(slide(4).contains(" (1/2)"), "{}", slide(4));
+        assert!(slide(5).contains("gridSpan=\"2\""), "{}", slide(5));
+        // Long text carries on, and none of it is lost.
+        let mut all = String::new();
+        let mut n = 6;
+        while zip::ZipArchive::new(std::io::Cursor::new(deck))
+            .unwrap()
+            .by_name(&format!("ppt/slides/slide{n}.xml"))
+            .is_ok()
+        {
+            all.push_str(&slide(n));
+            n += 1;
+        }
+        assert!(n > 7, "one slide for {} letters", long.len());
+        assert_eq!(all.matches("Words that go on.").count(), 120);
+    }
+
+    #[test]
+    fn a_lone_top_heading_is_the_title() {
+        let text = "#set document(title: [Report])\n= Report\nBy me.\n== Summary\nShort.\n== Findings\nLong.\n";
+        let folder = Folder::new("export-lone", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let book = compiler.export(&ExportFormat::Epub).unwrap();
+        assert!(docx_part(&book[0], "book/text-003.xhtml").contains("Findings"));
+        let contents = docx_part(&book[0], "book/contents.xhtml");
+        assert_eq!(contents.matches("<ol>").count(), 1, "{contents}");
+        let deck = compiler.export(&ExportFormat::Pptx).unwrap();
+        let first = docx_part(&deck[0], "ppt/slides/slide1.xml");
+        assert!(
+            first.contains("ctrTitle") && first.contains("By me."),
+            "{first}"
+        );
+        assert!(docx_part(&deck[0], "ppt/slides/slide3.xml").contains("Findings"));
+    }
+
+    #[test]
+    fn an_empty_document_is_still_a_slide() {
+        let folder = Folder::new("export-pptx-empty", &[("main.typ", "")]);
+        let files = open(&folder).export(&ExportFormat::Pptx).unwrap();
+        assert!(docx_part(&files[0], "ppt/presentation.xml").contains("<p:sldId id=\"256\""));
+    }
+
+    #[test]
+    fn word_gets_equations_and_drawings() {
+        let text = "Area $pi r^2 / 2$.\n$ sum_(i=1)^n i = sqrt(x) $\n#html.frame(circle(radius: 5pt))\n#image(\"dot.svg\", alt: \"A dot\")\n";
+        let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
+        let folder = Folder::new("export-docx-maths", &[("main.typ", text), ("dot.svg", dot)]);
+        let files = open(&folder).export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&files[0], "word/document.xml");
+        for part in [
+            "<m:f><m:num>",
+            "<m:sSup>",
+            "<m:oMathPara>",
+            "<m:chr m:val=\"∑\"/>",
+            "<m:rad>",
+            "descr=\"A dot\"",
+        ] {
+            assert!(doc.contains(part), "no {part} in {doc}");
+        }
+        assert_eq!(doc.matches("<pic:pic").count(), 2);
+    }
+
+    #[test]
+    fn an_empty_document_is_still_a_book() {
+        let folder = Folder::new("export-epub-empty", &[("main.typ", "")]);
+        let files = open(&folder).export(&ExportFormat::Epub).unwrap();
+        assert!(docx_part(&files[0], "book/contents.xhtml").contains("text-001.xhtml"));
+        assert!(docx_part(&files[0], "book/package.opf").contains("<dc:title>Untitled</dc:title>"));
+    }
+
+    #[test]
     fn pictures_come_one_to_a_page_and_match_the_preview() {
         let folder = Folder::new("export-pictures", &[("main.typ", TEXT)]);
         let mut compiler = open(&folder);

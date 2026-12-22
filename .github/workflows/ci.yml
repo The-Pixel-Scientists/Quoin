@@ -112,6 +112,9 @@ jobs:
       VERAPDF_VERSION: '1.30.4'
       # SHA-256 of installer-<version>-installer.zip on Maven Central.
       VERAPDF_SHA256: 3365a20890e042ec1b89553e9685b68e1707fcde3f3aa520a581a698f4a6980e
+      EPUBCHECK_VERSION: '5.4.0'
+      # SHA-256 of epubcheck-<version>.zip on its GitHub release.
+      EPUBCHECK_SHA256: 33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +154,22 @@ jobs:
           echo "INSTALL_PATH=$RUNNER_TEMP/verapdf" > "$RUNNER_TEMP/verapdf.properties"
           "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP"/verapdf-setup/*/verapdf-izpack-installer-*.jar -options "$RUNNER_TEMP/verapdf.properties"
           JAVA_HOME="$JAVA_HOME_17_X64" "$RUNNER_TEMP/verapdf/verapdf" --version
-      - name: Export the corpus as PDF/A-2b, PDF/UA-1, Word and LaTeX
+      - name: Keep the EPUBCheck download between runs
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/epubcheck-download
+          key: epubcheck-${{ env.EPUBCHECK_VERSION }}-${{ env.EPUBCHECK_SHA256 }}
+      - name: Get EPUBCheck, checked against its hash
+        run: |
+          mkdir -p "$RUNNER_TEMP/epubcheck-download"
+          zip="$RUNNER_TEMP/epubcheck-download/epubcheck.zip"
+          if [ ! -f "$zip" ]; then
+            curl -sSfL --retry 5 --retry-delay 30 -o "$zip" \
+              "https://github.com/w3c/epubcheck/releases/download/v$EPUBCHECK_VERSION/epubcheck-$EPUBCHECK_VERSION.zip"
+          fi
+          echo "$EPUBCHECK_SHA256  $zip" | sha256sum --check
+          unzip -q "$zip" -d "$RUNNER_TEMP/epubcheck"
+      - name: Export the corpus as PDF/A-2b, PDF/UA-1, Word, EPUB and LaTeX
         env:
           QUOIN_EXPORT_DIR: ${{ runner.temp }}/exports
         run: |
@@ -175,6 +193,21 @@ jobs:
             echo "$flavour: $passed of $files passed" | tee -a "$GITHUB_STEP_SUMMARY"
             [ "$passed" -eq "$files" ] && [ "$files" -gt 0 ] || fail=1
           done
+          exit $fail
+      - name: Every EPUB written passes EPUBCheck
+        env:
+          LC_ALL: C.UTF-8
+          OUT: ${{ runner.temp }}/exports
+        run: |
+          fail=0
+          files=0
+          for book in "$OUT"/epub/*.epub; do
+            [ -f "$book" ] || break
+            files=$((files + 1))
+            "$JAVA_HOME_17_X64/bin/java" -jar "$RUNNER_TEMP/epubcheck/epubcheck-$EPUBCHECK_VERSION/epubcheck.jar" --quiet --failonwarnings "$book" || fail=1
+          done
+          echo "EPUBCheck: $files books" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$files" -gt 0 ] || fail=1
           exit $fail
 
   interface:

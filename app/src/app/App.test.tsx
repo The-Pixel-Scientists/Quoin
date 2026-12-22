@@ -785,7 +785,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     await user.keyboard('{Control>},{/Control}');
     const dialog = within(await screen.findByRole('dialog', { name: 'Preferences' }));
     const pins = within(dialog.getByRole('group', { name: 'Pinned in Find anything' }));
-    expect(pins.queryByRole('checkbox', { name: 'Export as PDF or pictures' })).toBeNull(); // desktop only
+    expect(pins.queryByRole('checkbox', { name: 'Export the document' })).toBeNull(); // desktop only
     await user.click(pins.getByRole('checkbox', { name: 'Zoom in' }));
     await user.click(pins.getByRole('checkbox', { name: 'Save' }));
     await user.keyboard('{Escape}');
