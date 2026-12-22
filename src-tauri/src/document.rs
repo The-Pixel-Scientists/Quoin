@@ -259,7 +259,7 @@ fn info(location: &Location) -> DocumentInfo {
 
 /// Opens `location` in `window`: starts its compiler, titles the window and
 /// records it as recent.
-async fn open_in<R: Runtime>(
+pub(crate) async fn open_in<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     location: Location,

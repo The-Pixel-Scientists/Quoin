@@ -6,8 +6,9 @@ import { Button } from '../fairfold/Button.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
 import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
@@ -36,7 +37,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, openPath, createAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
+  const { backend, doc, loading, openPath, createAt, importAt, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -153,13 +154,31 @@ function Window() {
       }, failed),
     [backend, refreshStarters, say, failed],
   );
+  const [importNotes, setImportNotes] = useState<{ from: string; notes: string[] } | null>(null);
+  const importFile = useCallback(async () => {
+    try {
+      const source = await pickImportFile();
+      if (!source) return;
+      const from = source.split(/[\\/]/).pop() ?? source;
+      const path = await pickNewFolder(`Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
+      if (!path) return;
+      const notes = await importAt(path, source);
+      if (!notes) return;
+      if (notes.length > 0) setImportNotes({ from, notes });
+      else say(`Imported ${from}. The original is unchanged.`, 'success');
+    } catch (e) {
+      failed(e);
+    }
+  }, [importAt, say, failed]);
   // The shell's menu listener is set up once, so it reads these through refs.
   const usualStarterRef = useRef(usualStarter);
   const chooseStarterRef = useRef(chooseStarter);
+  const importRef = useRef(importFile);
   useEffect(() => {
     usualStarterRef.current = usualStarter;
     chooseStarterRef.current = chooseStarter;
-  }, [usualStarter, chooseStarter]);
+    importRef.current = importFile;
+  }, [usualStarter, chooseStarter, importFile]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
   const exportAsPdf = useCallback(() => {
@@ -201,6 +220,7 @@ function Window() {
       menu: (action) => {
         if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();
+        else if (action === 'import') void importRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
@@ -288,6 +308,7 @@ function Window() {
         { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter report article letter', run: chooseStarter },
         { id: 'open', group: 'Actions', title: 'Open a Typst file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
+        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'markdown md convert', run: () => void importFile() },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
       );
     }
@@ -346,7 +367,7 @@ function Window() {
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, saveCopy, exportAsPdf, save, failed]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed]);
 
   return (
     <>
@@ -354,7 +375,7 @@ function Window() {
         {doc ? (
           <DocumentView onTogglePreview={() => toggle('preview')} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
         ) : (
-          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onRecent={(p) => void openPath(p)} />
+          <Start loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} />
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
@@ -372,6 +393,7 @@ function Window() {
         onRemove={removeStarter}
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
+      <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} preset={workspace.exporting} />
       <CloseAsk
@@ -391,7 +413,7 @@ function Window() {
 }
 
 /** What a window shows before a document is open. */
-function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onRecent: (path: string) => void }) {
+function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onImport, onRecent }: { loading: boolean; recent: string[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onImport?: () => void; onRecent: (path: string) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
@@ -418,6 +440,12 @@ function Start({ loading, recent, onNew, onTemplate, onOpen, onOpenFolder, onRec
           <Icon name="text" />
           Open a .typ file
         </Button>
+        {onImport && (
+          <Button onClick={onImport}>
+            <Icon name="import" />
+            Import
+          </Button>
+        )}
       </div>
       {recent.length > 0 && (
         <section aria-labelledby="recent-heading" className="flex w-full max-w-2xl flex-col gap-2">

@@ -120,7 +120,7 @@ impl Shipped {
     }
 }
 
-const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n\n# Styles the visual editor offers: functions main.typ defines that\n# take one content block, such as #let note(body) = block(body).\n# [editor]\n# paragraph-styles = [\"note\"]\n# character-styles = [\"term\"]\n";
+pub(crate) const STARTER_SETTINGS: &str = "# Settings for this Quoin document.\n\n# The file Typst starts from.\nmain = \"main.typ\"\n\n# Folders of fonts that travel with the document.\n# fonts = [\"fonts\"]\n\n# Styles the visual editor offers: functions main.typ defines that\n# take one content block, such as #let note(body) = block(body).\n# [editor]\n# paragraph-styles = [\"note\"]\n# character-styles = [\"term\"]\n";
 
 /// One starter as the page lists it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -198,7 +198,8 @@ pub fn list(dir: &Path) -> Vec<StarterInfo> {
         .collect()
 }
 
-fn ensure_empty(folder: &Path) -> Result<(), String> {
+/// Refuses a folder with anything in it.
+pub(crate) fn ensure_empty(folder: &Path) -> Result<(), String> {
     if folder.exists()
         && fs::read_dir(folder)
             .map(|mut d| d.next().is_some())

@@ -7,6 +7,7 @@ pub mod editor;
 pub mod files;
 pub mod frames;
 pub mod guard;
+pub mod import;
 pub mod menu;
 pub mod presets;
 pub mod spell;
@@ -83,6 +84,8 @@ pub fn run() {
             document::export_document,
             document::jump_from_click,
             document::jump_from_cursor,
+            import::pick_import_file,
+            import::import_document,
             menu::pick_document_command,
             menu::pick_folder_command,
             menu::pick_new_folder_command,

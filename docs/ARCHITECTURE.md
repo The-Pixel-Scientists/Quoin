@@ -24,6 +24,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
 | Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
+| Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
 ## Interface patterns
@@ -234,6 +235,23 @@ a chip, edited in a source drawer, and never rewritten.
 
 Edits are small text patches. A file opened and saved with no changes is
 byte-for-byte the same; CI checks this against a corpus of real documents.
+
+## Import
+
+Importing makes a new document folder and never changes the original. Each
+format has a reader that produces the same model of blocks and runs, and one
+writer turns that model into Typst in the house subset, so the visual editor
+can edit everything that came across. Pictures are copied into `assets/`.
+Anything that could not come across is listed for the person once the
+document opens; nothing is left out silently.
+
+TeX maths in Markdown becomes Typst maths. A command the converter does not
+know shows as its own name in the equation, and is in that list.
+
+Quoin has its own readers rather than bundling Pandoc (decided 22 December
+2026, #26). Pandoc reads more, but it is a separate program of about
+200 MB to ship, sign and update on each system, and its Typst would still
+need rewriting to fit the house subset.
 
 ## A document
 
