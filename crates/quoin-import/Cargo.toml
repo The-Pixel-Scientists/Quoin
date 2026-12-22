@@ -1,0 +1,20 @@
+[package]
+name = "quoin-import"
+version = "0.1.0"
+description = "Reads documents written elsewhere into Typst that Quoin's visual editor can edit"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22.1"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+roxmltree = "0.21.3"
+typst-syntax = "=0.15.1"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+quoin-compile = { path = "../quoin-compile" }
+quoin-source = { path = "../quoin-source" }

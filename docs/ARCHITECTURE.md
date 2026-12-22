@@ -24,6 +24,8 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
 | Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
+| Assistant connection | Rust, JSON-RPC over stdio | An optional MCP server for an assistant the person brings, off by default |
+| Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
 
 ## Interface patterns
@@ -69,6 +71,60 @@ idea) and a hint of where it last was. Edits around the words, in Quoin or
 in any other editor, leave them to be found again; if the words themselves
 go, the thread stays and is shown as detached until someone deletes it.
 The name on each message is the person's own, set in Preferences.
+
+## Assistants
+
+Quoin has no AI in it. Someone who uses an assistant can connect it over the
+Model Context Protocol (MCP), and the connection is off until they switch it
+on in Preferences. Off, nothing listens.
+
+```
+Assistant's app  <-- stdio -->  quoin --mcp  <-- this computer only -->  Quoin, open
+```
+
+The assistant's app starts `quoin --mcp`, which opens no window. It answers
+the protocol itself and passes each tool call to the Quoin that is open, on
+a port of the computer's own loopback address. The port and a fresh secret
+are in `assistant-link.json` in the config folder, readable by the person's
+account only, and go when the switch does.
+
+The assistant can read the outline, text and source of the open documents'
+`.typ` files, check for problems, and take pictures of pages or the PDF. It
+is never told where a document is on the computer, and cannot read data
+files, hidden files or anything outside the folder.
+
+Changes have a switch of their own. A change is asked for in words ("in this
+block, make this phrase that"), and `crates/quoin-source/src/reading.rs`
+turns it into the smallest patch, tries it on a copy and refuses it unless
+every other block reads as it did. Locked source is out of reach. The window
+makes the change between the person's own edits, so their typing always
+wins, and it is one step of undo. It is not saved until they save.
+
+Preferences lists each call by tool, time and outcome. The list stays in
+memory and holds no words from a document.
+
+## Versions
+
+A version is a git commit, made by `crates/quoin-versions` with libgit2
+built in, so git need not be installed. The interface says version, not
+commit: many writers have never met git, and those who have can use any git
+program on the same folder.
+
+- **Nothing is kept until asked.** Saving the first version makes the
+  repository, unless the folder is already in one. The panel says first how
+  many files that takes in. A folder that holds everything, such as
+  Downloads, is refused.
+- **Only the document.** Inside a larger repository, a version holds this
+  folder's files and no others, and work staged elsewhere stays staged.
+- **Going back loses nothing.** Quoin saves a version of how things are,
+  puts the older files back, and saves that as a new version on top. No
+  history is ever rewritten. If an ignored file would be written over,
+  Quoin stops and says so.
+- **Nothing runs.** libgit2 runs no hooks and no filter programs, so a
+  folder from someone else cannot run code. Files that need such a program
+  (Git LFS) are refused rather than stored wrongly.
+- **Per document.** Saving a version with every save is kept in the
+  repository's own settings (`quoin.versiononsave`), which are not shared.
 
 ## Live data
 
@@ -166,6 +222,41 @@ let go over another page has its call moved to a paragraph on that page.
 Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
 Basic mode a frame's words are edited like any others, with no handles.
 
+### Linked frames
+
+Frames with the same `link` share their text. It fills the first, runs on
+into the next, and so on, in the order the calls are written, which is the
+order of the pages:
+
+```typst
+#frame(x: 20mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[All the
+words, as long as they are.]
+
+#frame(x: 90mm, y: 35mm, width: 60mm, height: 40mm, link: "story-1")[]
+```
+
+Typst cannot carry text from one box to another, so `quoin-frames.typ`
+measures how much each frame holds and cuts the text there. The first frame
+measures for the whole chain and leaves the pieces in a note for the others.
+
+- Paragraphs are cut between words, and lists between or inside items. A
+  heading is never left at the end of a frame.
+- Tables, pictures, equations and calls move whole, so one taller than its
+  frame runs past the frame's edge.
+- A single line of a paragraph can be left at the top or the end of a frame.
+- Text with no room left runs past the edge of the last frame, and the page
+  preview says so.
+- Set and show rules among the words apply to the rest of the story, as they
+  do in other text.
+
+Words that were cut are written anew by the helper, so Typst no longer knows
+where they came from. `quoin-compile` finds them again by the words around
+them (`stories.rs`), so a click on the page still lands on the right word.
+
+Taking a frame out of a chain, or deleting it, leaves its words in the
+chain. Linked frames keep their order when layers change, since the order of
+the calls is also the order of the text.
+
 ## The editing model
 
 The editor owns a defined part of Typst, the house subset: paragraphs,
@@ -176,6 +267,32 @@ a chip, edited in a source drawer, and never rewritten.
 
 Edits are small text patches. A file opened and saved with no changes is
 byte-for-byte the same; CI checks this against a corpus of real documents.
+
+## Import
+
+Importing makes a new document folder and never changes the original. Each
+format has a reader that produces the same model of blocks and runs, and one
+writer turns that model into Typst in the house subset, so the visual editor
+can edit everything that came across. Pictures are copied into `assets/`.
+Anything that could not come across is listed for the person once the
+document opens; nothing is left out silently.
+
+From Word it takes what is written and what each part is, not how Word laid
+it out. Headings, lists, captions, cross-references, footnotes, equations,
+tables and pictures become Typst's own. A style the document made for itself
+becomes a function in `main.typ`, listed in `quoin.toml` so the visual editor
+offers it by name. Page size, margins, page numbers, text size and the
+colour of headings come across; fonts, headers, footers and columns do not.
+Tracked changes are taken as accepted. `.docx`, `.docm` and `.dotx` files
+open; macros are never read.
+
+TeX maths in Markdown becomes Typst maths. A command the converter does not
+know shows as its own name in the equation, and is in that list.
+
+Quoin has its own readers rather than bundling Pandoc (decided 22 December
+2026, #26). Pandoc reads more, but it is a separate program of about
+200 MB to ship, sign and update on each system, and its Typst would still
+need rewriting to fit the house subset.
 
 ## A document
 

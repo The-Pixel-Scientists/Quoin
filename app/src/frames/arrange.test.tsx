@@ -22,7 +22,7 @@ const HEAD = '#import "quoin-frames.typ": frame\nWords\n\n';
 const SOURCE = `${HEAD}${FIRST}\n\n${SECOND}\n`;
 
 function placed(from: number, call: string, x: number, y: number, more: Partial<PlacedFrame> = {}): PlacedFrame {
-  return { page: 0, x: toPt(x), y: toPt(y), width: toPt(60), height: toPt(40), rotate: 0, margins: { top: 50, right: 50, bottom: 50, left: 50 }, line: 0, file: 'main.typ', offset: from + call.indexOf('[') + 1, from, to: from + call.length, movable: true, ...more };
+  return { page: 0, x: toPt(x), y: toPt(y), width: toPt(60), height: toPt(40), rotate: 0, margins: { top: 50, right: 50, bottom: 50, left: 50 }, line: 0, file: 'main.typ', offset: from + call.indexOf('[') + 1, from, to: from + call.length, movable: true, over: false, ...more };
 }
 
 function shell(frames: PlacedFrame[]) {
@@ -176,6 +176,47 @@ describe('arranging frames', () => {
     fireEvent.pointerMove(layer, { clientX: 110, clientY: 60, altKey: true, pointerId: 1 });
     fireEvent.pointerUp(layer, { clientX: 110, clientY: 60, pointerId: 1 });
     await waitFor(() => expect(puts).toHaveLength(2));
+  });
+
+  it('runs text on into another frame, and ends the run', async () => {
+    const [a, b] = two();
+    const later = placed(300, SECOND, 10, 10, { page: 1 });
+    const linked = placed(400, SECOND, 10, 10, { page: 1, link: 'story-1' });
+    const { user, edits } = await arranging([a!, b!, later, linked]);
+    (await frame(/^Frame 1, Sale/)).focus();
+    const bar = screen.getByRole('toolbar', { name: 'Frames' });
+    const into = within(bar).getByRole('combobox', { name: 'Text runs on into' });
+    // A frame has one chain at most, so a linked one is not offered.
+    await waitFor(() => expect(within(into).getAllByRole('option').map((o) => o.textContent)).toEqual(['Nothing', 'Frame 2, empty', 'Frame 1 on page 2, empty']));
+    await user.selectOptions(into, 'Frame 2, empty');
+    const call = (f: PlacedFrame) => [f.from, f.to];
+    await waitFor(() => expect(edits).toEqual([{ op: 'linkFrame', from: a!.from, to: a!.to, into: call(b!), page: [call(a!), call(b!)] }]));
+  });
+
+  it('shows a chain, and where its text has no room', async () => {
+    const [a, b] = two();
+    const { user, edits } = await arranging([
+      { ...a!, link: 'story-1' },
+      { ...b!, link: 'story-1', over: true },
+    ]);
+    (await frame(/^Frame 1, Sale.*Linked, 1 of 2$/)).focus();
+    const bar = screen.getByRole('toolbar', { name: 'Frames' });
+    const into = within(bar).getByRole('combobox', { name: 'Text runs on into' });
+    await waitFor(() => expect((into as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Frame 2, text from another frame'));
+    // Text fills them in order, so neither goes over the other.
+    expect((within(bar).getByRole('button', { name: 'To front' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.selectOptions(into, 'Nothing');
+    await waitFor(() => expect(edits).toEqual([{ op: 'unlinkFrame', from: a!.from, to: a!.to, rest: true }]));
+
+    (await frame(/^Frame 2, text from another frame.*Linked, 2 of 2\. The text doesn’t fit$/)).focus();
+    await waitFor(() => expect(within(bar).getByRole('status').textContent).toContain('The text doesn’t fit'));
+    const { violations } = await axe.run(bar, { rules: { 'color-contrast': { enabled: false } } });
+    expect(violations).toEqual([]);
+    await user.click(within(bar).getByRole('button', { name: 'Unlink' }));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'unlinkFrame', from: b!.from, to: b!.to, rest: false }));
+    // The warning stays once arranging is done.
+    await user.click(within(bar).getByRole('button', { name: 'Arrange frames' }));
+    expect(within(bar).getByText('The text doesn’t fit in one frame.')).toBeTruthy();
   });
 
   it('says why a frame set by code or in another file stays put', async () => {

@@ -14,6 +14,7 @@ import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-vie
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 
+import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
@@ -316,6 +317,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (edits.length === 0) return null;
         const sel = v.state.selection;
         const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        const before = shownSource.current;
         let answer: EditorView | null = null;
         let refused: string | null = null;
         for (const edit of edits) {
@@ -328,7 +330,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }
         }
         if (answer) {
-          show(answer, keep);
+          // An assistant's change is somewhere else, so the cursor stays on its words.
+          const elsewhere = edits.some((e) => e.op === 'assistant');
+          show(answer, elsewhere ? movedWith(before, answer.source, keep) : keep);
           latest.current.onView(answer);
         }
         return refused;
@@ -550,8 +554,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const here = blockAt(built.current, sel.head);
           // An empty paragraph is already the new line Enter would make.
           if (here?.blank) return true;
-          if (here?.role === 'part') latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
-          if (here && here.role !== 'block') return true;
+          // A frame on the page holds as many paragraphs as fit (issue #39).
+          const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
+          if (here?.role === 'part' && !onPage) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
+          if (here && here.role !== 'block' && !onPage) return true;
+          // An empty paragraph there is already the new line, too.
+          if (onPage && here.runs.length === 0) return true;
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             if (!r) return [];
@@ -570,6 +578,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (!sel.empty) return replaceSelection(null)(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
+            // Paragraphs in a frame on the page join by losing the break between them.
+            const joint = key === 'Backspace' && sel.head === block.pmFrom ? block : key === 'Delete' && sel.head === block.pmTo ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
+            if (block.role === 'part' && joint?.breakBefore && joint.index === block.index) return [{ op: 'deleteRange', from: joint.breakBefore.start, to: joint.breakBefore.end }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // An empty paragraph goes as a whole, and so does one next to the cursor.
             // The one line of an empty slot stays, so there is somewhere to write.
@@ -691,6 +702,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.focus();
       },
       focus: () => pm.current?.focus(),
+      // An assistant's change never breaks into a word an input method is composing.
+      apply: (edit, quiet) => (edit.op === 'assistant' && composing.current ? Promise.resolve('Typing is in progress.') : run(() => [edit], quiet)),
       find: (query, matchCase, index) => {
         const v = pm.current;
         const found = v ? findIn(v.state.doc, query, matchCase) : [];
@@ -743,7 +756,6 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
         v.focus();
       },
-      apply: (edit, quiet) => run(() => [edit], quiet),
       selection: () => {
         const v = pm.current;
         if (!v) return null;

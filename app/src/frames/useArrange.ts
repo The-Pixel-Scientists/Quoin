@@ -47,11 +47,18 @@ export interface Arranging {
   items: { page: number; item: Arranged }[];
   chosen: Arranged | null;
   layers: { under: number; over: number };
+  /** The frame the chosen one's text runs on into, and those it could (issue #39). */
+  next: number | null;
+  nexts: { index: number; label: string }[];
+  /** How many frames hold more text than fits. */
+  overs: number;
   busy: boolean;
   gridOf: (page: number) => PageGrid;
   actions: ArrangeActions;
   add: () => void;
   layer: (step: LayerStep) => void;
+  runOn: (index: number | null) => void;
+  unlink: () => void;
 }
 
 export function useArrange({ backend, file, text, pages, frames, stale, expert, docRoot, files, diskChanges, onView, onWrite, say }: {
@@ -136,7 +143,10 @@ export function useArrange({ backend, file, text, pages, frames, stale, expert, 
       frames.map((f, index) => {
         const here = f.file === file && !stale;
         const box = moving?.index === index ? moving.box : { x: f.x, y: f.y, width: f.width, height: f.height, rotate: Math.round(f.rotate * 10) / 10 || 0 };
-        return { page: f.page, item: { index, frame: here ? f : { ...f, movable: false }, box, words: words[index] ?? 'empty' } };
+        const story = f.link ? mates(frames, f) : [];
+        const chain = story.length > 1 ? { at: story.indexOf(index) + 1, of: story.length } : null;
+        const said = words[index] ?? 'empty';
+        return { page: f.page, item: { index, frame: here ? f : { ...f, movable: false }, box, words: chain && said === 'empty' ? 'text from another frame' : said, chain } };
       }),
     [frames, file, stale, moving, words],
   );
@@ -243,9 +253,12 @@ export function useArrange({ backend, file, text, pages, frames, stale, expert, 
       },
       write: (index) => {
         settle();
-        const f = frames[index];
+        // A linked frame's words may be written in another one of its chain.
+        const holds = (i: number) => words[i] !== 'empty';
+        const from = !holds(index) && frames[index]?.link ? (mates(frames, frames[index]).find(holds) ?? index) : index;
+        const f = frames[from];
         // An empty frame's words start inside its bracket.
-        if (f) onWrite(f.file, f.file === file && words[index] === 'empty' ? f.to - 1 : f.offset);
+        if (f) onWrite(f.file, f.file === file && !holds(from) ? f.to - 1 : f.offset);
       },
       undo: (redo) => {
         settle();
@@ -277,6 +290,32 @@ export function useArrange({ backend, file, text, pages, frames, stale, expert, 
     void edit({ op: 'layerFrame', from: f.from, to: f.to, page: samePage.map((i) => [i.item.frame.from, i.item.frame.to]), layer: step });
   };
 
+  const story = chosenItem?.item.chain ? mates(frames, chosenItem.item.frame) : [];
+  const next = chosenItem ? (story[story.indexOf(chosenItem.item.index) + 1] ?? null) : null;
+  // Text fills frames in the order of the pages, so it can run on to any
+  // frame on the same page, and to those on later pages that come before
+  // where it goes now.
+  const nexts = items
+    .filter(({ page, item }) => chosenItem && item.frame.movable && item !== chosenItem.item && (item.index === next || (!item.frame.link && (page === chosenItem.page || (page > chosenItem.page && (next === null || item.index < next))))))
+    .map(({ page, item }) => {
+      const order = items.filter((i) => i.page === page && i.item.index <= item.index).length;
+      return { index: item.index, label: `Frame ${order}${page === chosenItem?.page ? '' : ` on page ${page + 1}`}, ${item.words}` };
+    });
+  const callOf = (i: number): [number, number] => [frames[i]!.from, frames[i]!.to];
+  const runOn = (index: number | null) => {
+    if (!chosenItem || index === next) return;
+    const [from, to] = callOf(chosenItem.item.index);
+    if (index === null) void edit({ op: 'unlinkFrame', from, to, rest: true });
+    else void edit({ op: 'linkFrame', from, to, into: callOf(index), page: samePage.map((i) => callOf(i.item.index)) });
+  };
+  const unlink = () => {
+    if (!chosenItem) return;
+    const [from, to] = callOf(chosenItem.item.index);
+    void edit({ op: 'unlinkFrame', from, to, rest: false });
+  };
+  // Frames of one chain keep their order, so none is over or under another.
+  const passes = (i: { item: Arranged }) => !story.includes(i.item.index);
+
   return {
     available,
     on,
@@ -285,13 +324,23 @@ export function useArrange({ backend, file, text, pages, frames, stale, expert, 
     setSnap,
     items,
     chosen: chosenItem?.item ?? null,
-    layers: { under: Math.max(0, at), over: at < 0 ? 0 : samePage.length - 1 - at },
+    layers: { under: samePage.slice(0, Math.max(0, at)).filter(passes).length, over: at < 0 ? 0 : samePage.slice(at + 1).filter(passes).length },
+    next,
+    nexts,
+    overs: items.filter((i) => i.item.frame.over).length,
     busy,
     gridOf,
     actions,
     add,
     layer,
+    runOn,
+    unlink,
   };
+}
+
+/** The frames that share a story with `frame`, in the order its text fills them. */
+function mates(frames: PlacedFrame[], frame: PlacedFrame): number[] {
+  return frames.flatMap((f, i) => (f.link === frame.link && f.file === frame.file ? [i] : []));
 }
 
 /** The page most in view, from 0. */

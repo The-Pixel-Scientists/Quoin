@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! What a Word document's styles and lists say: what each paragraph is,
+//! and how much of its look to keep.
+
+use std::collections::HashMap;
+
+use roxmltree::{Document, Node};
+
+use crate::model::{Align, Mark};
+use crate::typst::number;
+use crate::xml::{attr, child, elements, is_on};
+
+/// How text looks, as far as an import keeps it. `None` says nothing, so
+/// what is underneath shows through.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct Look {
+    pub(super) bold: Option<bool>,
+    pub(super) italic: Option<bool>,
+    pub(super) underline: Option<bool>,
+    pub(super) strike: Option<bool>,
+    pub(super) small_caps: Option<bool>,
+    pub(super) hidden: Option<bool>,
+    pub(super) raised: Option<Mark>,
+    pub(super) highlight: Option<bool>,
+    pub(super) colour: Option<String>,
+    /// A font whose letters are all one width.
+    pub(super) mono: Option<bool>,
+    pub(super) size: Option<f64>,
+    // Of paragraphs.
+    pub(super) fill: Option<String>,
+    pub(super) bar: Option<String>,
+    pub(super) indent: Option<f64>,
+    pub(super) align: Option<Align>,
+}
+
+pub(super) const MONO: &str = "consolas|courier|courier new|menlo|monaco|lucida console|source code pro|\
+    cascadia code|cascadia mono|liberation mono|dejavu sans mono|roboto mono|\
+    ubuntu mono|jetbrains mono|fira code|andale mono|sf mono";
+
+impl Look {
+    pub(super) fn read(run: Option<Node>, paragraph: Option<Node>) -> Self {
+        let mut out = Self::default();
+        for n in run.into_iter().flat_map(elements) {
+            let on = Some(is_on(n));
+            match n.tag_name().name() {
+                "b" => out.bold = on,
+                "i" => out.italic = on,
+                "u" => out.underline = on,
+                "strike" | "dstrike" => out.strike = on,
+                "smallCaps" => out.small_caps = on,
+                "vanish" => out.hidden = on,
+                "vertAlign" => {
+                    out.raised = match attr(n, "val") {
+                        Some("superscript") => Some(Mark::Superscript),
+                        Some("subscript") => Some(Mark::Subscript),
+                        _ => None,
+                    }
+                }
+                "highlight" => out.highlight = on,
+                "color" => out.colour = attr(n, "val").and_then(colour),
+                "sz" => out.size = half_points(n),
+                "rFonts" => {
+                    out.mono = attr(n, "ascii")
+                        .map(|f| MONO.split('|').any(|m| f.eq_ignore_ascii_case(m)));
+                }
+                _ => {}
+            }
+        }
+        for n in paragraph.into_iter().flat_map(elements) {
+            match n.tag_name().name() {
+                "shd" => {
+                    out.fill = attr(n, "fill")
+                        .and_then(any_colour)
+                        .filter(|c| c != "ffffff")
+                }
+                "pBdr" => {
+                    out.bar = child(n, "left")
+                        .filter(|b| is_on(*b) && attr(*b, "val") != Some("nil"))
+                        .map(|b| {
+                            attr(b, "color")
+                                .and_then(any_colour)
+                                .unwrap_or_else(|| "000000".into())
+                        });
+                }
+                "ind" => out.indent = twips(n, "left").or_else(|| twips(n, "start")),
+                "jc" => {
+                    out.align = match attr(n, "val") {
+                        Some("center") => Some(Align::Centre),
+                        Some("right" | "end") => Some(Align::Right),
+                        _ => Some(Align::Left),
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// This over `under`.
+    pub(super) fn over(self, under: Self) -> Self {
+        Self {
+            bold: self.bold.or(under.bold),
+            italic: self.italic.or(under.italic),
+            underline: self.underline.or(under.underline),
+            strike: self.strike.or(under.strike),
+            small_caps: self.small_caps.or(under.small_caps),
+            hidden: self.hidden.or(under.hidden),
+            raised: self.raised.or(under.raised),
+            highlight: self.highlight.or(under.highlight),
+            colour: self.colour.or(under.colour),
+            mono: self.mono.or(under.mono),
+            size: self.size.or(under.size),
+            fill: self.fill.or(under.fill),
+            bar: self.bar.or(under.bar),
+            indent: self.indent.or(under.indent),
+            align: self.align.or(under.align),
+        }
+    }
+
+    /// The Typst that shows `body` this way, or `None` when it looks like
+    /// ordinary text.
+    pub(super) fn definition(&self, character: bool, text_size: Option<f64>) -> Option<String> {
+        let mut settings = Vec::new();
+        if self.bold == Some(true) {
+            settings.push("weight: \"bold\"".to_string());
+        }
+        if self.italic == Some(true) {
+            settings.push("style: \"italic\"".into());
+        }
+        if let Some(c) = &self.colour {
+            settings.push(format!("fill: rgb(\"#{c}\")"));
+        }
+        if let Some(size) = self.size.filter(|s| Some(*s) != text_size) {
+            settings.push(format!("size: {}pt", number(size)));
+        }
+        let mut out = "body".to_string();
+        for (on, call) in [
+            (self.small_caps == Some(true), "smallcaps"),
+            (self.underline == Some(true), "underline"),
+            (self.strike == Some(true), "strike"),
+            (character && self.highlight == Some(true), "highlight"),
+        ] {
+            if on {
+                out = format!("{call}({out})");
+            }
+        }
+        if !settings.is_empty() {
+            out = format!("text({}, {out})", settings.join(", "));
+        }
+        if !character {
+            if let Some(side) = match self.align {
+                Some(Align::Centre) => Some("center"),
+                Some(Align::Right) => Some("right"),
+                _ => None,
+            } {
+                out = format!("align({side}, {out})");
+            }
+            let mut around = Vec::new();
+            if let Some(c) = &self.fill {
+                around.push(format!("fill: rgb(\"#{c}\")"));
+            }
+            if let Some(c) = &self.bar {
+                around.push(format!("stroke: (left: 2pt + rgb(\"#{c}\"))"));
+            }
+            if !around.is_empty() {
+                out = format!(
+                    "block(width: 100%, inset: 8pt, {}, {out})",
+                    around.join(", ")
+                );
+            } else if let Some(left) = self.indent.filter(|i| *i > 0.1) {
+                out = format!("pad(left: {}cm, {out})", number(left));
+            }
+        }
+        (out != "body").then_some(out)
+    }
+}
+
+/// Six hexadecimal digits in lower case.
+pub(super) fn any_colour(value: &str) -> Option<String> {
+    (value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| value.to_ascii_lowercase())
+}
+
+/// A colour someone chose. Black and the greys near it are how documents
+/// set plain text.
+pub(super) fn colour(value: &str) -> Option<String> {
+    let c = any_colour(value)?;
+    let part = |i: usize| i32::from_str_radix(&c[i..i + 2], 16).unwrap_or(0);
+    let (r, g, b) = (part(0), part(2), part(4));
+    let grey = (r - g).abs() < 12 && (g - b).abs() < 12;
+    (!grey).then_some(c)
+}
+
+/// A length in twentieths of a point, as centimetres.
+pub(super) fn twips(node: Node, name: &str) -> Option<f64> {
+    let value = attr(node, name)?;
+    // The strict dialect may write a unit.
+    if let Ok(t) = value.parse::<f64>() {
+        return Some(t / 1440.0 * 2.54);
+    }
+    let (n, unit) = value.split_at(value.len().checked_sub(2)?);
+    let n: f64 = n.parse().ok()?;
+    Some(match unit {
+        "pt" => n / 72.0 * 2.54,
+        "cm" => n,
+        "mm" => n / 10.0,
+        "in" => n * 2.54,
+        _ => return None,
+    })
+}
+
+pub(super) fn half_points(node: Node) -> Option<f64> {
+    let value = attr(node, "val")?;
+    let size = match value.strip_suffix("pt") {
+        Some(points) => points.parse().ok()?,
+        None => value.parse::<f64>().ok()? / 2.0,
+    };
+    (1.0..=200.0).contains(&size).then_some(size)
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Style {
+    /// In lower case, as Word's own names vary in it.
+    pub(super) name: String,
+    /// As the person sees it.
+    pub(super) shown: String,
+    pub(super) based_on: Option<String>,
+    pub(super) custom: bool,
+    pub(super) look: Look,
+    pub(super) list: Option<(String, usize)>,
+    pub(super) level: Option<u8>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Styles {
+    pub(super) by_id: HashMap<String, Style>,
+    /// The style of a paragraph that names none.
+    pub(super) normal: Option<String>,
+    pub(super) defaults: Look,
+    pub(super) default_justified: bool,
+    pub(super) language: Option<String>,
+}
+
+/// What a paragraph is, by its style.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Role {
+    Body,
+    Title,
+    Subtitle,
+    Heading(u8),
+    /// A line of a table of contents.
+    Contents,
+    Caption,
+    Quote,
+    Code,
+    /// A style the document made for itself.
+    Own(String),
+}
+
+impl Styles {
+    pub(super) fn read(text: &str) -> Self {
+        let Ok(tree) = Document::parse(text) else {
+            return Self::default();
+        };
+        let mut out = Self::default();
+        if let Some(defaults) = child(tree.root_element(), "docDefaults") {
+            let run = child(defaults, "rPrDefault").and_then(|n| child(n, "rPr"));
+            let paragraph = child(defaults, "pPrDefault").and_then(|n| child(n, "pPr"));
+            out.defaults = Look::read(run, None);
+            out.default_justified = is_justified(paragraph);
+            out.language = run
+                .and_then(|r| child(r, "lang"))
+                .and_then(|l| attr(l, "val"))
+                .map(str::to_string);
+        }
+        for s in elements(tree.root_element()).filter(|n| n.tag_name().name() == "style") {
+            let Some(id) = attr(s, "styleId") else {
+                continue;
+            };
+            let paragraph = child(s, "pPr");
+            if attr(s, "type") == Some("paragraph")
+                && matches!(attr(s, "default"), Some("1" | "true" | "on"))
+            {
+                out.normal = Some(id.to_string());
+                out.default_justified |= is_justified(paragraph);
+            }
+            let shown = child(s, "name")
+                .and_then(|n| attr(n, "val"))
+                .unwrap_or(id)
+                .to_string();
+            out.by_id.insert(
+                id.to_string(),
+                Style {
+                    name: shown.to_lowercase(),
+                    custom: matches!(attr(s, "customStyle"), Some("1" | "true" | "on"))
+                        || !words_own(&shown.to_lowercase()),
+                    shown,
+                    based_on: child(s, "basedOn")
+                        .and_then(|n| attr(n, "val"))
+                        .map(str::to_string),
+                    look: Look::read(child(s, "rPr"), paragraph),
+                    list: paragraph.and_then(list_of),
+                    level: paragraph.and_then(outline_level),
+                },
+            );
+        }
+        out
+    }
+
+    /// The style and those it is based on, nearest first.
+    pub(super) fn chain(&self, id: &str) -> Vec<&Style> {
+        let mut out = Vec::new();
+        let mut next = self.by_id.get(id);
+        while let Some(s) = next {
+            out.push(s);
+            // A style based on itself, by way of others, goes on for ever.
+            next = if out.len() < 20 {
+                s.based_on.as_ref().and_then(|b| self.by_id.get(b))
+            } else {
+                None
+            };
+        }
+        out
+    }
+
+    /// How a style looks, without what it takes from plain text.
+    pub(super) fn look(&self, id: &str) -> Look {
+        self.chain(id)
+            .into_iter()
+            .filter(|s| s.name != "normal" && s.name != "default paragraph font")
+            .fold(Look::default(), |look, s| look.over(s.look.clone()))
+    }
+
+    pub(super) fn role(&self, id: &str) -> Role {
+        for (i, s) in self.chain(id).into_iter().enumerate() {
+            if let Some(n) = s.name.strip_prefix("heading ")
+                && let Ok(level @ 1..=9) = n.trim().parse::<u8>()
+            {
+                return Role::Heading(level.min(6));
+            }
+            if s.name.starts_with("toc ") {
+                return Role::Contents;
+            }
+            match s.name.as_str() {
+                "title" => return Role::Title,
+                "subtitle" => return Role::Subtitle,
+                "caption" => return Role::Caption,
+                "quote" | "intense quote" | "block text" | "quotations" => return Role::Quote,
+                "html preformatted" | "macro text" | "plain text" | "source code" | "code"
+                | "code block" | "preformatted text" => return Role::Code,
+                _ => {}
+            }
+            if let Some(level) = s.level {
+                return Role::Heading(level);
+            }
+            if i == 0 && !s.custom {
+                // One of Word's own that sets ordinary text.
+                return match s.based_on.as_deref() {
+                    Some(b) if Some(b) != self.normal.as_deref() => continue,
+                    _ => Role::Body,
+                };
+            }
+        }
+        match self.by_id.get(id) {
+            Some(s) if s.custom => Role::Own(id.to_string()),
+            _ => Role::Body,
+        }
+    }
+
+    pub(super) fn text_size(&self) -> Option<f64> {
+        self.normal
+            .as_ref()
+            .and_then(|n| self.by_id.get(n))
+            .and_then(|s| s.look.size)
+            .or(self.defaults.size)
+    }
+
+    /// The colour of the first level, which most documents give them all.
+    pub(super) fn heading_colour(&self) -> Option<String> {
+        let first = self.by_id.iter().find(|(_, s)| s.name == "heading 1")?;
+        self.look(first.0).colour
+    }
+
+    pub(super) fn justified(&self) -> bool {
+        self.default_justified
+    }
+}
+
+pub(super) fn is_justified(paragraph: Option<Node>) -> bool {
+    paragraph
+        .and_then(|p| child(p, "jc"))
+        .and_then(|j| attr(j, "val"))
+        == Some("both")
+}
+
+/// Whether a style is one every Word document has. Other writers do not
+/// always say which styles a document made for itself.
+pub(super) fn words_own(name: &str) -> bool {
+    const NAMES: &str = "normal|body text|text body|no spacing|header|footer|header and footer|footnote text|\
+        endnote text|footnote|endnote|footnote reference|endnote reference|\
+        footnote characters|endnote characters|footnote anchor|endnote anchor|\
+        table of figures|table contents|table heading|frame contents|toc heading|macro text|\
+        message header|salutation|signature|closing|date|note heading|envelope address|\
+        envelope return|document map|balloon text|annotation text|annotation reference|\
+        annotation subject|comment text|comment reference|comment subject|\
+        default paragraph font|strong|emphasis|hyperlink|followedhyperlink|internet link|\
+        visited internet link|page number|line number|placeholder text|subtle emphasis|\
+        intense emphasis|subtle reference|intense reference|book title|bibliography|\
+        revision|mention|unresolved mention|smart link|bullets|bullet symbols|\
+        numbering symbols|table grid|table normal|no list|title|subtitle|caption|figure|\
+        table|quote|intense quote|block text|plain text|quotations|preformatted text";
+    const STARTS: &[&str] = &[
+        "body text ",
+        "text body ",
+        "list",
+        "index",
+        "toc ",
+        "heading ",
+        "html ",
+        "normal ",
+        "contents ",
+        "e-mail ",
+    ];
+    NAMES.split('|').any(|n| n == name)
+        || STARTS.iter().any(|s| name.starts_with(s))
+        || name.ends_with(" char")
+}
+
+/// The numbering a paragraph or a style asks for: the list and the level.
+pub(super) fn list_of(paragraph: Node) -> Option<(String, usize)> {
+    let n = child(paragraph, "numPr")?;
+    let level = child(n, "ilvl")
+        .and_then(|l| attr(l, "val"))
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(0);
+    let id = child(n, "numId").and_then(|i| attr(i, "val"))?;
+    Some((id.to_string(), level))
+}
+
+/// A heading level from 1, set apart from any heading style.
+pub(super) fn outline_level(paragraph: Node) -> Option<u8> {
+    let level: u8 = attr(child(paragraph, "outlineLvl")?, "val")?.parse().ok()?;
+    // 9 is body text.
+    (level < 9).then(|| (level + 1).min(6))
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Numbering {
+    /// Each list's levels: the first number, or `None` for bullets.
+    pub(super) lists: HashMap<String, Vec<Option<u64>>>,
+    /// How far in each list's levels stand, in centimetres.
+    pub(super) indents: HashMap<String, Vec<f64>>,
+}
+
+impl Numbering {
+    pub(super) fn read(text: &str) -> Self {
+        let Ok(tree) = Document::parse(text) else {
+            return Self::default();
+        };
+        let level = |n: Node| -> (usize, Option<u64>) {
+            let at = attr(n, "ilvl").and_then(|l| l.parse().ok()).unwrap_or(0);
+            let format = child(n, "numFmt").and_then(|f| attr(f, "val"));
+            let start = child(n, "start")
+                .and_then(|s| attr(s, "val"))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(1);
+            let numbered = !matches!(format, Some("bullet" | "none"));
+            (at, numbered.then_some(start))
+        };
+        let set = |levels: &mut Vec<Option<u64>>, at: usize, value| {
+            if at < 9 {
+                if levels.len() <= at {
+                    levels.resize(at + 1, Some(1));
+                }
+                levels[at] = value;
+            }
+        };
+        let mut kinds: HashMap<&str, Vec<Option<u64>>> = HashMap::new();
+        let mut kind_indents: HashMap<&str, Vec<f64>> = HashMap::new();
+        let mut out = Self::default();
+        for n in elements(tree.root_element()) {
+            match n.tag_name().name() {
+                "abstractNum" => {
+                    let mut levels = Vec::new();
+                    for l in elements(n).filter(|l| l.tag_name().name() == "lvl") {
+                        let (at, value) = level(l);
+                        set(&mut levels, at, value);
+                    }
+                    if let Some(id) = attr(n, "abstractNumId") {
+                        let indents = elements(n)
+                            .filter(|l| l.tag_name().name() == "lvl")
+                            .map(|l| Look::read(None, child(l, "pPr")).indent.unwrap_or(0.0));
+                        kind_indents.insert(id, indents.collect());
+                        kinds.insert(id, levels);
+                    }
+                }
+                "num" => {
+                    let kind = child(n, "abstractNumId").and_then(|a| attr(a, "val"));
+                    let mut levels = kind.and_then(|a| kinds.get(a).cloned()).unwrap_or_default();
+                    for o in elements(n).filter(|o| o.tag_name().name() == "lvlOverride") {
+                        let at = attr(o, "ilvl").and_then(|l| l.parse().ok()).unwrap_or(0);
+                        if let Some(l) = child(o, "lvl") {
+                            set(&mut levels, at, level(l).1);
+                        }
+                        if let Some(start) = child(o, "startOverride")
+                            .and_then(|s| attr(s, "val"))
+                            .and_then(|s| s.parse().ok())
+                            && !matches!(levels.get(at), Some(None))
+                        {
+                            set(&mut levels, at, Some(start));
+                        }
+                    }
+                    if let Some(id) = attr(n, "numId") {
+                        if let Some(indents) = kind.and_then(|a| kind_indents.get(a)) {
+                            out.indents.insert(id.to_string(), indents.clone());
+                        }
+                        out.lists.insert(id.to_string(), levels);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+/// A function's name from a style's: "Key message" is `key-message`.
+pub(super) fn style_name(shown: &str) -> String {
+    let mut out = String::new();
+    for c in shown.to_lowercase().chars() {
+        if typst_syntax::is_id_continue(c) && c != '_' && c != '-' {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if !typst_syntax::is_ident(&out) || typst_name(&out) {
+        format!("style-{out}").trim_end_matches('-').to_string()
+    } else {
+        out
+    }
+}
+
+/// Names and words Typst has uses for, which a style must not take over.
+pub(super) fn typst_name(name: &str) -> bool {
+    const NAMES: &str = "align alignment angle arguments array assert bibliography block body bool bottom \
+        box bytes calc center circle cite cmyk colbreak color columns content context \
+        counter csv curve datetime decimal dictionary direction document duration ellipse \
+        emoji emph end enum eval figure float footnote fraction function gradient grid h \
+        heading hide highlight horizon html image int json label layout left length line \
+        linebreak link list locate lorem lower luma math measure metadata module move \
+        numbering outline overline pad page pagebreak panic par parbreak path pdf place \
+        plugin polygon query quote ratio raw read rect ref regex relative repeat repr rgb \
+        right rotate scale selector skew smallcaps smartquote square stack start state std \
+        str strike stroke strong style sub super sym symbol sys table target terms text \
+        tiling title toml top type underline upper v version xml yaml and as auto break \
+        context continue else false for if import in include let none not or return set \
+        show true while";
+    NAMES.split(' ').any(|n| n == name)
+}

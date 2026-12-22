@@ -40,9 +40,12 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("redo", "Redo"),
     ("select-all", "Select All"),
     ("new-from-template", "New from Template…"),
+    ("import", "Import…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
+    ("save-version", "Save Version…"),
+    ("versions", "Versions"),
     ("export-pdf", "Export…"),
     ("preferences", "Preferences…"),
     ("toggle-preview", "Page Preview"),
@@ -139,9 +142,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             Some("CmdOrCtrl+Shift+O"),
         )?)
         .item(&recent)
+        .item(&item("import", "Import…", None)?)
         .separator()
         .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
         .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
+        .separator()
+        .item(&action("save-version")?)
+        .item(&action("versions")?)
+        .separator()
         .item(&item("export-pdf", "Export…", Some("CmdOrCtrl+E"))?)
         .separator();
     // The system's own Close Window and Quit items are drawn disabled on

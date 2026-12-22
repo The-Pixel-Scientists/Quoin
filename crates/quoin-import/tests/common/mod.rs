@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#![allow(dead_code)] // Each test file uses some of these.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use quoin_compile::{Compiler, Level, Location};
+use quoin_import::Imported;
+use quoin_source::{Config, Document};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// A folder that goes when the test ends.
+pub struct Folder(PathBuf);
+
+impl Folder {
+    pub fn new() -> Self {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("quoin-import-{}-{n}", std::process::id());
+        let dir = std::env::temp_dir().join(name); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    pub fn write(&self, name: &str, bytes: &[u8]) {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What an import promises: it compiles, and past the settings and styles at the top
+/// the visual editor can edit all of it but lines and unnumbered matrices.
+#[track_caller]
+pub fn check(imported: &Imported) {
+    let folder = Folder::new();
+    folder.write("main.typ", imported.main.as_bytes());
+    for (path, bytes) in &imported.files {
+        folder.write(path, bytes);
+    }
+    let location = Location::find(&folder.0).unwrap();
+    let compiled = Compiler::open(&location)
+        .unwrap()
+        .compile(&Default::default());
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, Level::Error))
+        .collect();
+    let main: String = imported.main.chars().take(3000).collect();
+    assert!(
+        errors.is_empty(),
+        "{:?} at {:?} in\n{main}",
+        errors.first(),
+        errors
+            .first()
+            .and_then(|e| e.range)
+            .map(|(a, b)| &imported.main[a.saturating_sub(12)..b])
+    );
+
+    let doc = Document::open(
+        imported.main.as_str(),
+        Config {
+            paragraph_styles: imported.paragraph_styles.clone(),
+            character_styles: imported.character_styles.clone(),
+            ..Default::default()
+        },
+    );
+    let locked: Vec<&str> = doc
+        .locked_texts()
+        .into_iter()
+        .filter(|t| {
+            !t.starts_with("#set ")
+                && !t.starts_with("#let ")
+                && !t.starts_with("#show heading: set ")
+                && !t.starts_with("#line(")
+                && !t.contains("#none")
+        })
+        .collect();
+    assert!(locked.is_empty(), "locked {:?} in\n{main}", locked.first());
+}

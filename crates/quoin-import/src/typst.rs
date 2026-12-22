@@ -1,0 +1,981 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Writes a [`Doc`] as Typst in the house subset (docs/HOUSE-SUBSET.md),
+//! so the visual editor can edit everything an import brings in. The
+//! settings at the top are the only code it cannot, as in any document.
+//!
+//! A paragraph is one line of source, however long, because that is what
+//! the editor writes.
+
+use std::fmt::Write as _;
+
+use crate::model::{
+    Align, Block, Cell, Doc, Inline, Mark, Numbered, Page, PageSize, Picture, Table, plain,
+};
+
+/// The whole `main.typ`.
+pub fn write(doc: &Doc) -> String {
+    let mut out = String::new();
+    let title = doc
+        .title
+        .as_deref()
+        .or_else(|| first_heading(&doc.blocks))
+        .map(plain)
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| doc.name.clone())
+        .unwrap_or_else(|| "Untitled".into());
+    let _ = write!(out, "#set document(title: {}", string(title.trim()));
+    match doc.authors.as_slice() {
+        [] => {}
+        [one] => {
+            let _ = write!(out, ", author: {}", string(one));
+        }
+        many => {
+            let names: Vec<String> = many.iter().map(|a| string(a)).collect();
+            let _ = write!(out, ", author: ({})", names.join(", "));
+        }
+    }
+    let _ = writeln!(out, ")\n#set page({})", page(&doc.page));
+    let (lang, region) = language(doc.language.as_deref());
+    let _ = write!(out, "#set text(lang: {}", string(&lang));
+    if let Some(region) = region {
+        let _ = write!(out, ", region: {}", string(&region));
+    }
+    if let Some(size) = doc.text_size {
+        let _ = write!(out, ", size: {}pt", number(size));
+    }
+    out.push_str(")\n");
+    if doc.justified {
+        out.push_str("#set par(justify: true)\n");
+    }
+    match doc.numbered {
+        Some(Numbered::All) => out.push_str("#set heading(numbering: \"1.1\")\n"),
+        Some(Numbered::BelowTitle) => out.push_str(
+            "#set heading(numbering: (_, ..n) => if n.pos().len() > 0 { numbering(\"1.1\", ..n) })\n",
+        ),
+        None => {}
+    }
+    if let Some(colour) = &doc.heading_colour {
+        let _ = writeln!(
+            out,
+            "#show heading: set text(fill: rgb({}))",
+            string(&format!("#{colour}"))
+        );
+    }
+    if !doc.styles.is_empty() {
+        out.push('\n');
+        for s in &doc.styles {
+            let _ = writeln!(out, "#let {}(body) = {}", s.name, s.definition);
+        }
+    }
+
+    if let Some(title) = &doc.title {
+        let _ = write!(out, "\n= {}\n", content(title));
+    }
+    if doc.byline {
+        let mut by = doc.authors.join(", ");
+        if let Some(date) = &doc.date {
+            if !by.is_empty() {
+                by.push_str(", ");
+            }
+            by.push_str(date);
+        }
+        if !by.is_empty() {
+            let _ = write!(out, "\n{}\n", content(&[Inline::Text(by)]));
+        }
+    }
+    let body = blocks(&doc.blocks);
+    if !body.is_empty() {
+        out.push('\n');
+        out.push_str(&body);
+        out.push('\n');
+    }
+    out
+}
+
+fn page(page: &Page) -> String {
+    let mut out = match &page.size {
+        PageSize::Named(name, flipped) => {
+            let flipped = if *flipped { ", flipped: true" } else { "" };
+            format!("paper: {}{flipped}", string(name))
+        }
+        PageSize::Custom(w, h) => format!("width: {}cm, height: {}cm", number(*w), number(*h)),
+    };
+    if let Some(sides) = page.margins {
+        let [top, right, bottom, left] = sides.map(number);
+        let _ = if top == bottom && left == right {
+            write!(out, ", margin: (x: {left}cm, y: {top}cm)")
+        } else {
+            write!(
+                out,
+                ", margin: (top: {top}cm, right: {right}cm, bottom: {bottom}cm, left: {left}cm)"
+            )
+        };
+    }
+    if page.numbered {
+        out.push_str(", numbering: \"1\"");
+    }
+    out
+}
+
+/// A number with no more than two decimals and no trailing noughts.
+pub fn number(n: f64) -> String {
+    let text = format!("{n:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn first_heading(blocks: &[Block]) -> Option<&[Inline]> {
+    blocks.iter().find_map(|b| match b {
+        Block::Heading { body, .. } => Some(body.as_slice()),
+        _ => None,
+    })
+}
+
+/// Typst's language and region from a tag such as `en-GB`; British English
+/// when there is none, as in a new document.
+fn language(tag: Option<&str>) -> (String, Option<String>) {
+    let mut parts = tag.unwrap_or("en-GB").split(['-', '_']);
+    let lang = parts.next().unwrap_or_default().to_ascii_lowercase();
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) {
+        return ("en".into(), Some("gb".into()));
+    }
+    // A script subtag such as `Hans` may sit before the region.
+    let region = parts
+        .find(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(str::to_ascii_lowercase);
+    (lang, region)
+}
+
+/// A Typst string literal.
+pub fn string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Whether Typst would refuse this.
+pub fn broken(node: &typst_syntax::SyntaxNode) -> bool {
+    node.kind() == typst_syntax::SyntaxKind::Error || node.children().any(broken)
+}
+
+/// Blocks with a blank line between them.
+fn blocks(all: &[Block]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut numbered_before = false;
+    for b in all {
+        let part = match b {
+            Block::List {
+                start: Some(start),
+                loose,
+                items,
+            } => list(
+                Some((*start, numbered_before || *start != 1)),
+                *loose,
+                items,
+            ),
+            Block::List {
+                start: None,
+                loose,
+                items,
+            } => list(None, *loose, items),
+            other => block(other),
+        };
+        if !part.is_empty() {
+            parts.push(part);
+            numbered_before = matches!(b, Block::List { start: Some(_), .. });
+        }
+    }
+    parts.join("\n\n")
+}
+
+fn block(b: &Block) -> String {
+    match b {
+        Block::Paragraph(body) => content(body),
+        Block::Heading { level, body, label } => {
+            let body = content(body);
+            if body.is_empty() {
+                return body;
+            }
+            let marks = "=".repeat((*level).clamp(1, 6) as usize);
+            match label {
+                Some(label) => format!("{marks} {body} <{label}>"),
+                None => format!("{marks} {body}"),
+            }
+        }
+        // Lists are written by `blocks`, which knows what came before.
+        Block::List { .. } => String::new(),
+        Block::Terms(items) => {
+            let items: Vec<String> = items
+                .iter()
+                .map(|(term, meaning)| {
+                    let term = Writer::term(term);
+                    format!("/ {term}: {}", indent(&blocks(meaning)))
+                })
+                .collect();
+            items.join("\n")
+        }
+        Block::Quote(body) => {
+            let body = blocks(body);
+            if body.contains('\n') {
+                format!("#quote(block: true)[\n{}\n]", indent_all(&body))
+            } else {
+                format!("#quote(block: true)[{body}]")
+            }
+        }
+        Block::Code { language, text } => {
+            let text = text.trim_end_matches('\n');
+            let ticks = "`".repeat((longest_ticks(text) + 1).max(3));
+            let lang = language.as_deref().map(code_language).unwrap_or_default();
+            format!("{ticks}{lang}\n{text}\n{ticks}")
+        }
+        Block::Table(t) => table(t),
+        Block::Picture(picture) => format!("#{}", image(picture)),
+        Block::Figure {
+            content: inside,
+            caption,
+            label,
+        } => {
+            let written = block(inside);
+            // Inside a call the `#` in front of another call goes.
+            let inside = match (&**inside, written.strip_prefix('#')) {
+                (Block::Picture(_) | Block::Table(_), Some(call)) => indent(call),
+                _ => format!("[{}]", indent(&written)),
+            };
+            let mut out = format!("#figure(\n  {inside},\n");
+            if let Some(caption) = caption {
+                let caption = content(caption);
+                let _ = writeln!(out, "  caption: [{caption}],");
+            }
+            out.push(')');
+            if let Some(label) = label {
+                let _ = write!(out, " <{label}>");
+            }
+            out
+        }
+        Block::Styled { style, body } => {
+            let body = content(body);
+            if body.is_empty() {
+                body
+            } else {
+                format!("#{style}[{body}]")
+            }
+        }
+        Block::Aligned(align, body) => {
+            let body = blocks(body);
+            let side = match align {
+                Align::Centre => "center",
+                Align::Right => "right",
+                Align::Auto | Align::Left => return body,
+            };
+            if body.is_empty() {
+                body
+            } else if body.contains('\n') {
+                format!("#align({side})[\n{}\n]", indent_all(&body))
+            } else {
+                format!("#align({side})[{body}]")
+            }
+        }
+        Block::PageBreak => "#pagebreak()".into(),
+        Block::Outline => "#outline()".into(),
+        Block::Math(m) => format!("$ {} $", m.trim()),
+        Block::Rule => "#line(length: 100%)".into(),
+    }
+}
+
+fn image(p: &Picture) -> String {
+    let mut out = format!("image({}", string(&p.path));
+    let alt = p.alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !alt.is_empty() {
+        let _ = write!(out, ", alt: {}", string(&alt));
+    }
+    if let Some(width) = p.width {
+        let _ = write!(out, ", width: {}cm", number(width));
+    }
+    out.push(')');
+    out
+}
+
+/// `number` is the first number, and whether it has to be written out
+/// because Typst would otherwise count differently.
+fn list(number: Option<(u64, bool)>, loose: bool, items: &[Vec<Block>]) -> String {
+    let mut out = String::new();
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(if loose { "\n\n" } else { "\n" });
+        }
+        let marker = match number {
+            None => "-".to_string(),
+            Some((start, true)) if i == 0 => format!("{start}."),
+            Some(_) => "+".to_string(),
+        };
+        let body = tight(item, loose);
+        out.push_str(&marker);
+        if !body.is_empty() {
+            out.push(' ');
+            out.push_str(&indent(&body));
+        }
+    }
+    out
+}
+
+/// An item's blocks. In a list without space between its items, a nested
+/// list follows the item's text on the next line.
+fn tight(item: &[Block], loose: bool) -> String {
+    match item {
+        [first @ Block::Paragraph(_), rest @ ..]
+            if !loose
+                && !rest.is_empty()
+                && rest.iter().all(|b| matches!(b, Block::List { .. })) =>
+        {
+            format!("{}\n{}", block(first), blocks(rest))
+        }
+        all => blocks(all),
+    }
+}
+
+/// Indents every line but the first, to sit under a list marker.
+fn indent(text: &str) -> String {
+    let mut lines = text.lines();
+    let mut out = lines.next().unwrap_or_default().to_string();
+    for line in lines {
+        out.push('\n');
+        if !line.is_empty() {
+            out.push_str("  ");
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn indent_all(text: &str) -> String {
+    format!("  {}", indent(text))
+}
+
+fn table(t: &Table) -> String {
+    let width = |row: &Vec<Cell>| row.iter().map(|c| c.columns).sum::<usize>();
+    let columns = t
+        .rows
+        .iter()
+        .chain(&t.header)
+        .map(width)
+        .chain([t.align.len(), t.widths.len()])
+        .max()
+        .unwrap_or(0);
+    if columns == 0 {
+        return String::new();
+    }
+    // One value in brackets is not an array without its comma.
+    let comma = if columns == 1 { "," } else { "" };
+    let mut out = String::from("#table(\n");
+    if t.widths.len() == columns {
+        let widths: Vec<String> = t
+            .widths
+            .iter()
+            .map(|w| format!("{}fr", number(*w)))
+            .collect();
+        let _ = writeln!(out, "  columns: ({}{comma}),", widths.join(", "));
+    } else {
+        let _ = writeln!(out, "  columns: {columns},");
+    }
+    if t.align.iter().any(|a| *a != Align::Auto) {
+        let names: Vec<&str> = (0..columns)
+            .map(|i| side(t.align.get(i).copied().unwrap_or_default()))
+            .collect();
+        let _ = writeln!(out, "  align: ({}{comma}),", names.join(", "));
+    }
+    let spans = t.rows.iter().chain(&t.header).flatten().any(|c| c.rows > 1);
+    // Rows cut short are filled out, unless a cell from above fills them.
+    let filled = |row: &Vec<Cell>| -> Vec<(bool, String)> {
+        let mut cells: Vec<(bool, String)> = row.iter().map(cell).collect();
+        if !spans {
+            cells.resize(cells.len() + columns - width(row), (false, "[]".into()));
+        }
+        cells
+    };
+    if !t.header.is_empty() {
+        let cells: Vec<(bool, String)> = t.header.iter().flat_map(filled).collect();
+        if cells.iter().any(|(call, _)| *call) || t.header.len() > 1 {
+            let cells: Vec<String> = cells.into_iter().map(|(_, c)| c).collect();
+            let _ = writeln!(out, "  table.header({}),", cells.join(", "));
+        } else {
+            let cells: String = cells.into_iter().map(|(_, c)| c).collect();
+            let _ = writeln!(out, "  table.header{cells},");
+        }
+    }
+    for row in &t.rows {
+        let cells: Vec<String> = filled(row).into_iter().map(|(_, c)| c).collect();
+        // A row wholly covered by cells from above has none of its own.
+        if !cells.is_empty() {
+            let _ = writeln!(out, "  {},", cells.join(", "));
+        }
+    }
+    out.push(')');
+    out
+}
+
+fn side(align: Align) -> &'static str {
+    match align {
+        Align::Auto => "auto",
+        Align::Left => "left",
+        Align::Centre => "center",
+        Align::Right => "right",
+    }
+}
+
+/// A cell, and whether it is a call and not only brackets.
+fn cell(c: &Cell) -> (bool, String) {
+    let body = blocks(&c.blocks);
+    let body = if body.contains('\n') {
+        format!("[\n    {}\n  ]", indent(&indent(&body)))
+    } else {
+        format!("[{body}]")
+    };
+    let mut settings = Vec::new();
+    if c.columns > 1 {
+        settings.push(format!("colspan: {}", c.columns));
+    }
+    if c.rows > 1 {
+        settings.push(format!("rowspan: {}", c.rows));
+    }
+    if c.align != Align::Auto {
+        settings.push(format!("align: {}", side(c.align)));
+    }
+    if settings.is_empty() {
+        (false, body)
+    } else {
+        (true, format!("table.cell({}){body}", settings.join(", ")))
+    }
+}
+
+fn longest_ticks(text: &str) -> usize {
+    text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
+/// The tag after a code block's fence. Typst reads a name; anything after
+/// it would become code.
+fn code_language(name: &str) -> String {
+    let name = name.trim().to_lowercase();
+    match name.as_str() {
+        "c++" => return "cpp".into(),
+        "c#" => return "cs".into(),
+        "f#" => return "fs".into(),
+        _ => {}
+    }
+    if typst_syntax::is_ident(&name) {
+        name
+    } else {
+        String::new()
+    }
+}
+
+/// Runs as one line of markup.
+pub fn content(inlines: &[Inline]) -> String {
+    let mut w = Writer::default();
+    w.inlines(&tidy(inlines), None);
+    w.out
+}
+
+/// Joins runs of text, moves spaces out of marks, and takes off spaces and
+/// line breaks at either end.
+fn tidy(inlines: &[Inline]) -> Vec<Inline> {
+    fn push(out: &mut Vec<Inline>, next: Inline) {
+        // The space between two bold words is bold too.
+        if let [.., Inline::Marked(m, _), Inline::Text(t)] = out.as_slice()
+            && let Inline::Marked(n, _) = &next
+            && m == n
+            && t == " "
+        {
+            out.pop();
+            if let Some(Inline::Marked(_, a)) = out.last_mut() {
+                push(a, Inline::Text(" ".into()));
+            }
+        }
+        match (out.last_mut(), next) {
+            (_, Inline::Text(t)) if t.is_empty() => {}
+            (Some(Inline::Text(a)), Inline::Text(b)) => {
+                a.push_str(&b);
+                *a = collapse(a);
+            }
+            (Some(Inline::Marked(m, a)), Inline::Marked(n, b)) if *m == n => {
+                for i in b {
+                    push(a, i);
+                }
+            }
+            (Some(Inline::Coloured(m, a)), Inline::Coloured(n, b)) if *m == n => {
+                for i in b {
+                    push(a, i);
+                }
+            }
+            (Some(Inline::Styled { style: m, body: a }), Inline::Styled { style: n, body: b })
+                if *m == n =>
+            {
+                for i in b {
+                    push(a, i);
+                }
+            }
+            (Some(Inline::Code(a)), Inline::Code(b)) => a.push_str(&b),
+            (_, next) => out.push(next),
+        }
+    }
+    fn walk(inlines: &[Inline], out: &mut Vec<Inline>) {
+        for i in inlines {
+            match i {
+                Inline::Text(t) => push(out, Inline::Text(collapse(t))),
+                Inline::Marked(mark, body) => {
+                    let mut inner = Vec::new();
+                    walk(body, &mut inner);
+                    let before = take_space(&mut inner, true);
+                    let after = take_space(&mut inner, false);
+                    if before {
+                        push(out, Inline::Text(" ".into()));
+                    }
+                    if !inner.is_empty() {
+                        push(out, Inline::Marked(*mark, inner));
+                    }
+                    if after {
+                        push(out, Inline::Text(" ".into()));
+                    }
+                }
+                Inline::Coloured(colour, body) => {
+                    let mut inner = Vec::new();
+                    walk(body, &mut inner);
+                    push(out, Inline::Coloured(colour.clone(), inner));
+                }
+                Inline::Styled { style, body } => {
+                    let mut inner = Vec::new();
+                    walk(body, &mut inner);
+                    push(
+                        out,
+                        Inline::Styled {
+                            style: style.clone(),
+                            body: inner,
+                        },
+                    );
+                }
+                Inline::Code(t) if t.trim().is_empty() => push(out, Inline::Text(" ".into())),
+                other => push(out, other.clone()),
+            }
+        }
+    }
+    /// Takes the space off one end; whether there was any.
+    fn take_space(body: &mut Vec<Inline>, start: bool) -> bool {
+        let at = if start {
+            0
+        } else {
+            body.len().saturating_sub(1)
+        };
+        let Some(Inline::Text(t)) = body.get_mut(at) else {
+            return false;
+        };
+        let trimmed = if start {
+            t.trim_start_matches(' ')
+        } else {
+            t.trim_end_matches(' ')
+        };
+        if trimmed.len() == t.len() {
+            return false;
+        }
+        *t = trimmed.to_string();
+        if t.is_empty() {
+            body.remove(at);
+        }
+        true
+    }
+    let mut out = Vec::new();
+    walk(inlines, &mut out);
+    loop {
+        let spaces = take_space(&mut out, true) | take_space(&mut out, false);
+        let first = matches!(out.first(), Some(Inline::LineBreak));
+        if first {
+            out.remove(0);
+        }
+        let last = matches!(out.last(), Some(Inline::LineBreak));
+        if last {
+            out.pop();
+        }
+        if !(spaces || first || last) {
+            return out;
+        }
+    }
+}
+
+/// Runs of spaces and line ends become one space, as they do in Typst.
+/// A no-break space stays.
+fn collapse(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, ' ' | '\n' | '\r' | '\t') {
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct Writer {
+    out: String,
+    /// The last thing written was a `#` call, which goes on if a bracket or
+    /// a field follows it.
+    after_call: bool,
+    /// Inside a term, where a colon would end it.
+    term: bool,
+}
+
+impl Writer {
+    fn term(inlines: &[Inline]) -> String {
+        let mut w = Writer {
+            term: true,
+            ..Default::default()
+        };
+        w.inlines(&tidy(inlines), None);
+        w.out
+    }
+
+    /// Markup inside brackets, in the same surroundings.
+    fn inner(&self, inlines: &[Inline]) -> String {
+        let mut w = Writer::default();
+        w.inlines(inlines, None);
+        w.out
+    }
+
+    /// `after` is the letter that follows these runs, if text does.
+    fn inlines(&mut self, inlines: &[Inline], after: Option<char>) {
+        for (i, inline) in inlines.iter().enumerate() {
+            let next = match inlines.get(i + 1) {
+                Some(Inline::Text(t)) => t.chars().next(),
+                Some(_) => None,
+                None => after,
+            };
+            self.inline(inline, next);
+        }
+    }
+
+    fn call(&mut self, text: &str) {
+        self.out.push('#');
+        self.out.push_str(text);
+        self.after_call = true;
+    }
+
+    fn inline(&mut self, inline: &Inline, next: Option<char>) {
+        match inline {
+            Inline::Text(t) => self.text(t),
+            Inline::Marked(mark, body) => {
+                let name = match mark {
+                    Mark::Strong => "strong",
+                    Mark::Emphasis => "emph",
+                    Mark::Underline => "underline",
+                    Mark::Strike => "strike",
+                    Mark::Highlight => "highlight",
+                    Mark::Superscript => "super",
+                    Mark::Subscript => "sub",
+                    Mark::SmallCaps => "smallcaps",
+                };
+                let sign = match mark {
+                    Mark::Strong => Some('*'),
+                    Mark::Emphasis => Some('_'),
+                    _ => None,
+                };
+                let body = self.inner(body);
+                if body.is_empty() {
+                    return;
+                }
+                // `*` and `_` between two letters are only characters.
+                let letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+                let opens = !(letter(self.out.chars().next_back()) && letter(body.chars().next()));
+                let closes = !(letter(body.chars().next_back()) && letter(next));
+                // `/*` starts a comment and `*/` ends one.
+                let slash = self.out.ends_with('/') || next == Some('/');
+                match sign {
+                    Some(sign) if !slash && opens && closes && !body.contains(sign) => {
+                        self.after_call = false;
+                        self.out.push(sign);
+                        self.out.push_str(&body);
+                        self.out.push(sign);
+                    }
+                    _ => self.call(&format!("{name}[{body}]")),
+                }
+            }
+            Inline::Code(t) => {
+                self.after_call = false;
+                let t = collapse(t);
+                match longest_ticks(&t) {
+                    0 => {
+                        let _ = write!(self.out, "`{t}`");
+                    }
+                    n => {
+                        // The space after the fence keeps the first word
+                        // from being read as a language; Typst drops it.
+                        let ticks = "`".repeat((n + 1).max(3));
+                        let _ = write!(self.out, "{ticks} {}{ticks}", {
+                            let end = if t.ends_with('`') { " " } else { "" };
+                            format!("{t}{end}")
+                        });
+                    }
+                }
+            }
+            Inline::Math(m) => {
+                self.after_call = false;
+                let _ = write!(self.out, "${}$", m.trim());
+            }
+            Inline::DisplayMath(m) => {
+                self.after_call = false;
+                let _ = write!(self.out, "$ {} $", m.trim());
+            }
+            Inline::Link { url, body } => {
+                let body = self.inner(&tidy(body));
+                if body.is_empty() || body == self.inner(&[Inline::Text(url.clone())]) {
+                    self.call(&format!("link({})", string(url)));
+                } else {
+                    self.call(&format!("link({})[{body}]", string(url)));
+                }
+            }
+            Inline::Jump { label, body } => {
+                let body = self.inner(&tidy(body));
+                self.call(&format!("link(<{label}>)[{body}]"));
+            }
+            Inline::Footnote { name, body } => {
+                let body = blocks(body);
+                if name.is_empty() {
+                    self.call(&format!("footnote[{body}]"));
+                    return;
+                }
+                self.call(&format!("footnote[{body}]<{name}>"));
+                // The label ended the call.
+                self.after_call = false;
+            }
+            Inline::Reference(label) => self.call(&format!("ref(<{label}>)")),
+            Inline::Styled { style, body } => {
+                let body = self.inner(body);
+                if !body.is_empty() {
+                    self.call(&format!("{style}[{body}]"));
+                }
+            }
+            Inline::Coloured(colour, body) => {
+                let body = self.inner(body);
+                if !body.is_empty() {
+                    self.call(&format!("text(fill: rgb(\"#{colour}\"))[{body}]"));
+                }
+            }
+            Inline::FootnoteAgain(name) => self.call(&format!("footnote(<{name}>)")),
+            Inline::Picture(p) => {
+                let image = image(p);
+                self.call(&format!("box({image})"));
+            }
+            Inline::LineBreak => {
+                self.after_call = false;
+                if !self.out.ends_with(' ') {
+                    self.out.push(' ');
+                }
+                self.out.push_str("\\ ");
+            }
+        }
+    }
+
+    /// Text, escaped only where Typst would read it as something else, and
+    /// with web addresses as links.
+    fn text(&mut self, text: &str) {
+        let mut rest = text;
+        // A space after a line break is already there.
+        if self.out.ends_with("\\ ") {
+            rest = rest.trim_start_matches(' ');
+        }
+        while let Some((before, url, after)) = find_url(rest) {
+            self.words(before);
+            self.call(&format!("link({})", string(url)));
+            rest = after;
+        }
+        self.words(rest);
+    }
+
+    fn words(&mut self, text: &str) {
+        let chars: Vec<char> = text.chars().collect();
+        let start = self.out.is_empty();
+        for (i, &c) in chars.iter().enumerate() {
+            let next = chars.get(i + 1).copied();
+            let prev = if i == 0 {
+                self.out.chars().next_back()
+            } else {
+                Some(chars[i - 1])
+            };
+            if i == 0 && self.after_call {
+                let goes_on = match c {
+                    '(' | ';' => true,
+                    '.' => next.is_some_and(|n| n.is_alphabetic() || n == '_'),
+                    _ => false,
+                };
+                if goes_on {
+                    self.out.push(';');
+                }
+            }
+            if c == '\u{a0}' {
+                self.out.push('~');
+                continue;
+            }
+            let first = start && i == 0;
+            let escape = match c {
+                '\\' | '*' | '_' | '`' | '$' | '#' | '[' | ']' | '<' | '@' | '~' => true,
+                // At the start of a line these make headings and lists.
+                '=' | '+' if first => true,
+                '-' => {
+                    first
+                        || matches!(next, Some('-' | '?'))
+                        || (next.is_some_and(char::is_numeric)
+                            && !prev.is_some_and(char::is_alphanumeric))
+                }
+                '/' => first || matches!(next, Some('/' | '*')) || prev == Some('/'),
+                '.' => {
+                    (next == Some('.') && chars.get(i + 2) == Some(&'.'))
+                        || (start
+                            && i > 0
+                            && next.is_none_or(char::is_whitespace)
+                            && chars[..i].iter().all(char::is_ascii_digit))
+                }
+                ':' => self.term,
+                _ => false,
+            };
+            if escape {
+                self.out.push('\\');
+            }
+            self.out.push(c);
+        }
+        if !chars.is_empty() {
+            self.after_call = false;
+        }
+    }
+}
+
+/// The first web address in `text`, with what comes before and after it.
+/// Punctuation that ends a sentence is not part of an address, nor is a
+/// closing bracket that was not opened in it.
+fn find_url(text: &str) -> Option<(&str, &str, &str)> {
+    let start = ["https://", "http://"]
+        .iter()
+        .filter_map(|s| text.find(s))
+        .min()?;
+    let mut end = start;
+    let mut depth = 0i32;
+    for (i, c) in text[start..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    break;
+                }
+            }
+            c if c.is_whitespace() || matches!(c, '<' | '>' | '"' | '“' | '”' | '’' | '\u{a0}') =>
+            {
+                break;
+            }
+            _ => {}
+        }
+        end = start + i + c.len_utf8();
+    }
+    let url = text[start..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
+    // Only the scheme: nothing to link to.
+    if url.ends_with("//") || url.len() < "http://a".len() {
+        return None;
+    }
+    Some((&text[..start], url, &text[start + url.len()..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(s: &str) -> Inline {
+        Inline::Text(s.into())
+    }
+    fn strong(s: &str) -> Inline {
+        Inline::Marked(Mark::Strong, vec![t(s)])
+    }
+
+    #[test]
+    fn text_is_escaped_only_where_typst_would_read_it_otherwise() {
+        for (text, typst) in [
+            ("a well-known 3-4 day, 50/50", "a well-known 3-4 day, 50/50"),
+            ("- not a list", "\\- not a list"),
+            ("1. not a list", "1\\. not a list"),
+            ("1.5 kg", "1.5 kg"),
+            ("= not a heading", "\\= not a heading"),
+            ("x = 1 + 2", "x = 1 + 2"),
+            ("cost -5 -- or so...", "cost \\-5 \\-- or so\\..."),
+            ("a@b.com #1 $5 [x]", "a\\@b.com \\#1 \\$5 \\[x\\]"),
+            ("a\u{a0}b", "a~b"),
+            ("// note", "\\/\\/ note"),
+        ] {
+            assert_eq!(content(&[t(text)]), typst);
+        }
+    }
+
+    #[test]
+    fn marks_in_a_word_are_calls_and_spaces_leave_them() {
+        assert_eq!(content(&[strong("a"), t(" b")]), "*a* b");
+        assert_eq!(content(&[strong("a"), t("b")]), "#strong[a]b");
+        assert_eq!(content(&[t("a"), strong(" b ")]), "a *b*");
+        assert_eq!(content(&[strong("a"), strong("b")]), "*ab*");
+        assert_eq!(
+            content(&[strong("a"), t("/"), strong("b")]),
+            "#strong[a]/#strong[b]"
+        );
+        assert_eq!(
+            content(&[strong("a"), t("b"), strong("(c)")]),
+            "#strong[a]b*(c)*"
+        );
+        let sup = Inline::Marked(Mark::Superscript, vec![t("2")]);
+        assert_eq!(content(&[t("m"), sup.clone(), t("(x)")]), "m#super[2];(x)");
+        assert_eq!(content(&[t("m"), sup.clone(), t(".")]), "m#super[2].");
+        assert_eq!(content(&[t("m"), sup, t(".x")]), "m#super[2];.x");
+    }
+
+    #[test]
+    fn addresses_become_links() {
+        assert_eq!(
+            content(&[t("See https://a.org/x_(y), or not.")]),
+            "See #link(\"https://a.org/x_(y)\"), or not."
+        );
+        assert_eq!(
+            content(&[t("(https://a.org)")]),
+            "(#link(\"https://a.org\"))"
+        );
+        assert_eq!(content(&[t("https://")]), "https:\\/\\/");
+    }
+
+    #[test]
+    fn code_keeps_its_backticks() {
+        assert_eq!(content(&[Inline::Code("a".into())]), "`a`");
+        assert_eq!(content(&[Inline::Code("a`".into())]), "``` a` ```");
+    }
+
+    #[test]
+    fn line_breaks_never_end_a_line() {
+        assert_eq!(
+            content(&[t("a"), Inline::LineBreak, t(" b"), Inline::LineBreak]),
+            "a \\ b"
+        );
+    }
+
+    #[test]
+    fn language_tags() {
+        assert_eq!(language(None), ("en".into(), Some("gb".into())));
+        assert_eq!(
+            language(Some("zh-Hans-CN")),
+            ("zh".into(), Some("cn".into()))
+        );
+        assert_eq!(language(Some("fr")), ("fr".into(), None));
+        assert_eq!(language(Some("x\"")), ("en".into(), Some("gb".into())));
+    }
+}

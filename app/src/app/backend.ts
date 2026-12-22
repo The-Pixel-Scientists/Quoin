@@ -9,6 +9,7 @@ import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
+import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
 /** One coloured stretch of Typst; the class is Typst's own, such as `typ-func`. */
@@ -57,6 +58,10 @@ export interface PlacedFrame {
   to: number;
   /** False when code sets its place, so it cannot be dragged. */
   movable: boolean;
+  /** The story it shares with other frames, whose text runs on from one to the next (issue #39). */
+  link?: string;
+  /** Its words are too many for it, or for the last frame of its story. */
+  over: boolean;
 }
 
 export interface Compiled {
@@ -107,6 +112,29 @@ export interface DocumentInfo {
   files: string[];
 }
 
+/** The assistant connection as Preferences shows it (issue #50). */
+export interface AssistantStatus {
+  /** An assistant may connect. */
+  enabled: boolean;
+  /** It may change documents too; only while `enabled`. */
+  changes: boolean;
+  /** What to paste into an assistant app's settings. */
+  config: unknown;
+  /** What it has asked for since Quoin opened, newest first. `at` is in milliseconds since 1970. */
+  calls: { at: number; tool: string; outcome: string }[];
+}
+
+export interface AssistantLink {
+  status(): Promise<AssistantStatus>;
+  set(change: { enabled?: boolean; changes?: boolean }): Promise<AssistantStatus>;
+  /** Says whether the change asked for with `id` was kept in this window's text. */
+  kept(id: number, kept: boolean): Promise<void>;
+  /** Follows changes asked of this window. Answers a function that stops. */
+  onEdit(then: (asked: { id: number; file: string }) => void): Promise<() => void>;
+  /** Follows calls as they are answered. Answers a function that stops. */
+  onCalled(then: () => void): Promise<() => void>;
+}
+
 /** A table in a data file: its columns, and its first rows as text (issue #27). */
 export interface DataTable {
   /** The way to it inside a JSON file; empty for the whole file. */
@@ -153,6 +181,8 @@ export interface Backend {
   open(path: string): Promise<DocumentInfo>;
   /** Makes a new document at `path` from a starter (issue #42); the plain one when left out. */
   create(path: string, starter?: string): Promise<DocumentInfo>;
+  /** Makes a new document at `path` from one written elsewhere (issue #26), and says what did not come across. */
+  importDocument?(path: string, source: string): Promise<{ document: DocumentInfo; notes: string[] }>;
   saveAs(path: string): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
@@ -212,6 +242,10 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** The connection for an assistant the person brings, over MCP (issue #50). */
+  assistant?: AssistantLink;
+  /** Saved versions of the open document (issue #29). */
+  versions?: VersionsBackend;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -230,6 +264,7 @@ export const desktopBackend: Backend = {
   kind: 'desktop',
   open: (path) => call('open_document', { path }),
   create: (path, starter) => call('new_document', { path, starter: starter ?? null }),
+  importDocument: (path, source) => call('import_document', { path, source }),
   saveAs: (path) => call('save_document_as', { path }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),
@@ -248,8 +283,30 @@ export const desktopBackend: Backend = {
   starters: () => call('starters'),
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
+  assistant: {
+    status: () => call('assistant_status'),
+    set: (change) => call('set_assistant', { enabled: change.enabled ?? null, changes: change.changes ?? null }),
+    kept: (id, kept) => call('assistant_kept', { id, kept }),
+    onEdit: async (then) => {
+      // Only this window's own: a plain `listen` hears every window's events.
+      const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      return getCurrentWebviewWindow().listen<{ id: number; file: string }>('assistant://edit', (e) => then(e.payload));
+    },
+    onCalled: async (then) => {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen('assistant://called', () => then());
+    },
+  },
   bibliography: () => call('bibliography'),
   addPicture: () => call('add_file', { kind: 'picture' }),
+  versions: {
+    status: () => call('versions_status'),
+    start: (note, author) => call('versions_start', { note, author }),
+    save: (note, author) => call('versions_save', { note, author }),
+    list: (after) => call('versions_list', { after }),
+    restore: (id, author) => call('versions_restore', { id, author }),
+    setOnSave: (on) => call('versions_on_save', { on }),
+  },
   data: {
     files: () => call('data_files'),
     draw: (items, width) => call('draw_data', { items, width }),

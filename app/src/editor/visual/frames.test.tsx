@@ -10,11 +10,12 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FrameTools } from './FigureTools.tsx';
-import { build, toSource } from './model.ts';
+import { build, toPm, toSource } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import frames from './frames-view.json';
+import pageFrame from './page-frame-view.json';
 
 const view = frames as EditorView;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -74,6 +75,65 @@ describe('frames (issue #58)', () => {
       void ref.current!.apply({ op: 'insertText', at: note, text: 'A ' });
     });
     await waitFor(() => expect(edits).toEqual([{ op: 'insertText', at: note, text: 'A ' }]));
+  });
+});
+
+describe('paragraphs in a frame on the page (issue #39)', () => {
+  const page = pageFrame as EditorView;
+  const start = (piece: string) => bytes(page.source.slice(0, page.source.indexOf(piece)));
+  const parts = (v: EditorView) => {
+    const b = build(v);
+    return b.blocks.filter((p) => p.role === 'part').map((p) => ({ ...p, text: b.doc.textBetween(p.pmFrom, p.pmTo, '', '|') }));
+  };
+
+  it('draws each on its own line, with the empty ones Enter left', () => {
+    expect(parts(page).map((p) => p.text)).toEqual(['First words ', 'Second bold one', '', 'Third', '|', '| |', '', '']);
+    const cards: unknown[] = [];
+    build(page).doc.forEach((n) => n.type.name === 'frame' && cards.push(n.attrs['filled']));
+    expect(cards).toEqual([false, true]);
+    const [, , empty] = parts(page);
+    expect(empty!.empty).toBe(start('Third') - 2);
+    // A space typed at the end belongs to the paragraph, not to the break.
+    const b = build(page);
+    const first = b.blocks.find((p) => p.role === 'part')!;
+    expect(toSource(b, first.pmTo)).toBe(start('Second') - 2);
+    expect(toPm(b, start('Second') - 2)).toBe(first.pmTo);
+  });
+
+  it('splits with Enter, and joins with Backspace and Delete', async () => {
+    const edits: Edit[] = [];
+    const onRefused = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(
+      <VisualEditor
+        ref={ref}
+        file="main.typ"
+        view={page}
+        send={async (e) => {
+          edits.push(e);
+          return page;
+        }}
+        onView={() => {}}
+        onRefused={onRefused}
+      />,
+    );
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    const press = async (at: number, key: string, want: Edit[]) => {
+      edits.length = 0;
+      act(() => ref.current!.reveal(at));
+      fireEvent.keyDown(box, { key });
+      await waitFor(() => expect(edits).toEqual(want));
+    };
+    const second = start('Second');
+    await press(second - 2, 'Enter', [{ op: 'splitBlock', at: second - 2 }]);
+    const gone: Edit = { op: 'deleteRange', from: second - 2, to: second };
+    await press(second, 'Backspace', [gone]);
+    await press(second - 2, 'Delete', [gone]);
+    // The empty paragraph goes alone.
+    const third = start('Third');
+    await press(third - 2, 'Backspace', [{ op: 'deleteRange', from: third - 4, to: third - 2 }]);
+    await press(third - 2, 'Enter', []);
+    expect(onRefused).not.toHaveBeenCalled();
   });
 });
 

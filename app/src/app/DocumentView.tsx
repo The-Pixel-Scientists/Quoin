@@ -33,9 +33,12 @@ import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
+import { setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { useComments } from '../comments/useComments.ts';
+import { VersionsPanel } from '../versions/VersionsView.tsx';
+import type { VersionsState } from '../versions/useVersions.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -109,7 +112,7 @@ function kindId(kind: BlockKind | null): string | null {
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
   const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -397,9 +400,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       if (!file) return;
       setShown({ file, view });
       edit(view.source, true);
+      if (view.assistant) say('That step was your assistant’s change.');
     },
-    [file, edit],
+    [file, edit, say],
   );
+  // While this file is in the visual editor, an assistant's change to it goes
+  // through the editor's own queue, between the person's keystrokes (issue #50).
+  const inEditor = visual && shown?.file === file;
+  useEffect(() => {
+    if (!inEditor || !file) return;
+    setVisualTarget({ file, apply: (e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.') });
+    return () => setVisualTarget(null);
+  }, [inEditor, file]);
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
@@ -446,8 +458,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const turns = expert && narrow;
   const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
   const writing = visual && !pagesOnly;
-  const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => !turns || p !== 'preview');
-  const columns: (PanelId | 'source')[] = pagesOnly ? ['preview'] : [...beside('start'), 'source', ...beside('end')];
+  // Versions need the shell, so without it their panel has no place.
+  const has = (p: PanelId) => p !== 'versions' || versions !== undefined;
+  const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => has(p) && (!turns || p !== 'preview'));
+  const columns: (PanelId | 'source')[] = pagesOnly ? (expert && versions?.shown ? ['preview', 'versions'] : ['preview']) : [...beside('start'), 'source', ...beside('end')];
   const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
@@ -540,6 +554,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             <Icon name="save" />
             Save
           </Button>
+          {versions && (
+            <Button onClick={versions.onToggle} aria-pressed={expert ? versions.shown : undefined}>
+              <Icon name="history" />
+              Versions
+            </Button>
+          )}
           {canExport && (
             <Button
               onClick={(e) => {
@@ -729,7 +749,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -748,6 +768,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="comments" className={cx(edge, 'bg-canvas/40')}>
                 <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} />
+              </div>
+            );
+          if (c === 'versions')
+            return (
+              <div key={c} data-panel="versions" className={cx(edge, 'bg-canvas/40')}>
+                {versions && <VersionsPanel state={versions.state} asked={versions.asked} />}
               </div>
             );
           if (c === 'outline')
@@ -774,10 +800,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                       setSnap={arrange.setSnap}
                       chosen={arrange.chosen}
                       layers={arrange.layers}
+                      next={arrange.next}
+                      nexts={arrange.nexts}
+                      overs={arrange.overs}
                       busy={arrange.busy || stale}
                       onAdd={arrange.add}
                       onPlace={(box) => arrange.chosen && arrange.actions.place(arrange.chosen.index, box)}
                       onLayer={arrange.layer}
+                      onRunOn={arrange.runOn}
+                      onUnlink={arrange.unlink}
                       onRemove={() => arrange.chosen && arrange.actions.remove(arrange.chosen.index)}
                       onWrite={() => arrange.chosen && arrange.actions.write(arrange.chosen.index)}
                     />

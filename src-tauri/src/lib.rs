@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
+pub mod assistant;
 pub mod data;
 pub mod document;
 pub mod editor;
 pub mod files;
 pub mod frames;
 pub mod guard;
+pub mod import;
 pub mod menu;
 pub mod presets;
 pub mod spell;
 pub mod starters;
 pub mod update;
+pub mod versions;
 pub mod watch;
 mod zotero;
 
@@ -42,6 +45,10 @@ pub fn run() {
             app.manage(document::Documents::default());
             app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
+            app.manage(assistant::Assistant::load(app.handle()));
+            if let Err(e) = assistant::follow_switch(app.handle()) {
+                eprintln!("quoin: {e}");
+            }
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
             }
@@ -55,6 +62,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            assistant::assistant_status,
+            assistant::set_assistant,
+            assistant::assistant_kept,
             document::open_document,
             document::new_document,
             document::save_document_as,
@@ -82,6 +92,8 @@ pub fn run() {
             document::export_document,
             document::jump_from_click,
             document::jump_from_cursor,
+            import::pick_import_file,
+            import::import_document,
             menu::pick_document_command,
             menu::pick_folder_command,
             menu::pick_new_folder_command,
@@ -98,6 +110,12 @@ pub fn run() {
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,
+            versions::versions_status,
+            versions::versions_start,
+            versions::versions_save,
+            versions::versions_list,
+            versions::versions_restore,
+            versions::versions_on_save,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
@@ -109,6 +127,7 @@ pub fn run() {
     app.run(|app, event| match event {
         // Quitting waits while a window holds unsaved writing.
         tauri::RunEvent::ExitRequested { api, .. } if guard::hold_exit(app) => api.prevent_exit(),
+        tauri::RunEvent::Exit => app.state::<assistant::Assistant>().stop(),
         // macOS hands a double-clicked file over as an event, not an argument.
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         tauri::RunEvent::Opened { urls } => {

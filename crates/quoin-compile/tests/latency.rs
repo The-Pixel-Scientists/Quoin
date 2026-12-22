@@ -42,6 +42,45 @@ fn typing_point(text: &str) -> usize {
     text.len()
 }
 
+/// Text linked through frames (#39) is measured frame by frame, which plain
+/// text is not, so a long story has the budget of the largest document.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_long_story_in_linked_frames_redraws_within_budget() {
+    let dir = std::env::temp_dir().join(format!("quoin-story-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("quoin-frames.typ"),
+        include_str!("../../quoin-source/typst/quoin-frames.typ"),
+    )
+    .unwrap();
+    // 5,000 words in ten columns over five pages.
+    let story: String = (1..=50)
+        .map(|n| {
+            format!(
+                "Paragraph {n} begins. {}\n\n",
+                "Seven more words to fill the column. ".repeat(14)
+            )
+        })
+        .collect();
+    let column = |x: u32, words: &str| {
+        format!("#frame(x: {x}mm, y: 20mm, width: 80mm, height: 255mm, link: \"s\")[{words}]\n\n")
+    };
+    let mut text = "#import \"quoin-frames.typ\": frame\n\n".to_string();
+    for page in 0..5 {
+        text += &column(20, if page == 0 { &story } else { "" });
+        text += &column(110, "");
+        text += "#pagebreak(weak: true)\n\n";
+    }
+    let (ms, pages) = time_typing(&dir, &text);
+    let _ = fs::remove_dir_all(&dir);
+    eprintln!("{ms:7.1} ms  {pages:>4} pages  5,000 words in ten linked frames");
+    assert!(
+        ms < WORST_MS,
+        "a linked story took {ms:.0} ms, over {WORST_MS} ms"
+    );
+}
+
 /// Opens a stand-alone document, types into it and answers the slowest
 /// keystroke in milliseconds with the number of pages.
 fn time_typing(dir: &Path, text: &str) -> (f64, usize) {

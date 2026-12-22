@@ -177,6 +177,8 @@ export interface EditorView {
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
   caret?: number;
+  /** True when undo or redo has just stepped over a connected assistant's change (issue #50). */
+  assistant?: boolean;
   /** The call of the frame just placed, as byte offsets (issue #34). */
   frame?: [number, number];
   /** Words and characters in the text a reader sees. */
@@ -218,9 +220,12 @@ export type Edit =
   | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
   | { op: 'splitCell'; from: number; to: number; row: number; column: number }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
+  | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
   | { op: 'layerFrame'; from: number; to: number; page: [number, number][]; layer: 'forward' | 'backward' | 'front' | 'back' }
   | { op: 'deleteFrame'; from: number; to: number }
+  | { op: 'linkFrame'; from: number; to: number; into: [number, number]; page: [number, number][] }
+  | { op: 'unlinkFrame'; from: number; to: number; rest: boolean }
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
@@ -430,11 +435,11 @@ export const schema = new Schema({
     frame: {
       group: 'block',
       content: 'part+',
-      attrs: { ...blockAttrs, callee: { default: 'block' }, columns: { default: 1 } },
+      attrs: { ...blockAttrs, callee: { default: 'block' }, columns: { default: 1 }, filled: { default: false } },
       toDOM: (n) => [
         'div',
         { class: `q-block q-frame q-frame-${n.attrs['callee'] as string}` },
-        ['div', { class: 'q-frame-tag', contenteditable: 'false' }, FRAME_WORDS[n.attrs['callee'] as string] ?? (n.attrs['callee'] as string)],
+        ['div', { class: 'q-frame-tag', contenteditable: 'false' }, `${FRAME_WORDS[n.attrs['callee'] as string] ?? (n.attrs['callee'] as string)}${n.attrs['filled'] ? ', filled with text from another frame' : ''}`],
         ['div', { class: 'q-frame-parts', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(0, 1fr))` }, 0],
       ],
     },
@@ -501,6 +506,11 @@ export interface BlockMap {
    * it takes out these source bytes.
    */
   blank?: SourceRange;
+  /**
+   * A paragraph inside a frame on the page that follows another one there:
+   * the break between the two, which goes when they are joined.
+   */
+  breakBefore?: SourceRange;
   /** The one empty line of an empty slot, which stays so there is somewhere to write. */
   keep?: boolean;
 }
@@ -704,6 +714,50 @@ function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { 
   const fromPositional = first.name === 'columns' ? positional(args).find((a) => a.type === 'value') : undefined;
   const count = cols?.type === 'value' ? columnCount(cols.source) : fromPositional?.type === 'value' ? columnCount(fromPositional.source) : 1;
   return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1 };
+}
+
+/** One paragraph of the words in a frame on the page (issue #39). */
+interface FrameParagraph {
+  inlines: Inline[];
+  src: SourceRange;
+  /** Where typing goes when it has no text. */
+  empty: number;
+  breakBefore?: SourceRange;
+}
+
+/**
+ * The paragraphs of a frame's words. Two line breaks part them; two more
+ * are an empty paragraph, as Enter leaves for the next words.
+ */
+function frameParagraphs(part: Arg & { type: 'content' }, source: Uint8Array): FrameParagraph[] {
+  const inside = { start: part.range.start + 1, end: part.range.end - 1 };
+  const out: FrameParagraph[] = [{ inlines: [], src: { ...part.range }, empty: inside.start }];
+  const open = (at: number, breakBefore: SourceRange) => {
+    out.at(-1)!.src.end = breakBefore.start;
+    out.push({ inlines: [], src: { start: at, end: part.range.end }, empty: at, breakBefore });
+  };
+  for (const i of part.inlines) {
+    if (!(i.type === 'text' && !i.exact && i.text.trim() === '' && /\n[ \t]*\r?\n/.test(i.text))) {
+      out.at(-1)!.inlines.push(i);
+      continue;
+    }
+    // Spaces before the break end the paragraph, as while a person types.
+    let from = i.range.start;
+    while (source[from] === 32) from += 1;
+    if (from > i.range.start) out.at(-1)!.inlines.push({ type: 'text', text: ' '.repeat(from - i.range.start), range: { start: i.range.start, end: from }, exact: true, marks: [] });
+    const lines: number[] = [];
+    for (let at = i.range.start; at < i.range.end; at++) if (source[at] === 10) lines.push(at + 1);
+    const last = i.range.end === inside.end;
+    // The first two line breaks end a paragraph; each two after that hold
+    // an empty one.
+    const breaks = Math.max(1, Math.floor(lines.length / 2));
+    for (let n = 0; n < breaks; n++) {
+      const to = n === breaks - 1 && !last ? i.range.end : lines[n * 2 + 1]!;
+      open(to, { start: from, end: to });
+      from = to;
+    }
+  }
+  return out;
 }
 
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
@@ -913,13 +967,16 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       // <frame> opens at pos; each part opens one further in.
       let at = pos + 1;
       const parts: PMNode[] = [];
-      for (const part of frame.parts) {
-        const { content, runs, end } = inline(part.inlines, at + 1);
-        blocks.push({ index: b.index, kind: b.kind, role: 'part', pmFrom: at + 1, pmTo: end, src: part.range, empty: part.range.start + 1, runs, editable: true, frame: frame.frame });
-        parts.push(schema.nodes['part']!.create({ from: part.range.start, to: part.range.end }, content));
+      const pieces: FrameParagraph[] = frame.frame.callee === 'frame' ? frame.parts.flatMap((part) => frameParagraphs(part, raw)) : frame.parts.map((part) => ({ inlines: part.inlines, src: part.range, empty: part.range.start + 1 }));
+      for (const { inlines, src, empty, breakBefore } of pieces) {
+        const { content, runs, end } = inline(inlines, at + 1);
+        blocks.push({ index: b.index, kind: b.kind, role: 'part', pmFrom: at + 1, pmTo: end, src, empty, runs, editable: true, frame: frame.frame, ...(breakBefore ? { breakBefore } : {}) });
+        parts.push(schema.nodes['part']!.create({ from: src.start, to: src.end }, content));
         at = end + 1;
       }
-      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.frame.callee, columns: frame.columns }, parts));
+      // A linked frame with no words of its own shows another one's (issue #39).
+      const filled = frame.frame.callee === 'frame' && frame.frame.settings.some((s) => s.name === 'link') && pieces.every((p) => p.inlines.length === 0);
+      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.frame.callee, columns: frame.columns, filled }, parts));
       pos = at + 1;
       continue;
     }

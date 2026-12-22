@@ -477,6 +477,9 @@
 .q-visual .q-part {
   min-height: 1.5em;
 }
+.q-visual .q-frame-frame .q-frame-parts {
+  gap: 0.6em;
+}
 .q-visual .q-grid .q-part,
 .q-visual .q-frame-grid .q-part {
   padding: 0.25em 0.4em;
@@ -577,6 +580,31 @@
   top: -24px;
   border-radius: 50%;
   cursor: grab;
+}
+/* Which frame of a chain it is, and a warning when the text runs past it,
+   outside the frame so that neither covers its words. */
+.q-frame-chain,
+.q-frame-over {
+  position: absolute;
+  padding: 1px 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.q-frame-chain {
+  right: 0;
+  bottom: 100%;
+  background: var(--frame);
+  color: #ffffff;
+}
+:root[data-page='dark'] .q-frame-chain {
+  color: #17181b;
+}
+.q-frame-over {
+  right: 0;
+  top: 100%;
+  background: #a3260f;
+  color: #ffffff;
 }
 .q-guide {
   background: var(--guide);

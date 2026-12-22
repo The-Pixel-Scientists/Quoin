@@ -22,9 +22,9 @@ function One({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held) return;
-    const t = setTimeout(onDone, toast.tone === 'danger' ? 9000 : 5000);
+    const t = setTimeout(onDone, toast.tone === 'danger' || toast.action ? 9000 : 5000);
     return () => clearTimeout(t);
-  }, [held, onDone, toast.tone]);
+  }, [held, onDone, toast.tone, toast.action]);
   return (
     <li
       onMouseEnter={() => setHeld(true)}
@@ -38,6 +38,18 @@ function One({ toast, onDone }: { toast: Toast; onDone: () => void }) {
     >
       <Icon name={toast.tone === 'danger' ? 'close' : toast.tone === 'success' ? 'check' : 'info'} className={cx('mt-0.5', toast.tone === 'danger' ? 'text-danger' : toast.tone === 'success' ? 'text-success' : 'text-muted')} />
       <p className="flex-1">{toast.text}</p>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action!.run();
+            onDone();
+          }}
+          className="shrink-0 rounded-sm px-1 font-medium text-accent underline-offset-2 hover:underline"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
         <Icon name="close" className="size-3.5" />
         <span className="sr-only">Dismiss</span>

@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
 import type { Backend, Diagnostic, DocumentInfo, ExportFormat, PlacedFrame } from './backend.ts';
+import { useAssistantEdits } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 
@@ -31,6 +32,8 @@ export interface Toast {
    * are in the status line, not here, so what typing causes never jumps in.
    */
   urgent: boolean;
+  /** A button on the message, such as Undo. */
+  action?: { label: string; run: () => void };
 }
 
 /** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
@@ -56,21 +59,25 @@ interface Store {
   stale: boolean;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
+  /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
+  importAt: (path: string, source: string) => Promise<string[] | null>;
   /** Counts documents made in this window, so the newest can be made ready to type in. */
   made: number;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
-  /** Writes every unsaved file. True when nothing is left unsaved. */
-  save: () => Promise<boolean>;
+  /** Writes every unsaved file. True when nothing is left unsaved. `quiet` for a save that is part of something else: no message, and no version of its own. */
+  save: (quiet?: boolean) => Promise<boolean>;
+  /** Counts the person's own saves, so a version can follow each (issue #29). */
+  saves: number;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
   /** Counts changes made outside Quoin, so views of other files can read them again. */
   diskChanges: number;
   toasts: Toast[];
-  say: (text: string, tone?: Toast['tone'], urgent?: boolean) => void;
+  say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
   dismiss: (id: number) => void;
 }
 
@@ -110,6 +117,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const compiling = useRef(false);
   const again = useRef(false);
   const nextToast = useRef(1);
+  /** The file on screen, for work that outlives a render. */
+  const shownFile = useRef<string | null>(null);
+  shownFile.current = file;
 
   useEffect(() => applyPrefs(prefs), [prefs]);
 
@@ -121,9 +131,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     });
   }, []);
 
-  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger') => {
+  const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger', action?: Toast['action']) => {
     const id = nextToast.current++;
-    setToasts((all) => [...all.slice(-3), { id, text: words, tone, urgent }]);
+    // Only the newest message keeps a button: an older Undo would undo the wrong step.
+    setToasts((all) => [...(action ? all.filter((t) => !t.action) : all).slice(-3), { id, text: words, tone, urgent, ...(action ? { action } : {}) }]);
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 
@@ -214,6 +225,19 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, run],
   );
 
+  const importAt = useCallback(
+    async (path: string, source: string) => {
+      let notes: string[] | null = null;
+      await run(async () => {
+        const imported = await backend.importDocument!(path, source);
+        notes = imported.notes;
+        return imported.document;
+      }, 'That could not be imported');
+      return notes;
+    },
+    [backend, run],
+  );
+
   const saveAsAt = useCallback(
     async (path: string) => {
       const pending = [...texts.current].filter(([, t]) => !t.saved);
@@ -273,10 +297,31 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, file, compile, say],
   );
 
-  const save = useCallback(async () => {
+  /** Takes new text for any file of the document that the shell already has. */
+  const adopt = useCallback(
+    (target: string, next: string) => {
+      texts.current.set(target, { text: next, saved: false });
+      if (target === shownFile.current) setText(next);
+      markUnsaved();
+      return compile();
+    },
+    [compile],
+  );
+  const textOf = useCallback(
+    async (target: string) => {
+      const entry = texts.current.get(target) ?? { text: await backend.read(target), saved: true };
+      if (!texts.current.has(target)) texts.current.set(target, entry);
+      return entry.text;
+    },
+    [backend],
+  );
+  useAssistantEdits({ backend, queue, textOf, adopt, say });
+
+  const [saves, setSaves] = useState(0);
+  const save = useCallback(async (quiet = false) => {
     const pending = [...texts.current].filter(([, t]) => !t.saved);
     if (pending.length === 0) {
-      say('Everything is saved.');
+      if (!quiet) say('Everything is saved.');
       return true;
     }
     try {
@@ -286,7 +331,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         texts.current.set(f, { text: t.text, saved: true });
       }
       markUnsaved();
-      say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      if (!quiet) {
+        setSaves((n) => n + 1);
+        say(pending.length === 1 ? `Saved ${pending[0]![0]}.` : `Saved ${pending.length} files.`, 'success');
+      }
       return true;
     } catch (e) {
       markUnsaved();
@@ -349,8 +397,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, made, saveAsAt, openFile, edit, save, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, made, saveAsAt, openFile, edit, save, saves, exportAs, changedOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

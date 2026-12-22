@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Paragraphs into blocks, where neighbours make lists, code, quotes and
+//! figures.
+
+use roxmltree::Node;
+
+use super::runs::Line;
+use super::styles::{Look, Role, list_of, outline_level};
+use super::{MAX_DEPTH, Word};
+use crate::model::{Align, Block, Inline, Mark, plain};
+use crate::notes::Kind;
+use crate::omml;
+use crate::xml::{attr, child, elements, is_on};
+
+/// A paragraph, or something else in a story, by what it is.
+#[derive(Debug)]
+pub(super) enum Piece {
+    Block(Block),
+    Item {
+        list: String,
+        level: usize,
+        /// How far in it stands, in centimetres.
+        indent: f64,
+        /// The item's number, or `None` for a bullet.
+        number: Option<u64>,
+        blocks: Vec<Block>,
+    },
+    /// Set in under the list item before it.
+    More(Block),
+    Code(String),
+    Quote(Block),
+    Caption {
+        /// "Figure" or "Table", which Typst writes for itself.
+        name: String,
+        /// Without its name and number.
+        rest: Vec<Inline>,
+        /// With them, for a caption beside nothing.
+        whole: Vec<Inline>,
+        bookmarks: Vec<String>,
+    },
+    /// Only pictures, for a caption to go with.
+    Pictures(Vec<Inline>),
+}
+
+impl Word<'_> {
+    pub(super) fn pieces(&mut self, node: Node, out: &mut Vec<Piece>) {
+        // Wrappers around blocks nest too, though never deep in real files.
+        self.depth += 1;
+        if self.depth <= MAX_DEPTH * 3 {
+            for n in elements(node) {
+                match n.tag_name().name() {
+                    "p" => self.paragraph(n, out),
+                    "tbl" => {
+                        let table = self.table(n);
+                        out.push(Piece::Block(table));
+                    }
+                    "sdt" => {
+                        let contents = child(n, "sdtPr")
+                            .and_then(|p| child(p, "docPartObj"))
+                            .and_then(|p| child(p, "docPartGallery"))
+                            .and_then(|g| attr(g, "val"))
+                            == Some("Table of Contents");
+                        if contents {
+                            self.contents(out);
+                        } else if let Some(inside) = child(n, "sdtContent") {
+                            self.pieces(inside, out);
+                        }
+                    }
+                    "AlternateContent" => {
+                        if let Some(inside) = child(n, "Choice").or_else(|| child(n, "Fallback")) {
+                            self.pieces(inside, out);
+                        }
+                    }
+                    "ins" | "moveTo" => {
+                        self.notes.add(Kind::TrackedChanges, "");
+                        self.pieces(n, out);
+                    }
+                    "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
+                    "bookmarkStart" => {
+                        self.waiting.extend(attr(n, "name").map(str::to_string));
+                    }
+                    "customXml" | "smartTag" => self.pieces(n, out),
+                    "oMathPara" | "oMath" => {
+                        if let Some(m) = omml::convert(n) {
+                            out.push(Piece::Block(Block::Math(m)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.depth -= 1;
+    }
+
+    /// Typst makes the table of contents, once.
+    pub(super) fn contents(&mut self, out: &mut Vec<Piece>) {
+        if !std::mem::replace(&mut self.outline, true) {
+            out.push(Piece::Block(Block::Outline));
+        }
+    }
+
+    pub(super) fn in_contents(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|f| f.showing && f.instruction.trim_start().starts_with("TOC"))
+    }
+
+    pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
+        let settings = child(node, "pPr");
+        let style = settings
+            .and_then(|p| child(p, "pStyle"))
+            .and_then(|s| attr(s, "val"))
+            .map(str::to_string)
+            .or_else(|| self.styles.normal.clone());
+        let mut role = style.as_deref().map_or(Role::Body, |s| self.styles.role(s));
+        if role == Role::Body
+            && let Some(level) = settings.and_then(outline_level)
+        {
+            role = Role::Heading(level);
+        }
+
+        let was_contents = self.in_contents();
+        let mut line = Line {
+            bookmarks: std::mem::take(&mut self.waiting),
+            ..Default::default()
+        };
+        self.runs(node, &mut line, 0);
+        line.close_to(0);
+        for f in &mut self.fields {
+            f.wraps = 0;
+        }
+        let boxes = std::mem::take(&mut self.boxes);
+        if was_contents || self.in_contents() || role == Role::Contents {
+            self.contents(out);
+            return;
+        }
+
+        let breaks = settings
+            .and_then(|p| child(p, "pageBreakBefore"))
+            .is_some_and(is_on);
+        if breaks {
+            out.push(Piece::Block(Block::PageBreak));
+        }
+        let page_break = line.page_break;
+        self.place(line, role, style.as_deref(), settings, out);
+        if page_break {
+            out.push(Piece::Block(Block::PageBreak));
+        }
+        out.extend(boxes.into_iter().map(Piece::Block));
+        let section = settings.and_then(|p| child(p, "sectPr"));
+        if let Some(section) = section {
+            let kind = child(section, "type").and_then(|t| attr(t, "val"));
+            if kind != Some("continuous") {
+                out.push(Piece::Block(Block::PageBreak));
+            }
+        }
+    }
+
+    /// Turns a paragraph's runs into the piece its style makes them.
+    pub(super) fn place(
+        &mut self,
+        line: Line,
+        role: Role,
+        style: Option<&str>,
+        settings: Option<Node>,
+        out: &mut Vec<Piece>,
+    ) {
+        let Line {
+            done: runs,
+            bookmarks,
+            caption,
+            ..
+        } = line;
+        let empty = runs.iter().all(|r| match r {
+            Inline::Text(t) => t.trim().is_empty(),
+            Inline::LineBreak => true,
+            _ => false,
+        });
+        if role == Role::Code {
+            // Empty lines are part of code.
+            out.push(Piece::Code(lines(&runs)));
+            return;
+        }
+        if empty {
+            return;
+        }
+
+        let maths: Vec<&Inline> = runs
+            .iter()
+            .filter(|r| !matches!(r, Inline::Text(t) if t.trim().is_empty()))
+            .collect();
+        if maths.iter().all(|r| matches!(r, Inline::DisplayMath(_))) {
+            for m in runs {
+                if let Inline::DisplayMath(m) = m {
+                    out.push(Piece::Block(Block::Math(m)));
+                }
+            }
+            return;
+        }
+
+        match role {
+            Role::Title | Role::Heading(_) => {
+                // Headings are bold already.
+                let body = without_mark(runs, Mark::Strong);
+                // Zero is the title, until all the headings are known.
+                let level = if let Role::Heading(l) = role { l } else { 0 };
+                let label =
+                    (!bookmarks.is_empty()).then(|| self.label(&plain(&body), false, &bookmarks));
+                out.push(Piece::Block(Block::Heading { level, body, label }));
+                return;
+            }
+            Role::Caption => {
+                let (name, rest) = split_caption(&runs, caption);
+                out.push(Piece::Caption {
+                    name,
+                    rest,
+                    whole: runs,
+                    bookmarks,
+                });
+                return;
+            }
+            _ => {}
+        }
+
+        let list = settings
+            .and_then(list_of)
+            .or_else(|| {
+                let chain = self.styles.chain(style?);
+                chain.into_iter().find_map(|s| s.list.clone())
+            })
+            // List 0 takes a paragraph out of the list its style is in.
+            .filter(|(id, _)| id != "0");
+        if let Some((id, level)) = list {
+            let number = self.count(&id, level);
+            let indent = settings
+                .and_then(|s| Look::read(None, Some(s)).indent)
+                .or_else(|| self.numbering.indents.get(&id)?.get(level).copied())
+                .or_else(|| self.styles.look(style?).indent)
+                .unwrap_or(0.0);
+            out.push(Piece::Item {
+                list: id,
+                level,
+                indent,
+                number,
+                blocks: vec![Block::Paragraph(runs)],
+            });
+            return;
+        }
+
+        if runs.iter().all(|r| {
+            matches!(r, Inline::Picture(_)) || matches!(r, Inline::Text(t) if t.trim().is_empty())
+        }) {
+            out.push(Piece::Pictures(runs));
+            return;
+        }
+
+        let direct = Look::read(None, settings);
+        let paragraph = match role {
+            Role::Quote => {
+                out.push(Piece::Quote(Block::Paragraph(without_mark(
+                    runs,
+                    Mark::Emphasis,
+                ))));
+                return;
+            }
+            Role::Subtitle => Block::Paragraph(vec![Inline::Marked(Mark::Emphasis, runs)]),
+            Role::Own(id) => match self.own_style(&id, false) {
+                Some(name) => Block::Styled {
+                    style: name,
+                    body: runs,
+                },
+                None => Block::Paragraph(runs),
+            },
+            _ => Block::Paragraph(runs),
+        };
+        let styled = matches!(paragraph, Block::Styled { .. });
+        let align = direct.align.or_else(|| {
+            // Its own style's function sets the side already.
+            (!styled)
+                .then(|| style.and_then(|s| self.styles.look(s).align))
+                .flatten()
+        });
+        let paragraph = match align {
+            Some(side @ (Align::Centre | Align::Right)) => Block::Aligned(side, vec![paragraph]),
+            _ => paragraph,
+        };
+        let indent = direct
+            .indent
+            .or_else(|| style.and_then(|s| self.styles.look(s).indent))
+            .unwrap_or(0.0);
+        let after_item = matches!(out.last(), Some(Piece::Item { .. } | Piece::More(_)));
+        if after_item && indent > 0.6 && !styled {
+            out.push(Piece::More(paragraph));
+        } else {
+            out.push(Piece::Block(paragraph));
+        }
+    }
+
+    /// The next number in a list, or `None` for a bullet.
+    pub(super) fn count(&mut self, id: &str, level: usize) -> Option<u64> {
+        let level = level.min(8);
+        let levels = self.numbering.lists.get(id);
+        let start = levels.and_then(|l| l.get(level)).copied().flatten();
+        let counts = self
+            .counts
+            .entry(id.to_string())
+            .or_insert_with(|| vec![None; 9]);
+        // A higher level starts those below it again.
+        counts[level + 1..].fill(None);
+        if start.is_none() && levels.is_some_and(|l| l.get(level).is_some()) {
+            counts[level] = None;
+            return None;
+        }
+        let next = counts[level].map_or(start.unwrap_or(1), |n| n.saturating_add(1));
+        counts[level] = Some(next);
+        Some(next)
+    }
+
+    /// Pieces into blocks: neighbours become lists, code, quotes and
+    /// figures.
+    pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
+        let mut out: Vec<Block> = Vec::new();
+        let mut pieces = pieces.into_iter().peekable();
+        while let Some(piece) = pieces.next() {
+            match piece {
+                Piece::Block(b) => out.push(b),
+                Piece::More(b) => out.push(b),
+                Piece::Code(text) => {
+                    let mut all = text;
+                    while let Some(Piece::Code(_)) = pieces.peek() {
+                        if let Some(Piece::Code(more)) = pieces.next() {
+                            all.push('\n');
+                            all.push_str(&more);
+                        }
+                    }
+                    let text = all.trim_matches('\n').to_string();
+                    if !text.trim().is_empty() {
+                        out.push(Block::Code {
+                            language: None,
+                            text,
+                        });
+                    }
+                }
+                Piece::Quote(b) => {
+                    let mut all = vec![b];
+                    while let Some(Piece::Quote(_)) = pieces.peek() {
+                        if let Some(Piece::Quote(more)) = pieces.next() {
+                            all.push(more);
+                        }
+                    }
+                    out.push(Block::Quote(all));
+                }
+                Piece::Pictures(runs) => out.push(pictures(runs)),
+                Piece::Caption {
+                    name,
+                    rest,
+                    whole,
+                    bookmarks,
+                } => {
+                    let takes = |b: &Block| {
+                        matches!(b, Block::Picture(_) | Block::Table(_))
+                            || matches!(b, Block::Paragraph(runs) if only_pictures(runs))
+                    };
+                    let before = out.last().is_some_and(takes);
+                    let table_after = matches!(pieces.peek(), Some(Piece::Block(Block::Table(_))));
+                    let after = table_after || matches!(pieces.peek(), Some(Piece::Pictures(_)));
+                    // Table captions go above, and everything else below,
+                    // unless only the other side has something.
+                    let above =
+                        after && (!before || (name.eq_ignore_ascii_case("table") && table_after));
+                    let content = if above {
+                        match pieces.next() {
+                            Some(Piece::Block(b)) => Some(b),
+                            Some(Piece::Pictures(runs)) => Some(pictures(runs)),
+                            _ => None,
+                        }
+                    } else if before {
+                        out.pop()
+                    } else {
+                        None
+                    };
+                    match content {
+                        Some(content) => {
+                            let label = (!bookmarks.is_empty())
+                                .then(|| self.label(&plain(&rest), true, &bookmarks));
+                            out.push(Block::Figure {
+                                content: Box::new(content),
+                                caption: Some(rest),
+                                label,
+                            });
+                        }
+                        None => out.push(Block::Paragraph(vec![Inline::Marked(
+                            Mark::Emphasis,
+                            whole,
+                        )])),
+                    }
+                }
+                Piece::Item {
+                    list: id,
+                    level,
+                    indent,
+                    number,
+                    blocks,
+                } => {
+                    let mut above = vec![(id, level, indent)];
+                    let mut items = vec![(0, number, blocks)];
+                    loop {
+                        match pieces.peek() {
+                            Some(Piece::Item { .. }) => {
+                                if let Some(Piece::Item {
+                                    list,
+                                    level,
+                                    indent,
+                                    number,
+                                    blocks,
+                                }) = pieces.next()
+                                {
+                                    let depth = depth_of(&mut above, list, level, indent);
+                                    items.push((depth, number, blocks));
+                                }
+                            }
+                            Some(Piece::More(_)) => {
+                                if let (Some(Piece::More(b)), Some(item)) =
+                                    (pieces.next(), items.last_mut())
+                                {
+                                    item.2.push(b);
+                                }
+                            }
+                            _ => break,
+                        }
+                    }
+                    let mut items = items.into_iter().peekable();
+                    while items.peek().is_some() {
+                        out.push(list(&mut items, 0));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+pub(super) fn without_mark(runs: Vec<Inline>, mark: Mark) -> Vec<Inline> {
+    runs.into_iter()
+        .flat_map(|r| match r {
+            Inline::Marked(m, body) if m == mark => without_mark(body, mark),
+            Inline::Marked(m, body) => vec![Inline::Marked(m, without_mark(body, mark))],
+            other => vec![other],
+        })
+        .collect()
+}
+
+/// The runs' text with their line breaks, for code.
+pub(super) fn lines(runs: &[Inline]) -> String {
+    runs.iter()
+        .map(|r| match r {
+            Inline::LineBreak => "\n".to_string(),
+            other => plain(std::slice::from_ref(other)),
+        })
+        .collect()
+}
+
+pub(super) fn only_pictures(runs: &[Inline]) -> bool {
+    runs.iter().any(|r| matches!(r, Inline::Picture(_)))
+        && runs.iter().all(|r| match r {
+            Inline::Picture(_) => true,
+            Inline::Text(t) => t.trim().is_empty(),
+            _ => false,
+        })
+}
+
+pub(super) fn pictures(mut runs: Vec<Inline>) -> Block {
+    runs.retain(|r| matches!(r, Inline::Picture(_)));
+    match runs.as_slice() {
+        [Inline::Picture(p)] => Block::Picture(p.clone()),
+        _ => {
+            let spaced: Vec<Inline> = runs
+                .into_iter()
+                .flat_map(|r| [r, Inline::Text(" ".into())])
+                .collect();
+            Block::Paragraph(spaced)
+        }
+    }
+}
+
+/// A caption's name, and the caption without its name and number. Word
+/// writes "Figure " and then a field that counts; some people type it.
+pub(super) fn split_caption(
+    runs: &[Inline],
+    field: Option<(String, usize)>,
+) -> (String, Vec<Inline>) {
+    let mut rest: Vec<Inline>;
+    let name;
+    if let Some((counted, taken)) = field {
+        name = counted;
+        rest = runs[taken.min(runs.len())..].to_vec();
+    } else {
+        let Some(Inline::Text(first)) = runs.first() else {
+            return (String::new(), runs.to_vec());
+        };
+        let words = first.trim_start();
+        let known = ["Figure", "Fig.", "Fig", "Table", "Chart"]
+            .into_iter()
+            .find(|n| {
+                words
+                    .get(..n.len())
+                    .is_some_and(|w| w.eq_ignore_ascii_case(n))
+            });
+        let Some(known) = known else {
+            return (String::new(), runs.to_vec());
+        };
+        let after = words[known.len()..].trim_start();
+        let number = after
+            .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .unwrap_or(after.len());
+        if !after.starts_with(|c: char| c.is_ascii_digit()) {
+            return (known.into(), runs.to_vec());
+        }
+        name = known.to_string();
+        rest = runs.to_vec();
+        rest[0] = Inline::Text(after[number..].to_string());
+    }
+    // What stands between the number and the words.
+    if let Some(Inline::Text(t)) = rest.first_mut() {
+        *t = t
+            .trim_start_matches([':', '.', '-', '–', '—', '|', ' ', '\u{a0}'])
+            .to_string();
+    }
+    (name, rest)
+}
+
+/// How deep an item nests under those above it, which it joins. In its own
+/// list the level says; across lists only where each stands on the page.
+pub(super) fn depth_of(
+    above: &mut Vec<(String, usize, f64)>,
+    list: String,
+    level: usize,
+    indent: f64,
+) -> usize {
+    let order = |top: &(String, usize, f64)| {
+        if top.0 == list {
+            level.cmp(&top.1)
+        } else if (indent - top.2).abs() < 0.2 {
+            std::cmp::Ordering::Equal
+        } else {
+            indent.total_cmp(&top.2)
+        }
+    };
+    while above.len() > 1 && above.last().is_some_and(|top| order(top).is_lt()) {
+        above.pop();
+    }
+    if above.last().is_some_and(|top| !order(top).is_gt()) {
+        above.pop();
+    }
+    above.push((list, level, indent));
+    above.len() - 1
+}
+
+pub(super) type Items = std::iter::Peekable<std::vec::IntoIter<(usize, Option<u64>, Vec<Block>)>>;
+
+/// The list the next item starts. Deeper items after it nest in it; it
+/// ends at a shallower one, or one of the other kind.
+pub(super) fn list(items: &mut Items, depth: usize) -> Block {
+    let (level, start) = items.peek().map_or((0, None), |(l, n, _)| (*l, *n));
+    let mut out: Vec<Vec<Block>> = Vec::new();
+    let mut last = None;
+    while let Some((l, n, _)) = items.peek() {
+        if *l > level && depth < MAX_DEPTH {
+            let inner = list(items, depth + 1);
+            match out.last_mut() {
+                Some(item) => item.push(inner),
+                None => out.push(vec![inner]),
+            }
+            continue;
+        }
+        let same = n.is_some() == start.is_some();
+        // A number that does not follow on starts another list.
+        let follows = match (last, *n) {
+            (Some(Some(before)), Some(now)) => now == before + 1,
+            _ => true,
+        };
+        if *l < level || !same || !follows {
+            break;
+        }
+        let Some((_, n, blocks)) = items.next() else {
+            break;
+        };
+        last = Some(n);
+        out.push(blocks);
+    }
+    Block::List {
+        start,
+        loose: false,
+        items: out,
+    }
+}

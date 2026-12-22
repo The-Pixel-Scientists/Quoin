@@ -53,6 +53,16 @@ pub(crate) struct Open {
 }
 
 impl Open {
+    /// The folder's name, as the window title shows it.
+    pub(crate) fn name(&self) -> String {
+        folder_name(&self.location)
+    }
+
+    /// The names its settings and its template declare, as TOML.
+    pub(crate) fn declarations(&self) -> Vec<String> {
+        editor_declarations(&self.location.root)
+    }
+
     /// The document in `root`, with no window.
     #[cfg(test)]
     pub(crate) fn for_test(root: &Path) -> Self {
@@ -90,11 +100,36 @@ impl Documents {
             .ok_or_else(|| "No document is open in this window.".into())
     }
 
+    /// Opens a document without a window or a watch on its folder.
+    #[cfg(test)]
+    pub(crate) fn put_for_test(&self, label: &str, root: &Path) {
+        let location = Location::find(root).unwrap();
+        let compiler = Compiler::open(&location).unwrap();
+        self.put(
+            label,
+            Open {
+                location,
+                compiler,
+                own: OwnWrites::default(),
+                _watch: None,
+                editors: HashMap::new(),
+            },
+        );
+    }
+
     fn put(&self, label: &str, open: Open) {
         self.open
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(label.to_string(), Arc::new(Mutex::new(open)));
+    }
+
+    /// Every open document with its window's label, in the labels' order.
+    pub(crate) fn all(&self) -> Vec<(String, Arc<Mutex<Open>>)> {
+        let open = self.open.lock().unwrap_or_else(|p| p.into_inner());
+        let mut all: Vec<_> = open.iter().map(|(l, o)| (l.clone(), o.clone())).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
     }
 
     /// The open document's folder.
@@ -106,6 +141,19 @@ impl Documents {
             .location
             .root
             .clone())
+    }
+
+    /// Drops what is held of `files`, which have new text on disk, so the
+    /// next compile and the visual editor read them again.
+    pub fn read_again(&self, label: &str, files: &[String]) -> Result<(), String> {
+        let open = self.get(label)?;
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        for file in files {
+            open.editors.remove(file);
+            open.compiler.forget_source(file);
+        }
+        open.compiler.refresh();
+        Ok(())
     }
 
     /// Forgets a closed window's document.
@@ -231,22 +279,26 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     copy(from, to).map_err(|e| e.to_string())
 }
 
+fn folder_name(location: &Location) -> String {
+    location
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| location.main.clone())
+}
+
 fn info(location: &Location) -> DocumentInfo {
     DocumentInfo {
         root: location.root.clone(),
         main: location.main.clone(),
-        name: location
-            .root
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| location.main.clone()),
+        name: folder_name(location),
         files: list_files(&location.root),
     }
 }
 
 /// Opens `location` in `window`: starts its compiler, titles the window and
 /// records it as recent.
-async fn open_in<R: Runtime>(
+pub(crate) async fn open_in<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     location: Location,
@@ -749,7 +801,7 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let declarations = editor_declarations(&open.location.root);
+    let declarations = open.declarations();
     let declared = || declarations.iter().map(String::as_str);
     let doc = open
         .editors
@@ -768,18 +820,26 @@ pub fn editor_view<R: Runtime>(
 pub fn editor_edit<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
+    assistant: tauri::State<'_, crate::assistant::Assistant>,
     path: String,
     edit: Edit,
 ) -> Result<View, String> {
     let open = documents.get(window.label())?;
     let mut guard = open.lock().map_err(|e| e.to_string())?;
     let open = &mut *guard;
+    if matches!(edit, Edit::LinkFrame { .. }) {
+        crate::frames::bring(open)?;
+    }
     let doc = open
         .editors
         .get_mut(&path)
         .ok_or("The visual editor is not open on that file.")?;
-    let view = doc.edit(&edit)?;
-    if edit.uses_data() {
+    let uses_data = edit.uses_data();
+    let view = match edit {
+        Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc)?,
+        edit => doc.edit(&edit)?,
+    };
+    if uses_data {
         crate::data::add_library(&open.location.root)?;
         open.compiler.refresh();
     }
