@@ -93,6 +93,61 @@ program on the same folder.
 - **Per document.** Saving a version with every save is kept in the
   repository's own settings (`quoin.versiononsave`), which are not shared.
 
+## Live data
+
+A document can take numbers, tables and charts from CSV, TSV and JSON files
+in its folder. The page always shows what the file says now, so a new export
+or a rerun analysis changes the document without anyone retyping a number.
+
+The work is done by three Typst functions, `data-value`, `data-table` and
+`data-chart`, in `quoin-data.typ`. Quoin puts that file in the document's
+folder on first use and never changes it afterwards. The document then
+compiles anywhere Typst does, needs no package or network, and keeps drawing
+as it did when it was written. The file is under MIT-0, so it places no
+conditions on the document it is copied into.
+
+```typst
+#import "/quoin-data.typ": data-value, data-table, data-chart
+
+In Wales #data-value("/data/survey.csv", row: "Wales", column: "share", percent: true) agreed.
+
+#figure(
+  data-chart("/data/survey.csv", kind: "bar", x: "region", y: "share"),
+  caption: [Agreement by region],
+  alt: "Bars for four regions. Northern Ireland is highest at 71%.",
+)
+```
+
+- A JSON file can hold single values, reached by a path such as
+  `"response.rate"`, and tables: a list of records, a list of rows with the
+  names first, or a record of columns. `at:` leads to a table further in.
+- Rows and list items count from 1. A row can also be named by what its
+  first column says, so it is still found after the file is sorted.
+- When the file no longer has what the document asks for, Typst stops with a
+  message that names the file and the column. It never prints a wrong or
+  empty number.
+- The shell watches the folder, so a changed file redraws the page. The
+  visual editor asks the shell to draw each use with the same functions
+  (`draw_data`), so it shows what the page shows.
+
+## Citing from Zotero
+
+The citation dialog can search Zotero on the same computer, over the local
+API Zotero offers other programs (`localhost:23119`). Its owner has to allow
+that in Zotero's settings, and Quoin only reads.
+
+- A cited item is copied into `zotero.bib` in the document's folder, so the
+  document compiles without Zotero and on any computer. Paths to attached
+  files are left out of the copy.
+- `.quoin/zotero.json` keeps which item each entry came from. Quoin reads
+  those items again when the document opens and when its window is returned
+  to, and writes `zotero.bib` only if one changed.
+- A citation key never changes once it is used, whatever Zotero calls the
+  item later. An item deleted in Zotero, or a library this person cannot
+  see, leaves the document's copy as it was.
+- A document with no Zotero entries never contacts Zotero unless the person
+  chooses it in the dialog.
+
 ## Frames on the page
 
 A frame is a box at a fixed place on a page. In the source it is one call on
@@ -107,7 +162,8 @@ its own line:
 - `x` and `y` run from the page's top left corner to the frame's, before it
   is turned. The frame takes no room in the text.
 - `frame` comes from `quoin-frames.typ`, a small file Quoin copies into the
-  document's folder, so the document compiles the same without Quoin.
+  document's folder, so the document compiles the same without Quoin. It is
+  under MIT-0, so it places no conditions on the document it is copied into.
 - A frame is on the page its call falls on, and moves with the text around
   the call if the text grows. Its words are read at that place, by a screen
   reader too. That is why frames are not drawn in Typst's page foreground,
@@ -122,6 +178,16 @@ is. After each compile `quoin-compile` reads the notes back, and the shell
 matches each to its call, so the interface knows which source to change when
 a frame is dragged. A frame whose place is worked out by code, or drawn by a
 loop, is shown but cannot be dragged.
+
+In Expert mode, Arrange frames puts a layer over the page preview
+(`app/src/frames/`). A drag moves only an outline, and letting go sends one
+edit, so it is one undo. Edges snap to the margins, the page's middle, other
+frames, and the template's grid: `columns`, `rows` and `gutter` (in
+millimetres) under `[grid]` in `template/look.toml`, or twelve columns 5 mm
+apart. With no `rows`, frames snap to the lines of the text instead. A frame
+let go over another page has its call moved to a paragraph on that page.
+Every drag has a keyboard equal: arrow keys, and boxes for exact values. In
+Basic mode a frame's words are edited like any others, with no handles.
 
 ## The editing model
 
@@ -152,8 +218,11 @@ functions = ["note", "theorem"]
 values = ["accent"]
 ```
 
-A template package can declare the same `[editor]` lists under
-`[tool.quoin]` in its `typst.toml`.
+A document's template is a Typst package in its `template/` folder, whose
+`typst.toml` declares the same lists, and its slots, under `[tool.quoin]`.
+[Templates](TEMPLATES.md) is the format. The page preview compiles with
+`sys.inputs.quoin` set to `"preview"`, which is how a template knows to show
+its empty slots; exports leave it out.
 
 ## Decisions
 

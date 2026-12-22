@@ -1,0 +1,50 @@
+[package]
+name = "quoin-letter"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "AGPL-3.0-or-later"
+description = "A letter with both addresses, a date, a subject line and a sign-off."
+
+[tool.quoin]
+title = "Letter"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+
+[[tool.quoin.slots]]
+name = "sender"
+label = "From"
+hint = "your name and address"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "recipient"
+label = "To"
+hint = "their name and address"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "date"
+label = "Date"
+hint = "such as 1 April 2027"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "subject"
+label = "Subject"
+hint = "what the letter is about"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Letter"
+hint = "the letter itself, from Dear to the last paragraph"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "sign-off"
+label = "Sign-off"
+hint = "Yours sincerely, and your name"
+kind = "text"

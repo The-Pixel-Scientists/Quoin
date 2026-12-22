@@ -3842,6 +3842,8 @@ dependencies = [
  "quoin-compile",
  "quoin-source",
  "quoin-versions",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "spellbook",
@@ -3859,6 +3861,8 @@ name = "quoin-compile"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "biblatex",
+ "csv",
  "dirs 6.0.0",
  "hayagriva",
  "roxmltree",
@@ -4442,6 +4446,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap 2.15.0",
  "itoa",
  "memchr",
  "serde",

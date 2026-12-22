@@ -31,6 +31,9 @@ serde_json = "1"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 spellbook = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# reqwest wants a TLS provider even for plain HTTP; the updater uses this one.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
