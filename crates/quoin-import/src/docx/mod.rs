@@ -21,7 +21,8 @@ use roxmltree::{Document, Node};
 use zip::ZipArchive;
 
 use crate::model::{
-    Block, Doc, Inline, Numbered, Page, PageSize, Style as DocStyle, each_run, each_runs, plain,
+    Block, Doc, Inline, Numbered, Page, PageSize, Reference, Style as DocStyle, each_label,
+    each_run, each_runs, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -394,7 +395,7 @@ impl Word<'_> {
                             // below" stays as it is.
                             let counts = words.trim().ends_with(|c: char| c.is_ascii_digit());
                             if t.figure && counts {
-                                *run = Inline::Reference(t.label.clone());
+                                *run = Inline::Reference(t.label.clone(), Reference::Full);
                             } else {
                                 *label = t.label.clone();
                             }
@@ -411,7 +412,11 @@ impl Word<'_> {
                 _ => {}
             })
         });
-        drop_unused_labels(&mut doc.blocks, &used);
+        each_label(&mut doc.blocks, &mut |label| {
+            if label.as_ref().is_some_and(|l| !used.contains(l)) {
+                *label = None;
+            }
+        });
         doc.heading_colour = self.styles.heading_colour();
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
     }
@@ -503,27 +508,6 @@ fn tidy_page_breaks(blocks: &mut Vec<Block>) {
     });
     if blocks.last() == Some(&Block::PageBreak) {
         blocks.pop();
-    }
-}
-
-fn drop_unused_labels(blocks: &mut [Block], used: &HashSet<String>) {
-    for b in blocks {
-        match b {
-            Block::Heading { label, .. } | Block::Figure { label, .. } => {
-                if label.as_ref().is_some_and(|l| !used.contains(l)) {
-                    *label = None;
-                }
-            }
-            Block::Quote(inner) | Block::Aligned(_, inner) => drop_unused_labels(inner, used),
-            Block::List { items, .. } => items.iter_mut().for_each(|i| drop_unused_labels(i, used)),
-            Block::Table(t) => t
-                .header
-                .iter_mut()
-                .chain(&mut t.rows)
-                .flatten()
-                .for_each(|c| drop_unused_labels(&mut c.blocks, used)),
-            _ => {}
-        }
     }
 }
 

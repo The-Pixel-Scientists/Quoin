@@ -25,6 +25,7 @@ pub struct Doc {
     pub numbered: Option<Numbered>,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
+    pub equations: Equations,
     /// The document's own styles, in the order they are first used.
     pub styles: Vec<Style>,
     pub blocks: Vec<Block>,
@@ -34,6 +35,16 @@ pub struct Doc {
 pub enum Numbered {
     All,
     BelowTitle,
+}
+
+/// Which equations on their own lines have a number.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Equations {
+    #[default]
+    Unnumbered,
+    Numbered,
+    /// Only those with a label.
+    Labelled,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +93,8 @@ pub enum Block {
         body: Vec<Inline>,
         /// What links in the document call this heading.
         label: Option<String>,
+        /// Has no number in a document that numbers its headings.
+        unnumbered: bool,
     },
     List {
         /// The first number of a numbered list, or `None` for bullets.
@@ -108,7 +121,10 @@ pub enum Block {
         label: Option<String>,
     },
     /// An equation on its own line, already in Typst.
-    Math(String),
+    Math {
+        typst: String,
+        label: Option<String>,
+    },
     /// A paragraph in one of the document's own styles.
     Styled {
         style: String,
@@ -119,6 +135,14 @@ pub enum Block {
     PageBreak,
     /// The table of contents.
     Outline,
+    /// The works cited, from a file in the document folder.
+    Bibliography {
+        path: String,
+        /// The name Typst knows the style by.
+        style: &'static str,
+        /// Lists works that are not cited too.
+        full: bool,
+    },
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -168,8 +192,27 @@ pub struct Picture {
     /// Relative to the document folder.
     pub path: String,
     pub alt: String,
-    /// In centimetres, when the document says.
-    pub width: Option<f64>,
+    /// When the document says.
+    pub width: Option<Width>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Width {
+    /// In centimetres.
+    Cm(f64),
+    /// A share of the text's width, in hundredths.
+    Percent(f64),
+}
+
+/// How a reference to a heading, figure or equation reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reference {
+    /// "Figure 2"
+    Full,
+    /// "2"
+    Number,
+    /// "page 7"
+    Page,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -199,7 +242,15 @@ pub enum Inline {
     },
     FootnoteAgain(String),
     /// "Figure 2" and the like, written by Typst from the label.
-    Reference(String),
+    Reference(String, Reference),
+    /// A work in the bibliography.
+    Cite {
+        key: String,
+        /// Names the authors as part of the sentence.
+        prose: bool,
+        /// Such as the page.
+        detail: Vec<Inline>,
+    },
     /// Words in one of the document's own styles.
     Styled {
         style: String,
@@ -243,7 +294,10 @@ fn push_plain(inlines: &[Inline], out: &mut String) {
             | Inline::Styled { body, .. } => push_plain(body, out),
             Inline::Picture(p) => out.push_str(&p.alt),
             Inline::LineBreak => out.push(' '),
-            Inline::Footnote { .. } | Inline::FootnoteAgain(_) | Inline::Reference(_) => {}
+            Inline::Footnote { .. }
+            | Inline::FootnoteAgain(_)
+            | Inline::Reference(..)
+            | Inline::Cite { .. } => {}
         }
     }
 }
@@ -278,7 +332,8 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             }
             Block::Picture(_)
             | Block::Code { .. }
-            | Block::Math(_)
+            | Block::Math { .. }
+            | Block::Bibliography { .. }
             | Block::Rule
             | Block::PageBreak
             | Block::Outline => {}
@@ -297,6 +352,28 @@ pub fn each_run(runs: &mut [Inline], f: &mut dyn FnMut(&mut Inline)) {
             | Inline::Jump { body, .. }
             | Inline::Styled { body, .. } => each_run(body, f),
             Inline::Footnote { body, .. } => each_runs(body, &mut |r| each_run(r, f)),
+            _ => {}
+        }
+    }
+}
+
+/// Calls `f` on every label a block has, also in footnotes.
+pub fn each_label(blocks: &mut [Block], f: &mut dyn FnMut(&mut Option<String>)) {
+    for b in blocks.iter_mut() {
+        match b {
+            Block::Heading { label, .. } | Block::Math { label, .. } => f(label),
+            Block::Figure { label, content, .. } => {
+                f(label);
+                each_label(std::slice::from_mut(content), f);
+            }
+            Block::Quote(inner) | Block::Aligned(_, inner) => each_label(inner, f),
+            Block::List { items, .. } => items.iter_mut().for_each(|i| each_label(i, f)),
+            Block::Terms(items) => items.iter_mut().for_each(|(_, m)| each_label(m, f)),
+            Block::Table(t) => {
+                for cell in t.header.iter_mut().chain(&mut t.rows).flatten() {
+                    each_label(&mut cell.blocks, f);
+                }
+            }
             _ => {}
         }
     }

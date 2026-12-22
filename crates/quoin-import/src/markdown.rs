@@ -177,6 +177,7 @@ impl<'a> Reader<'a> {
                     level: level as u8,
                     body,
                     label: id.map(|i| i.to_string()),
+                    unnumbered: false,
                 });
             }
             Tag::BlockQuote(kind) => {
@@ -206,7 +207,10 @@ impl<'a> Reader<'a> {
                 };
                 if language.as_deref() == Some("math") {
                     let maths = self.maths(&text);
-                    out.push(Block::Math(maths));
+                    out.push(Block::Math {
+                        typst: maths,
+                        label: None,
+                    });
                 } else {
                     out.push(Block::Code { language, text });
                 }
@@ -300,7 +304,10 @@ impl<'a> Reader<'a> {
             [] => {}
             [one] => out.push(match runs.swap_remove(*one) {
                 Inline::Picture(picture) => Block::Picture(picture),
-                Inline::DisplayMath(m) => Block::Math(m),
+                Inline::DisplayMath(m) => Block::Math {
+                    typst: m,
+                    label: None,
+                },
                 other => Block::Paragraph(vec![other]),
             }),
             // A picture's title is its caption, and comes straight after it.
@@ -585,6 +592,7 @@ impl<'a> Reader<'a> {
                         level,
                         body,
                         label: None,
+                        unnumbered: false,
                     }),
                     _ => self.paragraph(body, out),
                 }
@@ -626,7 +634,7 @@ fn is_block(tag: &Tag) -> bool {
 
 /// Reads a picture named relative to the document's folder. Names from the
 /// root of the disk are not followed: a document has no business there.
-fn read_beside(folder: &Path, url: &str) -> Option<Vec<u8>> {
+pub(crate) fn read_beside(folder: &Path, url: &str) -> Option<Vec<u8>> {
     let name = percent_decode(url);
     let relative = Path::new(&name);
     let plain = relative.components().all(|c| {

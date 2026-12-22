@@ -74,16 +74,15 @@ shared by every product we build and each backed by published research.
 - Live data: values, tables and charts read from CSV or JSON in the folder.
 - Review: comments stored beside the source; history and compare from git.
 - Export: PDF, PDF/A, PDF/UA-1, PNG, SVG, Word, web page and LaTeX.
-- Import: Word and Markdown, and any Typst file.
+- Import: Word, Markdown and LaTeX, and any Typst file.
 - Accessibility: tagged PDF, alt text prompts, a heading order check, and
   keyboard access to everything.
 - Signed installers and updates for all three systems.
 
 ## After v1.0
 
-Text wrap round shapes, tracked changes shown as a
-redline between two git versions, EPUB and slides, a live Zotero link, and
-LaTeX import.
+Text wrap round shapes, tracked changes shown as a redline between two git
+versions, EPUB and slides, and a live Zotero link.
 
 ## Out of scope on purpose
 

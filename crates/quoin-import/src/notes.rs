@@ -22,6 +22,13 @@ pub enum Kind {
     Symbols,
     Fields,
     Sections,
+    CommandsUnknown,
+    FileMissing,
+    ReferenceMissing,
+    CitationMissing,
+    BibliographyEntries,
+    TheoremNumbers,
+    EquationNumbers,
 }
 
 #[derive(Debug, Default)]
@@ -46,11 +53,17 @@ impl Notes {
         self.found
             .iter()
             .map(|(kind, what)| {
-                let names = names(what);
+                let names = match kind {
+                    Kind::ReferenceMissing | Kind::CitationMissing => {
+                        let quoted: Vec<String> = what.iter().map(|w| format!("“{w}”")).collect();
+                        names(&quoted)
+                    }
+                    _ => names(what),
+                };
                 let one = what.len() == 1;
                 match kind {
-                    Kind::PictureMissing if one => format!("The picture {names} was not found. Its description is in its place."),
-                    Kind::PictureMissing => format!("These pictures were not found: {names}. Their descriptions are in their places."),
+                    Kind::PictureMissing if one => format!("The picture {names} was not found. Its description or name is in its place."),
+                    Kind::PictureMissing => format!("These pictures were not found: {names}. Their descriptions or names are in their places."),
                     Kind::PictureOnline => format!("Pictures on the web are not downloaded. There is a link instead for {names}."),
                     Kind::PictureUnreadable => format!("Quoin can show PNG, JPEG, GIF, SVG, WebP and PDF pictures, so {names} {} left out.", if one { "was" } else { "were" }),
                     Kind::MathsUnknown => format!("Some equations use commands Quoin does not know, which show as their names: {names}."),
@@ -61,11 +74,19 @@ impl Notes {
                     Kind::HeadersFooters => format!("Headers and footers were left out: {names}."),
                     Kind::Endnotes => "Endnotes became footnotes.".into(),
                     Kind::HiddenText => "Hidden text was left out.".into(),
-                    Kind::Drawings => format!("Drawings made in Word cannot be read, so {names} {} left out. Save each as a picture and add it.", if one { "was" } else { "were" }),
+                    Kind::Drawings => format!("Quoin cannot read drawings made in another program, so {names} {} left out. Save each as a picture and add it.", if one { "was" } else { "were" }),
                     Kind::TextBoxes => "Text boxes now follow the paragraph they were beside.".into(),
                     Kind::Symbols => "Some characters from symbol fonts have no match and show as □.".into(),
                     Kind::Fields => format!("Text that Word works out for itself ({names}) is kept as it last read, and no longer updates."),
                     Kind::Sections => "Sections with their own page size, margins or columns now share the last section's.".into(),
+                    Kind::CommandsUnknown => format!("Quoin does not know {names}, so only the words in {} came across.", if one { "it" } else { "them" }),
+                    Kind::FileMissing if one => format!("The file {names} was not found beside the document."),
+                    Kind::FileMissing => format!("These files were not found beside the document: {names}."),
+                    Kind::ReferenceMissing => format!("Nothing in the document is labelled {names}, so references there show as ??."),
+                    Kind::CitationMissing => format!("No bibliography has {names}, so {} in square brackets.", if one { "its key is" } else { "their keys are" }),
+                    Kind::BibliographyEntries => format!("Some bibliography entries could not be read: {names}."),
+                    Kind::TheoremNumbers => "Theorems and the like are numbered as written, so their numbers do not change when you add one.".into(),
+                    Kind::EquationNumbers => "Equations with a number on each line now have one number.".into(),
                 }
             })
             .collect()
