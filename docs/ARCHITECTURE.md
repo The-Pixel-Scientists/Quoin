@@ -149,6 +149,10 @@ SSH server or a shared folder. Bringing in versions is a fetch and a merge.
   place for the token to go.
 - **The page never reads a token.** It can hand one to the shell
   (`src-tauri/src/publish.rs`) or have it removed, and nothing more.
+- **A first copy arrives whole or not at all.** Opening a published document
+  puts it together in a folder beside the one chosen and renames that at the
+  end, so nothing is ever written among files already there. Links inside it
+  arrive as small text files, since one could lead anywhere on the computer.
 
 ### What changed
 

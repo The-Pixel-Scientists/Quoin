@@ -11,12 +11,15 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use quoin_versions::{Address, BroughtIn, Destination, Kind, Login, PublishError, Published};
+use quoin_compile::Location;
+use quoin_versions::{
+    Address, BroughtIn, Destination, Kind, Login, PublishError, Published, copy_published,
+};
 use serde::Serialize;
 use tauri::{Manager, Runtime, WebviewWindow};
 
 use crate::versions::{
-    kept, kept_to_change, on_folder, one_at_a_time, read_changed, shared_folders,
+    holds_everything, kept, kept_to_change, on_folder, one_at_a_time, read_changed, shared_folders,
 };
 
 /// What the keychain lists the tokens under.
@@ -115,11 +118,15 @@ impl<S: Safe> Tokens<S> {
         let token = self
             .held(|m| m.get(&address.text).cloned())
             .or_else(|| self.safe.get(&address.text))?;
-        // Git websites that sign in with a token take any name with it. One
-        // that wants a certain name has it in the address.
-        let user = address.user().unwrap_or_else(|| "git".into());
-        Some(Login { user, token })
+        Some(login_with(&address, token))
     }
+}
+
+/// Git websites that sign in with a token take any name with it. One that
+/// wants a certain name has it in the address.
+fn login_with(address: &Address, token: String) -> Login {
+    let user = address.user().unwrap_or_else(|| "git".into());
+    Login { user, token }
 }
 
 /// A token as pasted, without the spaces that come along with it.
@@ -251,6 +258,40 @@ pub async fn publish_join<R: Runtime>(
     })
     .await;
     read_changed(&window, done, |d| &d.files)
+}
+
+/// Copies the document published at `address`, with all its versions, to
+/// `folder`, for the interface to open from there. `token` is kept for the
+/// address once it has worked. Answers where it went, if one was given.
+#[tauri::command]
+pub async fn publish_copy<R: Runtime>(
+    window: WebviewWindow<R>,
+    address: String,
+    token: String,
+    folder: PathBuf,
+) -> Result<Option<KeptIn>, PublishError> {
+    let shared = shared_folders(window.app_handle());
+    tauri::async_runtime::spawn_blocking(move || {
+        let address = Address::parse(&address)?;
+        let token = tidy(&token)?.filter(|_| address.kind == Kind::Web);
+        if holds_everything(&folder, &shared) {
+            return Err(PublishError::from(String::from(
+                "Give the document a folder of its own, not one that holds your other files.",
+            )));
+        }
+        let login = match token {
+            Some(token) => Some(login_with(&address, token.to_string())),
+            None => TOKENS.login(&address.text),
+        };
+        copy_published(&address, &folder, login.as_ref(), |copy| {
+            Location::find(copy).map(drop).map_err(|_| {
+                "There is no Typst document there, so nothing was kept. Check the address.".into()
+            })
+        })?;
+        Ok(token.map(|t| TOKENS.keep(&address, t)))
+    })
+    .await
+    .map_err(|e| PublishError::from(e.to_string()))?
 }
 
 #[cfg(test)]

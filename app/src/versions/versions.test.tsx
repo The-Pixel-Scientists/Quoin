@@ -9,9 +9,11 @@ import { App } from '../app/App.tsx';
 import { sampleBackend } from '../app/backend.ts';
 import type { Backend } from '../app/backend.ts';
 import { StoreProvider, useStore } from '../app/store.tsx';
+import { Toasts } from '../shell/Toasts.tsx';
 import { shorten } from './comparing.ts';
 import type { Comparison } from './comparing.ts';
-import { NotPublished } from './publishing.ts';
+import { OpenPublished } from './OpenPublished.tsx';
+import { NotPublished, nameFrom } from './publishing.ts';
 import type { Destination } from './publishing.ts';
 import { usePublishing } from './usePublishing.ts';
 import { sizeOf } from './versions.ts';
@@ -237,6 +239,7 @@ describe('publishing', () => {
       forgetToken,
       fetch,
       join,
+      copy: async () => null,
       publish: async () => {
         if (token !== 'good') throw new NotPublished(token ? 'The server did not accept the access token.' : 'The server needs an access token.', 'token');
         if (behind) throw new NotPublished('The published copy has versions this one does not.', 'behind');
@@ -403,6 +406,65 @@ describe('publishing', () => {
     await user.click(section.getByRole('button', { name: 'Publish' }));
     expect(await section.findByText('Every version is published.')).toBeTruthy();
     expect(section.getByText(/the whole of its current branch, other files included/)).toBeTruthy();
+  });
+});
+
+describe('opening a published document', () => {
+  beforeEach(() => localStorage.setItem('quoin.mode', 'basic'));
+
+  function setUp(folder: string | null = '/home/ada/report') {
+    const backend = sampleBackend();
+    const copy = vi.fn(async (address: string, token: string): Promise<'keychain' | 'memory' | null> => {
+      if (address.startsWith('https:') && token !== 'good') throw new NotPublished('The server needs an access token.', 'token');
+      return token ? 'keychain' : null;
+    });
+    backend.publishing = { copy } as unknown as Backend['publishing'];
+    const opened = vi.spyOn(backend, 'open');
+    const onClose = vi.fn();
+    const pick = vi.fn(async (_name: string) => folder);
+    render(
+      <StoreProvider backend={backend}>
+        <OpenPublished open onClose={onClose} pickFolder={pick} />
+        <Toasts />
+      </StoreProvider>,
+    );
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a published document' }));
+    return { user: userEvent.setup(), dialog, copy, opened, onClose, pick };
+  }
+
+  it('makes a copy where the person says, and opens that', async () => {
+    const { user, dialog, copy, opened, onClose, pick } = setUp();
+    const go = dialog.getByRole<HTMLButtonElement>('button', { name: 'Choose where to keep it' });
+    expect(go.disabled).toBe(true);
+    expect(dialog.queryByLabelText(/Access token/)).toBeNull();
+    await user.type(dialog.getByLabelText('Address'), 'https://example.org/ada/report.git');
+    expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    await user.click(go);
+    // What was typed stays, so only the token has to be put right.
+    expect((await dialog.findByRole('alert')).textContent).toBe('The server needs an access token.');
+    expect(opened).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.type(dialog.getByLabelText(/Access token/), 'good');
+    await user.click(go);
+    await waitFor(() => expect(opened).toHaveBeenCalledWith('/home/ada/report'));
+    expect(copy).toHaveBeenLastCalledWith('https://example.org/ada/report.git', 'good', '/home/ada/report');
+    expect(pick).toHaveBeenLastCalledWith('report');
+    expect(onClose).toHaveBeenCalled();
+    expect(await screen.findByText('The document is now in /home/ada/report, with all its versions.', undefined, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it('does nothing when no folder is chosen', async () => {
+    const { user, dialog, copy, onClose } = setUp(null);
+    await user.type(dialog.getByLabelText('Address'), '/shared/report');
+    await user.click(dialog.getByRole('button', { name: 'Choose where to keep it' }));
+    expect(copy).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('names the folder after the address', () => {
+    const names = ['https://example.org/ada/report.git', 'git@example.org:ada/report', 'git@example.org:report.git', 'C:\\Shared\\report\\', ' /mnt/report/ '].map(nameFrom);
+    expect(names).toEqual(['report', 'report', 'report', 'report', 'report']);
+    expect(nameFrom('/')).toBe('Untitled');
   });
 });
 

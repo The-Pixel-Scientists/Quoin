@@ -6,7 +6,7 @@
 //! when no words clash, and otherwise leaves the document as it was.
 
 use std::fmt;
-use std::path::Path;
+use std::path::PathBuf;
 
 use git2::{
     BranchType, ErrorCode, FetchOptions, Oid, PushOptions, RemoteCallbacks, Repository,
@@ -412,7 +412,7 @@ impl Versions {
 
     /// Notes that the branch goes with the one over there, as `git push -u`
     /// does. Only a convenience, so a failure does not matter.
-    fn follow(&self, remote: &str, branch: &str, target: &str) {
+    pub(crate) fn follow(&self, remote: &str, branch: &str, target: &str) {
         if let Ok(mut local) = self.repo.find_branch(branch, BranchType::Local)
             && local.upstream().is_err()
         {
@@ -422,12 +422,7 @@ impl Versions {
 
     /// Checks a folder to publish to, making a repository in an empty one.
     fn ready_folder(&self, address: &Address) -> Result<()> {
-        let path = match url::Url::parse(&address.text) {
-            Ok(url) if url.scheme() == "file" => url
-                .to_file_path()
-                .map_err(|()| Error("That folder's address cannot be read.".into()))?,
-            _ => Path::new(&address.text).to_path_buf(),
-        };
+        let path = folder_at(address)?;
         if !path.is_dir() {
             return refuse(
                 "There is no folder there. Make an empty one first, then publish to it.",
@@ -451,6 +446,16 @@ impl Versions {
             .external_template(false);
         Repository::init_opts(&path, &options)?;
         Ok(())
+    }
+}
+
+/// The folder an address of that kind names.
+pub(crate) fn folder_at(address: &Address) -> Result<PathBuf> {
+    match url::Url::parse(&address.text) {
+        Ok(url) if url.scheme() == "file" => url
+            .to_file_path()
+            .map_err(|()| Error("That folder's address cannot be read.".into())),
+        _ => Ok(PathBuf::from(&address.text)),
     }
 }
 

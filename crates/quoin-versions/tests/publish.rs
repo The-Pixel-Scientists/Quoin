@@ -8,7 +8,7 @@ use std::path::Path;
 
 use common::Folder;
 use git2::Repository;
-use quoin_versions::{Kind, Versions, Why};
+use quoin_versions::{Address, Kind, Versions, Why, copy_published};
 
 /// A document with one version, in a folder of its own.
 fn document(name: &str) -> (Folder, Versions) {
@@ -194,6 +194,168 @@ fn a_different_document_is_not_joined() {
     assert!(why.message.contains("different document"), "{why}");
 }
 
+/// The names in a folder, hidden ones too.
+fn names(at: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(at)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_published_document_opens_somewhere_else() {
+    let (ada, a) = document("copy-ada");
+    ada.write("notes.typ", "One\r\nTwo\n");
+    ada.write(".gitattributes", "* text eol=crlf\n");
+    a.save("Second", "Ada").unwrap();
+    let shared = Folder::new("copy-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    let desk = Folder::new("copy-desk");
+
+    // Nothing is there yet, and nothing is left behind by trying.
+    for nowhere in [desk.to_path_buf(), desk.join("missing")] {
+        let nowhere = Address::parse(nowhere.to_str().unwrap()).unwrap();
+        let why = copy_published(&nowhere, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+        assert_eq!(why.message, "Nothing has been published to that folder.");
+    }
+    let why = copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("Nothing has been published"), "{why}");
+    assert!(names(&desk).is_empty());
+
+    a.publish(None).unwrap();
+    copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap();
+    assert_eq!(names(&desk), ["Report"]);
+    assert_eq!(desk.read("Report/notes.typ"), "One\r\nTwo\n");
+    let b = Versions::open(&desk.join("Report")).unwrap().unwrap();
+    assert!(b.changes().unwrap().is_empty());
+    let notes: Vec<_> = b.list(None, 10).unwrap().versions;
+    let notes: Vec<_> = notes.iter().map(|v| v.note.as_str()).collect();
+    assert_eq!(notes, ["Second", "First"]);
+    let there = b.destination().unwrap().unwrap();
+    assert_eq!(
+        (there.address, there.waiting),
+        (address.text.clone(), Some(0))
+    );
+
+    // From here on the two work together.
+    desk.write("Report/main.typ", "= Report by Ben\n");
+    b.save("Ben's", "Ben").unwrap();
+    b.publish(None).unwrap();
+    assert_eq!(a.bring_in(None, "Ada").unwrap().files, ["main.typ"]);
+}
+
+#[test]
+fn a_copy_never_takes_the_place_of_anything() {
+    let (_ada, a) = document("place-ada");
+    let shared = Folder::new("place-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let desk = Folder::new("place-desk");
+    desk.write("Full/holiday.jpg", "x");
+    desk.write("file", "x");
+    for bad in ["Full", "file"] {
+        assert!(copy_published(&address, &desk.join(bad), None, |_| Ok(())).is_err());
+    }
+    // Something put there while the copy was arriving.
+    let late = desk.join("Late");
+    let why = copy_published(&address, &late, None, |_| {
+        desk.write("Late/notes.txt", "mine");
+        Ok(())
+    });
+    assert!(why.is_err());
+    assert_eq!(desk.read("Late/notes.txt"), "mine");
+    // Turned down by whoever asked for it.
+    let empty = desk.join("Empty");
+    std::fs::create_dir(&empty).unwrap();
+    let why = copy_published(&address, &empty, None, |copy| {
+        assert!(copy.join("main.typ").is_file());
+        Err("Not a document.".into())
+    });
+    assert_eq!(why.unwrap_err().message, "Not a document.");
+    assert!(names(&empty).is_empty());
+    assert_eq!(names(&desk), ["Empty", "Full", "Late", "file"]);
+    // An empty folder is taken.
+    copy_published(&address, &empty, None, |_| Ok(())).unwrap();
+    assert_eq!(names(&empty), [".git", "main.typ"]);
+}
+
+#[test]
+fn a_document_on_a_branch_of_another_name_is_found() {
+    let (_ada, a) = document("branch-ada");
+    let shared = Folder::new("branch-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    let there = Repository::open(&*shared).unwrap();
+    let mut main = there.find_branch("main", git2::BranchType::Local).unwrap();
+    main.rename("trunk", true).unwrap();
+    there.set_head("refs/heads/gone").unwrap();
+    let desk = Folder::new("branch-desk");
+    // The only branch there is, though the main one is said to be another.
+    copy_published(&address, &desk.join("One"), None, |_| Ok(())).unwrap();
+    let one = Versions::open(&desk.join("One")).unwrap().unwrap();
+    assert_eq!(one.destination().unwrap().unwrap().waiting, Some(0));
+
+    let tip = there
+        .find_reference("refs/heads/trunk")
+        .unwrap()
+        .peel_to_commit()
+        .unwrap();
+    there.branch("draft", &tip, false).unwrap();
+    let why = copy_published(&address, &desk.join("Two"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("several branches"), "{why}");
+    there.set_head("refs/heads/trunk").unwrap();
+    copy_published(&address, &desk.join("Two"), None, |_| Ok(())).unwrap();
+}
+
+/// Puts one more version on `main` in the bare repository `at`, whose file
+/// `name` has the given mode.
+fn add_entry(at: &Path, name: &str, mode: i32, bytes: &[u8]) {
+    let repo = Repository::open(at).unwrap();
+    let tip = repo
+        .find_reference("refs/heads/main")
+        .unwrap()
+        .peel_to_commit()
+        .unwrap();
+    let mut tree = repo.treebuilder(Some(&tip.tree().unwrap())).unwrap();
+    tree.insert(name, repo.blob(bytes).unwrap(), mode).unwrap();
+    let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+    let who = git2::Signature::now("Eve", "eve@example.org").unwrap();
+    repo.commit(Some("refs/heads/main"), &who, &who, name, &tree, &[&tip])
+        .unwrap();
+}
+
+#[test]
+fn a_link_in_a_published_document_leads_nowhere() {
+    let (_ada, a) = document("link-ada");
+    let shared = Folder::new("link-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    add_entry(&shared, "secrets.typ", 0o120_000, b"/etc/passwd");
+    let desk = Folder::new("link-desk");
+    copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap();
+    let link = desk.join("Report/secrets.typ");
+    assert!(link.symlink_metadata().unwrap().is_file());
+    assert_eq!(desk.read("Report/secrets.typ"), "/etc/passwd");
+    let b = Versions::open(&desk.join("Report")).unwrap().unwrap();
+    assert!(b.changes().unwrap().is_empty());
+}
+
+#[test]
+fn files_kept_with_a_git_add_on_are_not_taken_for_the_real_thing() {
+    let (_ada, a) = document("lfs-ada");
+    let shared = Folder::new("lfs-shared");
+    let address = a.set_destination(shared.to_str().unwrap()).unwrap();
+    a.publish(None).unwrap();
+    add_entry(&shared, ".gitattributes", 0o100_644, b"*.png filter=lfs\n");
+    add_entry(&shared, "pier.png", 0o100_644, b"version https://git-lfs");
+    let desk = Folder::new("lfs-desk");
+    let why = copy_published(&address, &desk.join("Report"), None, |_| Ok(())).unwrap_err();
+    assert!(why.message.contains("pier.png"), "{why}");
+    assert!(names(&desk).is_empty());
+}
+
 #[cfg(unix)]
 mod servers {
     use std::fs;
@@ -352,6 +514,29 @@ mod servers {
         let why = c.bring_in(Some(&login("good")), "Ben").unwrap_err();
         assert!(why.message.contains("different document"), "{why}");
         assert_eq!(copy.read("main.typ"), "x");
+    }
+
+    #[test]
+    fn a_website_gives_a_copy_with_a_token() {
+        let (_dir, v) = document("web-copy-doc");
+        let repo = bare("web-copy-repo");
+        let server = serve(&repo);
+        let address = v
+            .set_destination(&format!("{}/ada/report.git", server.address))
+            .unwrap();
+        let desk = Folder::new("web-copy-desk");
+        let to = desk.join("Report");
+        for wrong in [None, Some(login("bad"))] {
+            let why = copy_published(&address, &to, wrong.as_ref(), |_| Ok(())).unwrap_err();
+            assert_eq!(why.why, Why::Token);
+        }
+        let good = login("good");
+        let why = copy_published(&address, &to, Some(&good), |_| Ok(())).unwrap_err();
+        assert!(why.message.contains("Nothing has been published"), "{why}");
+        assert!(names(&desk).is_empty());
+        v.publish(Some(&good)).unwrap();
+        copy_published(&address, &to, Some(&good), |_| Ok(())).unwrap();
+        assert!(desk.read("Report/main.typ").starts_with("= Report"));
     }
 
     #[test]

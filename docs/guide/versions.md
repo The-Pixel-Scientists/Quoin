@@ -66,3 +66,17 @@ After that, choose **Publish** whenever you have new versions to send, and
 **Bring in new versions** for those that other people have sent. If two people
 changed the same lines, Quoin leaves your document as it was and names the
 files, so you can settle it between you.
+
+## Open one that is published
+
+To carry on with a published document on another computer, or to join someone
+else in theirs:
+
+1. Choose **Open Published** in the **File** menu.
+2. Paste the address it was published to. If it is private, give an access
+   token for that website too.
+3. Choose where to keep it. Quoin makes the folder, or fills an empty one, and
+   never writes into a folder that has files in it.
+
+The copy comes with every version. **Publish** and **Bring in new versions** use
+the same address from then on.

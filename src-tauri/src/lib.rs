@@ -136,6 +136,7 @@ pub fn run() {
             publish::publish_versions,
             publish::publish_fetch,
             publish::publish_join,
+            publish::publish_copy,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

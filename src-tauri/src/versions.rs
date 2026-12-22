@@ -52,11 +52,14 @@ pub enum Status {
 /// Folders that hold everything rather than one document. Opening a loose
 /// `.typ` file opens the folder it is in, so versions could otherwise take
 /// in the whole of Downloads.
-fn refusal(root: &Path, shared: &[PathBuf]) -> Option<String> {
+pub(crate) fn holds_everything(root: &Path, shared: &[PathBuf]) -> bool {
     let full = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let root = full(root);
-    let everything = root.parent().is_none() || shared.iter().any(|s| full(s) == root);
-    everything.then(|| {
+    root.parent().is_none() || shared.iter().any(|s| full(s) == root)
+}
+
+fn refusal(root: &Path, shared: &[PathBuf]) -> Option<String> {
+    holds_everything(root, shared).then(|| {
         "This document sits loose among your other files, and versions cover a whole folder. Choose Save As to give it a folder of its own first.".into()
     })
 }

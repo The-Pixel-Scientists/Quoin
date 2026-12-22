@@ -13,12 +13,12 @@ import type { Destination } from './publishing.ts';
 
 const field = 'min-h-control w-full rounded-md border border-divider bg-surface px-2.5 text-sm font-normal';
 
-function TokenField({ value, onChange, again }: { value: string; onChange: (v: string) => void; again: boolean }) {
+export function TokenField({ value, onChange, again, opening = false }: { value: string; onChange: (v: string) => void; again: boolean; opening?: boolean }) {
   const help = useId();
   return (
     <div className="flex flex-col gap-1.5">
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Access token
+        <span>Access token{opening && <span className="font-normal text-muted"> (if it is private)</span>}</span>
         <input type="password" value={value} autoComplete="off" spellCheck={false} aria-describedby={help} onChange={(e) => onChange(e.target.value)} className={field} />
       </label>
       <p id={help} className="text-xs text-muted">

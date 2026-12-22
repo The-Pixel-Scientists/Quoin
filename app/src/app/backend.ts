@@ -357,6 +357,7 @@ export const desktopBackend: Backend = {
     publish: () => call('publish_versions'),
     fetch: () => call('publish_fetch'),
     join: (root, author) => call('publish_join', { root, author }),
+    copy: (address, token, folder) => call('publish_copy', { address, token, folder }),
   },
   data: {
     files: () => call('data_files'),
