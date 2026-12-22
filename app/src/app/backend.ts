@@ -81,7 +81,7 @@ export interface PagePoint {
 }
 
 /** Where a click on a page leads. */
-export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
+export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
 export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx' } | { kind: 'latex' };
@@ -206,10 +206,12 @@ export interface Backend {
   putFrame?(file: string, spot: { page: number; x: number; y: number; width: number; height: number }, moved: [number, number] | null): Promise<EditorView>;
   /** The coloured stretches of a piece of Typst, as byte ranges. */
   highlight(text: string): Promise<Token[]>;
+  /** Asks for a picture and copies it into the document; its path there, or null if cancelled. */
+  addPicture?(): Promise<string | null>;
+  /** Copies a picture dropped on the window into the document; answers its path there. */
+  addDroppedPicture?(file: File): Promise<string>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
-  /** Asks for a picture and copies it into the document's folder; its path there, or null if cancelled (issue #121). */
-  addPicture?(): Promise<string | null>;
   /** Live data from files in the document's folder (issue #27). */
   data?: {
     files(): Promise<DataFile[]>;
@@ -248,10 +250,10 @@ export interface Backend {
   versions?: VersionsBackend;
 }
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
-    return await invoke<T>(command, args);
+    return await invoke<T>(command, args, headers && { headers });
   } catch (e) {
     // The shell answers errors as strings, or as { message, diagnostics } for exports.
     const message = typeof e === 'string' ? e : e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
@@ -279,6 +281,8 @@ export const desktopBackend: Backend = {
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
+  addPicture: () => call('add_file', { kind: 'picture' }),
+  addDroppedPicture: async (file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': 'picture', 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
@@ -298,7 +302,6 @@ export const desktopBackend: Backend = {
     },
   },
   bibliography: () => call('bibliography'),
-  addPicture: () => call('add_file', { kind: 'picture' }),
   versions: {
     status: () => call('versions_status'),
     start: (note, author) => call('versions_start', { note, author }),

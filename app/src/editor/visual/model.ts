@@ -240,6 +240,9 @@ export type Edit =
   | { op: 'insertData'; at: number; item: DataItem; caption?: string; alt?: string }
   | { op: 'replaceData'; from: number; to: number; item: DataItem }
   | { op: 'openSlot'; name: string }
+  | { op: 'textToSlot'; name: string; text: string }
+  | { op: 'pictureToSlot'; name: string; file: string }
+  | { op: 'moveToSlot'; from: number; to: number; name: string }
   | { op: 'undo' }
   | { op: 'redo' };
 
@@ -864,9 +867,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const first = b.inlines[0];
       const text = new TextDecoder().decode(raw.subarray(b.range.start, b.range.end));
       const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
-      // The settings the Document settings form covers (#124), and the import
-      // Quoin adds for live data; Basic hides them.
-      const setting = /^#(set (document|page|text)\(|import "\/quoin-data\.typ")/.test(text.trim());
+      // The settings the Document settings form covers (#124), and the lines
+      // that bring in the template (#31) and live data; Basic hides them.
+      const setting = /^#(set (document|page|text)\(|import "(template\/lib|\/quoin-data)\.typ"|show:\s*[\w-]+\s*$)/.test(text.trim());
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;

@@ -42,6 +42,8 @@ import type { VersionsState } from '../versions/useVersions.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
+import { SlotsPanel } from '../layout/SlotsPanel.tsx';
+import type { SlotActions } from '../layout/SlotsPanel.tsx';
 import type { Layout, PanelId } from '../layout/presets.ts';
 import { ArrangeLayer } from '../frames/ArrangeLayer.tsx';
 import { FrameBar } from '../frames/FrameBar.tsx';
@@ -109,10 +111,13 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
+/** A header button that is on. */
+const PRESSED = 'bg-accent-soft hover:bg-accent-soft';
+
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
   const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -415,14 +420,92 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
+  /** A slot to put the cursor in once the main file is open for writing (issue #31). */
+  const slotWanted = useRef<string | null>(null);
+  const openSlot = useCallback(
+    (name: string) => {
+      if (!doc) return;
+      slotWanted.current = name;
+      if (file !== doc.main) void openFile(doc.main);
+      if (!visual) choose('visual');
+      // One view at a time: the writing takes the place of the pages.
+      if (expert && narrow) setNarrowPages(false);
+      else if (!expert && layout.preview !== 'hidden') onTogglePreview?.();
+      setSlotAsked((n) => n + 1);
+    },
+    [doc, file, openFile, visual, choose, expert, narrow, layout.preview, onTogglePreview],
+  );
+  const [, setSlotAsked] = useState(0);
+  useEffect(() => {
+    if (slotWanted.current === null || !pane.current || !visual || file !== doc?.main || shown?.file !== file || shown?.view.source !== text) return;
+    pane.current.openSlot(slotWanted.current);
+    slotWanted.current = null;
+  });
+
+  /** What is being dragged out of the writing. */
+  const dragged = useRef<{ from: number; to: number } | null>(null);
+  /** A picture just put in a slot, to ask for its alt text once it is drawn. */
+  const altWanted = useRef<string | null>(null);
+  useEffect(() => {
+    if (altWanted.current === null || !shown) return;
+    const path = `/${altWanted.current}`;
+    const added = [...bare].reverse().find((p) => p.path === path);
+    if (!added) return;
+    altWanted.current = null;
+    setAltFor(added);
+  }, [shown, bare]);
+  const slotActions = useMemo<SlotActions>(() => {
+    const labelOf = (name: string) => shown?.view.slots?.find((s) => s.name === name)?.label ?? name;
+    const put = async (e: Edit, done: string) => {
+      const refused = await pane.current?.apply(e, true);
+      say(refused ?? done, refused ? 'danger' : 'success');
+      return !refused;
+    };
+    const move = (name: string, range: { from: number; to: number } | null | undefined) => {
+      if (!range) return say('Select the writing to move first.', 'neutral');
+      void put({ op: 'moveToSlot', ...range, name }, `Moved to ${labelOf(name)}.`);
+    };
+    const place = async (name: string, file: string) => {
+      altWanted.current = file;
+      if (!(await put({ op: 'pictureToSlot', name, file }, `Added ${file.split('/').pop()} to ${labelOf(name)}.`))) altWanted.current = null;
+    };
+    const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
+    return {
+      open: openSlot,
+      move: (name) => move(name, pane.current?.selected()),
+      ...(backend.addPicture ? { picture: (name: string) => void backend.addPicture!().then((f) => (f ? place(name, f) : undefined)).catch(failed) } : {}),
+      drop: (name, data) => {
+        if (dragged.current) {
+          move(name, dragged.current);
+          dragged.current = null;
+          return;
+        }
+        // What was dropped can be read only now, not after the first wait.
+        const files = [...data.files];
+        const words = data.getData('text/plain');
+        void (async () => {
+          for (const f of files) {
+            if (/\.(txt|text)$/i.test(f.name)) await put({ op: 'textToSlot', name, text: await f.text() }, `Added the text of ${f.name} to ${labelOf(name)}.`);
+            else if (backend.addDroppedPicture) await place(name, await backend.addDroppedPicture(f));
+          }
+          if (files.length === 0 && words.trim()) await put({ op: 'textToSlot', name, text: words }, `Added to ${labelOf(name)}.`);
+        })().catch(failed);
+      },
+    };
+  }, [shown, say, openSlot, backend]);
+  const onDrag = useCallback((range: { from: number; to: number } | null) => {
+    dragged.current = range;
+  }, []);
+
   const follow = useCallback(
     (target: Target | null) => {
       if (!target) return;
-      if (target.kind === 'source') void select(target.file, target.offset, target.offset);
+      if (target.kind === 'slot') openSlot(target.name);
+      else if (target.kind === 'source') void select(target.file, target.offset, target.offset);
       else if (target.kind === 'page') document.querySelector(`[data-page="${target.page}"]`)?.scrollIntoView({ block: 'start' });
       else say(`That is a link to ${target.url}.`);
     },
-    [select, say],
+    [select, say, openSlot],
   );
 
   const onPoint = useCallback(
@@ -521,9 +604,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               Settings
             </Button>
           )}
+          {onToggleSlots && !pagesOnly && (shown?.view.slots?.length ?? 0) > 0 && (
+            <Button aria-pressed={layout.slots !== 'hidden'} className={layout.slots !== 'hidden' ? PRESSED : undefined} onClick={onToggleSlots} title="The places this document’s template has for writing and pictures">
+              Slots
+            </Button>
+          )}
           {onTogglePreview && (
             <Button
               aria-pressed={pagesShown}
+              className={pagesShown ? PRESSED : undefined}
               onClick={(e) => {
                 hintAfterClick('preview', e);
                 if (turns) setNarrowPages((p) => !p);
@@ -749,7 +838,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' || c === 'slots' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -758,7 +847,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
@@ -774,6 +863,22 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="versions" className={cx(edge, 'bg-canvas/40')}>
                 {versions && <VersionsPanel state={versions.state} asked={versions.asked} />}
+              </div>
+            );
+          if (c === 'slots')
+            return (
+              <div key={c} data-panel="slots" className={cx(edge, 'bg-canvas/40')}>
+                <SlotsPanel
+                  slots={shown?.file === file ? (shown.view.slots ?? []) : []}
+                  actions={slotActions}
+                  elsewhere={
+                    file !== doc.main && doc.files.includes('template/typst.toml')
+                      ? { why: `The template’s slots are in ${doc.main}.`, label: `Open ${doc.main}`, go: () => void openFile(doc.main) }
+                      : !visual && backend.visual
+                        ? { why: 'Slots are filled in the visual editor.', label: 'Switch to Visual', go: () => choose('visual') }
+                        : undefined
+                  }
+                />
               </div>
             );
           if (c === 'outline')

@@ -267,38 +267,47 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, Strin
     if let Some(inside) = relative(&source) {
         return Ok(inside);
     }
-    let name = |part: Option<&std::ffi::OsStr>| {
+    let bytes = fs::read(&source).map_err(|e| e.to_string())?;
+    let name = source.file_name().unwrap_or_default();
+    keep_in(&root, folder, Path::new(name), &bytes)
+}
+
+/// Writes `bytes` in `folder` of the document folder `root` as `name`, or
+/// the next free name like it, and answers the path there.
+fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<String, String> {
+    let text = |part: Option<&std::ffi::OsStr>| {
         part.map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
-    let stem = name(source.file_stem());
+    let stem = text(name.file_stem());
     // Hidden files are left out of a document's file list.
     let stem = match stem.trim_start_matches('.') {
         "" => folder.to_string(),
         stem => stem.to_string(),
     };
-    let extension = match name(source.extension()) {
+    let extension = match text(name.extension()) {
         e if e.is_empty() => e,
         e => format!(".{e}"),
     };
-    let bytes = fs::read(&source).map_err(|e| e.to_string())?;
     let dir = root.join(folder);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for n in 1..1000 {
-        let target = if n == 1 {
-            dir.join(format!("{stem}{extension}"))
+        let file = if n == 1 {
+            format!("{stem}{extension}")
         } else {
-            dir.join(format!("{stem}-{n}{extension}"))
+            format!("{stem}-{n}{extension}")
         };
+        let target = dir.join(&file);
+        let answer = format!("{folder}/{file}");
         if target.exists() {
             // The same file brought in twice is one file.
             if fs::read(&target).is_ok_and(|b| b == bytes) {
-                return relative(&target).ok_or_else(|| "It left the folder.".into());
+                return Ok(answer);
             }
             continue;
         }
-        crate::document::write_atomic(&target, &bytes).map_err(|e| e.to_string())?;
-        return relative(&target).ok_or_else(|| "It left the folder.".into());
+        crate::document::write_atomic(&target, bytes).map_err(|e| e.to_string())?;
+        return Ok(answer);
     }
     Err(format!("There are too many files called {stem} already."))
 }
@@ -337,9 +346,82 @@ pub async fn add_file<R: Runtime>(
     .map_err(|e| e.to_string())?
 }
 
+/// The file name in `name`, when a file of `kind` may be called that. A
+/// name is all it may be: anything that leads to another folder is refused.
+fn dropped_name(kind: FileKind, name: &str) -> Result<&Path, String> {
+    let path = Path::new(name);
+    let plain = path.file_name().is_some_and(|f| f == path.as_os_str())
+        && !name.contains(['/', '\\', ':', '\0']);
+    let (_, extensions) = kind.filter();
+    let known = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| extensions.contains(&e.to_ascii_lowercase().as_str()));
+    if !plain {
+        return Err("That file has a name Quoin cannot use.".into());
+    }
+    if !known {
+        return Err(match kind {
+            FileKind::Data => format!("{name} is not a CSV or JSON file."),
+            FileKind::Picture => format!("{name} is not a picture Quoin can place."),
+        });
+    }
+    Ok(path)
+}
+
+/// Brings a file dropped on the window into the open document. The page has
+/// what is in the file but not where it came from, so the bytes come as the
+/// body, with the kind and the name (percent-encoded) in the headers.
+#[tauri::command]
+pub async fn add_dropped_file<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("The {name} header is missing."))
+    };
+    let kind: FileKind =
+        serde_json::from_value(header("x-quoin-kind")?.into()).map_err(|e| e.to_string())?;
+    let name = percent_encoding::percent_decode_str(header("x-quoin-name")?)
+        .decode_utf8()
+        .map_err(|e| e.to_string())?
+        .into_owned();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The file’s contents are missing.".into());
+    };
+    let bytes = bytes.clone();
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = dropped_name(kind, &name)?;
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        let added = keep_in(&open.location.root, kind.folder(), name, &bytes)?;
+        open.compiler.refresh();
+        Ok(added)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_file_has_a_plain_name_of_its_kind() {
+        let ok = |k, n| dropped_name(k, n).is_ok();
+        assert!(ok(FileKind::Picture, "Cat photo.JPG"));
+        assert!(ok(FileKind::Data, "a.csv"));
+        for name in [
+            "a.csv", "a", ".png", "", "..", "../a.png", "b/a.png", "b\\a.png", "C:a.png", "/a.png",
+        ] {
+            assert!(!ok(FileKind::Picture, name), "{name}");
+        }
+    }
 
     #[test]
     fn a_file_brought_in_never_replaces_another() {

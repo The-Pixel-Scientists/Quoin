@@ -25,7 +25,11 @@ const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page
       data-page={index}
       className="quoin-page"
       style={{ width: page.width * PX_PER_PT * zoom, height: page.height * PX_PER_PT * zoom }}
+      onAuxClick={(e) => e.preventDefault()}
       onClick={(e) => {
+        // Typst draws links as real ones: following it would replace the
+        // whole window, with whatever is not saved.
+        e.preventDefault();
         if (!onPoint) return;
         const box = e.currentTarget.getBoundingClientRect();
         const scale = PX_PER_PT * zoom;

@@ -238,10 +238,21 @@ impl Document {
         });
         let mut text = String::new();
         if !empty {
-            let words = self.plain_text(content.clone());
-            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-            text = words.chars().take(MOST_WORDS).collect();
-            if text.len() < words.len() {
+            // Block by block, so a heading does not run into what follows.
+            for b in &self.blocks {
+                let r = b.range.start.max(content.start)..b.range.end.min(content.end);
+                if r.start >= r.end || text.len() > MOST_WORDS * 4 {
+                    continue;
+                }
+                for word in self.plain_text(r).split_whitespace() {
+                    if !text.is_empty() {
+                        text.push(' ');
+                    }
+                    text.push_str(word);
+                }
+            }
+            if let Some((cut, _)) = text.char_indices().nth(MOST_WORDS) {
+                text.truncate(cut);
                 text = format!("{}…", text.trim_end());
             }
         }
