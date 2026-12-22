@@ -285,3 +285,54 @@ fn the_apps_folder_is_named_by_its_identifier() {
     let conf: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
     assert_eq!(conf["identifier"], IDENTIFIER);
 }
+
+#[test]
+fn an_assistant_fills_an_empty_slot() {
+    let desk = Desk::new("slots", CHANGE);
+    assert_eq!(desk.data("list_slots", json!({}))["slots"], json!([]));
+
+    let shipped = crate::starters::SHIPPED
+        .iter()
+        .find(|s| s.id == "report")
+        .unwrap();
+    for (name, text) in shipped.files() {
+        let path = desk.dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    desk.documents.put_for_test("main", &desk.dir);
+
+    let list = desk.data("list_slots", json!({}));
+    let slot = |name: &str| {
+        let all = list["slots"].as_array().unwrap();
+        all.iter().find(|s| s["slot"] == name).unwrap().clone()
+    };
+    let title = slot("title");
+    assert_eq!(title["empty"], true, "{title}");
+    assert_eq!(title["label"], "Title");
+    assert_eq!(slot("body")["empty"], false);
+    let read = desk.data("read_text", json!({}));
+    let marker = &read["blocks"].as_array().unwrap()[..];
+    let marker = marker.iter().find(|b| b["slot"] == "title").unwrap();
+    assert_eq!(marker["block"], title["block"]);
+
+    let doc = Mutex::new(EditorDoc::open(&desk.source(), None));
+    let r = desk.call_with(
+        "insert_block",
+        json!({"after": title["block"], "kind": "paragraph", "text": "Safety at work", "revision": list["revision"]}),
+        &|label, asked| {
+            let mut doc = held(&doc);
+            desk.assistant
+                .make(asked.id, label, &asked.file, &mut doc)
+                .unwrap();
+            desk.assistant.kept(asked.id, label, true);
+        },
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let source = held(&doc).source().to_string();
+    let filled = source.split("#slot(\"subtitle\")").next().unwrap();
+    assert!(
+        filled.contains("#slot(\"title\")\n\nSafety at work\n"),
+        "{source}"
+    );
+}

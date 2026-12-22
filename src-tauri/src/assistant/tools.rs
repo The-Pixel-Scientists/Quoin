@@ -84,9 +84,16 @@ pub fn list() -> Vec<Value> {
             &[],
         ),
         tool(
+            "list_slots",
+            "List the template's slots",
+            "The named places the document's template gives its writing, such as the title and the summary: what each is for, whether it is empty, how its words begin, and the block that marks where it starts. To fill one, add a block after its marker. A slot with no block is not in the file, and the person has to add it. Empty for a document with no template.",
+            json!({"file": file}),
+            &[],
+        ),
+        tool(
             "read_text",
             "Read the text",
-            "A file's text as a reader sees it, as numbered blocks: headings, paragraphs and list items. Notes, maths and pictures stand in the text, in square brackets or as Typst. A locked block is code Quoin leaves alone; read_source shows it.",
+            "A file's text as a reader sees it, as numbered blocks: headings, paragraphs and list items. Notes, maths and pictures stand in the text, in square brackets or as Typst. A locked block is code Quoin leaves alone; read_source shows it. One with a slot marks where that part of the template starts.",
             json!({
                 "file": file,
                 "from": {"type": "integer", "minimum": 0, "description": "The block to start at. A long file is given in parts, each naming the next."},
@@ -260,6 +267,13 @@ struct WhichDocument {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WhichFile {
+    document: Option<String>,
+    file: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReadText {
     document: Option<String>,
     file: Option<String>,
@@ -378,6 +392,44 @@ pub fn run(
                 }));
             }
             Ok(json!({"document": id, "main": open.location.main, "files": files}).into())
+        }
+        "list_slots" => {
+            let a: WhichFile = read(args)?;
+            let (id, open) = find(documents, a.document)?;
+            let open = lock(&open)?;
+            let file = file_of(&open, a.file)?;
+            let text = text_of(&open, &file)?;
+            let doc = mapped(&open, &text);
+            let view = doc.view();
+            let slots: Vec<Value> = doc
+                .slots()
+                .into_iter()
+                .map(|s| {
+                    let mut out = json!({
+                        "slot": s.name,
+                        "label": s.label,
+                        "holds": s.kind,
+                        "main": s.main,
+                        "in_template": s.declared,
+                        "empty": s.empty,
+                        "text": s.text,
+                    });
+                    if !s.hint.is_empty() {
+                        out["hint"] = json!(s.hint);
+                    }
+                    // Two markers may share a name; the slot is the first.
+                    if let Some(at) = s.marker
+                        && let Some(b) = view.iter().find(|b| b.range.start == at.start)
+                    {
+                        out["block"] = json!(b.index);
+                    }
+                    out
+                })
+                .collect();
+            Ok(
+                json!({"document": id, "file": file, "revision": revision(&text), "slots": slots})
+                    .into(),
+            )
         }
         "read_text" => {
             let a: ReadText = read(args)?;
@@ -615,6 +667,9 @@ pub fn block(b: &BlockView) -> Value {
     }
     if b.depth > 0 {
         out["depth"] = json!(b.depth);
+    }
+    if let Some(slot) = &b.slot {
+        out["slot"] = json!(slot);
     }
     out
 }

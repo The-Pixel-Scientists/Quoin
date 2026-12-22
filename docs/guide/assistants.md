@@ -29,6 +29,7 @@ With the first box ticked, the assistant can:
 
 - list the documents you have open
 - read their text, outline and Typst source
+- see the slots of the document's template, and which are empty
 - look at the pages, or take a PDF of them
 - see any problems Quoin has found
 
