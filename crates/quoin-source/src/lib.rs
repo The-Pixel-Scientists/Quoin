@@ -444,13 +444,23 @@ impl Document {
         at: usize,
         text: &str,
     ) -> Result<Patch, EditError> {
+        self.write_in_blank(blank, at, escape_text(text, Some('\n'), Some('\n')))
+    }
+
+    /// Puts already escaped paragraphs into a blank line between blocks,
+    /// padded so they stay apart from the block after.
+    fn write_in_blank(
+        &self,
+        blank: Range<usize>,
+        at: usize,
+        mut written: String,
+    ) -> Result<Patch, EditError> {
         let s = self.src.text();
         let before = s[blank.start..at].matches('\n').count();
         let after = s[at..blank.end].matches('\n').count();
         if before < 2 || !s[blank.clone()].trim_matches([' ', '\t', '\n']).is_empty() {
             return Err(EditError::WrongKind);
         }
-        let mut written = escape_text(text, Some('\n'), Some('\n'));
         if blank.end < s.len() {
             for _ in after..2 {
                 written.push('\n');
@@ -528,6 +538,15 @@ impl Document {
             return self.insert_text(at, one);
         }
         let block = self.owned_block_for(&(at..at))?;
+        if block.kind == BlockKind::Break {
+            // Pasted into the empty line Return left: new paragraphs there.
+            let written: Vec<String> = paragraphs
+                .iter()
+                .map(|p| escape_text(p.trim(), Some('\n'), Some('\n')))
+                .filter(|p| !p.is_empty())
+                .collect();
+            return self.write_in_blank(block.range.clone(), at, written.join("\n\n"));
+        }
         let separator = match block.kind {
             BlockKind::Paragraph | BlockKind::Heading(_) => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
@@ -825,12 +844,16 @@ impl Document {
     }
 
     /// Patch to join the block at `block` with the next owned paragraph, as
-    /// pressing Delete at its end does.
+    /// pressing Delete at its end, or Backspace at the paragraph's start,
+    /// does. A heading or list item takes the paragraph only when it is one
+    /// line, since those blocks end at the line's end.
     pub fn join_with_next(&self, block: usize) -> Result<Patch, EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        if !matches!(b.kind, BlockKind::Paragraph) {
-            return Err(EditError::WrongKind);
-        }
+        let one_line = match b.kind {
+            BlockKind::Paragraph => false,
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => true,
+            _ => return Err(EditError::WrongKind),
+        };
         let mut i = block + 1;
         while i < self.blocks.len() && self.blocks[i].kind == BlockKind::Break {
             i += 1;
@@ -838,6 +861,13 @@ impl Document {
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
         if next.kind != BlockKind::Paragraph {
             return Err(EditError::NoNeighbour);
+        }
+        if one_line
+            && self.src.text()[next.range.clone()]
+                .trim_end()
+                .contains('\n')
+        {
+            return Err(EditError::MultiLine);
         }
         Ok(Patch {
             range: b.range.end..next.range.start,

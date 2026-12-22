@@ -286,6 +286,21 @@ fn delete_at_the_end_joins_paragraphs() {
 }
 
 #[test]
+fn backspace_after_a_heading_or_item_joins_a_one_line_paragraph() {
+    for (text, joined) in [
+        ("= Title\n\nStart here.\n", "= Title Start here.\n"),
+        ("- Item\n\nMore.", "- Item More."),
+        ("+ Step\nNext.", "+ Step Next."),
+    ] {
+        let mut doc = open(text);
+        doc.apply(&doc.join_with_next(0).unwrap()).unwrap();
+        assert_eq!(doc.source(), joined);
+    }
+    let doc = open("= Title\n\nTwo\nlines.");
+    assert_eq!(doc.join_with_next(0), Err(EditError::MultiLine));
+}
+
+#[test]
 fn block_kinds_change_by_their_markers() {
     let mut doc = open("Title");
     doc.apply(&doc.set_block_kind(0, BlockKind::Heading(2)).unwrap())

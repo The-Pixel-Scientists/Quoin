@@ -41,6 +41,12 @@ const paths = {
   chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
   check: <path d="m3.5 8.5 3 3 6-7" />,
   alert: <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.25v.25" />,
+  info: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 7.25v3.75M8 5v.25" />
+    </>
+  ),
   code: <path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5" />,
 } as const satisfies Record<string, ReactNode>;
 
