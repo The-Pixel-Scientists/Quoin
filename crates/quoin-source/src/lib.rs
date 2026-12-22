@@ -12,6 +12,8 @@ use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
 mod find;
 pub use find::Counts;
+mod frames;
+pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
