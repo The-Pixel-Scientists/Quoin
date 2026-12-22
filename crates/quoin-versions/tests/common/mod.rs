@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Tests run as on a computer where nobody has set git up.
 pub fn no_git_settings() {
@@ -21,8 +22,11 @@ pub struct Folder(PathBuf);
 impl Folder {
     pub fn new(name: &str) -> Self {
         no_git_settings();
-        let dir =
-            std::env::temp_dir().join(format!("quoin-versions-{name}-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+        // Never one used before: Windows cannot clear a folder that an
+        // earlier part of the same test still has open.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let (id, n) = (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let dir = std::env::temp_dir().join(format!("quoin-versions-{name}-{id}-{n}")); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
