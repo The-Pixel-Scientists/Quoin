@@ -59,6 +59,29 @@ export interface BlockView {
   inlines: Inline[];
   /** A paragraph's style, when the whole paragraph is one call to it (issue #17). */
   style?: string;
+  /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
+  slot?: string;
+}
+
+/** One of the template's slots, and what the file puts in it (issue #30). */
+export interface Slot {
+  name: string;
+  /** The name as a person reads it. */
+  label: string;
+  /** What goes in it, in a few words. */
+  hint: string;
+  kind: 'line' | 'text' | 'picture';
+  /** Takes any writing no marker claims. */
+  main: boolean;
+  /** False for a name the file uses and the template does not have. */
+  declared: boolean;
+  /** Missing when the file has no marker for it. */
+  marker?: SourceRange;
+  /** From its marker to the next. */
+  content: SourceRange;
+  empty: boolean;
+  /** The first words in it. */
+  text: string;
 }
 
 /** A style the document's template offers (issue #17). */
@@ -89,6 +112,43 @@ export interface Citation {
   file: string;
 }
 
+/** How numbers from a file are written (issue #27). Nothing set writes them as the file does. */
+export interface NumberStyle {
+  digits?: number | null;
+  percent?: boolean;
+  thousands?: string | null;
+}
+
+export type ChartKind = 'column' | 'bar' | 'line' | 'points';
+
+/** A number, table or chart taken from a data file, as the shell's `DataItem`. */
+export type DataItem = { file: string; at?: string[] } & NumberStyle &
+  (
+    | { type: 'value'; at: string[] }
+    | { type: 'cell'; column: string; row: number | string }
+    | { type: 'table'; columns?: string[] | null; headings?: string[] | null; rows?: number | null }
+    | { type: 'chart'; kind: ChartKind; x: string; y: string[]; names?: string[] | null; xTitle?: string | null; yTitle?: string | null }
+  );
+
+/** One use of live data in the source: the call, without its `#`. */
+export interface DataUse {
+  range: SourceRange;
+  source: string;
+  /** Missing when the call is written in a way the dialog could not write back. */
+  item?: DataItem;
+}
+
+/** A number, table or chart as Typst draws it now. */
+export interface DataDrawing {
+  text: string;
+  svg?: string;
+  /** Size in points. */
+  width: number;
+  height: number;
+  /** Why there is nothing to draw. */
+  problem?: string;
+}
+
 /** How a citation reads in the editor: "Lovelace et al. 1843". */
 export function citationLabel(c: Citation): string {
   return [c.authors, c.year ?? ''].filter(Boolean).join(' ') || c.key;
@@ -112,6 +172,10 @@ export interface EditorView {
   targets?: RefTarget[];
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
+  /** Numbers, tables and charts taken from data files. */
+  data?: DataUse[];
+  /** The template's slots; missing for a document with no template. */
+  slots?: Slot[];
   caret?: number;
   /** The call of the frame just placed, as byte offsets (issue #34). */
   frame?: [number, number];
@@ -166,12 +230,15 @@ export type Edit =
   | { op: 'setParagraphStyle'; block: number; style: string | null }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
   | { op: 'clearCharacterStyle'; at: number }
+  | { op: 'insertData'; at: number; item: DataItem; caption?: string; alt?: string }
+  | { op: 'replaceData'; from: number; to: number; item: DataItem }
+  | { op: 'openSlot'; name: string }
   | { op: 'undo' }
   | { op: 'redo' };
 
-/** A picture, as its card and the alt text dialog need it. */
+/** A picture or chart, as its card and the alt text dialog need it. */
 export interface Picture {
-  /** The `image(...)` call. */
+  /** The call the alt text goes on: `image(...)`, or a chart's `#figure(...)`. */
   call: SourceRange;
   path: string;
   /** The alt text, or null when there is none. */
@@ -255,11 +322,24 @@ export const schema = new Schema({
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
+    // Where one of the template's slots starts (issue #30): its name, and
+    // what goes in it while it is empty. What it holds is the blocks after.
+    slot: {
+      group: 'block',
+      atom: true,
+      selectable: false,
+      attrs: { ...blockAttrs, name: { default: '' }, label: { default: '' }, hint: { default: null } },
+      toDOM: (n) => {
+        const hint = n.attrs['hint'] as string | null;
+        const label = ['span', { class: 'q-slot-label' }, n.attrs['label'] as string];
+        return ['div', { class: 'q-block q-slot', contenteditable: 'false', 'data-slot': n.attrs['name'] as string }, label, ...(hint ? [['span', { class: 'q-slot-hint' }, hint]] : [])];
+      },
+    },
     // A figure, or a picture or table standing alone: a card holding its
     // body and, for a figure, its caption.
     figure: {
       group: 'block',
-      content: '(picture | table) caption?',
+      content: '(picture | table | data) caption?',
       attrs: { ...blockAttrs, label: { default: null } },
       toDOM: (n) => ['figure', { class: 'q-block q-figure', 'data-label': (n.attrs['label'] as string | null) ?? undefined }, 0],
     },
@@ -289,6 +369,54 @@ export const schema = new Schema({
       content: 'inline*',
       attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, span: { default: 1 } },
       toDOM: (n) => ['div', { class: n.attrs['header'] ? 'q-cell q-cell-header' : 'q-cell', style: (n.attrs['span'] as number) > 1 ? `grid-column: span ${n.attrs['span'] as number}` : undefined }, 0],
+    },
+    // A table or chart drawn from a data file (issue #27), as Typst draws it.
+    data: {
+      atom: true,
+      selectable: true,
+      attrs: { from: { default: 0 }, to: { default: 0 }, chart: { default: false }, file: { default: '' }, svg: { default: null }, words: { default: '' }, problem: { default: null }, altOn: { default: null }, alt: { default: null } },
+      toDOM: (n) => {
+        const chart = n.attrs['chart'] as boolean;
+        const svg = n.attrs['svg'] as string | null;
+        const problem = n.attrs['problem'] as string | null;
+        const alt = n.attrs['alt'] as string | null;
+        const file = n.attrs['file'] as string;
+        const card = document.createElement('div');
+        card.className = 'q-data';
+        card.contentEditable = 'false';
+        const drawn = document.createElement('div');
+        if (svg) {
+          drawn.className = 'q-data-drawing';
+          drawn.setAttribute('role', 'img');
+          drawn.setAttribute('aria-label', `${chart ? 'Chart' : 'Table'} from ${file}. ${alt ?? (n.attrs['words'] as string)}`);
+          // Typst's SVG of the person's own data: no script, drawn as is.
+          drawn.innerHTML = svg;
+        } else {
+          drawn.className = problem ? 'q-data-problem' : 'q-data-waiting';
+          drawn.textContent = problem ?? `Drawing ${file}…`;
+        }
+        card.append(drawn);
+        const foot = document.createElement('div');
+        foot.className = 'q-data-foot';
+        const from = document.createElement('span');
+        from.className = 'q-picture-tag';
+        from.textContent = `From ${file}`;
+        foot.append(from);
+        const button = (words: string, action: string, at: number) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'q-picture-action';
+          b.dataset['action'] = action;
+          b.dataset['from'] = String(at);
+          b.textContent = words;
+          foot.append(b);
+        };
+        button(chart ? 'Change chart' : 'Change table', 'data', n.attrs['from'] as number);
+        const altOn = n.attrs['altOn'] as number | null;
+        if (altOn !== null) button(alt ? 'Change alt text' : 'Add alt text', 'alt', altOn);
+        card.append(foot);
+        return card;
+      },
     },
     caption: {
       content: 'inline*',
@@ -371,12 +499,14 @@ export interface BlockMap {
    * it takes out these source bytes.
    */
   blank?: SourceRange;
+  /** The one empty line of an empty slot, which stays so there is somewhere to write. */
+  keep?: boolean;
 }
 
 export interface Built {
   doc: PMNode;
   blocks: BlockMap[];
-  /** Every picture, in order, for the alt text check. */
+  /** Every picture and captioned chart, in order, for the alt text check. */
   pictures: Picture[];
 }
 
@@ -388,6 +518,9 @@ const bytes = (s: string) => encoder.encode(s).length;
 interface ChipContext {
   targets: Map<string, RefTarget>;
   citations: Map<string, Citation>;
+  /** Uses of live data by where their call starts, and what each looks like now. */
+  data: Map<number, DataUse>;
+  drawings: ReadonlyMap<string, DataDrawing>;
   /** Footnotes seen so far, for their numbers. */
   footnotes: number;
 }
@@ -426,6 +559,14 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'linebreak':
       return { label: '↵', kind: 'linebreak' };
     case 'call':
+      if (i.name === 'data-value' && ctx) {
+        // The view's range has the `#`; the use's has not.
+        const use = ctx.data.get(i.range.start + 1) ?? ctx.data.get(i.range.start);
+        const drawing = use ? ctx.drawings.get(use.source) : undefined;
+        const where = use?.item ? dataWhere(use.item) : 'a data file';
+        if (drawing?.problem) return { label: 'Not found', kind: 'data-problem', title: `${drawing.problem}. Click to change it.` };
+        return { label: drawing?.text || '…', kind: 'data', title: `From ${where}. It follows the file. Click to change it.` };
+      }
       if (i.name === 'cite') {
         const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
         const c = key ? ctx?.citations.get(key) : undefined;
@@ -480,6 +621,15 @@ function picture(a: Arg): Picture | null {
   return { call: a.range, path, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
 }
 
+/** Where a number or word comes from, in words: "Wales, share in data/survey.csv". */
+export function dataWhere(item: DataItem): string {
+  if (item.type === 'value') return `${item.at.join(' › ')} in ${item.file}`;
+  if (item.type === 'cell') return `${typeof item.row === 'number' ? `row ${item.row}` : item.row}, ${item.column} in ${item.file}`;
+  return item.file;
+}
+
+const DATA_BLOCKS = ['data-table', 'data-chart'];
+
 /** A block that is one figure, picture or table call, with perhaps a label after it. */
 function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null } | null {
   if (b.kind.type !== 'paragraph') return null;
@@ -492,11 +642,11 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
   if (first.name === 'figure') {
     const body = positional(args)[0];
     const caption = named(args, 'caption');
-    if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table')) return null;
+    if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table' || DATA_BLOCKS.includes(body.callee))) return null;
     return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label };
   }
   // A picture or table on its own: the call itself, without its `#`.
-  if (first.name === 'image' || first.name === 'table') {
+  if (first.name === 'image' || first.name === 'table' || DATA_BLOCKS.includes(first.name)) {
     const body: Arg = { type: 'call', name: null, callee: first.name, args, range: { start: first.range.start + 1, end: first.range.end } };
     if (first.name === 'image' && !picture(body)) return null;
     return { body, caption: null, call: first.range, label };
@@ -552,15 +702,17 @@ function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { 
   return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1 };
 }
 
+const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
+
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView, citations: readonly Citation[] = []): Built {
+export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -569,6 +721,9 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
    * `outer` carries those marks inward.
    */
   const raw = new TextEncoder().encode(view.source);
+  const slots = new Map((view.slots ?? []).map((s) => [s.name, s]));
+  /** The slot whose marker was the last block drawn, while it is empty. */
+  let emptySlot = false;
   const inline = (inlines: Inline[], at: number, outer: readonly ReturnType<typeof schema.mark>[] = []) => {
     const content: PMNode[] = [];
     const runs: Run[] = [];
@@ -633,18 +788,27 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
       }
       if (blankOnly && lines >= 3 && at >= 0) {
         nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: at, to: at }));
-        blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: at, end: at }, empty: at, runs: [], editable: true, blank: { start: at, end: b.range.end } });
+        blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: pos + 1, pmTo: pos + 1, src: { start: at, end: at }, empty: at, runs: [], editable: true, blank: { start: at, end: b.range.end }, ...(emptySlot ? { keep: true } : {}) });
         pos += 2;
       }
       continue;
     }
     const attrs = { index: b.index, from: b.range.start, to: b.range.end };
+    const slot = b.slot === undefined ? undefined : slots.get(b.slot);
+    emptySlot = slot?.empty ?? false;
+    if (slot) {
+      nodes.push(schema.nodes['slot']!.create({ ...attrs, name: slot.name, label: slot.label, hint: slot.empty && slot.hint ? slot.hint : null }));
+      blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
+      pos += 1;
+      continue;
+    }
     if (b.kind.type === 'locked' || b.kind.type === 'comment') {
       const first = b.inlines[0];
       const text = new TextDecoder().decode(raw.subarray(b.range.start, b.range.end));
       const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
-      // The settings the Document settings form covers (#124); Basic hides them.
-      const setting = /^#set (document|page|text)\(/.test(text.trim());
+      // The settings the Document settings form covers (#124), and the import
+      // Quoin adds for live data; Basic hides them.
+      const setting = /^#(set (document|page|text)\(|import "\/quoin-data\.typ")/.test(text.trim());
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;
@@ -660,6 +824,23 @@ export function build(view: EditorView, citations: readonly Citation[] = []): Bu
       if (pic) {
         pictures.push(pic);
         children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt }));
+        at += 1;
+      } else if (fig.body.type === 'call' && DATA_BLOCKS.includes(fig.body.callee)) {
+        const { range, callee, args } = fig.body;
+        const use = ctx.data.get(range.start);
+        const drawing = use ? drawings.get(use.source) : undefined;
+        const first = positional(args)[0];
+        const file = use?.item?.file ?? (first?.type === 'value' ? stringValue(first.source)?.replace(/^\//, '') : null) ?? 'a data file';
+        const chart = callee === 'data-chart';
+        // A chart has no words of its own, so the figure around it carries them.
+        let alt: string | null = null;
+        const inFigure = chart && fig.call.start !== range.start - 1;
+        if (inFigure) {
+          const given = b.inlines.flatMap((i) => (i.type === 'call' && i.name === 'figure' ? (i.args ?? []) : [])).find((a) => a.name === 'alt');
+          alt = given?.type === 'value' ? stringValue(given.source) : null;
+          pictures.push({ call: fig.call, path: `the chart from ${file}`, alt });
+        }
+        children.push(schema.nodes['data']!.create({ from: range.start, to: range.end, chart, file, svg: drawing?.svg ?? null, words: drawing?.text ?? '', problem: drawing?.problem ?? null, altOn: inFigure ? fig.call.start : null, alt }));
         at += 1;
       } else if (fig.body.type === 'call') {
         const table = fig.body;
@@ -807,8 +988,11 @@ export function describeLocked(source: string): string | undefined {
     return args ? `${name}: ${args.length > 60 ? `${args.slice(0, 59)}…` : args}` : name;
   }
   const show = /^#show\b/.test(text);
+  const layout = /^#show:\s*([\w-]+)\s*$/.exec(text);
+  if (layout) return `Page layout: ${layout[1]!.replaceAll('-', ' ')}`;
   if (show) return 'Style rule';
   const use = /^#import\s+"([^"]+)"/.exec(text);
+  if (use?.[1] === 'template/lib.typ') return 'Uses this document’s template';
   if (use) return `Uses ${use[1]}`;
   const def = /^#let\s+([\w-]+)/.exec(text);
   if (def) return `Defines ${def[1]}`;

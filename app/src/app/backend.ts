@@ -7,7 +7,7 @@
 
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
@@ -107,6 +107,25 @@ export interface DocumentInfo {
   files: string[];
 }
 
+/** A table in a data file: its columns, and its first rows as text (issue #27). */
+export interface DataTable {
+  /** The way to it inside a JSON file; empty for the whole file. */
+  at: string[];
+  columns: { name: string; numeric: boolean }[];
+  rows: string[][];
+  /** How many rows there are in all. */
+  count: number;
+}
+
+/** A CSV, TSV or JSON file in the document's folder. */
+export interface DataFile {
+  file: string;
+  tables: DataTable[];
+  /** Single numbers and words in a JSON file. */
+  values: { at: string[]; text: string }[];
+  problem?: string;
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -137,6 +156,14 @@ export interface Backend {
   highlight(text: string): Promise<Token[]>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
+  /** Live data from files in the document's folder (issue #27). */
+  data?: {
+    files(): Promise<DataFile[]>;
+    /** Draws each choice, or each call as the document has it, with tables and charts `width` points wide. */
+    draw(items: (DataItem | string)[], width: number): Promise<DataDrawing[]>;
+    /** Asks for a data file and copies it into the folder; its path there, or null if cancelled. */
+    add(): Promise<string | null>;
+  };
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
     /** The words, of these, to underline. */
@@ -189,6 +216,11 @@ export const desktopBackend: Backend = {
   saveAsTemplate: (name, description, replace) => call('save_as_template', { name, description, replace }),
   removeTemplate: (id) => call('remove_template_command', { id }),
   bibliography: () => call('bibliography'),
+  data: {
+    files: () => call('data_files'),
+    draw: (items, width) => call('draw_data', { items, width }),
+    add: () => call('add_file', { kind: 'data' }),
+  },
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),

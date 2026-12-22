@@ -25,9 +25,11 @@ import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
+import { DataDialog } from '../editor/visual/DataDialog.tsx';
+import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
@@ -79,7 +81,7 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
   if (place.role === 'caption') {
     const call = b.inlines.find((i) => i.type === 'call');
     const args = call?.type === 'call' ? (call.args ?? []) : [];
-    const table = args.some((a) => a.type === 'call' && a.callee === 'table');
+    const table = args.some((a) => a.type === 'call' && (a.callee === 'table' || a.callee === 'data-table'));
     const caption = args.find((a) => a.type === 'content' && a.name === 'caption');
     return { kind: table ? 'table' : 'figure', text: caption?.type === 'content' ? wordsOf(caption.inlines) : '' };
   }
@@ -237,6 +239,17 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   useEffect(() => {
     if (root) readBibliography();
   }, [root, diskChanges, readBibliography]);
+  /** What each number, table and chart from a data file looks like now (issue #27). */
+  const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
+  /** The use of live data open in its dialog, for changing. */
+  const [dataUse, setDataUse] = useState<DataUse | null>(null);
+  const changeData = useCallback(
+    (use: DataUse) => {
+      if (use.item) setDataUse(use);
+      else say('This one is written by hand in Typst. Change it in the Typst view.');
+    },
+    [say],
+  );
   /** The footnote, cross-reference, link or name being asked for, and where. */
   const [asking, setAsking] = useState<Asking | null>(null);
   const [askedAt, setAskedAt] = useState<At | null>(null);
@@ -266,6 +279,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
+    setDataUse(null);
     requestAnimationFrame(() => pane.current?.focus());
   }, []);
   /** A source offset to put the visual cursor at once its view arrives. */
@@ -534,6 +548,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               Equation
             </Button>
           )}
+          {backend.data && onBar('data') && (
+            <Button variant="quiet" onClick={() => ask('data')}>
+              Data
+            </Button>
+          )}
           {onBar('link') && (
             <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
               Link
@@ -587,6 +606,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
       />
+      {backend.data && (
+        <DataDialog
+          open={asking === 'data' || dataUse !== null}
+          at={askedAt?.to ?? null}
+          use={dataUse}
+          data={backend.data}
+          apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
+          onClose={doneAsking}
+        />
+      )}
       <SnippetPicker
         open={choosingSnippet}
         snippets={snippets.filter((sn) => sn.text)}
@@ -649,7 +678,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 {!visual ? (
                   <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
-                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
+                  <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
                 ) : (
                   <p className="px-10 py-8 text-muted">Opening {file}…</p>
                 )}
