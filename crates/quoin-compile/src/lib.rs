@@ -15,8 +15,12 @@ pub mod bibliography;
 pub mod data;
 mod docx;
 mod dom;
+mod drawn;
+mod epub;
 pub mod frames;
 mod latex;
+mod maths;
+mod pptx;
 mod stories;
 
 use std::collections::{HashMap, HashSet};
@@ -249,6 +253,10 @@ pub enum ExportFormat {
     /// LaTeX for LuaLaTeX or XeLaTeX: a .zip of `main.tex` and its
     /// pictures, ready for Overleaf.
     Latex,
+    /// An EPUB 3 book, for reading apps that lay out the text themselves.
+    Epub,
+    /// PowerPoint slides, one for each heading of the first two levels.
+    Pptx,
 }
 
 /// The PDF standards Quoin offers.
@@ -526,25 +534,35 @@ impl Compiler {
         Some(out)
     }
 
-    /// Compiles the document and writes it as `format`: one file for a
-    /// PDF, one per page for pictures. A PDF standard Typst cannot meet
-    /// comes back as diagnostics that say why.
-    pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex = format {
-            let world = ExportWorld {
-                document: &self.world,
-                library: &self.world.html_library,
-            };
-            let document = typst::compile::<typst_html::HtmlDocument>(&world)
-                .output
-                .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
-            let written = match format {
-                ExportFormat::Docx => Some(("Word document", docx::docx(&document))),
-                ExportFormat::Latex => Some(("LaTeX", latex::latex(&document))),
-                _ => None,
-            };
-            if let Some((what, written)) = written {
-                return written.map(|file| vec![file]).map_err(|message| {
+    /// The formats that take the text and not the pages, each written from
+    /// Typst's HTML document. `None` for one drawn page by page.
+    fn export_text(&self, format: &ExportFormat) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
+        type Writer = fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
+        let (what, write): (&str, Writer) = match format {
+            ExportFormat::Html => ("web page", |document, _| {
+                let options = typst_html::HtmlOptions { pretty: true };
+                typst_html::html(document, &options)
+                    .map(String::into_bytes)
+                    .map_err(|e| {
+                        let all: Vec<&str> = e.iter().map(|d| d.message.as_str()).collect();
+                        all.join("; ")
+                    })
+            }),
+            ExportFormat::Docx => ("Word document", docx::docx),
+            ExportFormat::Pptx => ("slides", pptx::pptx),
+            ExportFormat::Epub => ("EPUB", |document, _| epub::epub(document, now_utc())),
+            ExportFormat::Latex => ("LaTeX", |document, _| latex::latex(document)),
+            ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
+        };
+        let world = ExportWorld {
+            document: &self.world,
+            library: &self.world.html_library,
+        };
+        let written = typst::compile::<typst_html::HtmlDocument>(&world)
+            .output
+            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+            .and_then(|document| {
+                write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,
                         message: format!("The {what} could not be written: {message}"),
@@ -552,12 +570,17 @@ impl Compiler {
                         range: None,
                         hints: Vec::new(),
                     }]
-                });
-            }
-            let options = typst_html::HtmlOptions { pretty: true };
-            return typst_html::html(&document, &options)
-                .map(|page| vec![page.into_bytes()])
-                .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect());
+                })
+            });
+        Some(written)
+    }
+
+    /// Compiles the document and writes it as `format`: one file for a
+    /// PDF, one per page for pictures. A PDF standard Typst cannot meet
+    /// comes back as diagnostics that say why.
+    pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        if let Some(written) = self.export_text(format) {
+            return written.map(|file| vec![file]);
         }
         let world = ExportWorld {
             document: &self.world,
@@ -606,9 +629,6 @@ impl Compiler {
                     })
                 })
                 .collect(),
-            ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex => {
-                unreachable!("written above")
-            }
             ExportFormat::Svg => {
                 // The same writer and options as the preview, so a page
                 // exported is the page shown.
@@ -619,6 +639,8 @@ impl Compiler {
                     .map(|page| typst_svg::svg(page, &options).into_bytes())
                     .collect())
             }
+            // Not drawn as pages, so written above.
+            _ => Ok(Vec::new()),
         }
     }
 

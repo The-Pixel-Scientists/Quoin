@@ -9,6 +9,8 @@ import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
+import { NotPublished } from '../versions/publishing.ts';
+import type { PublishBackend, Why } from '../versions/publishing.ts';
 import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 
@@ -84,7 +86,7 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx' } | { kind: 'latex' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx' } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** An export the shell refused, with what Typst said. */
 export class ExportFailed extends Error {
@@ -248,6 +250,8 @@ export interface Backend {
   assistant?: AssistantLink;
   /** Saved versions of the open document (issue #29). */
   versions?: VersionsBackend;
+  /** Sending them to a git remote. */
+  publishing?: PublishBackend;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
@@ -255,9 +259,11 @@ async function call<T>(command: string, args?: Record<string, unknown> | Uint8Ar
   try {
     return await invoke<T>(command, args, headers && { headers });
   } catch (e) {
-    // The shell answers errors as strings, or as { message, diagnostics } for exports.
+    // The shell answers errors as strings, or as { message, diagnostics } for exports
+    // and { message, why } for publishing.
     const message = typeof e === 'string' ? e : e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
     if (e && typeof e === 'object' && 'diagnostics' in e && Array.isArray(e.diagnostics)) throw new ExportFailed(message, e.diagnostics as Diagnostic[]);
+    if (e && typeof e === 'object' && 'why' in e) throw new NotPublished(message, e.why as Why);
     throw new Error(message);
   }
 }
@@ -309,6 +315,13 @@ export const desktopBackend: Backend = {
     list: (after) => call('versions_list', { after }),
     restore: (id, author) => call('versions_restore', { id, author }),
     setOnSave: (on) => call('versions_on_save', { on }),
+  },
+  publishing: {
+    destination: () => call('publish_destination'),
+    setDestination: (address, token) => call('publish_set_destination', { address, token }),
+    forgetToken: () => call('publish_forget_token'),
+    publish: () => call('publish_versions'),
+    bringIn: (author) => call('publish_bring_in', { author }),
   },
   data: {
     files: () => call('data_files'),

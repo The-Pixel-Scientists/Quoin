@@ -23,7 +23,7 @@ Interface (web view)                        Shell (Tauri 2, Rust)
 | Interface | React 19, Vite, Tailwind 4, Radix, Fairfold's tokens and components, ProseMirror with Tiptap core, MathLive | The Write, Design and Layout workspaces, the page preview and the source view |
 | Source mapper | Rust, `typst-syntax` | Turns each edit into a patch on the exact span of source it is about |
 | Typst compiler | `typst`, `typst-pdf`, `typst-svg`, `typst-ide` | Compiles the folder in milliseconds, draws changed pages, maps a click on a page back to the source |
-| Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, LaTeX |
+| Exporters | Typst (`typst-pdf`, `typst-svg`, `typst-render`, `typst-html`), plus Quoin's own Word, PowerPoint, EPUB and LaTeX writers, which start from Typst's HTML document so computed text and MathML maths arrive as the reader sees them | PDF, PDF/A, PDF/UA-1, PNG, SVG, web page, Word, PowerPoint, EPUB, LaTeX |
 | Assistant connection | Rust, JSON-RPC over stdio | An optional MCP server for an assistant the person brings, off by default |
 | Importers | Rust (`crates/quoin-import`), `pulldown-cmark` | Read documents written elsewhere into a new document folder |
 | Shell | Tauri 2 | Windows, menus and file dialogs, file association, signed updates |
@@ -125,6 +125,30 @@ program on the same folder.
   (Git LFS) are refused rather than stored wrongly.
 - **Per document.** Saving a version with every save is kept in the
   repository's own settings (`quoin.versiononsave`), which are not shared.
+
+### Publishing
+
+Publishing is `git push` to one address the person sets: a git website, an
+SSH server or a shared folder. Bringing in versions is a fetch and a merge.
+
+- **Nothing is forced.** When the published copy has versions this one does
+  not, publishing stops and offers to bring them in. They are joined when no
+  lines clash. When some do, the document is left as it was and the message
+  names the files.
+- **libgit2's own network code is not built in.** A website is reached with
+  the HTTP client the updater already uses, and an SSH server with the
+  computer's own `ssh`, so the person's keys and settings work. Addresses
+  that start with plain `http` are refused, except on this computer.
+- **A token goes to one address.** It is kept in the system keychain
+  (Keychain on a Mac, Credential Manager on Windows, the Secret Service on
+  Linux) under that exact address. It is sent only to that scheme, host and
+  port. A redirect to another site is stopped before anything is sent. A
+  computer with no keychain keeps the token in memory until Quoin closes.
+- **The folder's git settings are not trusted.** A document may come from
+  someone else, so its settings cannot choose a program, a proxy or another
+  place for the token to go.
+- **The page never reads a token.** It can hand one to the shell
+  (`src-tauri/src/publish.rs`) or have it removed, and nothing more.
 
 ## Live data
 

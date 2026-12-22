@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
+import { usePublishing } from './usePublishing.ts';
+import type { Publishing } from './usePublishing.ts';
 import type { Version, VersionsStatus } from './versions.ts';
 
 export interface VersionsState {
@@ -23,6 +25,8 @@ export interface VersionsState {
   restore: (version: Version) => Promise<boolean>;
   setOnSave: (on: boolean) => void;
   showOlder: () => void;
+  /** Null where nothing can be published, as in a plain browser. */
+  publishing: Publishing | null;
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -139,5 +143,7 @@ export function useVersions(shown: boolean): VersionsState {
     );
   }, [api, versions, say]);
 
-  return { status, versions, more, busy, problem, start, saveVersion, restore, setOnSave, showOlder };
+  const publishing = usePublishing({ shown, kept: status?.kept === 'yes' ? (versions[0]?.id ?? '') : null, reread: read });
+
+  return { status, versions, more, busy, problem, publishing, start, saveVersion, restore, setOnSave, showOlder };
 }

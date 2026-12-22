@@ -13,16 +13,32 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use typst::World;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, drawn, figure_alt, find_title, has_blocks, is_block,
-    pixel_size, tag, text_of,
+    attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
 };
+use crate::drawn::{self, Picture};
+use crate::maths;
 
-/// Writes `document` as the bytes of a .docx file.
-pub fn docx(document: &HtmlDocument) -> Result<Vec<u8>, String> {
-    let mut w = Writer::default();
+/// Writes `document` as the bytes of a .docx file. `world` holds the
+/// fonts for the pictures drawn on the way.
+pub fn docx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, String> {
+    let mut w = Writer {
+        world,
+        body: String::new(),
+        paragraph: None,
+        lists: Vec::new(),
+        nums: Vec::new(),
+        rels: Vec::new(),
+        media: Vec::new(),
+        title: None,
+        pre: false,
+        pending_style: None,
+        pictures: 0,
+        figure_alt: None,
+    };
     w.block(document.root());
     w.finish_paragraph();
     w.package()
@@ -58,8 +74,8 @@ struct Paragraph {
     last: Option<String>,
 }
 
-#[derive(Default)]
-struct Writer {
+struct Writer<'a> {
+    world: &'a dyn World,
     body: String,
     paragraph: Option<Paragraph>,
     /// Lists being written: numbering instance of each, innermost last.
@@ -79,23 +95,7 @@ struct Writer {
     figure_alt: Option<String>,
 }
 
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            // Control characters other than tab and newline are not allowed in XML.
-            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => {}
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-impl Writer {
+impl Writer<'_> {
     fn start_paragraph(&mut self, style: Option<&'static str>) {
         self.finish_paragraph();
         let number = match (style, self.lists.last()) {
@@ -354,11 +354,10 @@ impl Writer {
             }
             HtmlNode::Text(text, _) => self.text(text, style),
             HtmlNode::Frame(frame) => {
-                let Some(png) = drawn(frame) else { return };
-                let size = frame.inner.size();
-                let points = (size.x.to_pt(), size.y.to_pt());
-                let alt = self.figure_alt.clone().unwrap_or_default();
-                self.put_picture("png", png, points, &alt);
+                if let Some(picture) = drawn::drawing(&frame.inner) {
+                    let alt = self.figure_alt.clone().unwrap_or_default();
+                    self.place(picture, &alt);
+                }
             }
             HtmlNode::Element(el) => {
                 let name = tag(el);
@@ -395,8 +394,7 @@ impl Writer {
                         return;
                     }
                     "math" => {
-                        // Word reads maths as OMML, which is not written yet: keep the words.
-                        self.text(&text_of(el), RunStyle { italic: true, ..s });
+                        self.equation(el);
                         return;
                     }
                     _ if is_block(el) => {
@@ -457,45 +455,46 @@ impl Writer {
         }
     }
 
-    fn picture(&mut self, el: &HtmlElement) {
-        let alt = attr(el, "alt").unwrap_or("").to_owned();
-        let Some((ext, bytes)) = attr(el, "src").and_then(data_uri) else {
-            self.text(
-                &format!("[Picture: {alt}]"),
-                RunStyle {
-                    italic: true,
-                    ..RunStyle::default()
-                },
-            );
-            return;
-        };
-        let Some((w, h)) = pixel_size(ext, &bytes) else {
-            // SVG and other formats Word cannot take without a fallback.
-            self.text(
-                &format!("[Picture: {alt}]"),
-                RunStyle {
-                    italic: true,
-                    ..RunStyle::default()
-                },
-            );
-            return;
-        };
-        // 96 pixels to the inch.
-        self.put_picture(ext, bytes, (f64::from(w) * 0.75, f64::from(h) * 0.75), &alt);
+    /// An equation Word can edit, on its own line when it had one.
+    fn equation(&mut self, el: &HtmlElement) {
+        let xml = maths::omml(el, maths::Office::Word);
+        if maths::is_display(el) {
+            self.start_paragraph(self.pending_style);
+            let _ = write!(self.paragraph().xml, "<m:oMathPara>{xml}</m:oMathPara>");
+            self.finish_paragraph();
+        } else {
+            let p = self.paragraph();
+            p.xml.push_str(&xml);
+            p.last = None;
+        }
     }
 
-    /// Puts a picture `points` wide and high in the current paragraph, at
-    /// most six inches wide.
-    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, points: (f64, f64), alt: &str) {
+    fn picture(&mut self, el: &HtmlElement) {
+        let alt = attr(el, "alt").unwrap_or("");
+        match attr(el, "src").and_then(|src| drawn::picture(src, self.world)) {
+            Some(picture) => self.place(picture, alt),
+            // One that is not in the document, or will not draw.
+            None => self.text(
+                &format!("[Picture: {alt}]"),
+                RunStyle {
+                    italic: true,
+                    ..RunStyle::default()
+                },
+            ),
+        }
+    }
+
+    fn place(&mut self, picture: Picture, alt: &str) {
         self.pictures += 1;
         let n = self.pictures;
-        let name = format!("picture{n}.{ext}");
+        let name = format!("picture{n}.{}", picture.ext);
         let id = format!("rPic{n}");
         self.rels
             .push((id.clone(), REL_IMAGE, format!("media/{name}"), false));
-        self.media.push((name, bytes));
-        let emu = |pt: f64| (pt * 12_700.0).round() as u64;
-        let (mut cx, mut cy) = (emu(points.0), emu(points.1));
+        self.media.push((name, picture.bytes));
+        // At most six inches wide. An inch is 914,400 of Word's units.
+        let emu = |points: f64| (points * 12_700.0).round() as u64;
+        let (mut cx, mut cy) = (emu(picture.width), emu(picture.height));
         let most = 6 * 914_400;
         if cx > most {
             cy = cy * most / cx;
@@ -655,7 +654,7 @@ const DOC_RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>"#;
 
 const DOCUMENT_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>"#;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>"#;
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">

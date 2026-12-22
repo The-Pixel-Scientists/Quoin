@@ -10,6 +10,10 @@
 //! files are ever saved, listed or put back. Whatever else is changed or
 //! staged there is left exactly as it was.
 
+mod address;
+mod net;
+mod publish;
+
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,6 +25,10 @@ use git2::{
     Tree,
 };
 use serde::Serialize;
+
+pub use address::{Address, Kind};
+pub use net::Login;
+pub use publish::{BroughtIn, Destination, PublishError, Published, Why};
 
 /// How many versions a list holds before the person asks for older ones.
 pub const PAGE: usize = 50;
@@ -384,19 +392,7 @@ impl Versions {
             });
         }
         self.refuse_filters(&changes)?;
-        // An ignored file is in no version, so writing over it would lose it.
-        for change in changes.iter().filter(|c| c.kind == ChangeKind::Added) {
-            let path = PathBuf::from(self.in_repo(&change.path));
-            let on_disk = self.repo.workdir().map(|w| w.join(&path));
-            if on_disk.is_some_and(|p| p.symlink_metadata().is_ok())
-                && self.repo.is_path_ignored(&path)?
-            {
-                return Err(Error(format!(
-                    "That version has its own {}, and the one in the folder now is in no version. Move or rename it first, so it is not lost.",
-                    change.path
-                )));
-            }
-        }
+        self.keep_ignored(&changes)?;
         let mut checkout = CheckoutBuilder::new();
         checkout.force().disable_pathspec_match(true);
         if !self.prefix.is_empty() {
@@ -454,6 +450,23 @@ impl Versions {
             if let Some(filter) = filter {
                 return Err(Error(format!(
                     "{} is kept with a git add-on called {filter}, which Quoin cannot use yet. Save this version with your git program instead.",
+                    change.path
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// An ignored file is in no version, so writing over it would lose it.
+    fn keep_ignored(&self, changes: &[Change]) -> Result<()> {
+        for change in changes.iter().filter(|c| c.kind == ChangeKind::Added) {
+            let path = PathBuf::from(self.in_repo(&change.path));
+            let on_disk = self.repo.workdir().map(|w| w.join(&path));
+            if on_disk.is_some_and(|p| p.symlink_metadata().is_ok())
+                && self.repo.is_path_ignored(&path)?
+            {
+                return Err(Error(format!(
+                    "That version has its own {}, and the one in the folder now is in no version. Move or rename it first, so it is not lost.",
                     change.path
                 )));
             }
