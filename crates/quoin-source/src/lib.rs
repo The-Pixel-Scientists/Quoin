@@ -303,7 +303,8 @@ impl Document {
                 }
             }
         }
-        let blocks = map_blocks(root, &effective);
+        let mut blocks = map_blocks(root, &effective);
+        give_trailing_spaces(&mut blocks, src.text());
         Self {
             src,
             blocks,
@@ -446,13 +447,23 @@ impl Document {
         at: usize,
         text: &str,
     ) -> Result<Patch, EditError> {
+        self.write_in_blank(blank, at, escape_text(text, Some('\n'), Some('\n')))
+    }
+
+    /// Puts already escaped paragraphs into a blank line between blocks,
+    /// padded so they stay apart from the block after.
+    fn write_in_blank(
+        &self,
+        blank: Range<usize>,
+        at: usize,
+        mut written: String,
+    ) -> Result<Patch, EditError> {
         let s = self.src.text();
         let before = s[blank.start..at].matches('\n').count();
         let after = s[at..blank.end].matches('\n').count();
         if before < 2 || !s[blank.clone()].trim_matches([' ', '\t', '\n']).is_empty() {
             return Err(EditError::WrongKind);
         }
-        let mut written = escape_text(text, Some('\n'), Some('\n'));
         if blank.end < s.len() {
             for _ in after..2 {
                 written.push('\n');
@@ -530,6 +541,15 @@ impl Document {
             return self.insert_text(at, one);
         }
         let block = self.owned_block_for(&(at..at))?;
+        if block.kind == BlockKind::Break {
+            // Pasted into the empty line Return left: new paragraphs there.
+            let written: Vec<String> = paragraphs
+                .iter()
+                .map(|p| escape_text(p.trim(), Some('\n'), Some('\n')))
+                .filter(|p| !p.is_empty())
+                .collect();
+            return self.write_in_blank(block.range.clone(), at, written.join("\n\n"));
+        }
         let separator = match block.kind {
             BlockKind::Paragraph | BlockKind::Heading(_) => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
@@ -827,12 +847,16 @@ impl Document {
     }
 
     /// Patch to join the block at `block` with the next owned paragraph, as
-    /// pressing Delete at its end does.
+    /// pressing Delete at its end, or Backspace at the paragraph's start,
+    /// does. A heading or list item takes the paragraph only when it is one
+    /// line, since those blocks end at the line's end.
     pub fn join_with_next(&self, block: usize) -> Result<Patch, EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        if !matches!(b.kind, BlockKind::Paragraph) {
-            return Err(EditError::WrongKind);
-        }
+        let one_line = match b.kind {
+            BlockKind::Paragraph => false,
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => true,
+            _ => return Err(EditError::WrongKind),
+        };
         let mut i = block + 1;
         while i < self.blocks.len() && self.blocks[i].kind == BlockKind::Break {
             i += 1;
@@ -840,6 +864,13 @@ impl Document {
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
         if next.kind != BlockKind::Paragraph {
             return Err(EditError::NoNeighbour);
+        }
+        if one_line
+            && self.src.text()[next.range.clone()]
+                .trim_end()
+                .contains('\n')
+        {
+            return Err(EditError::MultiLine);
         }
         Ok(Patch {
             range: b.range.end..next.range.start,
@@ -1046,11 +1077,95 @@ impl Document {
 
     /// Patch to delete `range`.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let touched = self
+            .blocks
+            .iter()
+            .filter(|b| b.range.start < range.end && b.range.end > range.start)
+            .count();
+        if touched > 1 {
+            return self.delete_across(range);
+        }
         self.owned_block_for(&range)?;
         Ok(Patch {
             range,
             text: String::new(),
         })
+    }
+
+    /// Whether a block the person writes in (not a break) ends at or
+    /// before `at`.
+    fn owned_text_before(&self, at: usize) -> bool {
+        self.blocks.iter().any(|b| {
+            b.range.end <= at
+                && b.kind.is_owned()
+                && !matches!(b.kind, BlockKind::Break | BlockKind::Comment)
+        })
+    }
+
+    /// Deleting a selection that runs over several blocks (#114), as
+    /// select all and Delete does. Text, headings, list items and the
+    /// locked pieces inside them go; the blocks at either end join. Locked
+    /// blocks inside the selection go too, except settings, style rules,
+    /// imports and definitions, which shape the whole document and are
+    /// kept in order. A selection that starts or ends partway into
+    /// something locked is refused.
+    fn delete_across(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let s = self.src.text();
+        if range.end > s.len() || !s.is_char_boundary(range.start) || !s.is_char_boundary(range.end)
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        let mut kept: Vec<&str> = Vec::new();
+        for b in self
+            .blocks
+            .iter()
+            .filter(|b| b.range.start < range.end && b.range.end > range.start)
+        {
+            let whole = range.start <= b.range.start && b.range.end <= range.end;
+            if !b.kind.is_owned() {
+                if !whole {
+                    return Err(EditError::Locked);
+                }
+                let code = s[b.range.clone()].trim();
+                if ["#set ", "#show", "#import ", "#let "]
+                    .iter()
+                    .any(|p| code.starts_with(p))
+                {
+                    kept.push(code);
+                }
+                continue;
+            }
+            for chip in &b.locked {
+                let touches = chip.start < range.end && range.start < chip.end;
+                if touches && !(range.start <= chip.start && chip.end <= range.end) {
+                    return Err(EditError::Locked);
+                }
+            }
+        }
+        let mut text = kept.join("\n\n");
+        if !text.is_empty() {
+            if range.start > 0 && !s[..range.start].ends_with('\n') {
+                text.insert_str(0, "\n\n");
+            }
+            if range.end < s.len() && !s[range.end..].starts_with('\n') {
+                text.push_str("\n\n");
+            }
+        }
+        // Deleting everything after the settings leaves a blank line to
+        // type on, which the editor shows as an empty paragraph.
+        let rest = &s[range.end..];
+        let before = format!("{}{text}", &s[..range.start]);
+        if rest.trim().is_empty()
+            && !before.trim().is_empty()
+            && !self.owned_text_before(range.start)
+        {
+            let have =
+                before.len() - before.trim_end_matches('\n').len() + rest.matches('\n').count();
+            for _ in have..3 {
+                text.push('\n');
+            }
+        }
+        Ok(Patch { range, text })
     }
 
     /// Apply a patch, reparse and check it. On error the document is
@@ -1444,6 +1559,39 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
         }
     }
     blocks
+}
+
+/// Typst counts the spaces at the end of a line as part of the break after
+/// it, so a space typed at the end of a paragraph would vanish from the
+/// paragraph and the next word would land before it. Give those spaces to
+/// the block they follow, so the editor shows them and types after them.
+fn give_trailing_spaces(blocks: &mut Vec<Block>, text: &str) {
+    let mut i = 0;
+    while i + 1 < blocks.len() {
+        let takes = matches!(
+            blocks[i].kind,
+            BlockKind::Paragraph
+                | BlockKind::Heading(_)
+                | BlockKind::ListItem
+                | BlockKind::EnumItem
+                | BlockKind::TermItem
+        );
+        let next = &blocks[i + 1];
+        if takes && next.kind == BlockKind::Break && blocks[i].range.end == next.range.start {
+            let gap = &text[next.range.clone()];
+            let n = gap.len() - gap.trim_start_matches([' ', '\t']).len();
+            if n > 0 {
+                blocks[i].range.end += n;
+                if n == gap.len() {
+                    blocks.remove(i + 1);
+                    continue;
+                } else {
+                    blocks[i + 1].range.start += n;
+                }
+            }
+        }
+        i += 1;
+    }
 }
 
 fn is_item(kind: &BlockKind) -> bool {

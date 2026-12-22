@@ -48,7 +48,7 @@ import type { Snippet } from '../shell/toolbar.ts';
 import { CUSTOMISABLE, SHORTCUTS, normalChord, resolveShortcuts } from '../shell/shortcuts.ts';
 import type { ShortcutCommand, ShortcutOverrides } from '../shell/shortcuts.ts';
 import { cleanTemplateId } from '../app/prefs.ts';
-import { BASIC_LAYOUT, PANELS } from './presets.ts';
+import { FILLED_IN, PANELS } from './presets.ts';
 import type { Dock, Layout, PanelId, Preset, Side } from './presets.ts';
 
 /** The file format this version writes. Later versions may add keys. */
@@ -118,7 +118,7 @@ export function presetFromToml(text: string): ReadResult {
   for (const key of Object.keys(data)) if (!KNOWN_KEYS.has(key)) warnings.push(`Skipped “${key}”, which this version of Quoin does not know.`);
   if (typeof data.format === 'number' && data.format > FORMAT) warnings.push('This preset was written by a later version of Quoin. Parts of it may be skipped.');
 
-  const layout: Layout = { ...BASIC_LAYOUT };
+  const layout: Layout = { ...FILLED_IN };
   const places: Partial<Record<PanelId, Side>> = {};
   const read = (section: 'panels' | 'returns', allowHidden: boolean, put: (id: PanelId, v: Dock) => void) => {
     const raw = data[section];
