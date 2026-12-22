@@ -1,0 +1,413 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "import",
+          "range": {
+            "end": 29,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 29,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 30,
+        "start": 29
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 65,
+            "start": 30
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 65,
+        "start": 30
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 66,
+        "start": 65
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "label": "show",
+          "range": {
+            "end": 79,
+            "start": 66
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 79,
+        "start": 66
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 81,
+        "start": 79
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 94,
+                "start": 87
+              },
+              "source": "\"title\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 95,
+            "start": 81
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 95,
+        "start": 81
+      },
+      "slot": "title"
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 97,
+        "start": 95
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 111,
+            "start": 97
+          },
+          "text": "Harbour safety",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 111,
+        "start": 97
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 113,
+        "start": 111
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 128,
+                "start": 119
+              },
+              "source": "\"summary\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 129,
+            "start": 113
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 129,
+        "start": 113
+      },
+      "slot": "summary"
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 133,
+        "start": 129
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 145,
+                "start": 139
+              },
+              "source": "\"body\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 146,
+            "start": 133
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 146,
+        "start": 133
+      },
+      "slot": "body"
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 148,
+        "start": 146
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 160,
+            "start": 150
+          },
+          "text": "Background",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 160,
+        "start": 148
+      }
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 162,
+        "start": 160
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 184,
+            "start": 162
+          },
+          "text": "Why the work was done.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 185,
+            "start": 184
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 185,
+        "start": 162
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 6,
+    "characters": 46,
+    "words": 8
+  },
+  "settings": "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"title\"\nlabel = \"Title\"\nhint = \"what the report is called\"\nkind = \"line\"\n\n[[tool.quoin.slots]]\nname = \"summary\"\nlabel = \"Summary\"\nhint = \"what the report found\"\n\n[[tool.quoin.slots]]\nname = \"body\"\nlabel = \"Report\"\nhint = \"the report itself\"\nmain = true\n",
+  "slots": [
+    {
+      "content": {
+        "end": 113,
+        "start": 95
+      },
+      "declared": true,
+      "empty": false,
+      "hint": "what the report is called",
+      "kind": "line",
+      "label": "Title",
+      "main": false,
+      "marker": {
+        "end": 95,
+        "start": 81
+      },
+      "name": "title",
+      "text": "Harbour safety"
+    },
+    {
+      "content": {
+        "end": 133,
+        "start": 129
+      },
+      "declared": true,
+      "empty": true,
+      "hint": "what the report found",
+      "kind": "text",
+      "label": "Summary",
+      "main": false,
+      "marker": {
+        "end": 129,
+        "start": 113
+      },
+      "name": "summary",
+      "text": ""
+    },
+    {
+      "content": {
+        "end": 185,
+        "start": 146
+      },
+      "declared": true,
+      "empty": false,
+      "hint": "the report itself",
+      "kind": "text",
+      "label": "Report",
+      "main": true,
+      "marker": {
+        "end": 146,
+        "start": 133
+      },
+      "name": "body",
+      "text": "BackgroundWhy the work was done."
+    }
+  ],
+  "source": "#import \"template/lib.typ\": *\n#set text(lang: \"en\", region: \"gb\")\n#show: report\n\n#slot(\"title\")\n\nHarbour safety\n\n#slot(\"summary\")\n\n\n\n#slot(\"body\")\n\n= Background\n\nWhy the work was done.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

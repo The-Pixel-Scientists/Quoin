@@ -166,8 +166,11 @@ functions = ["note", "theorem"]
 values = ["accent"]
 ```
 
-A template package can declare the same `[editor]` lists under
-`[tool.quoin]` in its `typst.toml`.
+A document's template is a Typst package in its `template/` folder, whose
+`typst.toml` declares the same lists, and its slots, under `[tool.quoin]`.
+[Templates](TEMPLATES.md) is the format. The page preview compiles with
+`sys.inputs.quoin` set to `"preview"`, which is how a template knows to show
+its empty slots; exports leave it out.
 
 ## Decisions
 

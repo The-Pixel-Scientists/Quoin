@@ -53,6 +53,15 @@ src-tauri/dictionaries/
   used unchanged. Copyright Kevin Atkinson and others. MIT AND BSD-style
   licence; the full text is in en-GB.LICENSE and en-US.LICENSE beside them.
 
+crates/quoin-compile/fonts/
+  Source Serif 4 (https://github.com/adobe-fonts/source-serif), Copyright 2014
+  The Source Serif 4 Project Authors, and Source Sans 3
+  (https://github.com/adobe-fonts/source-sans), Copyright 2010-2020 Adobe
+  (http://www.adobe.com/), with Reserved Font Name 'Source'. Unchanged, as
+  packaged in @expo-google-fonts/source-serif-4 0.4.2 and
+  @expo-google-fonts/source-sans-3 0.4.2. SIL Open Font License, Version 1.1
+  (see the .OFL.txt files beside the fonts).
+
 mathlive/fonts/ (in the built interface)
   The KaTeX fonts (https://github.com/KaTeX/KaTeX) that MathLive draws
   equations with, copied unchanged from the mathlive package at build time.
