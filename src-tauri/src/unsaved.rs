@@ -106,25 +106,25 @@ impl Unsaved {
             Some(id) => id.clone(),
             None => new_id()?,
         };
-        let root = resolved(root);
+        let folder_itself = resolved(root);
         // What was there when the writing began to differ, not what someone
         // else may have put there since.
         let mut before = fs::read(path_of(folder, &id))
             .ok()
             .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
-            .filter(|k| k.root == root)
+            .filter(|k| k.root == folder_itself)
             .map(|k| k.files)
             .unwrap_or_default();
         let mut kept = BTreeMap::new();
         for (file, text) in files {
             let saved = match before.remove(&file) {
                 Some(was) => was.saved,
-                None => fs::read_to_string(inside(&root, &file)?).ok(),
+                None => fs::read_to_string(inside(root, &file)?).ok(),
             };
             kept.insert(file, KeptFile { text, saved });
         }
         let kept = Kept {
-            root,
+            root: folder_itself,
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -385,6 +385,14 @@ mod tests {
     fn it_says_so_when_the_writer_typed_on_after_that() {
         let p = place();
         let now = started(&p);
+        // One in a folder, with nobody else's change, is not pointed out.
+        fs::create_dir(p.root.join("parts")).unwrap();
+        fs::write(p.root.join("parts/one.typ"), "saved").unwrap();
+        let part = BTreeMap::from([("parts/one.typ".to_owned(), "mine".to_owned())]);
+        now.keep("main", &p.root, part).unwrap();
+        let left = started(&p).left(&p.root).unwrap();
+        assert!(!left.files[0].changed);
+
         now.keep("main", &p.root, files("mine")).unwrap();
         fs::write(p.root.join("main.typ"), "someone else's").unwrap();
         now.keep("main", &p.root, files("mine, longer")).unwrap();
