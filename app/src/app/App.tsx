@@ -8,6 +8,7 @@ import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
@@ -458,6 +459,7 @@ function Window() {
           setReplacing(null);
         }}
       />
+      <BringBack />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

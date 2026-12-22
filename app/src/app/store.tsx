@@ -13,6 +13,8 @@ import type { Backend, Diagnostic, DocumentInfo, ExportFormat, PlacedFrame } fro
 import { useAssistantEdits } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
+import { useUnsavedCopy } from './unsaved.ts';
+import type { Left } from './unsaved.ts';
 
 export interface Page {
   hash: string;
@@ -73,6 +75,10 @@ interface Store {
    * changes are unsaved.
    */
   askBeforeReplacing: (ask: (() => Promise<boolean>) | null) => void;
+  /** Writing left behind for this document when Quoin last stopped, until it is answered for (#165). */
+  left: Left | null;
+  /** Brings that writing back unsaved, deletes it, or leaves it for the next time the document is opened. */
+  answerLeft: (answer: 'back' | 'drop' | 'later') => void;
   saveAsAt: (path: string) => Promise<void>;
   openFile: (file: string) => Promise<void>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
@@ -228,6 +234,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     }
   }, [backend, say]);
 
+  const { left, setLeft, keep, look } = useUnsavedCopy({ backend: backend.unsaved, root: doc?.root, unsaved, texts, say });
   const markUnsaved = () => setUnsaved([...texts.current].filter(([, t]) => !t.saved).map(([f]) => f));
 
   const show = useCallback(
@@ -255,9 +262,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setDiagnostics([]);
       setUnsaved([]);
       setStale(false);
+      look();
       await compile();
     },
-    [load, present, compile],
+    [load, present, compile, look],
   );
 
   const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);
@@ -362,6 +370,33 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
   const textOf = useCallback(async (target: string) => (await load(target)).text, [load]);
   useAssistantEdits({ backend, queue, textOf, adopt, say });
+
+  const answerLeft = useCallback(
+    (answer: 'back' | 'drop' | 'later') => {
+      setLeft(null);
+      if (!left || answer === 'later') return;
+      const { id, files } = left;
+      void (async () => {
+        try {
+          if (answer === 'back') {
+            for (const { file: f, text: words } of files) {
+              // Read first, so that a change made outside Quoin can still be told.
+              await load(f).catch(() => undefined);
+              amend(f, words);
+            }
+            if (!files.some((f) => f.file === shownFile.current)) await openFile(files[0]!.file);
+            say('Your writing is back. It is not saved yet.');
+            // The old copy goes only when there is a new one.
+            if (!(await keep())) return;
+          }
+          await backend.unsaved!.done(id);
+        } catch (e) {
+          say(`The copy could not be deleted: ${message(e)}`, 'danger');
+        }
+      })();
+    },
+    [left, setLeft, load, amend, openFile, keep, backend, say],
+  );
 
   const [saves, setSaves] = useState(0);
   /**
@@ -531,8 +566,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

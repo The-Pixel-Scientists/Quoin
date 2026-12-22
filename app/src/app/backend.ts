@@ -11,6 +11,7 @@ import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../ed
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
+import type { UnsavedBackend } from './unsaved.ts';
 import type { CompareBackend } from '../versions/comparing.ts';
 import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
@@ -275,6 +276,8 @@ export interface Backend {
   versions?: VersionsBackend;
   /** Sending them to a git remote. */
   publishing?: PublishBackend;
+  /** Copies of what is not saved yet, in case Quoin stops (#165). */
+  unsaved?: UnsavedBackend;
   /** What changed between two of them (issue #40). */
   comparing?: CompareBackend;
 }
@@ -360,6 +363,11 @@ export const desktopBackend: Backend = {
     clashes: () => call('publish_clashes'),
     settle: (yours, theirs, settled, author) => call('publish_settle', { yours, theirs, settled, author }),
     copy: (address, token, folder) => call('publish_copy', { address, token, folder }),
+  },
+  unsaved: {
+    keep: (root, files) => call('unsaved_keep', { root, files }),
+    left: () => call('unsaved_left'),
+    done: (id) => call('unsaved_done', { id }),
   },
   data: {
     files: () => call('data_files'),

@@ -103,6 +103,16 @@ wins, and it is one step of undo. It is not saved until they save.
 Preferences lists each call by tool, time and outcome. The list stays in
 memory and holds no words from a document.
 
+## Unsaved writing
+
+Files change only when the person saves. Until then the page sends the shell
+a copy of what is unsaved, at most two seconds behind the typing, and
+`src-tauri/src/unsaved.rs` keeps one file per window in `unsaved` in the app's
+local data folder, which only the person's account can read. It goes when the
+writing is saved or the window closes with the person's say. One still there
+when its document is opened again was left by a crash, and the page offers it
+back as unsaved text, saying so if the saved file has changed since.
+
 ## Versions
 
 A version is a git commit, made by `crates/quoin-versions` with libgit2
