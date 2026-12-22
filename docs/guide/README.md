@@ -10,8 +10,9 @@ How to do things in Quoin, one page for each.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so
   they change when it does.
-- [Versions](versions.md): keep copies of a document, and go back to one.
-- [Importing](importing.md): bring in a Word document or a Markdown file.
+- [Versions](versions.md): keep copies of a document, see what changed, go back
+  to one, and publish them.
+- [Importing](importing.md): bring in a Word, LaTeX or Markdown document.
 - [Exporting](exporting.md): PDF, Word, PowerPoint, EPUB, web page, LaTeX and
   pictures, and what each one keeps.
 - [Connecting an assistant](assistants.md): let an AI assistant you already

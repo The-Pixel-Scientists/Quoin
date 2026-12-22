@@ -35,8 +35,10 @@ they will in the finished document.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top.
 - For bold and italic, select the words and press Ctrl+B or Ctrl+I.
-- For footnotes, cross-references, citations, equations, links and comments,
-  use the buttons above the page.
+- For pictures, tables, footnotes, cross-references, citations, equations, links
+  and comments, use the buttons above the page.
+- When you add a picture, say what it shows. A screen reader reads that out to
+  people who cannot see it.
 - Ctrl+Z takes back the last change.
 
 Some parts of a document sit in a grey box, such as a table of contents. These

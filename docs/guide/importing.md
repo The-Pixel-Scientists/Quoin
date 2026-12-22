@@ -1,7 +1,7 @@
 # Importing
 
-Quoin can turn a Word document or a Markdown file into a Quoin document. The
-original file is only read, never changed.
+Quoin can turn a Word, LaTeX or Markdown document into a Quoin document. The
+original is only read, never changed.
 
 1. Choose **Import** on the start screen or in the File menu, and pick the file.
 2. Pick where the new document should go.
@@ -31,6 +31,20 @@ These do not:
 
 Tracked changes are taken as accepted. If you need to keep a record of them,
 deal with them in Word before you import.
+
+## From LaTeX
+
+Pick the main `.tex` file, and leave the rest of the project where it is beside
+it. Quoin also reads the chapters, bibliography and pictures it brings in.
+
+These come across: sections, contents, labels and references, citations and
+their BibTeX file, equations, theorems, tables, figures, footnotes, lists, code,
+page size, margins and text size. Commands the document defines for itself are
+worked out as they are read.
+
+Packages are not run. Where Quoin does not know a command, it keeps the words
+and leaves out what the command did to them. The numbers of theorems are written
+as they stand, so they do not change if you add one.
 
 ## From Markdown
 

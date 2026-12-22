@@ -14,6 +14,15 @@ Quoin keeps no versions until you ask it to.
 
 Tick **Save a version every time I save this document** to have it done for you.
 
+## See what changed
+
+Choose **What changed since** beside a version. Quoin shows the document's pages
+with added words underlined in blue and removed words struck through in red, and
+lists every change beside them. **Save as PDF** keeps a copy to send to someone.
+
+The document itself is not touched. Removed words take up room, so the marked
+pages run longer than the document does.
+
 ## Go back to one
 
 Choose **Go back to this** beside the version. If anything has changed since
@@ -25,4 +34,25 @@ Versions stay on your computer, in the document's folder. They are git commits,
 so anyone who uses git can work with them in the usual way. You do not need to
 have git, or to know it.
 
-Versions are not a backup. If the folder is lost, they are lost with it.
+If the folder is lost, its versions are lost with it, unless you publish them.
+
+## Publish them
+
+Publishing sends a copy of your versions somewhere else, to fall back on or to
+work on with other people.
+
+1. Make an empty repository on a git website, such as GitHub, GitLab or
+   Codeberg, or an empty folder that you share.
+2. In **Versions**, choose **Set up publishing** and paste its address.
+3. For a website, give an access token. The website's help pages will say how to
+   make one. Quoin keeps it in your computer's own password store.
+4. Choose **Publish**.
+
+Publishing sends every version, with its note and the name on it. Anyone who can
+open the repository can read them all, including anything you have since taken
+out. Check who can open it before you publish.
+
+After that, choose **Publish** whenever you have new versions to send, and
+**Bring in new versions** for those that other people have sent. If two people
+changed the same lines, Quoin leaves your document as it was and names the
+files, so you can settle it between you.
