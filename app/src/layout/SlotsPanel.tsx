@@ -78,7 +78,7 @@ export function SlotsPanel({ slots, actions, elsewhere }: { slots: readonly Slot
           <Button onClick={elsewhere.go}>{elsewhere.label}</Button>
         </div>
       ) : slots.length === 0 ? (
-        <p className="px-4 text-sm text-muted">This document has no template, so it has no slots. A new document made from Report, Article or Letter does.</p>
+        <p className="px-4 text-sm text-muted">This document has no template, so it has no slots. A new document made from any template except Plain does.</p>
       ) : (
         <>
           <p className="px-4 pb-2 text-sm text-muted">Drag writing or a picture onto a slot, or use its buttons.</p>
