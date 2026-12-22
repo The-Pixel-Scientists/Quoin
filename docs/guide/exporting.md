@@ -63,6 +63,13 @@ chapters. Readers choose their own font and text size.
 An EPUB needs a title. Quoin uses the one in the document's settings, or the
 first heading if there is none.
 
+## Web page
+
+You get one file with the pictures inside it. It is laid out for people using a
+screen reader too: headings start at the first level and footnotes link both
+ways. The page takes its title from the document's settings, or the first
+heading if there is none.
+
 ## LaTeX
 
 You get a .zip with `main.tex` and the pictures. Build it with LuaLaTeX or
