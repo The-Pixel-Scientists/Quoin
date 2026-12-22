@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
-use typst::foundations::{Bytes, Datetime, Duration};
+use typst::foundations::{Bytes, Datetime, Dict, Duration, Value};
 use typst::introspection::PagedPosition;
 use typst::layout::{Abs, Frame, FrameItem, Point};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
@@ -370,6 +370,9 @@ impl Compiler {
             world: QuoinWorld {
                 main,
                 library: LazyHash::new(Library::default()),
+                preview_library: LazyHash::new(
+                    Library::builder().with_inputs(preview_inputs()).build(),
+                ),
                 html_library: LazyHash::new(
                     Library::builder()
                         .with_features([Feature::Html].into_iter().collect())
@@ -498,7 +501,10 @@ impl Compiler {
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
         if let ExportFormat::Html | ExportFormat::Docx | ExportFormat::Latex = format {
-            let world = HtmlWorld(&self.world);
+            let world = ExportWorld {
+                document: &self.world,
+                library: &self.world.html_library,
+            };
             let document = typst::compile::<typst_html::HtmlDocument>(&world)
                 .output
                 .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
@@ -523,7 +529,11 @@ impl Compiler {
                 .map(|page| vec![page.into_bytes()])
                 .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect());
         }
-        let warned = typst::compile::<PagedDocument>(&self.world);
+        let world = ExportWorld {
+            document: &self.world,
+            library: &self.world.library,
+        };
+        let warned = typst::compile::<PagedDocument>(&world);
         let document = warned
             .output
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
@@ -720,6 +730,8 @@ fn file_name(id: FileId) -> String {
 struct QuoinWorld {
     main: FileId,
     library: LazyHash<Library>,
+    /// The library with [`preview_inputs`], for the page preview.
+    preview_library: LazyHash<Library>,
     /// The same library with Typst's HTML features, for web pages.
     html_library: LazyHash<Library>,
     fonts: Arc<FontStore>,
@@ -730,9 +742,20 @@ struct QuoinWorld {
     time: Time,
 }
 
+/// What `sys.inputs` holds in the page preview: `quoin: "preview"`. A
+/// template shows its empty slots when it finds this (issue #30). Exports
+/// do not set it, so an empty slot never reaches a finished document.
+fn preview_inputs() -> Dict {
+    [("quoin".into(), Value::Str("preview".into()))]
+        .into_iter()
+        .collect()
+}
+
+/// The page preview's world.
 impl World for QuoinWorld {
+    #[allow(clippy::misnamed_getters)]
     fn library(&self) -> &LazyHash<Library> {
-        &self.library
+        &self.preview_library
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
@@ -766,39 +789,41 @@ impl World for QuoinWorld {
     }
 }
 
-/// The document's world with Typst's HTML features switched on, for
-/// writing a web page. Everything but the library is the same world.
-struct HtmlWorld<'a>(&'a QuoinWorld);
+/// The document's world as an export sees it: everything the same as the
+/// preview but the library, which is plain for pages and has Typst's HTML
+/// features for a web page.
+struct ExportWorld<'a> {
+    document: &'a QuoinWorld,
+    library: &'a LazyHash<Library>,
+}
 
-impl World for HtmlWorld<'_> {
-    // The HTML library on purpose: that is the one difference.
-    #[allow(clippy::misnamed_getters)]
+impl World for ExportWorld<'_> {
     fn library(&self) -> &LazyHash<Library> {
-        &self.0.html_library
+        self.library
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        self.0.book()
+        self.document.book()
     }
 
     fn main(&self) -> FileId {
-        self.0.main()
+        self.document.main()
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        self.0.source(id)
+        self.document.source(id)
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.0.file(id)
+        self.document.file(id)
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        self.0.font(index)
+        self.document.font(index)
     }
 
     fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
-        self.0.today(offset)
+        self.document.today(offset)
     }
 }
 
@@ -852,9 +877,24 @@ static SYSTEM_FONTS: LazyLock<Vec<(PathBuf, u32, FontInfo)>> = LazyLock::new(|| 
         .collect()
 });
 
+/// The fonts Quoin's templates are set in, so a template looks the same on
+/// every computer: Source Serif 4 and Source Sans 3, both under the SIL Open
+/// Font License (see `fonts/`).
+const TEMPLATE_FONTS: &[&[u8]] = &[
+    include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
+    include_bytes!("../fonts/SourceSerif4-Italic.ttf"),
+    include_bytes!("../fonts/SourceSerif4-Bold.ttf"),
+    include_bytes!("../fonts/SourceSerif4-BoldItalic.ttf"),
+    include_bytes!("../fonts/SourceSans3-Regular.ttf"),
+    include_bytes!("../fonts/SourceSans3-Italic.ttf"),
+    include_bytes!("../fonts/SourceSans3-Bold.ttf"),
+    include_bytes!("../fonts/SourceSans3-BoldItalic.ttf"),
+];
+
 /// The document's own font folders first (`fonts/` unless `quoin.toml`
-/// names others), then the computer's fonts, then the fonts built into
-/// Typst, so a document always has a text, maths and code face.
+/// names others), then the computer's fonts, then the templates' fonts and
+/// the fonts built into Typst, so a document always has a text, maths and
+/// code face.
 fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
     let mut store = FontStore::new();
     for folder in folders {
@@ -877,6 +917,12 @@ fn font_store(root: &Path, folders: &[String]) -> Arc<FontStore> {
             })
             .collect::<Vec<_>>(),
     );
+    for data in TEMPLATE_FONTS {
+        store.extend(Font::iter(Bytes::new(*data)).map(|font| {
+            let info = font.info().clone();
+            (font, info)
+        }));
+    }
     store.extend(fonts::embedded());
     Arc::new(store)
 }

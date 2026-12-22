@@ -68,6 +68,12 @@ one call: the editor wraps the paragraph or the selected words, renames the
 call, or takes it away. A style is an owned function too, so it needs no
 entry under `functions`.
 
+**Slots.** A template's `[[tool.quoin.slots]]` name the places its writing
+goes (#30, [Templates](TEMPLATES.md)). `#slot("summary")` alone on a line
+starts one. The editor shows the slot's name in its place, and the blocks
+after it, up to the next marker, are ordinary blocks. A marker never joins
+the paragraph before or after it.
+
 Arguments of an owned call that fall outside the house subset become
 chips inside the call, so the rest stays editable: a figure whose body is a
 drawing keeps an editable caption, and a table cell holding an unknown call
@@ -131,6 +137,7 @@ every file in `tests/corpus`.
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
 | Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
+| Write in an empty slot | Leaves an empty line after the slot's marker, adding the marker first when the document has none |
 | Add a frame | `#frame(...)[]` on its own line, at a place in the text that falls on the page it was drawn on, and the import of `frame` the first time |
 | Move, size or turn a frame | Only the values that changed, in the unit each already had, or millimetres |
 | Layer a frame | Trades places with other frame calls on its page; the text between them stays |

@@ -27,16 +27,20 @@ pub struct Styles {
     pub character: Vec<Style>,
 }
 
-fn style(name: &str) -> Style {
+/// A name in the source as a person reads it: `key-point` is "Key point".
+pub(crate) fn label(name: &str) -> String {
     let words = name.replace(['-', '_'], " ");
     let mut chars = words.trim().chars();
-    let label = match chars.next() {
+    match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => name.to_string(),
-    };
+    }
+}
+
+fn style(name: &str) -> Style {
     Style {
         name: name.to_string(),
-        label,
+        label: label(name),
     }
 }
 

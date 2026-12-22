@@ -1,28 +1,37 @@
-#set document(title: "Article title", author: "Your name")
-#set page(paper: "a4", margin: (x: 2.2cm, y: 2.5cm), numbering: "1")
-#set text(lang: "en", region: "gb", size: 10pt)
-#set par(justify: true, first-line-indent: 1em)
+#import "template/lib.typ": *
+#set text(lang: "en", region: "gb")
+#show: article
 
-= Article title
+#slot("title")
 
-Your name and affiliation.
 
-== Abstract
 
-A short account of the question, what was done and what was found.
+#slot("authors")
 
-== Introduction
+
+
+#slot("abstract")
+
+
+
+#slot("keywords")
+
+
+
+#slot("body")
+
+= Introduction
 
 Set out the question and why it matters.
 
-== Method
+= Method
 
 How the work was done, in enough detail that someone else could do it again.
 
-== Results
+= Results
 
 What was found.
 
-== Discussion
+= Discussion
 
 What the results mean, and what they leave open.

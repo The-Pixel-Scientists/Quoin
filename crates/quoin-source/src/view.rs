@@ -24,6 +24,10 @@ pub struct BlockView {
     /// paragraph style the template declares (#17).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// The slot this block starts, when it is one of the template's slot
+    /// markers, `#slot("...")` (#30).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
 }
 
 /// A block's kind, flattened for serialisation.
@@ -242,6 +246,7 @@ impl Document {
                 depth: b.depth,
                 inlines,
                 style: self.paragraph_style(index),
+                slot: self.slot_marker(index),
             });
         }
         out

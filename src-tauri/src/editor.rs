@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use quoin_source::{
-    BlockKind, BlockView, Config, Document, EditError, Geometry, Layer, Patch, Styles, Target,
+    BlockKind, BlockView, Config, Document, EditError, Geometry, Layer, Patch, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -203,6 +203,11 @@ pub enum Edit {
     ClearCharacterStyle {
         at: usize,
     },
+    /// Makes room to write in the slot `name` and puts the cursor there
+    /// (#31).
+    OpenSlot {
+        name: String,
+    },
     /// Moves, sizes or turns the frame at `from..to` (#34): points from
     /// the page's top left corner, and degrees clockwise. What is left out
     /// stays as it is.
@@ -288,6 +293,9 @@ pub struct View {
     pub targets: Vec<Target>,
     /// The paragraph and character styles the document's settings declare.
     pub styles: Styles,
+    /// The template's slots and what the file puts in them (#30).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<Slot>,
     /// Where the cursor goes after an edit, as a byte offset, when the
     /// edit decides it (typing, pasting, splitting, deleting, undo).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -332,9 +340,11 @@ struct Step {
 const MOST_UNDO: usize = 500;
 
 impl EditorDoc {
-    pub fn open(source: &str, settings: Option<&str>) -> Self {
+    /// Opens `source` with the names `declarations` hold: the document's
+    /// `quoin.toml` and its template's `typst.toml`, those it has.
+    pub fn open<'a>(source: &str, declarations: impl IntoIterator<Item = &'a str>) -> Self {
         let mut config = Config::default();
-        if let Some(toml) = settings {
+        for toml in declarations {
             // A settings file the mapper cannot read leaves the defaults;
             // the compiler reports what is wrong with it.
             let _ = config.add_declarations(toml);
@@ -360,6 +370,7 @@ impl EditorDoc {
             blocks: self.doc.view(),
             targets: self.doc.targets(),
             styles: self.doc.styles(),
+            slots: self.doc.slots(),
             caret,
             counts: self.doc.counts(),
             settings: self.doc.doc_settings(),
@@ -371,7 +382,7 @@ impl EditorDoc {
     /// Applies an edit. On error nothing changes.
     pub fn edit(&mut self, edit: &Edit) -> Result<View, String> {
         let d = &self.doc;
-        let mut marked_caret = None;
+        let mut set_caret = None;
         let mut frame = None;
         let patch = match edit {
             Edit::InsertMarked { at, text, mark, on } => {
@@ -385,7 +396,7 @@ impl EditorDoc {
                     d.insert_unmarked(*at, text, delim)
                 };
                 made.map(|(patch, caret)| {
-                    marked_caret = Some(caret);
+                    set_caret = Some(caret);
                     patch
                 })
             }
@@ -451,6 +462,17 @@ impl EditorDoc {
                 d.set_character_style(range(*from, *to), style)
             }
             Edit::ClearCharacterStyle { at } => d.clear_character_style(*at),
+            Edit::OpenSlot { name } => match d.open_slot(name) {
+                // There is room already: only the cursor moves.
+                Ok((p, at)) if p.range.is_empty() && p.text.is_empty() => {
+                    return Ok(self.view(Some(at)));
+                }
+                Ok((p, at)) => {
+                    set_caret = Some(at);
+                    Ok(p)
+                }
+                Err(e) => Err(e),
+            },
             Edit::SetText {
                 from,
                 to,
@@ -519,7 +541,7 @@ impl EditorDoc {
             Edit::DeleteFrame { from, to } => d.delete_frame(range(*from, *to)),
         }
         .map_err(describe)?;
-        let caret = marked_caret.or(match edit {
+        let caret = set_caret.or(match edit {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
@@ -542,6 +564,7 @@ impl EditorDoc {
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + patch.text.len()),
             Edit::DeleteRange { from, .. } => Some(*from),
+            Edit::OpenSlot { .. } => set_caret,
             _ => None,
         });
         // Bold and italic keep the same words selected, wherever the
@@ -621,6 +644,7 @@ fn describe(e: EditError) -> String {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
         }
         EditError::NameTaken => "That name is taken, or this already has one.".into(),
+        EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
         }
