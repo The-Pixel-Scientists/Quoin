@@ -60,4 +60,8 @@ Rust crates
   Apache-2.0, Copyright the Typst project developers. typst-assets carries
   the fonts Typst builds in (Libertinus Serif, New Computer Modern, DejaVu
   Sans Mono), each under its own open font licence.
+  libgit2 (https://libgit2.org), built in through the git2 and libgit2-sys
+  crates. Copyright the libgit2 contributors. GNU General Public License,
+  version 2, with a linking exception that allows it in a program under
+  any licence.
   Other crates are listed in Cargo.lock with their own licences.

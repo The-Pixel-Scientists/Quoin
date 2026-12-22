@@ -96,6 +96,19 @@ impl Documents {
             .clone())
     }
 
+    /// Drops what is held of `files`, which have new text on disk, so the
+    /// next compile and the visual editor read them again.
+    pub fn read_again(&self, label: &str, files: &[String]) -> Result<(), String> {
+        let open = self.get(label)?;
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        for file in files {
+            open.editors.remove(file);
+            open.compiler.forget_source(file);
+        }
+        open.compiler.refresh();
+        Ok(())
+    }
+
     /// Forgets a closed window's document.
     pub fn close(&self, label: &str) {
         self.open

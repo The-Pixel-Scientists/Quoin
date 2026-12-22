@@ -30,6 +30,8 @@ import { hintAfterClick } from './hints.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { useComments } from '../comments/useComments.ts';
+import { VersionsPanel } from '../versions/VersionsView.tsx';
+import type { VersionsState } from '../versions/useVersions.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
@@ -94,7 +96,7 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, zoom, onFit, onExport, canExport }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
   const { doc, file, text, edit, save, unsaved, pages, diagnostics, millis, latency, stale, prefs, openFile, backend, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -317,7 +319,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   if (!doc || !file) return null;
 
-  const columns: (PanelId | 'source')[] = [...panelsAt(layout, 'start'), 'source', ...panelsAt(layout, 'end')];
+  // Versions need the shell, so without it their panel has no place.
+  const has = (p: PanelId) => p !== 'versions' || versions !== undefined;
+  const columns: (PanelId | 'source')[] = [...panelsAt(layout, 'start').filter(has), 'source', ...panelsAt(layout, 'end').filter(has)];
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -381,6 +385,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             <Icon name="save" />
             Save
           </Button>
+          {versions && (
+            <Button onClick={versions.onToggle} aria-pressed={expert ? versions.shown : undefined}>
+              <Icon name="history" />
+              Versions
+            </Button>
+          )}
           {canExport && (
             <Button
               onClick={(e) => {
@@ -520,7 +530,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -539,6 +549,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="comments" className={cx(edge, 'bg-canvas/40')}>
                 <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} />
+              </div>
+            );
+          if (c === 'versions')
+            return (
+              <div key={c} data-panel="versions" className={cx(edge, 'bg-canvas/40')}>
+                {versions && <VersionsPanel state={versions.state} asked={versions.asked} />}
               </div>
             );
           if (c === 'outline')
