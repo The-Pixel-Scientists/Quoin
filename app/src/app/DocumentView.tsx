@@ -620,7 +620,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="source" data-page-mode={expert ? undefined : ''} className={cx(edge, 'quoin-writing text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
                 {!visual ? (
-                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} />
+                  <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                 ) : shown?.file === file ? (
                   <VisualEditor key={file} ref={pane} file={file} view={shown.view} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} />
                 ) : (

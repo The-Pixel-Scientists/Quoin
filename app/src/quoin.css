@@ -76,6 +76,33 @@
   tab-size: 2;
 }
 
+/* The Typst view's line numbers (#129): each line carries its number in
+   the gutter, so a long line that wraps keeps one number. The text box over
+   it starts at the same place. */
+.q-source-lines {
+  counter-reset: q-line;
+}
+
+.q-source-lines,
+.q-source-text {
+  padding-left: 4.5rem;
+}
+
+.q-source-line {
+  position: relative;
+  counter-increment: q-line;
+}
+
+.q-source-line::before {
+  content: counter(q-line);
+  position: absolute;
+  right: calc(100% + 1rem);
+  color: var(--color-muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
 /* The visual editor (issue #12): the same reading font, with headings,
    list markers and chips for the Typst it leaves alone. */
 .q-visual {
@@ -308,6 +335,12 @@
   font-size: 0.9rem;
   line-height: 1.55;
   tab-size: 2;
+}
+/* The Typst view takes the colours but keeps the person's reading font. */
+.quoin-code.quoin-source {
+  font-family: var(--font-reading);
+  font-size: var(--reading-size);
+  line-height: 1.6;
 }
 .quoin-code textarea::selection {
   color: transparent;
