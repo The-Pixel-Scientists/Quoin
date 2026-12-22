@@ -13,6 +13,7 @@ pub mod spell;
 pub mod starters;
 pub mod update;
 pub mod watch;
+mod zotero;
 
 use std::path::Path;
 
@@ -63,6 +64,9 @@ pub fn run() {
             data::data_files,
             data::draw_data,
             files::add_file,
+            zotero::zotero_search,
+            zotero::zotero_add,
+            zotero::zotero_refresh,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,

@@ -219,7 +219,7 @@ export type Edit =
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'replaceMath'; from: number; to: number; math: string }
   | { op: 'insertMath'; at: number; math: string }
-  | { op: 'insertReference'; at: number; label: string }
+  | { op: 'insertReference'; at: number; label: string; file?: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'addLabel'; block: number; name: string }
   | { op: 'setParagraphStyle'; block: number; style: string | null }
@@ -562,8 +562,10 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         if (drawing?.problem) return { label: 'Not found', kind: 'data-problem', title: `${drawing.problem}. Click to change it.` };
         return { label: drawing?.text || '…', kind: 'data', title: `From ${where}. It follows the file. Click to change it.` };
       }
+      const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
+      // How Quoin writes a reference that touches a word.
+      if (i.name === 'ref' && key) return chipLabel({ type: 'ref', target: key, range: i.range }, ctx);
       if (i.name === 'cite') {
-        const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
         const c = key ? ctx?.citations.get(key) : undefined;
         if (c) return { label: citationLabel(c), kind: 'cite', title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}.` };
         if (key) return { label: `@${key}`, kind: 'cite', title: `A citation of ${key}, which no bibliography file in this document has.` };

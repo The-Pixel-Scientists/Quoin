@@ -26,6 +26,7 @@ import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { DataDialog } from '../editor/visual/DataDialog.tsx';
+import { useZotero } from '../editor/visual/useZotero.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
@@ -234,6 +235,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   useEffect(() => {
     if (root) readBibliography();
   }, [root, diskChanges, readBibliography]);
+  useZotero(backend, root);
   /** What each number, table and chart from a data file looks like now (issue #27). */
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   /** The use of live data open in its dialog, for changing. */
@@ -587,6 +589,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         at={askedAt?.to ?? null}
         bibliography={bibliography}
         call={shown ? bibliographyCall(shown.view) : null}
+        zotero={backend.zotero}
+        file={file}
+        say={say}
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
       />

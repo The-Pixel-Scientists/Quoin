@@ -107,6 +107,24 @@ In Wales #data-value("/data/survey.csv", row: "Wales", column: "share", percent:
   visual editor asks the shell to draw each use with the same functions
   (`draw_data`), so it shows what the page shows.
 
+## Citing from Zotero
+
+The citation dialog can search Zotero on the same computer, over the local
+API Zotero offers other programs (`localhost:23119`). Its owner has to allow
+that in Zotero's settings, and Quoin only reads.
+
+- A cited item is copied into `zotero.bib` in the document's folder, so the
+  document compiles without Zotero and on any computer. Paths to attached
+  files are left out of the copy.
+- `.quoin/zotero.json` keeps which item each entry came from. Quoin reads
+  those items again when the document opens and when its window is returned
+  to, and writes `zotero.bib` only if one changed.
+- A citation key never changes once it is used, whatever Zotero calls the
+  item later. An item deleted in Zotero, or a library this person cannot
+  see, leaves the document's copy as it was.
+- A document with no Zotero entries never contacts Zotero unless the person
+  chooses it in the dialog.
+
 ## Frames on the page
 
 A frame is a box at a fixed place on a page. In the source it is one call on
