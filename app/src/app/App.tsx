@@ -334,7 +334,7 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'history git log go back restore undo older', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'history git log go back restore undo older publish push share remote', run: toggleVersions },
         );
       }
       if (desktop) {
