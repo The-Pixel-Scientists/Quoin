@@ -375,21 +375,22 @@ mod tests {
         started(&p).keep("main", &p.root, files("mine")).unwrap();
         fs::write(p.root.join("main.typ"), "someone else's").unwrap();
         assert!(started(&p).left(&p.root).unwrap().files[0].changed);
-        // It had moved on already, and the writer typed on.
-        fs::write(p.root.join("main.typ"), "saved").unwrap();
-        let now = started(&p);
-        now.keep("main-2", &p.root, files("mine")).unwrap();
-        fs::write(p.root.join("main.typ"), "someone else's").unwrap();
-        now.keep("main-2", &p.root, files("mine, longer")).unwrap();
-        now.forget("main-2");
-        let left = now.left(&p.root).unwrap();
-        assert_eq!(left.files[0].text, "mine, longer");
-        assert!(left.files[0].changed);
-        remove(&p.folder, &left.id).unwrap();
         // Saved after all, just before the lights went out.
         fs::write(p.root.join("main.typ"), "mine").unwrap();
         assert_eq!(started(&p).left(&p.root), None);
         assert_eq!(fs::read_dir(&p.folder).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn it_says_so_when_the_writer_typed_on_after_that() {
+        let p = place();
+        let now = started(&p);
+        now.keep("main", &p.root, files("mine")).unwrap();
+        fs::write(p.root.join("main.typ"), "someone else's").unwrap();
+        now.keep("main", &p.root, files("mine, longer")).unwrap();
+        let left = started(&p).left(&p.root).unwrap();
+        assert_eq!(left.files[0].text, "mine, longer");
+        assert!(left.files[0].changed);
     }
 
     #[test]
