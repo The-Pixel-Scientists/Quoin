@@ -109,10 +109,12 @@ fn files_outside_latex_are_not_read() {
     folder.write("paper/secret.txt", b"private words");
     folder.write("shared.tex", b"Shared words.");
     folder.write("paper/loop.tex", b"Round. \\input{loop}");
-    let secret = folder.path("paper/secret.txt");
+    folder.write("elsewhere/secret.tex", b"private words");
+    // TeX names files with forward slashes on every system.
+    let secret = folder.path("elsewhere/secret.tex");
+    let secret = secret.display().to_string().replace('\\', "/");
     let text = format!(
-        "\\begin{{document}}\n\\input{{secret.txt}}\\input{{{}}}\\input{{../shared}}\\input{{loop}}\n\\end{{document}}",
-        secret.display()
+        "\\begin{{document}}\n\\input{{secret.txt}}\\input{{{secret}}}\\input{{../shared}}\\input{{loop}}\n\\end{{document}}"
     );
     folder.write("paper/paper.tex", text.as_bytes());
     let imported = import(&folder.path("paper/paper.tex")).unwrap();
