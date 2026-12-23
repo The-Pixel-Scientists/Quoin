@@ -1153,7 +1153,7 @@ export function quotationSource(view: EditorView, index: number): string | null 
   const call = view.blocks[index]?.inlines.find((i) => i.type === 'call' && i.name === 'quote');
   const from = call?.type === 'call' ? named(call.args ?? [], 'attribution') : undefined;
   if (!from) return '';
-  return from.type === 'content' && from.inlines.every((i) => i.type === 'text') ? wordsOf(from.inlines) : null;
+  return from.type === 'content' && from.inlines.every((i) => i.type === 'text' && i.marks.length === 0) ? wordsOf(from.inlines) : null;
 }
 
 /** Whole-block calls a writer meets in starters and templates, in plain words. */
@@ -1294,7 +1294,9 @@ function contentStart(block: BlockMap): number {
 /** The ProseMirror position for a source byte offset, the nearest one when it falls inside markup. */
 export function toPm(built: Built, src: number): number {
   let best = built.blocks[0]?.pmFrom ?? 1;
-  for (const block of built.blocks) {
+  // Who a quotation is from is drawn after its words and written before them.
+  const from = built.blocks.find((b) => b.source && src > b.src.start && src < b.src.end);
+  for (const block of from ? [from] : built.blocks) {
     if (src < block.src.start) break;
     if (!block.editable) {
       best = block.pmTo;

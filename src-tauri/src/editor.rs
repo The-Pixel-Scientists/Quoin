@@ -848,12 +848,7 @@ impl EditorDoc {
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
             Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
-            Edit::MakeMarked { from, to, mark } => d
-                .make_marked(range(*from, *to), (*mark).into())
-                .map(|(patch, text)| {
-                    marked = Some([text.start, text.end]);
-                    patch
-                }),
+            Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
             Edit::SetQuotation {
                 first,
                 last,
@@ -872,8 +867,8 @@ impl EditorDoc {
             },
             Edit::StartQuotation { at } => with_caret(d.start_quotation(*at), &mut set_caret),
             Edit::SetQuotationSource { block, words } => d.set_quotation_source(*block, words),
-            Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
-            Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
+            Edit::MakeStrong { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Strong), &mut marked),
+            Edit::MakeEmph { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Emph), &mut marked),
             Edit::IndentItem { block } => match d.indent_item(*block) {
                 Err(EditError::NoNeighbour) => {
                     return Err("There is no item above this one for it to go under.".into());
@@ -1138,16 +1133,9 @@ impl EditorDoc {
             Edit::OpenSlot { .. } => set_caret,
             _ => None,
         });
-        // Bold and italic keep the same words selected, wherever the
-        // markup moved them (#119).
+        // Bold, italic and the like keep the same words selected, wherever
+        // the markup moved them (#119).
         let selection = match edit {
-            Edit::MakeStrong { from, to } | Edit::MakeEmph { from, to } => {
-                let inner = &self.doc.source()[range(*from, *to)];
-                patch.text.find(inner).map(|i| {
-                    let start = patch.range.start + i;
-                    [start, start + inner.len()]
-                })
-            }
             // The first cell, with its "Heading 1" selected to type over.
             Edit::InsertTable { .. } => patch.text.split_once('[').map(|(before, cells)| {
                 let start = patch.range.start + before.len() + 1;
@@ -1242,6 +1230,16 @@ fn with_caret(
 ) -> Result<Patch, EditError> {
     made.map(|(patch, at)| {
         *caret = Some(at);
+        patch
+    })
+}
+
+fn selecting(
+    made: Result<(Patch, Range<usize>), EditError>,
+    marked: &mut Option<[usize; 2]>,
+) -> Result<Patch, EditError> {
+    made.map(|(patch, text)| {
+        *marked = Some([text.start, text.end]);
         patch
     })
 }
@@ -1941,6 +1939,11 @@ mod tests {
         assert_eq!(v.selection, Some([15, 18]));
         let v = edit(&mut doc, Edit::Undo);
         assert_eq!(v.source, "One two three.\n");
+        // The second of two words that are the same.
+        let mut twice = EditorDoc::open("*two and two*\n", None);
+        let v = edit(&mut twice, Edit::MakeStrong { from: 9, to: 12 });
+        assert_eq!(v.source, "#strong[two and ]two\n");
+        assert_eq!(v.selection, Some([17, 20]));
         let v = edit(
             &mut doc,
             Edit::SetQuotation {

@@ -756,7 +756,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
           // A quotation ends where its words do; in the middle of them it gets another paragraph.
           const quote = here?.role === 'part' && here.frame?.callee === 'quote';
-          if (quote && (here.source || (sel.empty && sel.head === here.pmTo))) {
+          const next = here && built.current.blocks[built.current.blocks.indexOf(here) + 1];
+          const more = quote && next?.index === here.index && !next.source;
+          if (quote && (here.source || (!more && sel.empty && sel.head === here.pmTo))) {
             run((bb, state) => {
               const part = blockAt(bb, state.selection.head);
               return part?.role === 'part' ? [{ op: 'startAfter', block: part.index }] : [];
@@ -775,7 +777,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (here?.role === 'cell') latest.current.onRefused('Each cell is one paragraph here. Tab goes to the next cell.');
           if (here && here.role !== 'block' && !onPage && !quote) return true;
           // An empty paragraph there is already the new line, too.
-          if (onPage && here.runs.length === 0) return true;
+          if ((onPage || quote) && here.runs.length === 0) return true;
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             if (!r) return [];

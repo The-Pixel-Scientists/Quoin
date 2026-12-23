@@ -95,6 +95,32 @@ describe('marks and quotations (issue #198)', () => {
     expect(onRefused).not.toHaveBeenCalled();
   });
 
+  it('adds a paragraph after one that is not the last', async () => {
+    const { edits, editor, box } = open();
+    const end = at('aptly.') + 6;
+    act(() => editor.reveal(end));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'splitBlock', at: end }));
+  });
+
+  it('keeps the cursor in the name, which is written before the words', () => {
+    const { editor } = open();
+    act(() => editor.reveal(at('da Lovelace')));
+    expect(editor.selection()?.to).toBe(at('da Lovelace'));
+  });
+
+  it('leaves a name with italics in it to its Typst', () => {
+    const own = structuredClone(view);
+    for (const i of own.blocks.flatMap((b) => b.inlines)) {
+      const from = i.type === 'call' ? i.args?.find((a) => a.name === 'attribution') : undefined;
+      if (from?.type !== 'content') continue;
+      expect(quotationSource(own, own.blocks.findIndex((b) => b.inlines.includes(i)))).toBe('Ada Lovelace');
+      for (const words of from.inlines) if (words.type === 'text') words.marks = ['emph'];
+      expect(quotationSource(own, own.blocks.findIndex((b) => b.inlines.includes(i)))).toBeNull();
+    }
+    expect.assertions(2);
+  });
+
   it('says who a quotation is from', async () => {
     const user = userEvent.setup();
     const apply = vi.fn(async () => null);

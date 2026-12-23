@@ -892,7 +892,8 @@ impl Document {
         let steps_out = |(whole, open, close): &(Range<usize>, String, String)| {
             whole.end == to && open.starts_with('#') && close == "]"
         };
-        if joins_call(&typed) && self.dress_around(at).iter().any(steps_out) {
+        let after_call = closes.ends_with(']') || self.dress_around(at).iter().any(steps_out);
+        if joins_call(&typed) && after_call {
             typed.insert(0, ';');
         }
         // Shorthand bold must not touch a letter: `*big*s` is not bold. Next
