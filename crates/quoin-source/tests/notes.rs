@@ -145,6 +145,36 @@ fn a_citation_takes_a_page_changes_it_and_loses_it() {
 }
 
 #[test]
+fn a_page_keeps_what_the_box_cannot_show() {
+    let change = |src: &str, words: &str| {
+        let doc = open(src);
+        let from = src.find(['@', '#']).unwrap();
+        let to = src.rfind([']', ')']).unwrap() + 1;
+        doc.point_reference(from..to, "key", Some(words))
+            .map(|p| p.text)
+    };
+    for more in [
+        "@key[#sym.section 5]\n",
+        "@key[$x$ 5]\n",
+        "#cite(<key>, supplement: [#sym.section 5])\n",
+        "#cite(<key>, supplement: page(5))\n",
+    ] {
+        assert_eq!(change(more, "6"), Err(EditError::WordsByHand), "{more}");
+        assert!(change(more, "").is_ok(), "{more}");
+    }
+    // A number and a full stop first are no list, and a space that does not
+    // break stays one.
+    assert_eq!(
+        change("@key[*p.*~4]\n", "2. Kapitel").unwrap(),
+        "@key[2\\. Kapitel]"
+    );
+    assert_eq!(
+        change("@key[p.~4]\n", "p.\u{a0}5").unwrap(),
+        "@key[p.\u{a0}5]"
+    );
+}
+
+#[test]
 fn a_citation_goes_in_with_its_page_wherever_the_cursor_is() {
     for (source, before, words, now) in [
         (

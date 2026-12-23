@@ -1277,6 +1277,9 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::SeveralSlots => {
             "That is in more than one slot. Move the writing of one slot at a time.".into()
         }
+        EditError::WordsByHand => {
+            "What follows this citation is more than plain words, so change it in its Typst.".into()
+        }
         EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()

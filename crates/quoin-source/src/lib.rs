@@ -306,6 +306,8 @@ pub enum EditError {
     NothingToMove,
     /// The range holds the start of a slot, so it is in more than one.
     SeveralSlots,
+    /// What follows the citation is more than words, such as a symbol.
+    WordsByHand,
 }
 
 /// Byte counts for owned and locked source.

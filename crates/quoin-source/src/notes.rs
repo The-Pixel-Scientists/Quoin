@@ -34,8 +34,30 @@ fn in_label(c: char) -> bool {
 /// The words after a reference, as Typst content. Nothing when there are
 /// none.
 fn supplement(words: &str) -> Option<String> {
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!words.is_empty()).then(|| format!("[{}]", escape_text(&words, Some('['), Some(']'))))
+    // Not at a space that keeps "p." and its number on one line.
+    let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    (!words.is_empty()).then(|| format!("[{}]", escape_text(&words, None, Some(']'))))
+}
+
+/// Whether `node`, or the inside of a content block, is words and emphasis
+/// and nothing else, so that a reading of it holds all there is.
+fn only_words(node: &typst_syntax::SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::Str
+        | SyntaxKind::Text
+        | SyntaxKind::Space
+        | SyntaxKind::Escape
+        | SyntaxKind::Shorthand
+        | SyntaxKind::SmartQuote
+        | SyntaxKind::Star
+        | SyntaxKind::Underscore
+        | SyntaxKind::LeftBracket
+        | SyntaxKind::RightBracket => true,
+        SyntaxKind::ContentBlock | SyntaxKind::Markup | SyntaxKind::Strong | SyntaxKind::Emph => {
+            node.children().all(only_words)
+        }
+        _ => false,
+    }
 }
 
 /// A reference to `label` with `words` after it, written between `before`
@@ -298,6 +320,12 @@ impl Document {
             && matches!(node.kind(), SyntaxKind::Ref | SyntaxKind::RefMarker)
         {
             if let Some(words) = words {
+                let block = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::ContentBlock);
+                if !words.is_empty() && !block.is_none_or(|b| only_words(&b)) {
+                    return Err(EditError::WordsByHand);
+                }
                 let (before, after) = (&s[..reference.start], &s[reference.end..]);
                 return Ok(Patch {
                     text: crate::notes::reference(label, words, before, after),
@@ -333,6 +361,10 @@ impl Document {
                     .next()
                     .is_some_and(|n| n.leaf_text() == "supplement")
         });
+        let value = written.as_ref().and_then(|a| a.children().last());
+        if !words.is_empty() && !value.is_none_or(|v| only_words(&v)) {
+            return Err(EditError::WordsByHand);
+        }
         let mut changes = vec![(key.range(), label)];
         match (written, supplement(words)) {
             (Some(a), Some(words)) => changes.push((a.range(), format!("supplement: {words}"))),

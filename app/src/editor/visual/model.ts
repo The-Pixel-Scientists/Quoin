@@ -596,7 +596,8 @@ export function wordsOf(inlines: Inline[]): string {
   return inlines
     .map((i) => (i.type === 'text' ? i.text : i.type === 'math' ? i.source : i.type === 'raw' ? i.text : i.type === 'call' ? wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []) : ''))
     .join('')
-    .replace(/\s+/g, ' ')
+    // Not a space that keeps "p." and its number on one line.
+    .replace(/[ \t\r\n]+/g, ' ')
     .trim();
 }
 
