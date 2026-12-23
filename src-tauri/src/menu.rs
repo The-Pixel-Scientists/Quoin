@@ -274,9 +274,14 @@ fn send_answer<R: Runtime, F>(
 fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<R>>) {
     match id {
         NEW_WINDOW => {
-            if let Err(e) = new_window(app) {
-                eprintln!("quoin: could not open a window: {e}");
-            }
+            // On Windows a window made on the thread that handles events
+            // waits for itself for ever.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = new_window(&app) {
+                    eprintln!("quoin: could not open a window: {e}");
+                }
+            });
         }
         OPEN => send_answer(
             front,
@@ -424,7 +429,7 @@ pub async fn pick_new_folder_command<R: Runtime>(
 /// in it, and the menu never hears its own keys (issue #177). A press goes
 /// to the page or to the window around it, never both, so nothing runs
 /// twice.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn menu_key<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, id: String) {
     if MENU_KEYS.iter().any(|(known, _)| *known == id) {
         choose(&app, &id, Some(window));
@@ -432,7 +437,9 @@ pub fn menu_key<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, id: Str
 }
 
 /// Opens another window, for the interface's own New Window control.
-#[tauri::command]
+/// Async, so that it is not made on the thread that handles events (see
+/// [`choose`]).
+#[tauri::command(async)]
 pub fn new_window_command<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     new_window(&app).map(|_| ()).map_err(|e| e.to_string())
 }

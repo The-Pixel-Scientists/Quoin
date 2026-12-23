@@ -141,10 +141,19 @@ export function chordKeys(text: string): string[] {
   return [c.mod && (isMac ? '⌘' : 'Ctrl'), c.alt && (isMac ? '⌥' : 'Alt'), c.shift && 'Shift', c.key].filter((k): k is string => typeof k === 'string');
 }
 
-/** The key a key press names, in the form chords use. Alt changes e.key on a Mac, so letters and digits come from e.code. */
-function pressedKey(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
-  const code = /^Key([A-Z])$/.exec(e.code) ?? /^Digit([0-9])$/.exec(e.code);
-  if (code) return code[1]!;
+/**
+ * The key a key press names, in the form chords use. A letter is the one the
+ * keyboard's own layout types: on a French one, Ctrl+A sits where Q is on an
+ * English one, and must not quit. Where the layout types no Latin letter
+ * (Greek, or Alt on a Mac), the key's place says which was meant. Digits
+ * always go by their place, since Shift changes them.
+ */
+function pressedKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'altKey'>): string {
+  const digit = /^Digit([0-9])$/.exec(e.code);
+  if (digit) return digit[1]!;
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  const typed = e.altKey ? /^[a-z]$/i : /^[!-~]$/;
+  if (letter && !typed.test(e.key)) return letter[1]!;
   return e.key.length === 1 ? e.key.toUpperCase() : e.key;
 }
 
