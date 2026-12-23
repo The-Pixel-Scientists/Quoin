@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', numbers: '', place: 'bottom center', header: '', footer: '' };
 
   it('changes only what changed, one argument each', () => {
     expect(settingEdits(was, { ...was, title: 'Annual "report"', paper: 'us-letter', size: '12pt' })).toEqual([
@@ -30,14 +30,38 @@ describe('document settings as a form (#124)', () => {
     expect(typstString('a\\b')).toBe('"a\\\\b"');
   });
 
+  it('sets the header, footer and page numbers together (#197)', () => {
+    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft' }]);
+    // Where a number would go is nothing when there is none.
+    expect(settingEdits(was, { ...was, place: 'top right' })).toEqual([]);
+  });
+
+  it('leaves a footer of the document’s own alone, and says so', () => {
+    const running = { top: false, side: 'center' as const, header: 'Draft', footer: '', headerByHand: false, footerByHand: true, look: 'house' };
+    render(createElement(SettingsDialog, { open: true, settings: {}, running, onClose: () => {}, apply: async () => null }));
+    expect(screen.getByLabelText<HTMLInputElement>('Header').value).toBe('Draft');
+    expect(screen.queryByLabelText('Footer')).toBeNull();
+    expect(document.body.textContent).toMatch(/footer is more than plain words.*house lays out this document/);
+    // A number can only go at the top.
+    fireEvent.change(screen.getByLabelText('Page numbers'), { target: { value: '"1"' } });
+    const where = screen.getByLabelText<HTMLSelectElement>('Where the number goes');
+    expect(where.value).toBe('top center');
+    expect([...where.options].every((o) => o.value.startsWith('top'))).toBe(true);
+    cleanup();
+    // One that numbers its pages may print the number in there.
+    render(createElement(SettingsDialog, { open: true, settings: {}, running: { ...running, numbers: '"1"' }, onClose: () => {}, apply: async () => null }));
+    expect(screen.queryByLabelText('Page numbers')).toBeNull();
+    cleanup();
+  });
+
   it('leaves to a template what the template sets', () => {
     const show = (templated: boolean) => render(createElement(SettingsDialog, { open: true, settings: {}, templated, onClose: () => {}, apply: async () => null }));
     show(false);
-    for (const name of ['Title', 'Author', 'Paper', 'Margins', 'Language', 'Text size']) expect(screen.getByLabelText(name)).toBeTruthy();
+    for (const name of ['Title', 'Author', 'Paper', 'Margins', 'Language', 'Text size', 'Header', 'Footer', 'Page numbers']) expect(screen.getByLabelText(name)).toBeTruthy();
     cleanup();
     show(true);
     for (const name of ['Author', 'Language']) expect(screen.getByLabelText(name)).toBeTruthy();
-    for (const name of ['Title', 'Paper', 'Margins', 'Text size']) expect(screen.queryByLabelText(name)).toBeNull();
+    for (const name of ['Title', 'Paper', 'Margins', 'Text size', 'Header', 'Page numbers']) expect(screen.queryByLabelText(name)).toBeNull();
   });
 
   it('names the usual in Basic, and Typst only in Expert (#173)', () => {

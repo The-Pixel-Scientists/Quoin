@@ -182,6 +182,21 @@ export interface DocSettings {
   size?: string;
 }
 
+/** The header, footer and page numbers (issue #197), as the shell reads them. */
+export interface Running {
+  /** How pages are numbered, as Typst: `"1"`. */
+  numbers?: string;
+  top: boolean;
+  side: 'left' | 'center' | 'right';
+  header: string;
+  footer: string;
+  /** Written in Typst that is more than plain words, so the form leaves it alone. */
+  headerByHand: boolean;
+  footerByHand: boolean;
+  /** The function that lays out the whole document, which may set all of this again. */
+  look?: string;
+}
+
 export interface EditorView {
   source: string;
   blocks: BlockView[];
@@ -203,6 +218,8 @@ export interface EditorView {
   counts?: { words: number; characters: number; blocks: number };
   /** The document's settings for its form (#124). */
   settings?: DocSettings;
+  /** What runs along the top and bottom of every page, for the same form. */
+  running?: Running;
   /** What stays selected after the edit, as source bytes [from, to]. */
   selection?: [number, number];
 }
@@ -217,6 +234,7 @@ export type Edit =
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */

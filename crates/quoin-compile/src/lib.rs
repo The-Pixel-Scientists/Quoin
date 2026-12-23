@@ -16,6 +16,7 @@ mod caret;
 pub mod check;
 pub mod data;
 mod docx;
+mod docx_edges;
 mod dom;
 mod drawn;
 mod epub;
@@ -659,13 +660,18 @@ impl Compiler {
     /// The formats that take the text and not the pages, each written from
     /// Typst's HTML document. `None` for one drawn page by page.
     fn export_text(&self, format: &ExportFormat) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
-        type Writer = fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
+        type Writer<'a> =
+            &'a dyn Fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
+        let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
+            let running = docx_edges::running(world, self.last.as_ref());
+            docx::docx(document, world, &running)
+        };
         let (what, write): (&str, Writer) = match format {
-            ExportFormat::Html => ("web page", |document, _| web::web_page(document)),
-            ExportFormat::Docx => ("Word document", docx::docx),
-            ExportFormat::Pptx => ("slides", pptx::pptx),
-            ExportFormat::Epub => ("EPUB", |document, _| epub::epub(document, now_utc())),
-            ExportFormat::Latex => ("LaTeX", |document, _| latex::latex(document)),
+            ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
+            ExportFormat::Docx => ("Word document", &word),
+            ExportFormat::Pptx => ("slides", &pptx::pptx),
+            ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
+            ExportFormat::Latex => ("LaTeX", &|document, _| latex::latex(document)),
             ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
         };
         let world = ExportWorld {

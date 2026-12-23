@@ -42,7 +42,8 @@ alt text says what the picture shows.
 Headings, lists, tables, footnotes and links use Word's own styles, so
 restyling the document in Word works as usual. Footnotes sit at the foot of the
 page, and Word numbers them. A link to a figure, table or heading jumps to it.
-Equations can be edited in Word. Drawings and diagrams arrive as pictures.
+Equations can be edited in Word. The header, footer and page numbers you set in
+Settings come across. Drawings and diagrams arrive as pictures.
 
 ## PowerPoint slides
 

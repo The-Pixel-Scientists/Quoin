@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // A document's settings as an ordinary form (#124): title and author, paper
-// and margins, language and text size. Each change rewrites one argument of
+// and margins, language and text size, and the header, footer and page
+// numbers (#197). Each change rewrites one argument of
 // the document's own #set rules, so the Typst stays the person's to read.
 
 import { useEffect, useState } from 'react';
@@ -9,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
-import type { DocSettings, Edit } from './model.ts';
+import type { DocSettings, Edit, Running } from './model.ts';
 
 const PAPERS = [
   ['a4', 'A4'],
@@ -42,6 +43,24 @@ const LANGUAGES = [
 
 const SIZES = ['9pt', '10pt', '11pt', '12pt', '13pt', '14pt'] as const;
 
+/** Ways to number pages, as Typst patterns. */
+const NUMBERS = [
+  ['"1"', '1, 2, 3'],
+  ['"1 of 1"', '1 of 12, 2 of 12'],
+  ['"i"', 'i, ii, iii'],
+] as const;
+
+const PLACES = [
+  ['bottom center', 'Bottom, in the middle'],
+  ['bottom left', 'Bottom left'],
+  ['bottom right', 'Bottom right'],
+  ['top center', 'Top, in the middle'],
+  ['top left', 'Top left'],
+  ['top right', 'Top right'],
+] as const;
+
+const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false };
+
 /** `text` as a Typst string. */
 export function typstString(text: string): string {
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
@@ -54,11 +73,16 @@ interface Form {
   margin: string;
   language: string;
   size: string;
+  numbers: string;
+  /** Where the number goes: an edge and a side, as in `bottom center`. */
+  place: string;
+  header: string;
+  footer: string;
 }
 
-function formOf(s: DocSettings): Form {
+function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
 }
 
 /** The edits that turn `was` into `now`, one argument each. */
@@ -77,18 +101,23 @@ export function settingEdits(was: Form, now: Form): Edit[] {
     if (lang !== oldLang) set('text', 'lang', lang ? typstString(lang) : null);
     if (region !== oldRegion) set('text', 'region', region ? typstString(region) : null);
   }
+  const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
+  if (numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer) {
+    const [edge, side] = now.place.split(' ');
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim() });
+  }
   return out;
 }
 
 const field = 'min-h-control w-full rounded-md border border-divider bg-surface px-2 text-sm text-ink';
 
-function Choice({ label, value, onChange, options, none }: { label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]; none: string }) {
+function Choice({ label, value, onChange, options, none = null }: { label: string; value: string; onChange: (v: string) => void; options: readonly (readonly [string, string])[]; /** What leaving it alone comes to, where that is a choice. */ none?: string | null }) {
   const known = value === '' || options.some(([v]) => v === value);
   return (
     <label className="flex flex-col gap-1 text-sm font-semibold">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
-        <option value="">{none}</option>
+        {none !== null && <option value="">{none}</option>}
         {!known && <option value={value}>As it is now ({value})</option>}
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -100,13 +129,70 @@ function Choice({ label, value, onChange, options, none }: { label: string; valu
   );
 }
 
-export function SettingsDialog({ open, settings, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins and text size. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
-  const [form, setForm] = useState<Form>(() => formOf(settings));
+/** The header, footer and page numbers. */
+function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; expert: boolean }) {
+  const byHand = (place: string) => (place.startsWith('top') ? running.headerByHand : running.footerByHand);
+  const places = PLACES.filter(([p]) => !byHand(p));
+  // A number that a header or footer of the document's own may well print.
+  const inside = places.length === 0 || (running.numbers !== undefined && byHand(running.top ? 'top' : 'bottom'));
+  const words = (k: 'header' | 'footer', label: string, own: boolean) =>
+    own ? (
+      <p className="flex flex-col gap-1 text-sm">
+        <span className="font-semibold">{label}</span>
+        <span className="text-muted">This document’s {k} is more than plain words, so it is changed in its Typst.</span>
+      </p>
+    ) : (
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        {label}
+        <input value={form[k]} onChange={(e) => put(k)(e.target.value)} className={field} placeholder="None" />
+      </label>
+    );
+  return (
+    <fieldset className="mt-5 border-t border-divider pt-4">
+      <legend className="sr-only">On every page</legend>
+      <h3 aria-hidden className="mb-3 text-sm font-semibold">
+        On every page
+      </h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {words('header', 'Header', running.headerByHand)}
+        {words('footer', 'Footer', running.footerByHand)}
+        {!inside && (
+          <Choice
+            label="Page numbers"
+            value={form.numbers}
+            onChange={(v) => {
+              put('numbers')(v);
+              if (byHand(form.place)) put('place')(places[0]![0]);
+            }}
+            options={NUMBERS}
+            none="None"
+          />
+        )}
+        {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
+      </div>
+      {running.look && (
+        <p className="mt-3 text-sm text-muted">
+          {expert ? (
+            <>
+              <code>{running.look}</code> lays out this document, and may set these itself.
+            </>
+          ) : (
+            'This document has a design of its own, which may set these itself.'
+          )}{' '}
+          If a change here does not show on the pages, that is where to make it.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+export function SettingsDialog({ open, settings, running = NOTHING_RUNS, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+  const [form, setForm] = useState<Form>(() => formOf(settings, running));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
-      setForm(formOf(settings));
+      setForm(formOf(settings, running));
       setRefused(null);
     }
     // Only on opening: the form keeps what the person typed meanwhile.
@@ -119,7 +205,7 @@ export function SettingsDialog({ open, settings, expert = true, templated = fals
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    for (const edit of settingEdits(formOf(settings), form)) {
+    for (const edit of settingEdits(formOf(settings, running), form)) {
       const why = await apply(edit);
       if (why) {
         setRefused(why);
@@ -164,7 +250,8 @@ export function SettingsDialog({ open, settings, expert = true, templated = fals
           <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
           {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
         </div>
-        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins and text size, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
+        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
+        {!templated && <EveryPage form={form} put={put} running={running} expert={expert} />}
       </DialogBody>
       {refused && (
         <p role="alert" className="text-sm text-danger">

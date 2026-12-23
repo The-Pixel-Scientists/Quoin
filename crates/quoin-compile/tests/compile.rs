@@ -660,6 +660,59 @@ mod export {
     }
 
     #[test]
+    fn a_word_document_has_the_header_footer_and_page_numbers() {
+        let word = |name: &str, text: &str| {
+            let folder = Folder::new(name, &[("main.typ", text)]);
+            let mut compiler = open(&folder);
+            compiler.compile(&HashSet::new());
+            compiler.export(&ExportFormat::Docx).unwrap().remove(0)
+        };
+        let page = "PAGE \\* Arabic";
+        // Words with the number on their right, as the form writes them.
+        let file = word(
+            "docx-running",
+            "#set page(numbering: \"1 of 1\", header: [Salt & sand], footer: [Draft #h(1fr) #context counter(page).display(both: true)])\nHello.\n",
+        );
+        let footer = docx_part(&file, "word/footer1.xml");
+        assert!(
+            footer.contains(">Draft</w:t></w:r><w:r><w:tab/></w:r><w:r><w:tab/></w:r>"),
+            "{footer}"
+        );
+        assert!(
+            footer.contains(page) && footer.contains("> of </w:t>"),
+            "{footer}"
+        );
+        assert!(footer.contains("NUMPAGES \\* Arabic"), "{footer}");
+        let header = docx_part(&file, "word/header1.xml");
+        assert!(
+            header.contains(">Salt &amp; sand</w:t>") && !header.contains(page),
+            "{header}"
+        );
+        for (part, says) in [
+            (
+                "word/document.xml",
+                "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rheader\"/>",
+            ),
+            ("word/_rels/document.xml.rels", "Target=\"footer1.xml\""),
+            ("[Content_Types].xml", "/word/footer1.xml"),
+        ] {
+            assert!(docx_part(&file, part).contains(says), "{part}");
+        }
+        // A number that a template asks for, and none at all.
+        let file = word(
+            "docx-look",
+            "#let look(body) = { set page(numbering: \"i\"); body }\n#show: look\nHello.\n",
+        );
+        let footer = docx_part(&file, "word/footer1.xml");
+        assert!(
+            footer.contains("w:val=\"center\"") && footer.contains("PAGE \\* roman"),
+            "{footer}"
+        );
+        let file = word("docx-bare", "Hello.\n");
+        assert!(!docx_part(&file, "[Content_Types].xml").contains("footer1"));
+    }
+
+    #[test]
     fn a_word_document_has_links_that_land_and_footnotes_of_its_own() {
         let text = "#set heading(numbering: \"1.\")\n#set text(lang: \"en\", region: \"GB\")\n#outline()\n= Plan#footnote[In a heading.] <the-plan>\nSee @the-plan and @trees.#footnote[Go to #link(\"https://example.org\")[the site], or @the-plan.#footnote[Inside.]] Again#footnote[Twice.]<twice> and @twice.\n\n#figure(table(columns: 2, table.header[Name][Count], [Ash#footnote[In a cell.]], [3]), caption: [Trees]) <trees>\n";
         let folder = Folder::new("export-docx-notes", &[("main.typ", text)]);

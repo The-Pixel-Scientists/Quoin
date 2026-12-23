@@ -1,0 +1,276 @@
+//! What runs along the top and bottom of every page (#197): the page number
+//! and plain words for the header and the footer, as `#set page(..)` has
+//! them.
+//!
+//! Typst draws the number by itself only where the document says nothing of
+//! that edge, so words beside a number carry the number with them. The few
+//! ways [`edge`] writes that are the ones read back; any other header or
+//! footer is the document's own, and stays as it was written.
+
+use serde::{Deserialize, Serialize};
+use typst_syntax::{SyntaxKind, SyntaxNode, ast};
+
+use crate::settings::unquote;
+use crate::{Document, EditError, Patch, escape_markup};
+
+/// Where across the page the number is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// The header, the footer and the page number.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Running {
+    /// How pages are numbered, as Typst: `"1"`, or `"1 of 1"` with the count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<String>,
+    /// Whether the number is at the top.
+    pub top: bool,
+    pub side: Side,
+    /// The words of each, empty where there are none.
+    pub header: String,
+    pub footer: String,
+    /// Whether each is written in Typst that is more than plain words.
+    pub header_by_hand: bool,
+    pub footer_by_hand: bool,
+    /// The function that lays the whole document out, as in
+    /// `#show: report`. It may set all of this again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
+}
+
+const ARGUMENTS: [&str; 4] = ["numbering", "number-align", "header", "footer"];
+
+/// A number beside the words of an edge: where, and whether with the count.
+type Number = (Side, bool);
+
+/// What comes before and after the words of an edge.
+fn around(number: Option<Number>) -> (String, String) {
+    let Some((side, count)) = number else {
+        return ("[".into(), "]".into());
+    };
+    let count = if count { "both: true" } else { "" };
+    let shown = format!("context counter(page).display({count})");
+    match side {
+        Side::Left => (format!("[#{shown} #h(1fr) "), "]".into()),
+        Side::Center => (
+            "grid(columns: (1fr, auto, 1fr), [".into(),
+            format!("], {shown})"),
+        ),
+        Side::Right => ("[".into(), format!(" #h(1fr) #{shown}]")),
+    }
+}
+
+/// An edge with `words`, as Typst. None leaves it to Typst.
+fn edge(words: &str, number: Option<Number>) -> Option<String> {
+    let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    let (before, after) = around(number);
+    (!words.is_empty()).then(|| format!("{before}{}{after}", escape_markup(&words)))
+}
+
+/// The words of an edge and the number beside them, where it is one that
+/// [`edge`] would write.
+fn read_edge(raw: &str) -> Option<(String, Option<Number>)> {
+    let numbers = [Side::Left, Side::Center, Side::Right]
+        .into_iter()
+        .flat_map(|side| [Some((side, false)), Some((side, true))]);
+    numbers.chain([None]).find_map(|number| {
+        let (before, after) = around(number);
+        let inner = raw.strip_prefix(&*before)?.strip_suffix(&*after)?;
+        Some((plain(inner)?, number))
+    })
+}
+
+/// The words of `markup`, where it is nothing but words on one line.
+fn plain(markup: &str) -> Option<String> {
+    let root = typst_syntax::parse(markup);
+    let word = |node: &SyntaxNode| {
+        let text = node.leaf_text();
+        match node.kind() {
+            SyntaxKind::Text | SyntaxKind::SmartQuote => Some(text.to_string()),
+            // A dash, an ellipsis or a space that does not break.
+            SyntaxKind::Shorthand => Some(node.cast::<ast::Shorthand>()?.get().to_string()),
+            SyntaxKind::Space => (!text.contains('\n')).then(|| " ".to_string()),
+            SyntaxKind::Escape => {
+                let mut chars = text.chars().skip(1);
+                let c = chars.next()?;
+                chars.next().is_none().then(|| c.to_string())
+            }
+            _ => None,
+        }
+    };
+    root.children().map(word).collect()
+}
+
+/// Whether a numbering shows the count of pages as well: Typst gives both
+/// to a pattern with room for two numbers, and to any function.
+fn with_count(numbering: &str) -> bool {
+    /// What stands for a number in a Typst pattern.
+    const NUMBERS: &str = "1aAiIαΑ*一壹あいアイא가ㄱ١۱१১ক①⓵";
+    unquote(numbering).is_none_or(|p| p.chars().filter(|c| NUMBERS.contains(*c)).count() > 1)
+}
+
+/// Where a `number-align` puts the number: at the top, and which side.
+fn read_align(raw: &str) -> (bool, Side) {
+    let mut at = (false, Side::default());
+    for word in raw.split('+').map(str::trim) {
+        match word {
+            "top" => at.0 = true,
+            "left" | "start" => at.1 = Side::Left,
+            "right" | "end" => at.1 = Side::Right,
+            _ => {}
+        }
+    }
+    at
+}
+
+fn write_align(top: bool, side: Side) -> Option<String> {
+    let across = match side {
+        Side::Left => "left",
+        Side::Center => "center",
+        Side::Right => "right",
+    };
+    match (top, side) {
+        (false, Side::Center) => None,
+        (false, _) => Some(across.into()),
+        (true, _) => Some(format!("top + {across}")),
+    }
+}
+
+impl Document {
+    /// The document's header, footer and page numbers.
+    pub fn running(&self) -> Running {
+        let page = |name| self.argument("page", name).filter(|v| *v != "auto");
+        let mut out = Running {
+            numbers: page("numbering")
+                .filter(|v| *v != "none")
+                .map(str::to_string),
+            look: self.look(),
+            ..Running::default()
+        };
+        (out.top, out.side) = page("number-align").map(read_align).unwrap_or_default();
+        let header = page("header").map(read_edge);
+        let footer = page("footer").map(read_edge);
+        out.header_by_hand = header == Some(None);
+        out.footer_by_hand = footer == Some(None);
+        for (top, words) in [(true, header.flatten()), (false, footer.flatten())] {
+            let Some((words, number)) = words else {
+                continue;
+            };
+            match number {
+                Some((side, _)) => {
+                    (out.top, out.side) = (top, side);
+                    out.numbers.get_or_insert_with(|| "\"1\"".into());
+                }
+                // Typst leaves its own number out where there are words.
+                None if out.top == top => out.numbers = None,
+                None => {}
+            }
+            *(if top {
+                &mut out.header
+            } else {
+                &mut out.footer
+            }) = words;
+        }
+        out
+    }
+
+    /// The function a top-level `#show: name` hands the document to.
+    fn look(&self) -> Option<String> {
+        let rules = self.src.root().children();
+        let mut rules = rules.filter(|n| n.kind() == SyntaxKind::ShowRule);
+        rules.find_map(|rule| {
+            let mut parts = rule.children().filter(|n| !n.kind().is_trivia()).skip(1);
+            if parts.next()?.kind() != SyntaxKind::Colon {
+                return None;
+            }
+            let mut called = parts.next()?;
+            loop {
+                match called.kind() {
+                    SyntaxKind::Ident => return Some(called.leaf_text().to_string()),
+                    // `report.with(..)`, `report(..)`
+                    SyntaxKind::FuncCall | SyntaxKind::FieldAccess => {
+                        called = called.children().next()?
+                    }
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    /// Patch that gives the pages this header, footer and number, in one
+    /// `#set page(..)`. An edge written by hand is left as it is, so no
+    /// number can go there. Apply it with [`Document::apply_locked`].
+    pub fn set_running(&self, want: &Running) -> Result<Patch, EditError> {
+        let now = self.running();
+        let number_moves =
+            (&want.numbers, want.top, want.side) != (&now.numbers, now.top, now.side);
+        let by_hand = |top| {
+            if top {
+                now.header_by_hand
+            } else {
+                now.footer_by_hand
+            }
+        };
+        if number_moves && want.numbers.is_some() && by_hand(want.top) {
+            return Err(EditError::WrongKind);
+        }
+        let mut changes: Vec<(&str, Option<String>)> = Vec::new();
+        let words_change = want.header != now.header || want.footer != now.footer;
+        // A number that words hid must not come back when they go.
+        if number_moves || (words_change && want.numbers.is_none()) {
+            changes.push(("numbering", want.numbers.clone()));
+            let align = write_align(want.top, want.side);
+            changes.push(("number-align", align.filter(|_| want.numbers.is_some())));
+        }
+        for (name, top, words, was) in [
+            ("header", true, &want.header, &now.header),
+            ("footer", false, &want.footer, &now.footer),
+        ] {
+            if by_hand(top) || (words == was && !number_moves) {
+                continue;
+            }
+            let number = want.numbers.as_deref().filter(|_| want.top == top);
+            changes.push((
+                name,
+                edge(words, number.map(|n| (want.side, with_count(n)))),
+            ));
+        }
+
+        // One argument at a time, each read afresh, as a single patch: the
+        // part of the source they change, and what it comes to.
+        let mut doc: Option<Document> = None;
+        let mut before = 0..0;
+        let mut after = 0..0;
+        for (name, value) in changes {
+            let current = doc.as_ref().unwrap_or(self);
+            let old = current.argument("page", name);
+            if old == value.as_deref() {
+                continue;
+            }
+            let patch = current.argument_patch("page", name, value.as_deref(), &ARGUMENTS)?;
+            let mut text = current.source().to_string();
+            text.replace_range(patch.range.clone(), &patch.text);
+            if doc.is_none() {
+                before = patch.range.clone();
+                after = patch.range.clone();
+            }
+            let start = after.start.min(patch.range.start);
+            let end = after.end.max(patch.range.end);
+            before = before.start - (after.start - start)..before.end + (end - after.end);
+            after = start..end - patch.range.len() + patch.text.len();
+            doc = Some(Document::open(&text, self.config.clone()));
+        }
+        let text = doc.map_or(String::new(), |d| d.source()[after].to_string());
+        Ok(Patch {
+            range: before,
+            text,
+        })
+    }
+}

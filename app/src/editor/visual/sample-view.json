@@ -711,6 +711,14 @@
       "words": "A note."
     }
   ],
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "side": "center",
+    "top": false
+  },
   "settings": {
     "margin": "1cm"
   },

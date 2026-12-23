@@ -347,6 +347,15 @@
     "characters": 46,
     "words": 8
   },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "look": "report",
+    "side": "center",
+    "top": false
+  },
   "settings": "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"title\"\nlabel = \"Title\"\nhint = \"what the report is called\"\nkind = \"line\"\n\n[[tool.quoin.slots]]\nname = \"summary\"\nlabel = \"Summary\"\nhint = \"what the report found\"\n\n[[tool.quoin.slots]]\nname = \"body\"\nlabel = \"Report\"\nhint = \"the report itself\"\nmain = true\n",
   "slots": [
     {
