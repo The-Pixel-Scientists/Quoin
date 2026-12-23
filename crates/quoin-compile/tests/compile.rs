@@ -641,6 +641,98 @@ mod export {
     }
 
     #[test]
+    fn a_word_document_has_links_that_land_and_footnotes_of_its_own() {
+        let text = "#set heading(numbering: \"1.\")\n#set text(lang: \"en\", region: \"GB\")\n#outline()\n= Plan#footnote[In a heading.] <the-plan>\nSee @the-plan and @trees.#footnote[Go to #link(\"https://example.org\")[the site], or @the-plan.#footnote[Inside.]] Again#footnote[Twice.]<twice> and @twice.\n\n#figure(table(columns: 2, table.header[Name][Count], [Ash#footnote[In a cell.]], [3]), caption: [Trees]) <trees>\n";
+        let folder = Folder::new("export-docx-notes", &[("main.typ", text)]);
+        let files = open(&folder).export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&files[0], "word/document.xml");
+        let notes = docx_part(&files[0], "word/footnotes.xml");
+
+        // Every link inside the document has a bookmark to land on, under
+        // a name Word takes, and no two are alike.
+        let all = format!("{doc}{notes}");
+        let after = |text: &str, mark: &str| -> Vec<String> {
+            text.split(mark)
+                .skip(1)
+                .map(|s| s.split('"').next().unwrap().to_owned())
+                .collect()
+        };
+        let anchors = after(&all, "w:anchor=\"");
+        let names = after(&all, "w:name=\"");
+        assert_eq!(anchors.len(), 4, "{all}");
+        for anchor in &anchors {
+            assert!(names.contains(anchor), "nothing called {anchor}: {all}");
+        }
+        assert!(names.contains(&"the_plan".to_owned()), "{names:?}");
+        for list in [&names, &after(&all, "<w:bookmarkStart w:id=\"")] {
+            assert_eq!(list.iter().collect::<HashSet<_>>().len(), list.len());
+        }
+
+        // The notes are Word's: one mark each, none in the contents, and
+        // no copy of them at the end.
+        assert_eq!(doc.matches("<w:footnoteReference ").count(), 4, "{doc}");
+        let contents = &doc[..doc.find("w:name=\"the_plan\"").unwrap()];
+        assert!(!contents.contains("footnoteReference"), "{contents}");
+        assert!(!doc.contains("In a heading."), "{doc}");
+        assert_eq!(notes.matches("<w:footnoteRef/>").count(), 4, "{notes}");
+        assert!(notes.contains("In a heading.") && notes.contains("In a cell."));
+        // A note in a note, which Word does not allow, is kept in brackets.
+        assert!(notes.contains(" [Inside.]"), "{notes}");
+        // The second mark of one note repeats its number.
+        assert!(
+            doc.contains("NOTEREF _Note3 ") && doc.contains("w:name=\"_Note3\""),
+            "{doc}"
+        );
+        // A note's own links are listed beside the notes.
+        let rels = docx_part(&files[0], "word/_rels/footnotes.xml.rels");
+        assert!(rels.contains("https://example.org"), "{rels}");
+        assert!(!docx_part(&files[0], "word/_rels/document.xml.rels").contains("example.org"));
+
+        // Word opens it as a current document, in its language, with the
+        // usual space inside table cells and captions under their tables.
+        let settings = docx_part(&files[0], "word/settings.xml");
+        assert!(
+            settings.contains("w:name=\"compatibilityMode\"") && settings.contains("w:val=\"15\"")
+        );
+        let styles = docx_part(&files[0], "word/styles.xml");
+        assert!(styles.contains("<w:lang w:val=\"en-GB\"/>"), "{styles}");
+        assert!(styles.contains("<w:tblCellMar>"), "{styles}");
+        assert!(
+            doc.contains("</w:tbl><w:p><w:pPr><w:pStyle w:val=\"Caption\"/>"),
+            "{doc}"
+        );
+    }
+
+    #[test]
+    fn a_word_table_keeps_cells_in_their_columns() {
+        let text = "#table(columns: 3, table.cell(colspan: 2)[wide], [c], [d], table.cell(rowspan: 2, colspan: 2)[tall], [g], [h])\n";
+        let folder = Folder::new("export-docx-spans", &[("main.typ", text)]);
+        let files = open(&folder).export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&files[0], "word/document.xml");
+        // Each row's cells cover all three columns.
+        let rows: Vec<Vec<usize>> = doc
+            .split("<w:tr>")
+            .skip(1)
+            .map(|row| {
+                row.split("<w:tc>")
+                    .skip(1)
+                    .map(|cell| {
+                        cell.split_once("<w:gridSpan w:val=\"")
+                            .map_or(1, |(_, n)| n[..1].parse().unwrap())
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [vec![2, 1], vec![1, 2], vec![1, 2], vec![1, 1, 1]],
+            "{doc}"
+        );
+        assert_eq!(doc.matches("<w:vMerge w:val=\"restart\"/>").count(), 1);
+        assert_eq!(doc.matches("<w:vMerge/>").count(), 1);
+    }
+
+    #[test]
     fn latex_comes_as_a_zip_with_main_tex_maths_and_pictures() {
         use base64::Engine as _;
         let text = "#set document(title: [Notes])\n#set heading(numbering: \"1.\")\n= Notes\nCosts 5% & up_to *bold* $x^2 + y_1 = 1/2$ see @plan.\n\n== Plan <plan>\n- first\n+ one\n\n$ sum_(i=1)^n i = (n(n+1))/2 $\n\n#table(columns: 2, table.header[Name][Count], [Ash], [3])\n\n#figure(image(\"dot.png\", alt: \"A red dot\"), caption: [A dot])\n";

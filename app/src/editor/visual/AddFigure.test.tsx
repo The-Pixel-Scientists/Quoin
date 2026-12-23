@@ -21,8 +21,11 @@ describe('adding a picture', () => {
     render(<PictureDialog open at={12} path="assets/dog.png" refused={null} send={send} onClose={onClose} />);
     expect(screen.getByText(/assets\/dog\.png/)).toBeTruthy();
     expect(screen.getByText(/silent to a screen reader/)).toBeTruthy();
+    const note = screen.getByText(/silent to a screen reader/);
+    expect(note.className).not.toContain('invisible');
     await user.type(screen.getByRole('textbox', { name: /What it shows/ }), 'A dog asleep');
-    expect(screen.queryByText(/silent to a screen reader/)).toBeNull();
+    // Hidden, but still taking its space, so nothing below it moves (#184).
+    expect(screen.getByText(/silent to a screen reader/).className).toContain('invisible');
     await user.type(screen.getByRole('textbox', { name: /Caption/ }), 'Rex{Enter}');
     expect(edits).toEqual([{ op: 'insertPicture', at: 12, path: 'assets/dog.png', alt: 'A dog asleep', caption: 'Rex' }]);
   });

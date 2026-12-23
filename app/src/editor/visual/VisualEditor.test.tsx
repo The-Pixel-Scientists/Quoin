@@ -188,6 +188,61 @@ describe('the visual editor', () => {
     expect(edits).toEqual([]);
   });
 
+  it('goes on writing after a captioned picture or a table that ends the document (issue #178)', async () => {
+    /** The sample, ending at its picture (block 12) or its table (block 14). */
+    const endingAt = (block: number): EditorView => {
+      const end = view.blocks[block]!.range.end;
+      return { ...view, blocks: view.blocks.slice(0, block + 1), source: new TextDecoder().decode(new TextEncoder().encode(view.source).slice(0, end)) };
+    };
+    const open = (v: EditorView) => {
+      const ref = createRef<VisualEditorHandle>();
+      const send = vi.fn(async () => v);
+      const onRefused = vi.fn();
+      const { unmount } = render(<VisualEditor ref={ref} file="main.typ" view={v} send={send} onView={() => {}} onRefused={onRefused} />);
+      const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+      box.lastElementChild!.getBoundingClientRect = () => ({ bottom: 300 }) as DOMRect;
+      return { ref, send, onRefused, unmount, box };
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+
+    const picture = open(endingAt(12));
+    const caption = at('dot]) <dot>') + 3;
+    act(() => picture.ref.current!.reveal(caption));
+    fireEvent.keyDown(picture.box, { key: 'Enter' });
+    await waitFor(() => expect(picture.send).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(picture.box, { key: 'ArrowDown' });
+    await waitFor(() => expect(picture.send).toHaveBeenCalledTimes(2));
+    // The empty page below it, but not the caption itself.
+    fireEvent.click(picture.box, { clientY: 400 });
+    await waitFor(() => expect(picture.send).toHaveBeenCalledTimes(3));
+    fireEvent.click(picture.box, { clientY: 200 });
+    // Up the page the arrow only moves the cursor.
+    act(() => picture.ref.current!.reveal(at('one')));
+    fireEvent.keyDown(picture.box, { key: 'ArrowDown' });
+    await settle();
+    expect(picture.send.mock.calls).toEqual([[{ op: 'startAfter', block: 12 }], [{ op: 'startAfter', block: 12 }], [{ op: 'startAfter', block: 12 }]]);
+    picture.unmount();
+
+    const table = open(endingAt(14));
+    act(() => table.ref.current!.reveal(at('[Ann]') + 1));
+    fireEvent.keyDown(table.box, { key: 'ArrowDown' });
+    // Enter in a cell says why nothing happens.
+    fireEvent.keyDown(table.box, { key: 'Enter' });
+    expect(table.onRefused).toHaveBeenCalledWith(expect.stringContaining('Tab goes to the next cell'));
+    await settle();
+    expect(table.send).not.toHaveBeenCalled();
+    act(() => table.ref.current!.reveal(at('[Bo]') + 1));
+    fireEvent.keyDown(table.box, { key: 'ArrowDown' });
+    await waitFor(() => expect(table.send).toHaveBeenCalledWith({ op: 'startAfter', block: 14 }));
+    table.unmount();
+
+    // With writing under it already, a click goes there as ever.
+    const whole = open(view);
+    fireEvent.click(whole.box, { clientY: 400 });
+    await settle();
+    expect(whole.send).not.toHaveBeenCalled();
+  });
+
   it('asks for alt text from the picture card, by click or by Enter (issue #18)', async () => {
     const onAlt = vi.fn();
     const ref = createRef<VisualEditorHandle>();

@@ -296,7 +296,18 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [show, say],
   );
 
-  const openPath = useCallback((path: string) => run(() => backend.open(path), 'That could not be opened'), [backend, run]);
+  /** The second click of a double-click asks for nothing new (#182). */
+  const opening = useRef(new Set<string>());
+  const once = useCallback(async (what: string, go: () => Promise<void>) => {
+    if (opening.current.has(what)) return;
+    opening.current.add(what);
+    try {
+      await go();
+    } finally {
+      opening.current.delete(what);
+    }
+  }, []);
+  const openPath = useCallback((path: string) => once(path, () => run(() => backend.open(path), 'That could not be opened')), [backend, once, run]);
   const [made, setMade] = useState<string | null>(null);
   const createAt = useCallback(
     (path: string, starter?: string) =>
@@ -307,7 +318,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }, 'The new document could not be made'),
     [backend, run],
   );
-  const openSample = useCallback((id: string) => run(() => backend.openSample!(id), 'The sample could not be opened'), [backend, run]);
+  const openSample = useCallback((id: string) => once(`sample ${id}`, () => run(() => backend.openSample!(id), 'The sample could not be opened')), [backend, once, run]);
 
   const importAt = useCallback(
     async (path: string, source: string) => {

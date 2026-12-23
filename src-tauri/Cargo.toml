@@ -32,6 +32,7 @@ serde_json = "1"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 spellbook = "0.4"
+unicode-normalization = "0.1.26"
 keyring = "4.2.0"
 base64 = "0.22.1"
 dirs = "6"

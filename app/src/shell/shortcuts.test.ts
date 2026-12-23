@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
-import { SHORTCUTS, checkShortcut, chordKeys, chordOf, matches, normalChord, resolveShortcuts } from './shortcuts.ts';
+import { MENU_KEYS, SHORTCUTS, checkShortcut, chordKeys, chordOf, matches, normalChord, resolveShortcuts } from './shortcuts.ts';
 
 const press = (key: string, code: string, mods: { ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean } = {}) => ({
   key,
@@ -50,5 +52,21 @@ describe('chords (issue #42)', () => {
     expect(checkShortcut('math', 'Mod+C', now)).toEqual({ ok: false, why: 'Ctrl+C is kept for editing.' });
     expect(checkShortcut('save', 'Mod+J', now)).toMatchObject({ ok: false });
     expect(checkShortcut('math', SHORTCUTS.math.chord, now)).toMatchObject({ ok: true });
+  });
+});
+
+describe('the desktop menus’ own keys (issue #177)', () => {
+  it('are the same here and in the shell', () => {
+    const shell = readFileSync('../src-tauri/src/menu.rs', 'utf8');
+    const names = new Map([...shell.matchAll(/^const ([A-Z_]+): &str = "([^"]+)";/gm)].map((m) => [m[1]!, m[2]!]));
+    const list = /MENU_KEYS: &\[\(&str, &str\)\] = &\[([^\]]+)\]/.exec(shell)![1]!;
+    const theirs = [...list.matchAll(/\((\w+|"[^"]+"), "([^"]+)"\)/g)].map((m) => [m[1]!.startsWith('"') ? m[1]!.slice(1, -1) : names.get(m[1]!), m[2]!.replace('CmdOrCtrl', 'Mod')]);
+    expect(theirs.length).toBeGreaterThan(8);
+    expect(MENU_KEYS.map((k) => [k.item, k.chord]).sort()).toEqual(theirs.sort());
+  });
+
+  it('are every shortcut marked as fixed', () => {
+    const fixed = Object.entries(SHORTCUTS).filter(([, s]) => s.fixed).map(([c]) => c);
+    expect(MENU_KEYS.flatMap((k) => k.command ?? []).sort()).toEqual(fixed.sort());
   });
 });

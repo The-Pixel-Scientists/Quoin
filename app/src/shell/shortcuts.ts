@@ -58,6 +58,29 @@ export const COMMANDS = Object.keys(SHORTCUTS) as ShortcutCommand[];
 /** The commands a preset may give other keys, in the order Preferences lists them. */
 export const CUSTOMISABLE: readonly ShortcutCommand[] = COMMANDS.filter((c) => !SHORTCUTS[c].fixed);
 
+/**
+ * The keys the desktop menus own, each with the menu item it chooses (its
+ * id in src-tauri/src/menu.rs). On Windows a key pressed in the page never
+ * reaches the menu, so the page hands these back to it (issue #177).
+ */
+export const MENU_KEYS: readonly { chord: string; item: string; command?: ShortcutCommand }[] = [
+  ...(
+    [
+      ['new', 'new-document'],
+      ['window', 'new-window'],
+      ['open', 'open'],
+      ['open-folder', 'open-folder'],
+      ['save', 'save'],
+      ['save-as', 'save-as'],
+      ['export', 'export-pdf'],
+      ['preferences', 'preferences'],
+      ['shortcuts', 'shortcuts'],
+    ] as const
+  ).map(([command, item]) => ({ chord: SHORTCUTS[command].chord, item, command })),
+  { chord: 'Mod+W', item: 'close-window' },
+  { chord: 'Mod+Q', item: 'quit' },
+];
+
 /** Keys the editor and the system keep for themselves. */
 const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'Mod+A', 'Mod+Q', 'Mod+W', 'Mod+Shift+V'];
 

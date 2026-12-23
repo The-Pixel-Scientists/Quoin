@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Runs Quoin on Windows and presses its menu shortcuts, as a person would.
+# In Windows' web view the menus never hear their own keys (issue #177), and
+# no other test can see that. Runs when what it checks changes, and by hand.
+
+name: Windows app
+
+on:
+  pull_request:
+    paths:
+      - src-tauri/src/menu.rs
+      - src-tauri/src/dialogs.rs
+      - src-tauri/tauri.conf.json
+      - app/src/shell/shortcuts.ts
+      - scripts/press_shortcuts.py
+      - .github/workflows/windows-app.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: '1.97'
+
+jobs:
+  shortcuts:
+    name: Menu shortcuts work on Windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build the interface
+        run: |
+          npm install --global --ignore-scripts --force corepack@0.36.0
+          corepack enable
+          cd app && pnpm install --frozen-lockfile && pnpm build
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Build the app with the interface in it
+        run: cargo build --locked -p quoin --profile speed --features tauri/custom-protocol
+      - name: Press the shortcuts
+        run: python scripts/press_shortcuts.py --app target/speed/quoin.exe

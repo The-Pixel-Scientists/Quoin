@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The system's file dialogs. Each belongs to the window that asked for it,
+//! so it opens over that window and can't be lost behind it (issue #180),
+//! and each starts in a folder the person knows (issue #181): left to
+//! itself, Windows starts the first one in Quoin's program folder.
+
+use std::path::{Path, PathBuf};
+
+use tauri::{Manager, Runtime, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+
+use crate::files::Files;
+
+/// Where a dialog starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// Beside the last document, for making or opening one.
+    BesideLast,
+    /// Where the last dialog ended up, for everything else.
+    LastUsed,
+}
+
+/// What a dialog asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    File,
+    Folder,
+    /// A name and a place for something new.
+    Save,
+}
+
+/// Shows a dialog over `window` and answers the path chosen, or nothing if
+/// the person cancelled. `more` adds what only this dialog has, such as
+/// its file types.
+pub async fn ask<R: Runtime>(
+    window: &WebviewWindow<R>,
+    pick: Pick,
+    start: Start,
+    title: &str,
+    more: impl FnOnce(FileDialogBuilder<R>) -> FileDialogBuilder<R>,
+) -> Option<PathBuf> {
+    // Looking for a folder on a network drive that has gone can take a while.
+    let handle = window.clone();
+    let folder = tauri::async_runtime::spawn_blocking(move || folder(&handle, start))
+        .await
+        .ok()
+        .flatten();
+    let mut dialog = more(window.dialog().file().set_title(title));
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
+    // The same systems the dialog plugin does this on for its own dialogs.
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        dialog = dialog.set_parent(window);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let done = move |path: Option<tauri_plugin_dialog::FilePath>| {
+        let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+    };
+    match pick {
+        Pick::File => dialog.pick_file(done),
+        Pick::Folder => dialog.pick_folder(done),
+        Pick::Save => dialog.save_file(done),
+    }
+    let path = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .ok()
+        .flatten()?;
+    window
+        .state::<Files>()
+        .set_last_used(path.parent().map(Path::to_path_buf));
+    Some(path)
+}
+
+fn folder<R: Runtime>(window: &WebviewWindow<R>, start: Start) -> Option<PathBuf> {
+    let files = window.state::<Files>();
+    let paths = window.path();
+    // Some Linux desktops name no Documents folder.
+    let documents = paths.document_dir().or_else(|_| paths.home_dir()).ok();
+    let used = files.last_used().filter(|_| start == Start::LastUsed);
+    used.filter(|p| p.is_dir())
+        .or_else(|| beside_last(&files.recent(), documents.as_deref()))
+        .or(documents)
+        .filter(|p| p.is_dir())
+}
+
+/// The folder the newest of the `recent` documents that is still there was
+/// kept in. The samples are passed over: their folder is Quoin's, not one
+/// the person keeps things in.
+fn beside_last(recent: &[PathBuf], documents: Option<&Path>) -> Option<PathBuf> {
+    let samples = documents.map(|d| d.join(crate::samples::FOLDER));
+    recent
+        .iter()
+        // A document folder, or a .typ file (see `Recent`): both sit in
+        // the folder wanted.
+        .filter(|p| p.exists())
+        .filter_map(|p| p.parent())
+        .find(|p| !p.as_os_str().is_empty() && samples.as_deref() != Some(*p))
+        .map(Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_new_document_goes_beside_the_last_one_that_is_still_there() {
+        let dir = std::env::temp_dir().join(format!("quoin-beside-{}", std::process::id())); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
+        let _ = fs::remove_dir_all(&dir);
+        let sample = dir.join(crate::samples::FOLDER).join("Walking to school");
+        let report = dir.join("Work").join("Report");
+        for folder in [&sample, &report] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(report.join("notes.typ"), "Notes").unwrap();
+        let gone = dir.join("Old").join("Gone");
+
+        // A folder that has gone and a sample are passed over.
+        let recent = [gone.clone(), sample.clone(), report.clone()];
+        assert_eq!(beside_last(&recent, Some(&dir)), Some(dir.join("Work")));
+        assert_eq!(
+            beside_last(&[report.join("notes.typ")], Some(&dir)),
+            Some(report)
+        );
+        // With nothing else to go by, the caller falls back to Documents.
+        assert_eq!(beside_last(&[gone, sample], Some(&dir)), None);
+        assert_eq!(beside_last(&[], Some(&dir)), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

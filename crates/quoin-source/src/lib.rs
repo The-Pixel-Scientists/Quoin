@@ -573,7 +573,11 @@ impl Document {
         let s = self.src.text();
         let before = s[blank.start..at].matches('\n').count();
         let after = s[at..blank.end].matches('\n').count();
-        if before < 2 || !s[blank.clone()].trim_matches([' ', '\t', '\n']).is_empty() {
+        if before < 2
+            || !s[blank.clone()]
+                .trim_matches([' ', '\t', '\r', '\n'])
+                .is_empty()
+        {
             return Err(EditError::WrongKind);
         }
         if blank.end < s.len() {
@@ -1044,6 +1048,43 @@ impl Document {
             range: start..end + mark.unwrap_or(0),
             text: format!("{closes}{text}{opens}{kept}"),
         })
+    }
+
+    /// Makes an empty paragraph after `block`, for a figure, which has no
+    /// end to press Return at (#178). Answers where its text goes. One that
+    /// is there already is used again.
+    pub fn start_after(&self, block: usize) -> Result<(Patch, usize), EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if !b.kind.is_owned() {
+            return Err(EditError::Locked);
+        }
+        if matches!(b.kind, BlockKind::Break | BlockKind::Comment) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        let end = b.range.start + s[b.range.clone()].trim_end().len();
+        let rest = &s[end..];
+        let space = rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
+        // Two line breaks end the block, and a third makes the empty line.
+        let mut breaks = rest[..space].match_indices('\n').map(|(i, _)| i + 1);
+        let (second, third) = (breaks.nth(1), breaks.next());
+        if let (Some(second), Some(_)) = (second, third) {
+            let nothing = Patch {
+                range: end..end,
+                text: String::new(),
+            };
+            return Ok((nothing, end + second));
+        }
+        let text = if rest[..space].contains('\n') {
+            "\n\n"
+        } else {
+            "\n\n\n"
+        };
+        let patch = Patch {
+            range: end..end,
+            text: text.into(),
+        };
+        Ok((patch, end + 2))
     }
 
     /// Where a split at `at` goes given the bold and italic markup around

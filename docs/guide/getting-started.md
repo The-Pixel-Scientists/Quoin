@@ -40,6 +40,8 @@ they will in the finished document.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
+- To write on after a picture or a table, press Enter in its caption, or click the
+  page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or
   Backspace to bring it back out. In a table, Tab and Shift+Tab go from cell to
   cell. Anywhere else, Tab moves on from the page to the buttons; type to carry

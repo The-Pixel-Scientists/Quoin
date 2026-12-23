@@ -86,6 +86,7 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+export const isWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform || navigator.userAgent);
 export const modKey = isMac ? '⌘' : 'Ctrl';
 
 /** A shortcut as words, such as Ctrl+1, or ⌘1 on a Mac. */

@@ -120,7 +120,8 @@ describe('the start screen', () => {
     const samples = await screen.findByRole('region', { name: 'Samples' });
     const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
-    await userEvent.setup().click(within(samples).getByRole('button', { name: /Walking to school/ }));
+    // A double-click, as on Windows, still opens it once (#182).
+    await userEvent.setup().dblClick(within(samples).getByRole('button', { name: /Walking to school/ }));
     expect(await screen.findByRole('textbox', { name: 'Text of main.typ' })).toBeTruthy();
     expect(asked).toEqual(['report']);
   });

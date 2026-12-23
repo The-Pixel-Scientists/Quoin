@@ -55,6 +55,9 @@ export const importPresetFile = () => invoke<string | null>('import_preset');
 
 export const newWindow = () => invoke<void>('new_window_command');
 
+/** Runs a desktop menu item whose keys were pressed in the page (see `MENU_KEYS`). */
+export const pressMenuKey = (id: string) => invoke<void>('menu_key', { id });
+
 /** Tells the shell whether this window holds unsaved writing, so closing it or quitting asks first. */
 export const setWindowUnsaved = (unsaved: boolean) => invoke<void>('set_unsaved', { unsaved });
 

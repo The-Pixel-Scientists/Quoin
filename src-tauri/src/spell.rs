@@ -16,6 +16,8 @@ use spellbook::Dictionary;
 
 use crate::document::{Documents, write_atomic};
 use tauri::{Runtime, WebviewWindow};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 /// Where a document keeps the words added to its spelling.
 pub const DOCUMENT_WORDS: &str = ".quoin/words.txt";
@@ -59,6 +61,32 @@ fn plain(word: &str) -> String {
     word.replace('’', "'")
 }
 
+/// `word` as someone without accents to hand would type it, or nothing if
+/// it has none.
+fn without_accents(word: &str) -> Option<String> {
+    let bare: String = word
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(|c| match c {
+            'æ' => vec!['a', 'e'],
+            'œ' => vec!['o', 'e'],
+            'Æ' => vec!['A', 'e'],
+            'Œ' => vec!['O', 'e'],
+            'ø' => vec!['o'],
+            'Ø' => vec!['O'],
+            other => vec![other],
+        })
+        .collect();
+    (bare != word).then_some(bare)
+}
+
+/// Whether the dictionary knows `word`. The bundled dictionaries hold no
+/// accents at all, only `cafe` and `Zoe`, so café and Zoë count when the
+/// word is there without them (issue #183).
+fn knows(dict: &Dictionary, word: &str) -> bool {
+    dict.check(word) || without_accents(word).is_some_and(|bare| dict.check(&bare))
+}
+
 /// Whether to check a word at all: not numbers, codes such as `ISO9001`,
 /// single letters or acronyms in capitals.
 fn worth_checking(word: &str) -> bool {
@@ -80,7 +108,7 @@ pub fn misspelt(language: Language, words: &[String], own: &HashSet<String>) -> 
         .filter(|w| worth_checking(w))
         .filter(|w| {
             let p = plain(w);
-            !own.contains(&p) && !own.contains(&p.to_lowercase()) && !dict.check(&p)
+            !own.contains(&p) && !own.contains(&p.to_lowercase()) && !knows(dict, &p)
         })
         .cloned()
         .collect()
@@ -200,6 +228,24 @@ mod tests {
             misspelt(Language::British, &w, &HashSet::new()),
             ["mispelt"]
         );
+    }
+
+    #[test]
+    fn accents_are_not_mistakes() {
+        for language in [Language::British, Language::American] {
+            let fine = words(
+                "Zoë Chloë Brontë René José Noël café cafés Café’s naïve fiancé fiancée façade \
+                 résumé cliché décor entrée protégé crème château soufflé jalapeño cafe\u{301} œsophagus",
+            );
+            let none: [&str; 0] = [];
+            // The American dictionary has esophagus, without the o.
+            let fine = &fine[..fine.len() - usize::from(matches!(language, Language::American))];
+            assert_eq!(misspelt(language, fine, &HashSet::new()), none);
+            assert_eq!(
+                misspelt(language, &words("cafféé wérld"), &HashSet::new()),
+                ["cafféé", "wérld"]
+            );
+        }
     }
 
     #[test]

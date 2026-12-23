@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+
+use crate::dialogs::{self, Pick, Start};
 
 /// How many recent documents the File menu lists.
 pub const RECENT_LIMIT: usize = 10;
@@ -57,6 +58,8 @@ pub struct Files {
     recent: Mutex<Recent>,
     /// Paths the system asked us to open before a window could take them.
     pending: Mutex<Vec<PathBuf>>,
+    /// The folder last chosen in a file dialog, since Quoin started.
+    last_used: Mutex<Option<PathBuf>>,
 }
 
 fn recent_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -74,6 +77,17 @@ impl Files {
         Self {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
+            last_used: Mutex::default(),
+        }
+    }
+
+    pub fn last_used(&self) -> Option<PathBuf> {
+        self.last_used.lock().ok().and_then(|p| p.clone())
+    }
+
+    pub fn set_last_used(&self, folder: Option<PathBuf>) {
+        if let Ok(mut last) = self.last_used.lock() {
+            *last = folder;
         }
     }
 
@@ -161,31 +175,30 @@ pub struct Filter {
 /// cancelled.
 #[tauri::command]
 pub async fn pick_save_path<R: Runtime>(
-    app: AppHandle<R>,
+    window: WebviewWindow<R>,
     title: Option<String>,
     name: Option<String>,
     filters: Option<Vec<Filter>>,
 ) -> Option<PathBuf> {
     let filters = filters.unwrap_or_default();
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title(title.unwrap_or_else(|| "Save".into()));
-    if let Some(name) = &name {
-        dialog = dialog.set_file_name(name);
-    }
-    for f in &filters {
-        let exts: Vec<&str> = f.extensions.iter().map(String::as_str).collect();
-        dialog = dialog.add_filter(&f.name, &exts);
-    }
-    let (tx, rx) = std::sync::mpsc::channel();
-    dialog.save_file(move |file| {
-        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
-    });
-    let path = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .ok()
-        .flatten()?;
+    let title = title.unwrap_or_else(|| "Save".into());
+    let path = dialogs::ask(
+        &window,
+        Pick::Save,
+        Start::LastUsed,
+        &title,
+        |mut dialog| {
+            if let Some(name) = &name {
+                dialog = dialog.set_file_name(name);
+            }
+            for f in &filters {
+                let exts: Vec<&str> = f.extensions.iter().map(String::as_str).collect();
+                dialog = dialog.add_filter(&f.name, &exts);
+            }
+            dialog
+        },
+    )
+    .await?;
     let default_ext = filters.first().and_then(|f| f.extensions.first()).cloned();
     Some(with_extension(path, default_ext.as_deref()))
 }
@@ -317,26 +330,24 @@ fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<Strin
 /// the file: only the dialog does.
 #[tauri::command]
 pub async fn add_file<R: Runtime>(
-    app: AppHandle<R>,
-    window: tauri::WebviewWindow<R>,
+    window: WebviewWindow<R>,
     documents: tauri::State<'_, crate::document::Documents>,
     kind: FileKind,
 ) -> Result<Option<String>, String> {
     let open = documents.get(window.label())?;
     let (name, extensions) = kind.filter();
-    let dialog = app
-        .dialog()
-        .file()
-        .set_title(kind.title())
-        .add_filter(name, extensions);
-    let (tx, rx) = std::sync::mpsc::channel();
-    dialog.pick_file(move |file| {
-        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
-    });
+    let Some(source) = dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        kind.title(),
+        |dialog| dialog.add_filter(name, extensions),
+    )
+    .await
+    else {
+        return Ok(None);
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(source) = rx.recv().ok().flatten() else {
-            return Ok(None);
-        };
         let mut open = open.lock().map_err(|e| e.to_string())?;
         let added = copy_in(&open.location.root, &source, kind.folder())?;
         open.compiler.refresh();

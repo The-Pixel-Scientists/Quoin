@@ -281,6 +281,7 @@ function KeySettings({ workspace }: { workspace: Workspace }) {
                     setProblem(null);
                     setListening(listening === c ? null : c);
                   }}
+                  data-hears-keys={listening === c || undefined}
                   onKeyDown={listening === c ? (e) => heard(c, e) : undefined}
                   onBlur={() => listening === c && setListening(null)}
                 >
