@@ -36,6 +36,8 @@ export const hasFiles = (data: DataTransfer | null): data is DataTransfer => dat
 /** What the shell says of a drop it took: the names, and where they fell. */
 export interface ShellDrop {
   files: { name: string; folder: boolean }[];
+  /** It was a link from a web page, which the shell cannot hand on whole. */
+  link: boolean;
   x: number;
   y: number;
 }

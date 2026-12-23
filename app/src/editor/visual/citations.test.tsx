@@ -72,14 +72,23 @@ describe('the citation picker (issue #21)', () => {
 
 describe('citing with the list of references seen to (issue #187)', () => {
   it('has a document with none read the file the entry is in', async () => {
-    const { edits, user } = setup({ call: null, file: 'main.typ', elsewhere: async () => null });
+    const { edits, user } = setup({ call: null, file: 'main.typ', needs: async () => ({ add: 'refs.bib', holder: null }) });
     await user.click(screen.getByRole('button', { name: 'Add citation' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 12, label: 'ada1843', file: 'refs.bib' }]));
   });
 
+  it('asks with every file that has the entry, and adds none when one is read', async () => {
+    const twice = { ...bibliography, entries: ['refs-2.bib', 'refs.bib'].map((f) => ({ ...bibliography.entries[0]!, file: f })) };
+    const needs = vi.fn(async () => ({ add: null, holder: null }));
+    const { edits, user } = setup({ bibliography: twice, file: 'main.typ', needs });
+    await user.click(screen.getByRole('button', { name: 'Add citation' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 12, label: 'ada1843' }]));
+    expect(needs).toHaveBeenCalledWith('main.typ', ['refs-2.bib', 'refs.bib']);
+  });
+
   it('leaves a list in another part of the document alone, and says what is missing there', async () => {
     const say = vi.fn();
-    const { edits, onClose, user } = setup({ call: null, file: 'one.typ', say, elsewhere: async () => ({ file: 'main.typ', reads: false }) });
+    const { edits, onClose, user } = setup({ call: null, file: 'one.typ', say, needs: async () => ({ add: 'refs.bib', holder: 'main.typ' }) });
     await user.click(screen.getByRole('button', { name: 'Add citation' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 12, label: 'ada1843' }]));
     expect(say).toHaveBeenCalledWith('Add "/refs.bib" to the bibliography in main.typ, so that the citation finds its entry.');

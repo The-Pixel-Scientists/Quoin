@@ -7,7 +7,7 @@
 //! macOS never send this event here: there the page has the drop.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -32,6 +32,9 @@ struct DroppedItem {
 #[derive(Debug, Clone, Serialize)]
 struct DroppedFiles {
     files: Vec<DroppedItem>,
+    /// It was a link from a web page. Its address has lost its escapes on
+    /// the way here and may lead somewhere else, so it is not passed on.
+    link: bool,
     /// Where they fell, in the page's own units.
     x: f64,
     y: f64,
@@ -90,13 +93,20 @@ impl Drops {
     }
 }
 
+/// Whether a dropped "path" is really the address of a web page.
+fn is_link(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|p| p.starts_with("https://") || p.starts_with("http://"))
+}
+
 /// Passes a drop on to the page.
 pub fn on_drag_drop<R: Runtime>(window: &Window<R>, drops: &Drops, event: &DragDropEvent) {
     let DragDropEvent::Drop { paths, position } = event else {
         return;
     };
     let files = drops.keep(window.label(), paths);
-    if files.is_empty() {
+    let link = files.is_empty() && paths.iter().any(|p| is_link(p));
+    if files.is_empty() && !link {
         return;
     }
     // The program the files came from still has the keyboard, and a drop
@@ -108,6 +118,7 @@ pub fn on_drag_drop<R: Runtime>(window: &Window<R>, drops: &Drops, event: &DragD
         DROPPED_EVENT,
         DroppedFiles {
             files,
+            link,
             x: position.x,
             y: position.y,
         },

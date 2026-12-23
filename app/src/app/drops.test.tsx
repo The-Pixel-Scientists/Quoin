@@ -5,6 +5,7 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { EditorView as Writing } from 'prosemirror-view';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Edit, EditorView } from '../editor/visual/model.ts';
@@ -106,6 +107,41 @@ describe('dropping files on a document', () => {
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteText', text: 'Some words' }));
   });
 
+  it('puts a picture where it fell, also after a file that puts nothing in', async () => {
+    const { edits, added, writing } = await setup();
+    const at = vi.spyOn(Writing.prototype, 'posAtCoords').mockReturnValue({ pos: 30, inside: -1, affinity: 1 });
+    try {
+      let copied = (_path: string) => {};
+      added.mockImplementation((kind, f) => (kind === 'picture' ? new Promise((done) => (copied = done)) : Promise.resolve(f.name)));
+      fireEvent.drop(writing, { dataTransfer: carried(file('cat.png')) });
+      await waitFor(() => expect(added).toHaveBeenCalledTimes(1));
+      copied('assets/cat.png');
+      await screen.findByText(/assets\/cat\.png/);
+      fireEvent.click(screen.getByRole('button', { name: 'Add picture' }));
+      await waitFor(() => expect(edits).toHaveLength(1));
+      const alone = edits[0]!;
+      expect(alone).toMatchObject({ op: 'insertPicture' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+      fireEvent.drop(writing, { dataTransfer: carried(file('refs.bib'), file('dog.png')) });
+      await waitFor(() => expect(added).toHaveBeenCalledTimes(3));
+      copied('assets/dog.png');
+      await screen.findByText(/assets\/dog\.png/);
+      fireEvent.click(screen.getByRole('button', { name: 'Add picture' }));
+      await waitFor(() => expect(edits).toHaveLength(2));
+      expect(edits[1]).toMatchObject({ op: 'insertPicture', path: 'assets/dog.png', at: (alone as { at: number }).at });
+    } finally {
+      at.mockRestore();
+    }
+  });
+
+  it('says what it leaves out beside a document', async () => {
+    await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('Letter.docx'), file('Other.docx'), file('a.png')) });
+    await screen.findByRole('dialog', { name: 'Import Letter.docx?' });
+    expect(screen.getByText('Quoin imports one document at a time, so it left out Other.docx and a.png.')).toBeTruthy();
+  });
+
   it('asks before importing a document', async () => {
     const { imported, user } = await setup();
     const letter = file('Letter.docx');
@@ -122,7 +158,7 @@ describe('dropping files on a document', () => {
     const { added } = await setup();
     document.elementFromPoint = () => header();
     const read = vi.fn(async () => new TextEncoder().encode('@book{a}').buffer as ArrayBuffer);
-    await act(() => landShellDrop({ files: [{ name: 'refs.bib', folder: false }, { name: 'song.mp3', folder: false }], x: 5, y: 5 }, read));
+    await act(() => landShellDrop({ files: [{ name: 'refs.bib', folder: false }, { name: 'song.mp3', folder: false }], link: false, x: 5, y: 5 }, read));
     expect(await screen.findByText('Added refs.bib. Choose Citation to cite from it.')).toBeTruthy();
     // Nothing is read that Quoin would not take.
     expect(read.mock.calls).toEqual([[0]]);

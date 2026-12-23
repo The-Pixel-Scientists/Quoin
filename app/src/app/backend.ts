@@ -235,8 +235,8 @@ export interface Backend {
   bibliography?(): Promise<Bibliography>;
   /** Asks for a bibliography file and copies it into the document; its path there, or null if cancelled. */
   addBibliography?(): Promise<string | null>;
-  /** Another file of the document that holds its bibliography, when `writing` does not, and whether it reads `file` yet. */
-  bibliographyElsewhere?(writing: string, file: string): Promise<{ file: string; reads: boolean } | null>;
+  /** What a citation of an entry that is in each of `files` needs: a file for the bibliography to read, and the other part of the document that holds it. */
+  citationNeeds?(writing: string, files: string[]): Promise<{ add: string | null; holder: string | null }>;
   /** Live data from files in the document's folder (issue #27). */
   data?: {
     files(): Promise<DataFile[]>;
@@ -351,7 +351,7 @@ export const desktopBackend: Backend = {
   },
   bibliography: () => call('bibliography'),
   addBibliography: () => call('add_file', { kind: 'bibliography' }),
-  bibliographyElsewhere: (writing, file) => call('bibliography_elsewhere', { writing, file }),
+  citationNeeds: (writing, files) => call('citation_needs', { writing, files }),
   versions: {
     status: () => call('versions_status'),
     start: (note, author) => call('versions_start', { note, author }),

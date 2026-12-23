@@ -307,7 +307,11 @@ function Window() {
       const { files, folder } = filesIn(data);
       const kinds = files.map((f) => dropKind(f.name));
       const document = files.find((_, i) => kinds[i] === 'document');
-      if (document && desktop) return setImporting(document);
+      if (document && desktop) {
+        const left = files.filter((f) => f !== document).map((f) => f.name);
+        if (left.length > 0 || folder) say(`Quoin imports one document at a time, so it left out ${left.length > 0 ? new Intl.ListFormat('en-GB').format(left) : 'the folder'}.`, 'neutral');
+        return setImporting(document);
+      }
       if (folder || kinds.includes('typst')) return say('Quoin cannot tell where a dropped document is kept. Choose Open in the File menu to open it.', 'neutral');
       const known = files.filter((_, i) => kinds[i] && kinds[i] !== 'document');
       if (known.length === 0) return say(`Quoin cannot use ${files[0]?.name ?? 'that'}. ${CAN_DROP}`, 'neutral');
@@ -324,13 +328,16 @@ function Window() {
     const forget = takeShellDrops();
     let live = true;
     let stop: (() => void) | undefined;
-    void listenForDrops((drop, read) => void landShellDrop(drop, read).catch(failed)).then((s) => (live ? (stop = s) : s()), failed);
+    void listenForDrops((drop, read) => {
+      if (drop.link) say('Quoin cannot take a dragged link on Linux. Copy its address and paste it instead.', 'neutral');
+      else void landShellDrop(drop, read).catch(failed);
+    }).then((s) => (live ? (stop = s) : s()), failed);
     return () => {
       live = false;
       stop?.();
       forget();
     };
-  }, [desktop, failed]);
+  }, [desktop, failed, say]);
 
   // A file or link dropped where nothing takes it would replace the whole
   // window. A link may still go into a text field, which takes its address.

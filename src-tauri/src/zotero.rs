@@ -16,6 +16,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use quoin_compile::bibliography::{WrittenEntry, with_key, written_entries};
+use quoin_source::{Config, Document, Listing};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
 
@@ -443,6 +444,71 @@ pub(crate) fn elsewhere(
     })
 }
 
+/// What a citation needs besides itself (#187).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Needs {
+    /// A file with the entry, for the bibliography to read. Nothing when it
+    /// reads one already, or when Quoin cannot tell what it reads.
+    pub add: Option<String>,
+    /// The part of the document that holds the bibliography, when that is
+    /// not the one being written in.
+    pub holder: Option<String>,
+}
+
+/// What it takes for a citation of an entry that is in each of `files` to
+/// find it. Typst refuses an entry it reads twice, so one is added only
+/// when the document surely reads none of them.
+pub(crate) fn needs(
+    main: &str,
+    writing: &str,
+    files: &[String],
+    text: impl Fn(&str) -> Option<String>,
+) -> Needs {
+    let computed =
+        |parts: &[(String, String)]| parts.iter().any(|(_, s)| quoin_source::reads(s).computed);
+    let mut parts = made_of(main, &text);
+    if !parts.iter().any(|(f, _)| f == writing) {
+        if computed(&parts) {
+            return Needs::default();
+        }
+        // A document of its own beside the open one.
+        parts = made_of(writing, &text);
+    }
+    let listed = parts.iter().any(|(part, source)| {
+        let words = quoin_source::reads(source).words;
+        files.iter().any(|file| {
+            quoin_source::names_file(source, file)
+                || words
+                    .iter()
+                    .any(|w| from_root(part, w).as_ref() == Some(file))
+        })
+    });
+    let Some(file) = files.first().filter(|_| !listed) else {
+        return Needs::default();
+    };
+    let holder = parts
+        .iter()
+        .filter(|(_, source)| quoin_source::reads(source).bibliography)
+        .min_by_key(|(part, _)| part != writing);
+    let clear = match holder {
+        Some((_, source)) => matches!(
+            Document::open(source, Config::default()).list_bibliography(file),
+            Listing::Add(_)
+        ),
+        // One may be in a part that code chooses.
+        None => !computed(&parts),
+    };
+    if !clear {
+        return Needs::default();
+    }
+    Needs {
+        add: Some(file.clone()),
+        holder: holder
+            .map(|(part, _)| part.clone())
+            .filter(|part| part != writing),
+    }
+}
+
 /// Reads every linked entry again and answers whether any changed. With no
 /// links it asks Zotero nothing.
 async fn refresh(base: &str, root: &Path) -> Result<bool, String> {
@@ -833,6 +899,57 @@ mod tests {
             ("look.typ", "#let ends() = bibliography(\"b.bib\")\n"),
         ];
         assert_eq!(look(&deep, "main.typ"), None);
+    }
+
+    #[test]
+    fn a_citation_adds_a_file_only_when_nothing_reads_its_entry() {
+        let look = |files: &[(&str, &str)], writing: &str, having: &[&str]| {
+            let files: BTreeMap<String, String> = files
+                .iter()
+                .map(|(f, s)| (f.to_string(), s.to_string()))
+                .collect();
+            let having: Vec<String> = having.iter().map(|f| f.to_string()).collect();
+            let found = needs("main.typ", writing, &having, |f| files.get(f).cloned());
+            (found.add, found.holder)
+        };
+        let add = |file: &str| (Some(file.to_string()), None);
+        let nothing = (None, None);
+        let refs = [("main.typ", "@a\n#bibliography(\"refs.bib\")\n")];
+        assert_eq!(look(&refs, "main.typ", &["new.bib"]), add("new.bib"));
+        // A newer copy of the file holds the entry too.
+        let both = ["refs-2.bib", "refs.bib"];
+        assert_eq!(look(&refs, "main.typ", &both), nothing);
+        let bare = [("main.typ", "Words.\n")];
+        assert_eq!(look(&bare, "main.typ", &["a.bib"]), add("a.bib"));
+
+        // A path is read from the folder of the file it is in.
+        let chapters = [
+            ("main.typ", "#include \"chapters/one.typ\"\n"),
+            ("chapters/one.typ", "@a\n#bibliography(\"refs.bib\")\n"),
+        ];
+        for writing in ["main.typ", "chapters/one.typ"] {
+            assert_eq!(look(&chapters, writing, &["chapters/refs.bib"]), nothing);
+        }
+        assert_eq!(
+            look(&chapters, "main.typ", &["new.bib"]),
+            (Some("new.bib".into()), Some("chapters/one.typ".into()))
+        );
+        let own = look(&chapters, "chapters/one.typ", &["new.bib"]);
+        assert_eq!(own, add("new.bib"));
+
+        // What code reads or includes, Quoin cannot tell.
+        for source in [
+            "#bibliography(read(\"a.bib\", encoding: none))\n",
+            "#for n in (1, 2) { include \"parts/\" + str(n) + \".typ\" }\n",
+        ] {
+            let main = [("main.typ", source)];
+            assert_eq!(look(&main, "main.typ", &["new.bib"]), nothing, "{source}");
+        }
+        let hidden = [
+            ("main.typ", "#include \"parts/\" + \"one\" + \".typ\"\n"),
+            ("parts/one.typ", "Words.\n"),
+        ];
+        assert_eq!(look(&hidden, "parts/one.typ", &["new.bib"]), nothing);
     }
 
     #[test]

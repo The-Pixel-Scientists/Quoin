@@ -103,7 +103,7 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
-            document::bibliography_elsewhere,
+            document::citation_needs,
             document::font_families,
             data::data_files,
             data::draw_data,

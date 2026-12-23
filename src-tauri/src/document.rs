@@ -541,19 +541,19 @@ pub fn bibliography<R: Runtime>(
     Ok(read_bibliography(&root))
 }
 
-/// Another part of the document that holds its bibliography, when the file
-/// being written in does not, and whether it reads `file` yet (#187).
+/// What a citation of an entry that is in each of `files` needs besides
+/// itself (#187).
 #[tauri::command]
-pub fn bibliography_elsewhere<R: Runtime>(
+pub fn citation_needs<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     writing: String,
-    file: String,
-) -> Result<Option<crate::zotero::Elsewhere>, String> {
+    files: Vec<String>,
+) -> Result<crate::zotero::Needs, String> {
     let open = documents.get(window.label())?;
     let open = open.lock().map_err(|e| e.to_string())?;
     let main = open.location.main.clone();
-    Ok(crate::zotero::elsewhere(&main, &writing, &file, |f| {
+    Ok(crate::zotero::needs(&main, &writing, &files, |f| {
         open.compiler.source(f)
     }))
 }

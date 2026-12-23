@@ -69,6 +69,8 @@ export interface VisualEditorHandle {
   apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
   /** Whether an input method is part way through a word. */
   composing: () => boolean;
+  /** The source as it is drawn now, after every edit answered so far. */
+  source: () => string;
   /** The selection in source bytes, and the block it is in. */
   selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null } | null;
 }
@@ -917,6 +919,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       focus: () => pm.current?.focus(),
       composing: () => composing.current !== null,
+      source: () => shownSource.current,
       apply: (edit, quiet) => {
         if (edit.op !== 'assistant') return run(() => [edit], quiet);
         // An assistant's change never breaks into a word an input method is

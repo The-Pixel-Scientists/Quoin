@@ -27,6 +27,11 @@ pub struct Reads {
     pub bibliography: bool,
     /// The files it includes or imports, as written.
     pub modules: Vec<String>,
+    /// It includes a file that code chooses, so there are more modules than
+    /// these.
+    pub computed: bool,
+    /// Everything it has in quotation marks.
+    pub words: Vec<String>,
 }
 
 /// What `source` reads.
@@ -41,8 +46,14 @@ pub fn reads(source: &str) -> Reads {
             }
             _ => None,
         };
-        if let Some(Expr::Str(s)) = from {
-            out.modules.push(s.get().to_string());
+        match from {
+            Some(Expr::Str(s)) => out.modules.push(s.get().to_string()),
+            // A name is most often a module that was imported before.
+            None | Some(Expr::Ident(_) | Expr::FieldAccess(_)) => {}
+            Some(_) => out.computed = true,
+        }
+        if let Some(s) = node.cast::<ast::Str>() {
+            out.words.push(s.get().to_string());
         }
         node.children().for_each(|c| walk(c, out));
     }

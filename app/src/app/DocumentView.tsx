@@ -578,35 +578,49 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     (files, at) => {
       if (!pane.current || !backend.addDropped) return say('Files go into the writing. Choose Visual, then drop it again.', 'neutral');
       const closed = () => new Promise<void>((done) => (afterDialog.current = done));
+      let spot = at === null ? null : { at, source: pane.current.source() };
       taking.current = taking.current.then(async () => {
-        let spot = at;
         for (const f of files) {
-          const here = spot ?? pane.current?.selection()?.to;
-          if (here === undefined) return say('Put the cursor in some text first, then drop it again.', 'neutral');
+          // Where it fell, on the same words if someone wrote meanwhile.
+          const here = () => (spot && pane.current ? movedWith(spot.source, pane.current.source(), { from: spot.at, to: spot.at }).from : pane.current?.selection()?.to);
+          let start: string | undefined;
+          if (here() === undefined) return say('Put the cursor in some text first, then drop it again.', 'neutral');
           try {
             const kind = dropKind(f.name);
+            // Until its dialog is drawn, an assistant leaves the text alone.
+            choosing.current = true;
             if (kind === 'picture') {
+              const path = await backend.addDropped!(kind, f);
               setAddRefused(null);
-              setAdding({ kind, at: here, path: await backend.addDropped!(kind, f) });
+              holding.current = true;
+              setAdding({ kind, at: here() ?? 0, path });
+              start = pane.current?.source();
               await closed();
             } else if (kind === 'data') {
               setDataFile(await backend.addDropped!(kind, f));
-              setAskedAt({ from: here, to: here, block: null });
+              const from = here() ?? 0;
+              holding.current = true;
+              setAskedAt({ from, to: from, block: null });
               setAsking('data');
+              start = pane.current?.source();
               await closed();
             } else if (kind === 'bibliography') {
               const path = await backend.addDropped!(kind, f);
               readBibliography();
               say(`Added ${path}. Choose Citation to cite from it.`, 'success');
             } else if (kind === 'text') {
-              const why = await pane.current?.apply({ op: 'pasteText', at: here, text: await wordsIn(f) }, true);
+              const words = await wordsIn(f);
+              start = pane.current?.source();
+              const why = await pane.current?.apply({ op: 'pasteText', at: here() ?? 0, text: words }, true);
               if (why) say(why, 'danger');
             }
+            // The next goes after what this one put in, if it put anything.
+            if (start !== undefined && pane.current?.source() !== start) spot = null;
           } catch (e) {
             say(e instanceof Error ? e.message : String(e), 'danger');
+          } finally {
+            choosing.current = false;
           }
-          // The next goes after what this one put in.
-          spot = null;
         }
       });
     },
@@ -993,7 +1007,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         bibliography={bibliography}
         call={shown ? bibliographyCall(shown.view) : null}
         addFile={backend.addBibliography && (() => backend.addBibliography!().then((path) => (path && readBibliography(), path !== null)))}
-        elsewhere={backend.bibliographyElsewhere}
+        needs={backend.citationNeeds}
         zotero={backend.zotero}
         file={file}
         say={say}
