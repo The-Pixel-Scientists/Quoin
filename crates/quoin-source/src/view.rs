@@ -79,7 +79,11 @@ pub enum Inline {
     Math {
         source: String,
         block: bool,
+        /// The whole of it, with the call that describes it if there is one.
         range: Range<usize>,
+        /// What a screen reader says for it (#188).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        alt: Option<String>,
     },
     /// Raw text or code.
     Raw {
@@ -342,6 +346,16 @@ impl Walker<'_> {
         marks: &[Mark],
         out: &mut Vec<Inline>,
     ) {
+        if let Some(described) = crate::described_math(expr, offset) {
+            let source = self.src(&described.math).to_string();
+            let block = source.starts_with("$ ") || source.starts_with("$\n");
+            return out.push(Inline::Math {
+                source,
+                block,
+                range: whole,
+                alt: described.alt,
+            });
+        }
         match expr.kind() {
             SyntaxKind::FuncCall => {
                 let mut kids = expr.children();
@@ -405,6 +419,16 @@ impl Walker<'_> {
                     }
                     o += c.len();
                 }
+                out.push(Arg::Content {
+                    name,
+                    inlines,
+                    range,
+                });
+            }
+            // An equation with words of its own, written straight in.
+            SyntaxKind::FuncCall if crate::described_math(node, offset).is_some() => {
+                let mut inlines = Vec::new();
+                self.expr(node, offset, range.clone(), &[], &mut inlines);
                 out.push(Arg::Content {
                     name,
                     inlines,
@@ -505,6 +529,7 @@ impl Walker<'_> {
                     source,
                     block,
                     range,
+                    alt: None,
                 })
             }
             SyntaxKind::Raw => {

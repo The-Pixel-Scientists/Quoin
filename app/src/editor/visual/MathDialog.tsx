@@ -14,7 +14,7 @@ import { toTex, toTypst, unwrapMath, wrapMath } from './mathConvert.ts';
 import type { Edit, SourceRange } from './model.ts';
 
 /** The maths being edited: an equation's whole `$...$`, or a place to add one. */
-export type MathTarget = { range: SourceRange; source: string } | { at: number };
+export type MathTarget = { range: SourceRange; source: string; alt?: string; /** Start in the words, which is what was asked for. */ describe?: boolean } | { at: number };
 
 /** What the dialog needs of MathLive: the custom element defined, and its settings. */
 type Loader = () => Promise<unknown>;
@@ -43,6 +43,7 @@ const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-mono
 export function MathDialog({ target, apply, onClose, load = loadMathLive }: Props) {
   const [typst, setTypst] = useState('');
   const [block, setBlock] = useState(false);
+  const [alt, setAlt] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
   const [drawn, setDrawn] = useState<'loading' | 'ready' | 'failed'>('loading');
   const host = useRef<HTMLDivElement>(null);
@@ -51,11 +52,13 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
   const fromField = useRef(false);
 
   const open = target !== null;
+  const describing = target !== null && 'range' in target && target.describe === true;
   useEffect(() => {
     if (!target) return;
     const { body, block: b } = 'range' in target ? unwrapMath(target.source) : { body: '', block: false };
     setTypst(body);
     setBlock(b);
+    setAlt('range' in target ? (target.alt ?? '') : '');
     setRefused(null);
   }, [target]);
 
@@ -103,7 +106,7 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
   const save = async () => {
     if (!target || !typst.trim()) return;
     const math = wrapMath(typst, block);
-    const why = await apply('range' in target ? { op: 'replaceMath', from: target.range.start, to: target.range.end, math } : { op: 'insertMath', at: target.at, math });
+    const why = await apply('range' in target ? { op: 'replaceMath', from: target.range.start, to: target.range.end, math, alt: alt.trim() } : { op: 'insertMath', at: target.at, math, alt: alt.trim() });
     if (why) setRefused(why === 'That would not fit with what is around it, so nothing changed.' ? 'Typst cannot read that maths. Check the Typst box.' : why);
     else onClose();
   };
@@ -130,7 +133,7 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         Typst
         <textarea
-          data-autofocus
+          data-autofocus={describing ? undefined : true}
           rows={3}
           value={typst}
           onChange={(e) => {
@@ -144,6 +147,13 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="size-4 accent-(--color-accent)" />
         On its own line
+      </label>
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        In words (optional)
+        <textarea data-autofocus={describing ? true : undefined} aria-describedby="math-in-words" rows={2} value={alt} onChange={(e) => setAlt(e.target.value)} className="rounded-md border border-divider bg-surface px-2.5 py-2 text-sm font-normal" />
+        <span id="math-in-words" className="font-normal text-muted">
+          What a screen reader says, such as “x squared plus one”. An accessible PDF export asks for it.
+        </span>
       </label>
       {refused && (
         <p role="alert" className="text-sm text-danger">

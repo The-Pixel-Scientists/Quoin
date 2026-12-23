@@ -68,6 +68,21 @@ export interface PlacedFrame {
   over: boolean;
 }
 
+/** Something that would stop a person using the finished document (issue #188). */
+export interface Finding {
+  kind: 'noTitle' | 'noLanguage' | 'firstHeading' | 'skippedHeading' | 'emptyHeading' | 'pictureAlt' | 'chartAlt' | 'equationAlt' | 'tableHeader' | 'vagueLink';
+  /** The heading's level, and the one before it. */
+  level?: number;
+  after?: number;
+  /** What tells it apart: a heading's words, or a picture's file. */
+  words: string;
+  /** The page it is on, from 0. */
+  page?: number;
+  /** Where it is written, as a byte range. Missing when a package wrote it. */
+  file?: string;
+  range?: [number, number];
+}
+
 export interface Compiled {
   /** Missing when the document has errors: keep showing the last good pages. */
   pages?: PageOut[];
@@ -75,6 +90,8 @@ export interface Compiled {
   millis: number;
   /** Missing when the pages are, or when there is no compiler. */
   frames?: PlacedFrame[];
+  /** What the accessibility check found on the pages. Missing in the same cases. */
+  findings?: Finding[];
 }
 
 /** A point on a page: the page from 0, and points from its top left. */

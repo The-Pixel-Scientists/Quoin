@@ -49,7 +49,7 @@ describe('the maths dialog', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('checkbox', { name: 'On its own line' }));
     await user.click(screen.getByRole('button', { name: 'Save equation' }));
-    expect(apply).toHaveBeenCalledWith({ op: 'replaceMath', from: 67, to: 72, math: '$ frac(a, b) $' });
+    expect(apply).toHaveBeenCalledWith({ op: 'replaceMath', from: 67, to: 72, math: '$ frac(a, b) $', alt: '' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -63,7 +63,7 @@ describe('the maths dialog', () => {
     expect((add as HTMLButtonElement).disabled).toBe(true);
     await user.type(screen.getByRole('textbox', { name: 'Typst' }), 'sqrt(');
     await user.click(add);
-    expect(apply).toHaveBeenCalledWith({ op: 'insertMath', at: 12, math: '$sqrt($' });
+    expect(apply).toHaveBeenCalledWith({ op: 'insertMath', at: 12, math: '$sqrt($', alt: '' });
     expect((await screen.findByRole('alert')).textContent).toBe('Typst cannot read that maths. Check the Typst box.');
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -82,7 +82,7 @@ describe('equations in the visual editor', () => {
     const ref = createRef<VisualEditorHandle>();
     render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onMath={onMath} />);
     const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
-    const want = { range: { start: at('$x^2$'), end: at('$x^2$') + 5 }, source: '$x^2$' };
+    const want = { range: { start: at('$x^2$'), end: at('$x^2$') + 5 }, source: '$x^2$', alt: '' };
 
     act(() => ref.current!.reveal(at('$x^2$')));
     fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });

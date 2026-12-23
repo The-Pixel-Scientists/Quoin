@@ -13,6 +13,7 @@
 
 pub mod bibliography;
 mod caret;
+pub mod check;
 pub mod data;
 mod docx;
 mod dom;
@@ -600,12 +601,7 @@ impl Compiler {
     /// it starts with a slash, or from beside `from`, as Typst reads it.
     /// Never one outside the folder.
     pub fn file_beside(&self, from: &str, path: &str) -> Option<Vec<u8>> {
-        let place = match path.strip_prefix('/') {
-            Some(path) => VirtualPath::new(path),
-            None => VirtualPath::new(from).ok()?.parent()?.join(path),
-        }
-        .ok()?;
-        let id = RootedPath::new(VirtualRoot::Project, place).intern();
+        let id = beside(project_file(from).ok()?, path)?;
         Some(self.world.files.file(id).ok()?.to_vec())
     }
 
@@ -913,6 +909,18 @@ fn draw(document: &PagedDocument, known: &HashSet<String>) -> Vec<PageOut> {
 fn project_file(path: &str) -> Result<FileId, FileError> {
     let vpath = VirtualPath::new(path).map_err(|_| FileError::AccessDenied)?;
     Ok(RootedPath::new(VirtualRoot::Project, vpath).intern())
+}
+
+/// The file of the document that the one at `from` means by `path`.
+fn beside(from: FileId, path: &str) -> Option<FileId> {
+    if !matches!(from.root(), VirtualRoot::Project) || path.starts_with('@') {
+        return None;
+    }
+    let place = match path.strip_prefix('/') {
+        Some(path) => VirtualPath::new(path),
+        None => from.vpath().parent()?.join(path),
+    };
+    Some(RootedPath::new(VirtualRoot::Project, place.ok()?).intern())
 }
 
 fn file_name(id: FileId) -> String {

@@ -45,7 +45,7 @@ import { StoreProvider, useStore } from './store.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved, findings } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -89,6 +89,7 @@ function Window() {
   // Versions (issue #29): a panel in Expert, a dialog in Basic.
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versionAsked, setVersionAsked] = useState(0);
+  const checkShown = workspace.layout.check !== 'hidden';
   const canVersion = backend.versions !== undefined && doc !== null;
   const versionsShown = canVersion && (expert ? workspace.layout.versions !== 'hidden' : versionsOpen);
   const versions = useVersions(versionsShown);
@@ -446,6 +447,7 @@ function Window() {
           { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf print png svg picture archive accessible', run: exportAsPdf },
         );
       }
+      if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => toggle('preview') });
     }
     if (doc) {
@@ -461,7 +463,7 @@ function Window() {
         if (p.id !== current.id) all.push({ id: `preset-${p.id}`, group: 'Workspace', title: `Use the ${p.name} workspace`, icon: 'chevron', words: 'preset layout panels', run: () => choose(p.id) });
       }
       for (const panel of PANELS) {
-        if (panel.id === 'preview' || panel.id === 'versions') continue; // have their own commands above
+        if (panel.id === 'preview' || panel.id === 'versions' || panel.id === 'check') continue; // have their own commands above
         if (panel.id === 'template' && !doc.files.includes(LOOK_FILE)) continue;
         const shown = layout[panel.id] !== 'hidden';
         all.push({ id: `panel-${panel.id}`, group: 'Workspace', title: `${shown ? 'Hide' : 'Show'} the ${panel.title.toLowerCase()}`, icon: 'chevron', words: 'panel', run: () => toggle(panel.id) });
@@ -488,14 +490,14 @@ function Window() {
     );
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed, samples, openSample]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
@@ -528,7 +530,10 @@ function Window() {
       />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} onCheck={() => {
+        setExporting(false);
+        if (!checkShown) toggle('check');
+      }} />
       <CloseAsk
         quitting={closing}
         files={unsaved}

@@ -20,6 +20,7 @@ export const PINNABLE: readonly { id: string; title: string; desktopOnly?: true 
   { id: 'save-as', title: 'Save a copy', desktopOnly: true },
   { id: 'window', title: 'New window', desktopOnly: true },
   { id: 'preview', title: 'Show or hide the preview' },
+  { id: 'check', title: 'Show or hide the accessibility check' },
   { id: 'focus', title: 'Enter or leave focus view' },
   { id: 'zoom-in', title: 'Zoom in' },
   { id: 'zoom-out', title: 'Zoom out' },

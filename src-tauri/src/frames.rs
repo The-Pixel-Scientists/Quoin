@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
+use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::{Compiled, Compiler};
 use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry};
@@ -46,6 +47,10 @@ pub struct Drawn {
     /// Missing when the pages are, so the interface keeps the last ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames: Option<Vec<PlacedFrame>>,
+    /// What to put right for people who cannot see the pages (#188).
+    /// Missing when the pages are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub findings: Option<Vec<Finding>>,
 }
 
 /// The frames of the last compile with their calls. `source` gives the text
@@ -339,11 +344,12 @@ pub async fn put_frame<R: Runtime>(
 /// Compiles, and says where the frames are.
 pub(crate) fn draw(open: &mut Open, known: &HashSet<String>) -> Drawn {
     let compiled = open.compiler.compile(known);
-    let frames = compiled
-        .pages
-        .is_some()
-        .then(|| placed(&open.compiler, &open.editors));
-    Drawn { compiled, frames }
+    let drew = compiled.pages.is_some();
+    Drawn {
+        frames: drew.then(|| placed(&open.compiler, &open.editors)),
+        findings: drew.then(|| open.compiler.findings()),
+        compiled,
+    }
 }
 
 #[cfg(test)]

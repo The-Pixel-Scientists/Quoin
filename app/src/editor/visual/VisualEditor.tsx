@@ -141,7 +141,7 @@ interface Props {
   /** Words to underline as misspelt (issue #22). */
   misspelt?: ReadonlySet<string>;
   /** The person asked to edit an equation: its whole `$...$` and where it is (issue #20). */
-  onMath?: (math: { range: SourceRange; source: string }) => void;
+  onMath?: (math: { range: SourceRange; source: string; alt: string }) => void;
   /** Source byte ranges with a comment on them, to mark (issue #28). */
   commented?: readonly { from: number; to: number }[];
   /** Tab, or Shift+Tab, is about to move the keyboard out of the writing. */
@@ -318,8 +318,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
     const range = { start: node.attrs['from'] as number, end: node.attrs['to'] as number };
-    const source = new TextDecoder().decode(new TextEncoder().encode(shownView.current.source).slice(range.start, range.end));
-    latest.current.onMath({ range, source });
+    latest.current.onMath({ range, source: node.attrs['label'] as string, alt: (node.attrs['target'] as string | null) ?? '' });
     return true;
   }, []);
   /** Opens a footnote, reference, citation or bare address for changing. */

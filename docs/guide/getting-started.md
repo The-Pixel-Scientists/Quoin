@@ -71,6 +71,29 @@ will print. They change as you write. Click a word on a page to put the cursor
 there in the text. In Basic, choose **Pages** again to go back to writing at
 that place.
 
+## Check that everyone can use it
+
+When something would stop a person who uses a screen reader, or who moves
+through the document by its headings, the line at the bottom of the window says
+how many things there are to put right. Click it to see them. You can also type
+"accessibility" in **Find anything** (Ctrl+K), or start from **Export**.
+
+The list covers every file in the document and keeps up as you write. It looks
+for:
+
+- no title, or no language
+- a first heading below level 1, a level that is skipped, and a heading with no
+  words
+- a picture or chart with no alt text, and an equation with no words
+- a table with no header row
+- a link that says only "here" or "read more"
+
+The button beside each one goes to it, or opens the box that puts it right. To
+describe an equation, fill in **In words** where you edit it.
+
+The check finds only what can be told by rule. It cannot tell whether alt text is
+right, so read that yourself.
+
 ## Save
 
 Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
