@@ -1,0 +1,336 @@
+//! Bold, italic, underlined, lowered and raised words (#198): put on a
+//! selection, taken off all or part of what has them, or typed.
+
+use std::ops::Range;
+
+use typst_syntax::{LinkedNode, Side, SyntaxKind};
+
+use crate::{Document, EditError, Patch, joins_call};
+
+/// What a button does to the words it is pressed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dressing {
+    Strong,
+    Emph,
+    Underline,
+    Sub,
+    Super,
+}
+
+/// Markup that dresses words: all of it, how it opens and how it closes.
+type Dress = (Range<usize>, String, String);
+
+impl Dressing {
+    pub(crate) fn func(self) -> &'static str {
+        match self {
+            Dressing::Strong => "strong",
+            Dressing::Emph => "emph",
+            Dressing::Underline => "underline",
+            Dressing::Sub => "sub",
+            Dressing::Super => "super",
+        }
+    }
+
+    /// The character Typst has for it.
+    pub(crate) fn delim(self) -> Option<char> {
+        match self {
+            Dressing::Strong => Some('*'),
+            Dressing::Emph => Some('_'),
+            _ => None,
+        }
+    }
+
+    /// Words are lowered or raised, not both.
+    fn instead_of(self) -> Option<Dressing> {
+        match self {
+            Dressing::Sub => Some(Dressing::Super),
+            Dressing::Super => Some(Dressing::Sub),
+            _ => None,
+        }
+    }
+
+    /// Whether `open` is how markup of this kind opens.
+    pub(crate) fn opens(self, open: &str) -> bool {
+        self.delim().is_some_and(|d| open.starts_with(d))
+            || open
+                .strip_prefix('#')
+                .and_then(|call| call.strip_prefix(self.func()))
+                .is_some_and(|rest| rest.starts_with(['[', '(']))
+    }
+
+    /// Whether words with this mark need `open` no more.
+    fn replaces(self, open: &str) -> bool {
+        self.opens(open) || self.instead_of().is_some_and(|m| m.opens(open))
+    }
+
+    /// The markup to go either side of `inner`, written after `before` and
+    /// ahead of `after`.
+    pub(crate) fn around(self, inner: &str, before: &str, after: &str) -> (String, String) {
+        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let tight = wordy(before.chars().next_back()) || wordy(after.chars().next());
+        match self.delim() {
+            Some(d) if !tight && !inner.starts_with(' ') && !inner.ends_with(' ') => {
+                (d.to_string(), d.to_string())
+            }
+            _ => (format!("#{}[", self.func()), call_end(after)),
+        }
+    }
+}
+
+/// How a call that ends in `]` closes ahead of `after`.
+fn call_end(after: &str) -> String {
+    if joins_call(after) { "];" } else { "]" }.into()
+}
+
+/// Where a split at `at` goes given the markup `around` it, innermost
+/// first, with what to close before it and open again after it.
+pub(crate) fn split(around: &[Dress], mut at: usize) -> (usize, String, String) {
+    let mut closes = String::new();
+    let mut opens = String::new();
+    for (whole, open, close) in around {
+        let inner = whole.start + open.len()..whole.end - close.len();
+        if !closes.is_empty() || (inner.start < at && at < inner.end) {
+            closes.push_str(close);
+            opens.insert_str(0, open);
+        } else if at <= inner.start {
+            at = whole.start;
+        } else {
+            at = whole.end;
+        }
+    }
+    (at, closes, opens)
+}
+
+impl Document {
+    /// Patch to put `mark` on the text in `range`, or to take it off where
+    /// all of that text has it. The rest of what had it keeps it. Answers
+    /// where the text then is, too.
+    pub fn make_marked(
+        &self,
+        range: Range<usize>,
+        mark: Dressing,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        if range.is_empty() {
+            return Err(EditError::OutOfBounds);
+        }
+        self.owned_block_for(&range)?;
+        let around = self.dress_around(range.start);
+        let holding = |mark: Dressing| {
+            around.iter().position(|(whole, open, close)| {
+                mark.opens(open)
+                    && whole.start + open.len() <= range.start
+                    && range.end <= whole.end - close.len()
+            })
+        };
+        if let Some(at) = holding(mark) {
+            return self.same_words(self.change_mark(range, &around[..=at], None));
+        }
+        if let Some(at) = mark.instead_of().and_then(holding) {
+            return self.same_words(self.change_mark(range, &around[..=at], Some(mark)));
+        }
+
+        // What dresses the words at only one end of the range is closed
+        // ahead of the mark and opened again in it, or the other way round.
+        let (whole, closes, opens) = self.crossing_dress(range.clone());
+        self.owned_block_for(&whole)?;
+        let s = self.source();
+        let at_end = self.dress_around(range.end);
+        let alone = |others: &[Dress], one: &Dress| others.iter().all(|(r, ..)| *r != one.0);
+        // What has it already needs it no more.
+        let mut gone = Vec::new();
+        self.marks_in(&whole, mark, &mut gone);
+        let mut reopens = String::new();
+        for d in around.iter().filter(|d| alone(&at_end, d)) {
+            let (dress, open, close) = d;
+            if dress.start >= whole.start {
+                continue;
+            }
+            if mark.replaces(open) {
+                gone.push(dress.end - close.len()..dress.end);
+            } else {
+                reopens.insert_str(0, open);
+            }
+        }
+        let mut shuts = String::new();
+        for d in at_end.iter().filter(|d| alone(&around, d)) {
+            let (dress, open, close) = d;
+            if dress.end <= whole.end {
+                continue;
+            }
+            if mark.replaces(open) {
+                gone.push(dress.start..dress.start + open.len());
+            } else {
+                shuts.push_str(close);
+            }
+        }
+        gone.sort_by_key(|r| r.start);
+        let mut inner = reopens;
+        let mut at = whole.start;
+        // Where each end of the range is in what is written.
+        let mut ends = [range.start, range.end].map(|end| (end, inner.len()));
+        gone.push(whole.end..whole.end);
+        for r in gone {
+            for (end, to) in &mut ends {
+                if at <= *end {
+                    *to = inner.len() + (*end).min(r.start) - at;
+                }
+            }
+            inner.push_str(&s[at..r.start]);
+            if self.call_ends_at(r.start) && joins_call(&s[r.end..whole.end]) {
+                inner.push(';');
+            }
+            at = r.end;
+        }
+        inner.push_str(&shuts);
+        let before = format!("{}{closes}", &s[..whole.start]);
+        let after = format!("{opens}{}", &s[whole.end..]);
+        let (open, close) = mark.around(&inner, &before, &after);
+        let start = whole.start + closes.len() + open.len();
+        let selected = start + ends[0].1..start + ends[1].1;
+        let text = format!("{closes}{open}{inner}{close}{opens}");
+        self.same_words((Patch { range: whole, text }, selected))
+    }
+
+    /// `made`, unless it changes what the text says, as a mark that starts
+    /// or ends between two brackets the person typed would.
+    fn same_words(&self, made: (Patch, Range<usize>)) -> Result<(Patch, Range<usize>), EditError> {
+        let s = self.source();
+        let Patch { range, text } = &made.0;
+        let next = format!("{}{text}{}", &s[..range.start], &s[range.end..]);
+        let next = Document::open(next, self.config.clone());
+        if next.plain_text(0..next.source().len()) != self.plain_text(0..s.len()) {
+            return Err(EditError::BreaksSyntax);
+        }
+        Ok(made)
+    }
+
+    /// Whether a call in the text ends at `at`, where a bracket or a full
+    /// stop would carry it on.
+    fn call_ends_at(&self, at: usize) -> bool {
+        let leaf = LinkedNode::new(self.syntax()).leaf_at(at, Side::Before);
+        std::iter::successors(leaf, |n| n.parent().cloned())
+            .take_while(|n| n.range().end == at)
+            .any(|n| n.kind() == SyntaxKind::FuncCall)
+    }
+
+    /// Takes the last of `around`, innermost first, off the text in `range`,
+    /// which it holds, and puts `new` on in its place.
+    fn change_mark(
+        &self,
+        range: Range<usize>,
+        around: &[Dress],
+        new: Option<Dressing>,
+    ) -> (Patch, Range<usize>) {
+        let s = self.source();
+        let ((whole, open, close), nested) = around.split_last().expect("the markup to change");
+        let inner = whole.start + open.len()..whole.end - close.len();
+        let mut at_end = self.dress_around(range.end);
+        if let Some(i) = at_end.iter().position(|(r, ..)| r == whole) {
+            at_end.truncate(i);
+        } else {
+            at_end.clear();
+        }
+        let (from, closes, opens) = split(nested, range.start);
+        let (to, shuts, reopens) = split(&at_end, range.end);
+        let first = format!("{}{closes}", &s[inner.start..from]);
+        let middle = format!("{opens}{}{shuts}", &s[from..to]);
+        let last = format!("{reopens}{}", &s[to..inner.end]);
+
+        // As it was written, unless its sign would now touch a letter.
+        let again = |piece: &str, before: &str, after: &str| {
+            let mark = [Dressing::Strong, Dressing::Emph]
+                .into_iter()
+                .find(|m| m.delim().is_some_and(|d| open.starts_with(d)));
+            let (open, close) = match mark {
+                Some(mark) => mark.around(piece, before, after),
+                None => (open.clone(), call_end(after)),
+            };
+            format!("{open}{piece}{close}")
+        };
+        let mut text = String::new();
+        if !first.is_empty() {
+            text = again(&first, &s[..whole.start], &middle);
+        }
+        let ahead = if last.is_empty() {
+            &s[whole.end..]
+        } else {
+            &last
+        };
+        let (open_new, close_new) = new.map_or(Default::default(), |mark| {
+            let before = if text.is_empty() {
+                &s[..whole.start]
+            } else {
+                &text
+            };
+            mark.around(&middle, before, ahead)
+        });
+        // With no mark of their own, the words may carry on a call before
+        // them, and what follows a call that they end in.
+        let bare = new.is_none();
+        if bare && text.is_empty() && self.call_ends_at(whole.start) && joins_call(&middle) {
+            text.push(';');
+        }
+        let ends_call = if shuts.is_empty() {
+            self.call_ends_at(to)
+        } else {
+            shuts.ends_with(']')
+        };
+        let close_new = if bare && last.is_empty() && ends_call && joins_call(ahead) {
+            ";".into()
+        } else {
+            close_new
+        };
+        let start = whole.start + text.len() + open_new.len() + opens.len() + (range.start - from);
+        text.push_str(&format!("{open_new}{middle}{close_new}"));
+        if !last.is_empty() {
+            text.push_str(&again(&last, &text, &s[whole.end..]));
+        }
+        let patch = Patch {
+            range: whole.clone(),
+            text,
+        };
+        (patch, start..start + range.len())
+    }
+
+    /// Where markup in `range` that `mark` makes needless opens and closes.
+    fn marks_in(&self, range: &Range<usize>, mark: Dressing, out: &mut Vec<Range<usize>>) {
+        fn walk(
+            node: &LinkedNode,
+            s: &str,
+            within: &Range<usize>,
+            is: &dyn Fn(&str) -> bool,
+            out: &mut Vec<Range<usize>>,
+        ) {
+            let r = node.range();
+            if r.end <= within.start || r.start >= within.end {
+                return;
+            }
+            let body = match node.kind() {
+                SyntaxKind::Strong | SyntaxKind::Emph => Some(r.start..r.start + 1),
+                SyntaxKind::FuncCall if s[..r.start].ends_with('#') => node
+                    .children()
+                    .next_back()
+                    .and_then(|args| args.children().next_back())
+                    .filter(|body| body.kind() == SyntaxKind::ContentBlock)
+                    .map(|body| r.start - 1..body.range().start + 1),
+                _ => None,
+            };
+            if let Some(open) = body
+                && within.start <= open.start
+                && r.end <= within.end
+                && is(&s[open.clone()])
+            {
+                let ends =
+                    s[r.end..within.end].starts_with(';') && s[open.clone()].starts_with('#');
+                out.push(open);
+                out.push(r.end - 1..r.end + usize::from(ends));
+            }
+            for child in node.children() {
+                walk(&child, s, within, is, out);
+            }
+        }
+        let is = |open: &str| mark.replaces(open);
+        let root = LinkedNode::new(self.syntax());
+        walk(&root, self.source(), range, &is, out);
+    }
+}

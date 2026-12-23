@@ -526,6 +526,28 @@
 .q-visual .q-part {
   min-height: 1.5em;
 }
+.q-visual .q-frame-quote {
+  padding: 0 0 0 1.25em;
+  border: 0;
+  border-inline-start: 3px solid var(--color-divider);
+  border-radius: 0;
+}
+.q-visual .q-frame-quote > .q-frame-tag {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.q-visual .q-frame-quote .q-frame-parts {
+  gap: 0.6em;
+}
+.q-visual .q-quote-source {
+  text-align: end;
+}
+.q-visual .q-quote-source::before {
+  content: '\2014\a0';
+}
 .q-visual .q-frame-frame .q-frame-parts {
   gap: 0.6em;
 }

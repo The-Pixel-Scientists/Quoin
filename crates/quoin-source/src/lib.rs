@@ -26,9 +26,11 @@ pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
 mod insert;
+mod marks;
 mod notes;
 pub use notes::Note;
 mod pour;
+mod quotes;
 mod reading;
 mod redline;
 pub use redline::{Change, Did, Part, Redline, What, redline};
@@ -38,6 +40,7 @@ mod running;
 mod settings;
 mod styles;
 pub use insert::{MOST_CELLS, picture_markup, table_markup};
+pub use marks::Dressing;
 pub use reading::PhraseError;
 pub use running::{Running, Side};
 pub use settings::{DocSettings, quote};
@@ -744,12 +747,12 @@ impl Document {
     /// parses cleanly, otherwise `#strong[...]`.
     /// Text that is strong already, and nothing more, is made plain again.
     pub fn make_strong(&self, range: Range<usize>) -> Result<Patch, EditError> {
-        self.wrap(range, '*', "strong")
+        Ok(self.make_marked(range, Dressing::Strong)?.0)
     }
 
     /// Patch to emphasise the text in `range`, with `_..._` or `#emph[...]`.
     pub fn make_emph(&self, range: Range<usize>) -> Result<Patch, EditError> {
-        self.wrap(range, '_', "emph")
+        Ok(self.make_marked(range, Dressing::Emph)?.0)
     }
 
     /// Patch to turn the text in `range` into a link to `url`. Only web and
@@ -835,72 +838,18 @@ impl Document {
         out
     }
 
-    fn wrap(&self, range: Range<usize>, delim: char, func: &str) -> Result<Patch, EditError> {
-        if range.is_empty() {
-            return Err(EditError::OutOfBounds);
-        }
-        let range = self.whole_dress(range);
-        self.owned_block_for(&range)?;
-        let s = self.src.text();
-        let inner = &s[range.clone()];
-        // Already wrapped exactly this way: take the markup off again, so a
-        // second Ctrl+B turns bold off (#119).
-        let opener = format!("#{func}[");
-        if s[..range.start].ends_with(&opener) && s[range.end..].starts_with(']') {
-            return Ok(Patch {
-                range: range.start - opener.len()..range.end + 1,
-                text: inner.to_string(),
-            });
-        }
-        let d = delim.len_utf8();
-        if s[..range.start].ends_with(delim)
-            && !s[..range.start - d].ends_with('\\')
-            && s[range.end..].starts_with(delim)
-            && !inner.contains(delim)
-        {
-            return Ok(Patch {
-                range: range.start - d..range.end + d,
-                text: inner.to_string(),
-            });
-        }
-        let before = s[..range.start].chars().next_back();
-        let after = s[range.end..].chars().next();
-        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-        let text =
-            if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
-                format!("#{func}[{inner}]")
-            } else {
-                format!("{delim}{inner}{delim}")
-            };
-        Ok(Patch { range, text })
-    }
-
-    /// Patch to type `text` at `at` in bold (`delim` `*`) or italic (`_`),
-    /// as after Ctrl+B with nothing selected (#123). The cursor goes after
+    /// Patch to type `text` at `at` in bold or another mark, as after Ctrl+B with nothing selected (#123). The cursor goes after
     /// the text, inside the markup, so typing carries on in bold.
     pub fn insert_marked(
         &self,
         at: usize,
         text: &str,
-        delim: char,
+        mark: Dressing,
     ) -> Result<(Patch, usize), EditError> {
-        let func = match delim {
-            '*' => "strong",
-            '_' => "emph",
-            _ => return Err(EditError::WrongKind),
-        };
         let plain = self.insert_plain(at, text)?;
         let inner = plain.text.trim_end_matches('\n');
         let s = self.src.text();
-        let before = s[..at].chars().next_back();
-        let after = s[at..].chars().next();
-        let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-        let (open, close) =
-            if wordy(before) || wordy(after) || inner.starts_with(' ') || inner.ends_with(' ') {
-                (format!("#{func}["), "]".to_string())
-            } else {
-                (delim.to_string(), delim.to_string())
-            };
+        let (open, close) = mark.around(inner, &s[..at], &s[at..]);
         let tail = &plain.text[inner.len()..];
         let caret = plain.range.start + open.len() + inner.len();
         Ok((
@@ -912,7 +861,7 @@ impl Document {
         ))
     }
 
-    /// Patch to type `text` at `at` outside the bold (`*`) or italic (`_`)
+    /// Patch to type `text` at `at` outside the bold or other marked
     /// text around it, as after turning Ctrl+B off with nothing selected
     /// (#123). In the middle of bold text, the bold is closed and opened
     /// again around the new text. Answers where the cursor goes.
@@ -920,13 +869,13 @@ impl Document {
         &self,
         at: usize,
         text: &str,
-        delim: char,
+        mark: Dressing,
     ) -> Result<(Patch, usize), EditError> {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
         self.owned_block_for(&(at..at))?;
-        let (to, closes, opens) = self.split_markup(at, Some(delim));
+        let (to, closes, opens) = self.split_markup(at, Some(mark));
         let s = self.src.text();
         let before = if closes.is_empty() {
             s[..to].chars().next_back()
@@ -938,12 +887,22 @@ impl Document {
         } else {
             opens.chars().next()
         };
-        let typed = escape_text(text, before, after);
+        let mut typed = escape_text(text, before, after);
+        // `#sub[2](s)` would give the call a second argument.
+        let steps_out = |(whole, open, close): &(Range<usize>, String, String)| {
+            whole.end == to && open.starts_with('#') && close == "]"
+        };
+        let after_call = closes.ends_with(']') || self.dress_around(at).iter().any(steps_out);
+        if joins_call(&typed) && after_call {
+            typed.insert(0, ';');
+        }
         // Shorthand bold must not touch a letter: `*big*s` is not bold. Next
         // to a word, the bold it stepped out of is rewritten as a call.
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-        if closes.is_empty() {
-            let func = if delim == '*' { "strong" } else { "emph" };
+        if closes.is_empty()
+            && let Some(delim) = mark.delim()
+        {
+            let func = mark.func();
             if let Some(node) = self.shorthand_at(to, delim) {
                 let inner = &s[node.start + 1..node.end - 1];
                 let call = format!("#{func}[{inner}]");
@@ -1104,27 +1063,15 @@ impl Document {
 
     /// Where a split at `at` goes given the markup that dresses the words
     /// around it, with what to close before it and open again after it.
-    fn split_markup(&self, at: usize, only: Option<char>) -> (usize, String, String) {
+    fn split_markup(&self, at: usize, only: Option<Dressing>) -> (usize, String, String) {
         let mut around = self.dress_around(at);
-        if let Some(delim) = only {
-            let call = if delim == '*' { "#strong[" } else { "#emph[" };
-            around.retain(|(_, open, _)| open.starts_with(delim) || open == call);
-        }
-        let mut at = at;
-        let mut closes = String::new();
-        let mut opens = String::new();
-        for (whole, open, close) in around {
-            let inner = whole.start + open.len()..whole.end - close.len();
-            if !closes.is_empty() || (inner.start < at && at < inner.end) {
-                closes.push_str(&close);
-                opens.insert_str(0, &open);
-            } else if at <= inner.start {
-                at = whole.start;
-            } else {
-                at = whole.end;
-            }
-        }
-        (at, closes, opens)
+        around.retain(|(_, open, _)| only.is_none_or(|m| m.opens(open)));
+        marks::split(&around, at)
+    }
+
+    /// The parsed document.
+    pub(crate) fn syntax(&self) -> &SyntaxNode {
+        self.src.root()
     }
 
     /// The spaces between the start of the line and `at`.

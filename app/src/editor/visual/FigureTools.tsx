@@ -254,3 +254,66 @@ export function FrameTools({ frame, apply }: { frame: FramePlace; apply: (edit: 
     </div>
   );
 }
+
+/** Who or what the quotation the cursor is in comes from (issue #198). `from` is null where that is more than words. */
+export function QuoteTools({ from, block, apply }: { from: string | null; block: number; apply: (edit: Edit) => Promise<string | null> }) {
+  const [open, setOpen] = useState(false);
+  const [words, setWords] = useState('');
+  const [refused, setRefused] = useState<string | null>(null);
+  // The bar goes when the cursor leaves the quotation, so the block is the one it opened on.
+  const save = async () => {
+    const why = words.trim() === from ? null : await apply({ op: 'setQuotationSource', block, words: words.trim() });
+    setRefused(why);
+    if (!why) setOpen(false);
+  };
+  return (
+    <div role="group" aria-label="Quotation" className="flex flex-wrap items-center gap-1.5">
+      <Button
+        disabled={from === null}
+        title={from === null ? 'Who this is from is more than words, so change it in its Typst.' : undefined}
+        onClick={() => {
+          setWords(from ?? '');
+          setRefused(null);
+          setOpen(true);
+        }}
+      >
+        {from === '' ? 'Say who it is from' : 'Change who it is from'}
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => !o && setOpen(false)}
+        title="Who the quotation is from"
+        description="A person, a book or a speech. It prints under the quotation, after a dash."
+        actions={
+          <>
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={() => void save()}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <label className="flex flex-col gap-1 text-sm font-semibold">
+          From
+          <input
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void save();
+              }
+            }}
+            data-autofocus
+            className="min-h-control rounded-md border border-divider bg-surface px-2.5 font-normal"
+          />
+        </label>
+        {refused && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {refused}
+          </p>
+        )}
+      </Dialog>
+    </div>
+  );
+}

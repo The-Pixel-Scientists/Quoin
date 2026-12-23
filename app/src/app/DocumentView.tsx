@@ -21,13 +21,13 @@ import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
-import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
+import { AltTextDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, mathsIn, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, mathsIn, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
@@ -60,7 +60,7 @@ import { LOOK_FILE } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
-import { matches } from '../shell/shortcuts.ts';
+import { keysOf, matches } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -839,7 +839,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
   /** What can be done to the table or frame the cursor is in. */
-  const tools = !writing ? null : place?.role === 'part' && place.frame ? (
+  const tools = !writing ? null : place?.role === 'part' && place.frame?.callee === 'quote' && shown ? (
+    <QuoteTools from={quotationSource(shown.view, place.index)} block={place.index} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+  ) : place?.role === 'part' && place.frame ? (
     <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
   ) : place?.role === 'cell' && place.cell ? (
     <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
@@ -978,6 +980,30 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           <Button variant="quiet" aria-pressed={place?.marks?.includes('emph') ?? false} onClick={() => pane.current?.toggleMark('emph')} aria-keyshortcuts="Control+I Meta+I" title="Italic (Ctrl+I)">
             <span className="italic">Italic</span>
           </Button>
+          {onBar('underline') && (
+            <Button variant="quiet" aria-pressed={place?.marks?.includes('underline') ?? false} onClick={() => pane.current?.toggleMark('underline')} aria-keyshortcuts="Control+U Meta+U" title={`Underline (${keysOf('underline').join('+')})`}>
+              <span className="underline">Underline</span>
+            </Button>
+          )}
+          {onBar('superscript') && (
+            <Button variant="quiet" aria-label="Superscript" aria-pressed={place?.marks?.includes('super') ?? false} onClick={() => pane.current?.toggleMark('super')} aria-keyshortcuts="Control+Shift+P Meta+Shift+P" title={`Superscript (${keysOf('superscript').join('+')})`}>
+              <span aria-hidden>
+                x<sup>2</sup>
+              </span>
+            </Button>
+          )}
+          {onBar('subscript') && (
+            <Button variant="quiet" aria-label="Subscript" aria-pressed={place?.marks?.includes('sub') ?? false} onClick={() => pane.current?.toggleMark('sub')} aria-keyshortcuts="Control+Shift+B Meta+Shift+B" title={`Subscript (${keysOf('subscript').join('+')})`}>
+              <span aria-hidden>
+                x<sub>2</sub>
+              </span>
+            </Button>
+          )}
+          {onBar('quotation') && (
+            <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={`Quotation (${keysOf('quotation').join('+')})`}>
+              Quotation
+            </Button>
+          )}
           <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
           {onBar('picture') && backend.addPicture && (
             <Button variant="quiet" onClick={() => void add('picture')}>

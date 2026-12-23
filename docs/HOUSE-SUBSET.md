@@ -130,6 +130,8 @@ every file in `tests/corpus`.
 | Change a reference or citation | The label, and the supplement only when the page is changed, so one with emphasis stays as it is |
 | Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
+| Underline, superscript, subscript | `#underline[...]`, `#super[...]`, `#sub[...]` |
+| Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |
 | Delete at the end of a paragraph | Joins it to the next paragraph |

@@ -34,7 +34,11 @@ they will in the finished document.
 
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top.
-- For bold and italic, select the words and press Ctrl+B or Ctrl+I.
+- For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
+  Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
+  H₂O. The same keys take it off again, and there are buttons for all of them.
+- To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
+  from** adds a name under it. Press Enter after its last word to write on below.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
