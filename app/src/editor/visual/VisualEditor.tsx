@@ -1013,7 +1013,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         i = ((i % found.length) + found.length) % found.length;
         const f = found[i]!;
         finds.current.current = i;
-        v.dispatch(v.state.tr.setSelection(range(v.state.doc, f.from, f.to)).scrollIntoView());
+        v.dispatch(v.state.tr.setSelection(range(v.state.doc, f.from, f.to)));
+        // ProseMirror scrolls only while it has the keyboard, and the find bar has it now.
+        const box = host.current;
+        const shown = box?.getBoundingClientRect();
+        const word = v.dom.querySelector('.q-found-current')?.getBoundingClientRect();
+        if (box && shown && word && (word.top < shown.top || word.bottom > shown.bottom)) box.scrollTop += word.top - shown.top - shown.height / 3;
         return { count: found.length, index: i };
       },
       endFind: () => {

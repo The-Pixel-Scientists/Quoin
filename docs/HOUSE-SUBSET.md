@@ -128,7 +128,7 @@ every file in `tests/corpus`.
 | Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |
 | Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
 | Change a reference or citation | The label, and the supplement only when the page is changed, so one with emphasis stays as it is |
-| Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
+| Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch. In every file, each file that has a match gets a patch of its own |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Underline, superscript, subscript | `#underline[...]`, `#super[...]`, `#sub[...]` |
 | Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |

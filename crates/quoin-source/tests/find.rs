@@ -54,3 +54,21 @@ fn counts_words_in_the_readers_text() {
     assert_eq!(c.blocks, 4);
     assert!(c.characters > 30);
 }
+
+#[test]
+fn a_match_is_shown_with_the_words_around_it() {
+    let around = |src: &str, n: usize| {
+        let doc = open(src);
+        let at = doc.find_text("port", false)[n].clone();
+        assert_eq!(src[at.clone()].to_lowercase(), "port");
+        doc.in_context(&[at]).remove(0)
+    };
+    let of = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+    assert_eq!(around("Before.\n\nPort towns", 0), of("", "Port", " towns"));
+    assert_eq!(
+        around("A \\#1 port and *port* wall.", 1),
+        of("A #1 port and ", "port", " wall.")
+    );
+    let (before, _, after) = around("#table(columns: 2, [A port], [Ships])\n", 0);
+    assert_eq!((before.trim(), after.trim()), ("A", "Ships"));
+}

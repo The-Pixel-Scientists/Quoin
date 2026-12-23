@@ -126,6 +126,9 @@ function kindId(kind: BlockKind | null): string | null {
   return null;
 }
 
+/** Whether a person writes in this file: not a template's, nor one Quoin puts in the folder. */
+const isWriting = (f: string) => f.endsWith('.typ') && !f.startsWith('template/') && !['quoin-data.typ', 'quoin-frames.typ'].includes(f);
+
 /** A header button that is on. */
 const PRESSED = 'bg-accent-soft! font-semibold';
 
@@ -133,7 +136,7 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 const NARROW_REM = 56;
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges, changedOnDisk } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -197,6 +200,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, [doc, file]);
   /** Find and replace, under the Insert bar (#125). */
   const [finding, setFinding] = useState(false);
+  const findPane = useCallback(() => pane.current, []);
   /** The document settings form (#124). */
   const [settingsOpen, setSettingsOpen] = useState(false);
   const findKey = useRef('Mod+F');
@@ -861,7 +865,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     onToggleTemplate?.();
   };
   // Basic calls the document by its name, and a chapter by its file's (#173).
-  const title = expert ? file : file === doc.main ? doc.name : file.replace(/\.typ$/, '');
+  const nameOf = (f: string) => (expert ? f : f === doc.main ? doc.name : f.replace(/\.typ$/, ''));
+  const title = nameOf(file);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
@@ -1204,7 +1209,19 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
-      {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
+      {writing && finding && (
+        <FindBar
+          editor={findPane}
+          file={file}
+          ready={shown?.file === file}
+          text={text}
+          search={search && doc.files.filter(isWriting).length > 1 ? search : undefined}
+          nameOf={nameOf}
+          onOpen={openFile}
+          onClose={() => setFinding(false)}
+          say={(t) => say(t, 'success')}
+        />
+      )}
       {shown?.file === file && (
         <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} running={shown.view.running} expert={expert} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}

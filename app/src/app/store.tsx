@@ -9,8 +9,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { ExportFailed } from './backend.ts';
+import { useSearch } from './useSearch.ts';
+import type { Search } from './useSearch.ts';
 import type { Backend, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame } from './backend.ts';
-import { useAssistantEdits } from '../assistant/edits.ts';
+import { useAssistantEdits, useEditIn } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 import { useUnsavedCopy } from './unsaved.ts';
@@ -82,13 +84,16 @@ interface Store {
   /** Brings that writing back unsaved, deletes it, or leaves it for the next time the document is opened. */
   answerLeft: (answer: 'back' | 'drop' | 'later') => void;
   saveAsAt: (path: string) => Promise<void>;
-  openFile: (file: string) => Promise<void>;
+  /** Answers whether it could be opened. */
+  openFile: (file: string) => Promise<boolean>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
   /** A file's text as it stands here, unsaved changes included. */
   textOf: (file: string) => Promise<string>;
   /** New text for any of the document's files, open or not, saved with the rest. */
   amend: (file: string, text: string) => void;
+  /** Finding and replacing words in every file (issue #204); null without the desktop app. */
+  search: Search | null;
   /** Writes every unsaved file. True when nothing is left unsaved. `quiet` for a save that is part of something else: no message, and no version of its own. */
   save: (quiet?: boolean) => Promise<boolean>;
   /** Counts the person's own saves, so a version can follow each (issue #29). */
@@ -342,8 +347,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (next: string) => {
       try {
         present(next, (await load(next)).text);
+        return true;
       } catch (e) {
         say(`${next} could not be opened: ${message(e)}`, 'danger');
+        return false;
       }
     },
     [load, present, say],
@@ -380,12 +387,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     (target: string, next: string) => {
       hold(target, next);
       markUnsaved();
-      return compile();
+      // Not waited for, so that files changed one after another are drawn together.
+      void compile();
     },
     [compile],
   );
   const textOf = useCallback(async (target: string) => (await load(target)).text, [load]);
-  useAssistantEdits({ backend, queue, textOf, adopt, say });
+  const make = useEditIn({ backend, queue, textOf, adopt });
+  useAssistantEdits({ backend, textOf, make, say });
+  const search = useSearch({ backend, queue, textOf, make, say });
 
   const answerLeft = useCallback(
     (answer: 'back' | 'drop' | 'later') => {
@@ -582,8 +592,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

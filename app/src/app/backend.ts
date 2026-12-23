@@ -239,6 +239,14 @@ export interface FontFamily {
   from: 'quoin' | 'document' | 'computer';
 }
 
+/** One file's matches of the words looked for: how many, and those listed. */
+export interface FoundIn {
+  file: string;
+  count: number;
+  /** Source bytes, with the words around them. */
+  matches: { from: number; to: number; before: string; words: string; after: string }[];
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -269,6 +277,8 @@ export interface Backend {
   editorEdit(file: string, edit: Edit): Promise<EditorView>;
   /** Puts a frame on a page (issue #34): a new one, or the one whose call is `moved`. */
   putFrame?(file: string, spot: { page: number; x: number; y: number; width: number; height: number }, moved: [number, number] | null): Promise<EditorView>;
+  /** Where some words are in every file a person writes in, the main one first (issue #204). */
+  findInFiles?(query: string, matchCase: boolean): Promise<FoundIn[]>;
   /** The coloured stretches of a piece of Typst, as byte ranges. */
   highlight(text: string): Promise<Token[]>;
   /** Asks for a picture and copies it into the document; its path there, or null if cancelled. */
@@ -374,6 +384,7 @@ export const desktopBackend: Backend = {
   visual: true,
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
+  findInFiles: (query, matchCase) => call('find_in_files', { query, matchCase }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
