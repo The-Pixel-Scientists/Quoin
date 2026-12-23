@@ -7,9 +7,10 @@ import { Button } from '../fairfold/Button.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
 import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
@@ -28,6 +29,8 @@ import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
 import type { Backend, Sample } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
+import type { TakeFiles } from './DocumentView.tsx';
+import { CAN_DROP, dropKind, filesIn, hasFiles, landShellDrop, takeShellDrops } from './drops.ts';
 import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
 import type { PanelId, Preset } from '../layout/presets.ts';
@@ -182,11 +185,11 @@ function Window() {
     [backend, refreshStarters, say, failed],
   );
   const [importNotes, setImportNotes] = useState<{ from: string; notes: string[] } | null>(null);
-  const importFile = useCallback(async () => {
+  const importFile = useCallback(async (dropped?: File) => {
     try {
-      const source = await pickImportFile();
+      const source = dropped ?? (await pickImportFile());
       if (!source) return;
-      const from = source.split(/[\\/]/).pop() ?? source;
+      const from = typeof source === 'string' ? (source.split(/[\\/]/).pop() ?? source) : source.name;
       const path = await pickNewFolder(`Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
       if (!path) return;
       const notes = await importAt(path, source);
@@ -296,11 +299,58 @@ function Window() {
     [workspace],
   );
 
+  /** A dropped document, while Quoin asks whether to import it (#187). */
+  const [importing, setImporting] = useState<File | null>(null);
+  const drops = useRef<TakeFiles | null>(null);
+  const onDropFiles = useCallback(
+    (data: DataTransfer, at: number | null) => {
+      const { files, folder } = filesIn(data);
+      const kinds = files.map((f) => dropKind(f.name));
+      const document = files.find((_, i) => kinds[i] === 'document');
+      if (document && desktop) {
+        const left = files.filter((f) => f !== document).map((f) => f.name);
+        if (left.length > 0 || folder) say(`Quoin imports one document at a time, so it left out ${left.length > 0 ? new Intl.ListFormat('en-GB').format(left) : 'the folder'}.`, 'neutral');
+        return setImporting(document);
+      }
+      if (folder || kinds.includes('typst')) return say('Quoin cannot tell where a dropped document is kept. Choose Open in the File menu to open it.', 'neutral');
+      const known = files.filter((_, i) => kinds[i] && kinds[i] !== 'document');
+      if (known.length === 0) return say(`Quoin cannot use ${files[0]?.name ?? 'that'}. ${CAN_DROP}`, 'neutral');
+      if (!drops.current) return say('Open or start a document first, then drop it on the writing.', 'neutral');
+      const other = files.find((_, i) => !kinds[i]);
+      if (other) say(`Quoin cannot use ${other.name}. ${CAN_DROP}`, 'neutral');
+      drops.current(known, at);
+    },
+    [desktop, say],
+  );
+
+  useEffect(() => {
+    if (!desktop || !/Linux/.test(navigator.userAgent)) return;
+    const forget = takeShellDrops();
+    let live = true;
+    let stop: (() => void) | undefined;
+    void listenForDrops((drop, read) => {
+      if (drop.link) say('Quoin cannot take a dragged link on Linux. Copy its address and paste it instead.', 'neutral');
+      else void landShellDrop(drop, read).catch(failed);
+    }).then((s) => (live ? (stop = s) : s()), failed);
+    return () => {
+      live = false;
+      stop?.();
+      forget();
+    };
+  }, [desktop, failed, say]);
+
   // A file or link dropped where nothing takes it would replace the whole
   // window. A link may still go into a text field, which takes its address.
   useEffect(() => {
     const stay = (e: DragEvent) => {
       const types = e.dataTransfer?.types ?? [];
+      // A question on screen is answered first.
+      if (hasFiles(e.dataTransfer) && !e.defaultPrevented && !document.querySelector('[role="dialog"]')) {
+        e.preventDefault();
+        if (e.type === 'drop') onDropFiles(e.dataTransfer, null);
+        else e.dataTransfer.dropEffect = 'copy';
+        return;
+      }
       const field = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]');
       if (e.dataTransfer && !e.defaultPrevented && (types.includes('Files') || (types.includes('text/uri-list') && !field))) {
         e.preventDefault();
@@ -313,7 +363,7 @@ function Window() {
       window.removeEventListener('dragover', stay);
       window.removeEventListener('drop', stay);
     };
-  }, []);
+  }, [onDropFiles]);
 
   // Shortcut tips and anything else outside React follow the preset's keys.
   useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
@@ -445,7 +495,7 @@ function Window() {
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
@@ -468,6 +518,14 @@ function Window() {
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />
+      <ImportDropped
+        name={importing?.name ?? null}
+        onClose={() => setImporting(null)}
+        onImport={() => {
+          setImporting(null);
+          if (importing) void importFile(importing);
+        }}
+      />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
       <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} />

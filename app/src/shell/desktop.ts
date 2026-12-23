@@ -4,6 +4,8 @@
 // menu actions, recent documents and files the system asks Quoin to open.
 // In a plain browser none of it is there.
 
+import type { ShellDrop } from '../app/drops.ts';
+
 export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'open-published' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
@@ -65,6 +67,13 @@ export const setWindowUnsaved = (unsaved: boolean) => invoke<void>('set_unsaved'
 export const closeWindow = (quit: boolean) => invoke<void>('close_window', { quit });
 
 /** Follows the shell's menus. Returns a function that stops listening. */
+/** Files dropped on this window that the shell took, which it does on Linux only. */
+export async function listenForDrops(then: (drop: ShellDrop, read: (index: number) => Promise<ArrayBuffer>) => void): Promise<() => void> {
+  // Only this window's own: a plain `listen` hears every window's events.
+  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+  return getCurrentWebviewWindow().listen<ShellDrop>('window://dropped', (e) => then(e.payload, (index) => invoke<ArrayBuffer>('dropped_file', { index })));
+}
+
 export async function listenToShell(handlers: {
   open: (path: string) => void;
   create: (path: string) => void;

@@ -234,6 +234,8 @@ pub enum FileKind {
     Data,
     /// Pictures Typst can place (#121).
     Picture,
+    /// References to cite from (#187).
+    Bibliography,
 }
 
 impl FileKind {
@@ -241,6 +243,8 @@ impl FileKind {
         match self {
             Self::Data => "data",
             Self::Picture => "assets",
+            // Beside the text, where a reference manager would put it.
+            Self::Bibliography => "",
         }
     }
 
@@ -248,6 +252,7 @@ impl FileKind {
         match self {
             Self::Data => "Add a data file",
             Self::Picture => "Add a picture",
+            Self::Bibliography => "Add a bibliography",
         }
     }
 
@@ -258,6 +263,7 @@ impl FileKind {
                 "Pictures",
                 &["png", "jpg", "jpeg", "gif", "svg", "webp", "pdf"],
             ),
+            Self::Bibliography => ("Bibliographies", &["bib", "yml", "yaml"]),
         }
     }
 }
@@ -286,7 +292,8 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, Strin
 }
 
 /// Writes `bytes` in `folder` of the document folder `root` as `name`, or
-/// the next free name like it, and answers the path there.
+/// the next free name like it, and answers the path there. An empty
+/// `folder` is the document folder itself.
 fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<String, String> {
     let text = |part: Option<&std::ffi::OsStr>| {
         part.map(|s| s.to_string_lossy().into_owned())
@@ -295,6 +302,7 @@ fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<Strin
     let stem = text(name.file_stem());
     // Hidden files are left out of a document's file list.
     let stem = match stem.trim_start_matches('.') {
+        "" if folder.is_empty() => "file".to_string(),
         "" => folder.to_string(),
         stem => stem.to_string(),
     };
@@ -311,7 +319,11 @@ fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<Strin
             format!("{stem}-{n}{extension}")
         };
         let target = dir.join(&file);
-        let answer = format!("{folder}/{file}");
+        let answer = if folder.is_empty() {
+            file
+        } else {
+            format!("{folder}/{file}")
+        };
         if target.exists() {
             // The same file brought in twice is one file.
             if fs::read(&target).is_ok_and(|b| b == bytes) {
@@ -357,27 +369,56 @@ pub async fn add_file<R: Runtime>(
     .map_err(|e| e.to_string())?
 }
 
-/// The file name in `name`, when a file of `kind` may be called that. A
-/// name is all it may be: anything that leads to another folder is refused.
-fn dropped_name(kind: FileKind, name: &str) -> Result<&Path, String> {
+/// `name` as a file name. A name is all it may be: anything that leads to
+/// another folder is refused.
+pub(crate) fn plain_name(name: &str) -> Result<&Path, String> {
     let path = Path::new(name);
     let plain = path.file_name().is_some_and(|f| f == path.as_os_str())
         && !name.contains(['/', '\\', ':', '\0']);
+    if plain {
+        Ok(path)
+    } else {
+        Err("That file has a name Quoin cannot use.".into())
+    }
+}
+
+/// The file name in `name`, when a file of `kind` may be called that.
+fn dropped_name(kind: FileKind, name: &str) -> Result<&Path, String> {
+    let path = plain_name(name)?;
     let (_, extensions) = kind.filter();
     let known = path
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| extensions.contains(&e.to_ascii_lowercase().as_str()));
-    if !plain {
-        return Err("That file has a name Quoin cannot use.".into());
-    }
     if !known {
         return Err(match kind {
             FileKind::Data => format!("{name} is not a CSV or JSON file."),
             FileKind::Picture => format!("{name} is not a picture Quoin can place."),
+            FileKind::Bibliography => format!("{name} is not a .bib or .yml bibliography."),
         });
     }
     Ok(path)
+}
+
+/// A percent-encoded header of a request that has a file as its body.
+pub(crate) fn header(request: &tauri::ipc::Request<'_>, name: &str) -> Result<String, String> {
+    let value = request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| format!("The {name} header is missing."))?;
+    percent_encoding::percent_decode_str(value)
+        .decode_utf8()
+        .map(std::borrow::Cow::into_owned)
+        .map_err(|e| e.to_string())
+}
+
+/// The file in the body of a request.
+pub(crate) fn contents(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        tauri::ipc::InvokeBody::Json(_) => Err("The file’s contents are missing.".into()),
+    }
 }
 
 /// Brings a file dropped on the window into the open document. The page has
@@ -389,23 +430,10 @@ pub async fn add_dropped_file<R: Runtime>(
     documents: tauri::State<'_, crate::document::Documents>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
-    let header = |name: &str| {
-        request
-            .headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| format!("The {name} header is missing."))
-    };
-    let kind: FileKind =
-        serde_json::from_value(header("x-quoin-kind")?.into()).map_err(|e| e.to_string())?;
-    let name = percent_encoding::percent_decode_str(header("x-quoin-name")?)
-        .decode_utf8()
-        .map_err(|e| e.to_string())?
-        .into_owned();
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("The file’s contents are missing.".into());
-    };
-    let bytes = bytes.clone();
+    let kind: FileKind = serde_json::from_value(header(&request, "x-quoin-kind")?.into())
+        .map_err(|e| e.to_string())?;
+    let name = header(&request, "x-quoin-name")?;
+    let bytes = contents(&request)?;
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         let name = dropped_name(kind, &name)?;
@@ -457,6 +485,8 @@ mod tests {
         let ok = |k, n| dropped_name(k, n).is_ok();
         assert!(ok(FileKind::Picture, "Cat photo.JPG"));
         assert!(ok(FileKind::Data, "a.csv"));
+        assert!(ok(FileKind::Bibliography, "My refs.BIB"));
+        assert!(!ok(FileKind::Bibliography, "refs.csv"));
         for name in [
             "a.csv", "a", ".png", "", "..", "../a.png", "b/a.png", "b\\a.png", "C:a.png", "/a.png",
         ] {
@@ -488,6 +518,11 @@ mod tests {
         let b = root.join("chapters/../chapters/b.csv");
         assert_eq!(copy_in(&root, &b, "data").unwrap(), "chapters/b.csv");
         assert!(copy_in(&root, &base.join("gone.csv"), "data").is_err());
+        // A bibliography goes beside the text.
+        let refs = |text: &[u8]| keep_in(&root, "", Path::new("refs.bib"), text).unwrap();
+        assert_eq!(refs(b"one"), "refs.bib");
+        assert_eq!(refs(b"two"), "refs-2.bib");
+        assert_eq!(refs(b"one"), "refs.bib");
         let _ = fs::remove_dir_all(&base);
     }
 

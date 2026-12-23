@@ -6,6 +6,10 @@ original is only read, never changed.
 1. Choose **Import** on the start screen or in the File menu, and pick the file.
 2. Pick where the new document should go.
 
+You can also drop the file on Quoin's window, and Quoin asks before it imports
+it. A dropped file comes without the pictures and chapters kept beside it, so
+use **Import** for a document that has them.
+
 If something could not come across, Quoin lists it when the document opens.
 Read that list before you go on.
 

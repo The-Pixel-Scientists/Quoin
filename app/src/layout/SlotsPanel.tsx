@@ -9,6 +9,7 @@ import { useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
+import { hasFiles } from '../app/drops.ts';
 import type { Slot } from '../editor/visual/model.ts';
 
 export interface SlotActions {
@@ -31,7 +32,7 @@ function SlotCard({ slot, main, actions }: { slot: Slot; main: string; actions: 
       data-slot-card={slot.name}
       onDragOver={(e) => {
         e.preventDefault();
-        e.dataTransfer.dropEffect = e.dataTransfer.types.includes('Files') ? 'copy' : 'move';
+        e.dataTransfer.dropEffect = hasFiles(e.dataTransfer) ? 'copy' : 'move';
         setOver(true);
       }}
       onDragLeave={() => setOver(false)}

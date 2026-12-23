@@ -541,6 +541,23 @@ pub fn bibliography<R: Runtime>(
     Ok(read_bibliography(&root))
 }
 
+/// What a citation of an entry that is in each of `files` needs besides
+/// itself (#187).
+#[tauri::command]
+pub fn citation_needs<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    writing: String,
+    files: Vec<String>,
+) -> Result<crate::zotero::Needs, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    let main = open.location.main.clone();
+    Ok(crate::zotero::needs(&main, &writing, &files, |f| {
+        open.compiler.source(f)
+    }))
+}
+
 /// The font families the open document can use, for the template editor (#32).
 #[tauri::command]
 pub fn font_families<R: Runtime>(

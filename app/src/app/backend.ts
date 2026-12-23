@@ -199,7 +199,7 @@ export interface Backend {
   /** Makes a new document at `path` from a starter (issue #42); the plain one when left out. */
   create(path: string, starter?: string): Promise<DocumentInfo>;
   /** Makes a new document at `path` from one written elsewhere (issue #26), and says what did not come across. */
-  importDocument?(path: string, source: string): Promise<{ document: DocumentInfo; notes: string[] }>;
+  importDocument?(path: string, source: string | File): Promise<{ document: DocumentInfo; notes: string[] }>;
   saveAs(path: string): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
@@ -229,10 +229,14 @@ export interface Backend {
   addPicture?(): Promise<string | null>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
-  /** Copies a picture dropped on the window into the document; answers its path there. */
-  addDroppedPicture?(file: File): Promise<string>;
+  /** Copies a file dropped on the window into the document; answers its path there. */
+  addDropped?(kind: 'picture' | 'data' | 'bibliography', file: File): Promise<string>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
+  /** Asks for a bibliography file and copies it into the document; its path there, or null if cancelled. */
+  addBibliography?(): Promise<string | null>;
+  /** What a citation of an entry that is in each of `files` needs: a file for the bibliography to read, and the other part of the document that holds it. */
+  citationNeeds?(writing: string, files: string[]): Promise<{ add: string | null; holder: string | null }>;
   /** Live data from files in the document's folder (issue #27). */
   data?: {
     files(): Promise<DataFile[]>;
@@ -302,7 +306,10 @@ export const desktopBackend: Backend = {
   kind: 'desktop',
   open: (path) => call('open_document', { path }),
   create: (path, starter) => call('new_document', { path, starter: starter ?? null }),
-  importDocument: (path, source) => call('import_document', { path, source }),
+  importDocument: async (path, source) =>
+    typeof source === 'string'
+      ? call('import_document', { path, source })
+      : call('import_dropped', new Uint8Array(await source.arrayBuffer()), { 'x-quoin-path': encodeURIComponent(path), 'x-quoin-name': encodeURIComponent(source.name) }),
   saveAs: (path) => call('save_document_as', { path }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),
@@ -320,7 +327,7 @@ export const desktopBackend: Backend = {
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),
-  addDroppedPicture: async (file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': 'picture', 'x-quoin-name': encodeURIComponent(file.name) }),
+  addDropped: async (kind, file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': kind, 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),
   starterPicture: (id) => call('starter_picture', { id }),
@@ -343,6 +350,8 @@ export const desktopBackend: Backend = {
     },
   },
   bibliography: () => call('bibliography'),
+  addBibliography: () => call('add_file', { kind: 'bibliography' }),
+  citationNeeds: (writing, files) => call('citation_needs', { writing, files }),
   versions: {
     status: () => call('versions_status'),
     start: (note, author) => call('versions_start', { note, author }),

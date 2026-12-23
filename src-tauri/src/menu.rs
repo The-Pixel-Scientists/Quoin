@@ -354,14 +354,16 @@ static NEXT_WINDOW: AtomicU32 = AtomicU32::new(2);
 /// Opens another Quoin window, for another document.
 pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     let label = format!("main-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
-    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
         .title("Quoin")
         .inner_size(1360.0, 860.0)
-        .min_inner_size(960.0, 600.0)
-        // The page takes drops itself (issue #31); Windows allows only one
-        // of the two. The first window says the same in tauri.conf.json.
-        .disable_drag_drop_handler()
-        .build()
+        .min_inner_size(960.0, 600.0);
+    // The page takes drops itself (issue #31); Windows allows only one of
+    // the two. The first window says the same in tauri.conf.json. On Linux
+    // the shell takes them (drops.rs).
+    #[cfg(not(target_os = "linux"))]
+    let window = window.disable_drag_drop_handler();
+    window.build()
 }
 
 /// Asks for a Typst file to open.
