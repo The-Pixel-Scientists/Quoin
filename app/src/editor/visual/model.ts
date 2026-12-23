@@ -138,6 +138,22 @@ export interface DataUse {
   item?: DataItem;
 }
 
+/** A footnote and its words, for changing them (issue #186). */
+export interface Note {
+  /** The whole call, from its `#`. */
+  range: SourceRange;
+  words: string;
+}
+
+/** A link in the writing: all of it in source bytes, and its address, or null when Typst works that out. */
+export interface Link {
+  from: number;
+  to: number;
+  url: string | null;
+  /** An address with no words of its own. */
+  bare?: boolean;
+}
+
 /** A number, table or chart as Typst draws it now. */
 export interface DataDrawing {
   text: string;
@@ -174,6 +190,8 @@ export interface EditorView {
   styles?: { paragraph: Style[]; character: Style[] };
   /** Numbers, tables and charts taken from data files. */
   data?: DataUse[];
+  /** Footnotes that have words of their own. */
+  notes?: Note[];
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
   caret?: number;
@@ -235,6 +253,10 @@ export type Edit =
   | { op: 'insertMath'; at: number; math: string }
   | { op: 'insertReference'; at: number; label: string; file?: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
+  | { op: 'setNote'; from: number; to: number; text: string }
+  | { op: 'pointReference'; from: number; to: number; label: string; file?: string }
+  | { op: 'setLink'; from: number; to: number; url: string }
+  | { op: 'removeLink'; from: number; to: number }
   | { op: 'addLabel'; block: number; name: string }
   | { op: 'setParagraphStyle'; block: number; style: string | null }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
@@ -296,6 +318,9 @@ const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 
 
 /** Layout calls drawn as a frame whose content is edited in place (issue #58). */
 export const FRAME_CALLS = ['block', 'box', 'grid', 'columns', 'place', 'stack', 'pad', 'align'];
+
+/** Calls that only change how their words look, and the element each is drawn as. */
+const DRESS: Record<string, string> = { underline: 'u', strike: 's', highlight: 'mark', smallcaps: 'span', sub: 'sub', super: 'sup' };
 
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
 
@@ -458,7 +483,7 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null } },
       toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
@@ -471,6 +496,22 @@ export const schema = new Schema({
       excludes: '',
       toDOM: (m) => ['span', { class: 'q-cstyle', 'data-style': m.attrs['name'] as string }, 0],
     },
+    // Words that link somewhere (issue #186). Not an <a>: a click puts the
+    // cursor in the words, and nothing here may take the window elsewhere.
+    link: {
+      attrs: { from: { default: 0 }, to: { default: 0 }, url: { default: null } },
+      excludes: '',
+      toDOM: (m) => {
+        const url = m.attrs['url'] as string | null;
+        return ['span', { class: 'q-link', role: 'link', title: url ? `A link to ${url}. Choose Link to change it.` : 'A link to a place in the document.' }, 0];
+      },
+    },
+    // Words Typst underlines, strikes out, raises and so on.
+    dress: {
+      attrs: { name: { default: '' } },
+      excludes: '',
+      toDOM: (m) => [DRESS[m.attrs['name'] as string] ?? 'span', { class: `q-dress-${m.attrs['name'] as string}` }, 0],
+    },
   },
 });
 
@@ -482,6 +523,10 @@ interface Run {
   src: SourceRange;
   /** Text that equals its source, so any offset inside maps straight across. */
   exactText?: string;
+  /** Where what is typed goes at the start of a link's first run: before the link, not into it. */
+  before?: number;
+  /** The same at the end of its last run: after the link. */
+  after?: number;
 }
 
 /**
@@ -555,7 +600,8 @@ export function wordsOf(inlines: Inline[]): string {
 
 const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
 
-function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string } {
+/** `target` is the label a reference points at or the address of a link, for the dialog that changes it. */
+function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string } {
   switch (i.type) {
     case 'chip':
       return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
@@ -566,15 +612,15 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'ref': {
       const t = ctx?.targets.get(i.target);
       const c = t ? undefined : ctx?.citations.get(i.target);
-      if (c) return { label: citationLabel(c), kind: 'cite', title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page.` };
-      if (!t) return { label: `@${i.target}`, kind: 'ref', title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one.` };
+      if (c) return { label: citationLabel(c), kind: 'cite', target: i.target, title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page. Click to change it.` };
+      if (!t) return { label: `@${i.target}`, kind: 'ref', target: i.target, title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one. Click to change it.` };
       const what = WHAT[t.kind];
-      return { label: t.text || i.target, kind: 'ref', title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page.` };
+      return { label: t.text || i.target, kind: 'ref', target: i.target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page. Click to change it.` };
     }
     case 'label':
       return { label: i.name, kind: 'label', title: `Cross-references point here as @${i.name}.` };
     case 'link':
-      return { label: i.url, kind: 'link' };
+      return { label: i.url, kind: 'link', target: i.url, title: 'A web address. Click to change it.' };
     case 'linebreak':
       return { label: '↵', kind: 'linebreak' };
     case 'call':
@@ -592,13 +638,16 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       if (i.name === 'ref' && key) return chipLabel({ type: 'ref', target: key, range: i.range }, ctx);
       if (i.name === 'cite') {
         const c = key ? ctx?.citations.get(key) : undefined;
-        if (c) return { label: citationLabel(c), kind: 'cite', title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}.` };
-        if (key) return { label: `@${key}`, kind: 'cite', title: `A citation of ${key}, which no bibliography file in this document has.` };
+        if (c) return { label: citationLabel(c), kind: 'cite', target: key, title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. Click to change it.` };
+        if (key) return { label: `@${key}`, kind: 'cite', target: key, title: `A citation of ${key}, which no bibliography file in this document has. Click to change it.` };
       }
+      // A link with no words of its own shows its address.
+      const url = i.name === 'link' ? linkUrl(i) : null;
+      if (url !== null) return { label: url, kind: 'link', target: url, title: 'A web address. Click to change it.' };
       if (i.name === 'footnote' && ctx) {
         ctx.footnotes += 1;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
-        return { label: String(ctx.footnotes), kind: 'footnote', title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}` };
+        return { label: String(ctx.footnotes), kind: 'footnote', title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
       }
       return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call' };
     case 'comment':
@@ -688,6 +737,28 @@ function styledBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }
   const args = call.args ?? [];
   const [only, ...rest] = args;
   return only && only.type === 'content' && only.name === null && rest.length === 0 ? only : null;
+}
+
+/** Where a link call goes, or null when it is no plain address. */
+function linkUrl(call: Inline & { type: 'call' }): string | null {
+  const to = positional(call.args ?? [])[0];
+  return to?.type === 'value' ? stringValue(to.source) : null;
+}
+
+/** The words of a call that only dresses them, such as a link or `#strong[...]`, or null when it has none to show. */
+function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }) | null {
+  const link = call.name === 'link';
+  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS)) return null;
+  const given = positional(call.args ?? []);
+  const body = given[link ? 1 : 0];
+  return body?.type === 'content' && body.inlines.length > 0 && given.length === (link ? 2 : 1) ? body : null;
+}
+
+/** The mark that shows what a dressing call does. */
+function dressMark(call: Inline & { type: 'call' }) {
+  if (call.name === 'link') return schema.marks['link']!.create({ from: call.range.start, to: call.range.end, url: linkUrl(call) });
+  if (call.name === 'strong' || call.name === 'emph') return schema.marks[call.name]!.create();
+  return schema.marks['dress']!.create({ name: call.name });
 }
 
 /** The text of a styled paragraph: the content of its one style call. */
@@ -801,10 +872,15 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const content: PMNode[] = [];
     const runs: Run[] = [];
     for (const [n, i] of inlines.entries()) {
-      const body = i.type === 'call' && characterStyles.has(i.name) ? styledBody(i) : null;
+      const styled = i.type === 'call' && characterStyles.has(i.name) ? styledBody(i) : null;
+      const body = styled ?? (i.type === 'call' ? dressedBody(i) : null);
       if (i.type === 'call' && body) {
-        const own = [...outer, ...i.marks.map((m) => schema.marks[m]!.create()), schema.marks['cstyle']!.create({ name: i.name })];
+        const own = [...outer, ...i.marks.map((m) => schema.marks[m]!.create()), styled ? schema.marks['cstyle']!.create({ name: i.name }) : dressMark(i)];
         const inner = inline(body.inlines, at, own);
+        if (i.name === 'link' && inner.runs.length > 0) {
+          inner.runs[0]!.before = i.range.start;
+          inner.runs.at(-1)!.after = i.range.end;
+        }
         content.push(...inner.content);
         runs.push(...inner.runs);
         at = inner.end;
@@ -835,9 +911,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
-        const { label, kind, title } = chipLabel(i, ctx);
+        const { label, kind, title, target } = chipLabel(i, ctx);
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }
@@ -1137,6 +1213,13 @@ export function toSource(built: Built, pm: number, side: 'before' | 'after' = 'b
 export function toSourceRange(built: Built, from: number, to: number): { from: number; to: number } | undefined {
   let end = toSource(built, to);
   let start = toSource(built, from, from < to ? 'after' : 'before');
+  if (from === to) {
+    // What is typed at either end of a link goes beside it.
+    const runs = blockAt(built, from)?.runs ?? [];
+    const here = runs.findLast((r) => r.pmTo === from && r.pmFrom < from);
+    const aside = here ? here.after : runs[0]?.pmFrom === from ? runs[0].before : undefined;
+    if (aside !== undefined) start = end = aside;
+  }
   if (from < to) {
     // A selection that starts or ends on something the editor leaves alone,
     // as select all does on a document's settings, takes in whole text
@@ -1184,6 +1267,31 @@ export function toPm(built: Built, src: number): number {
   return best;
 }
 
+/**
+ * The link that the selection is in or at the end of. `mixed` when it takes
+ * in some words of a link and some that are not.
+ */
+export function linkAt(doc: PMNode, from: number, to: number): Link | 'mixed' | null {
+  const of = (n: PMNode | null | undefined): Link | null => {
+    if (n?.type.name === 'chip' && n.attrs['kind'] === 'link') return { from: n.attrs['from'] as number, to: n.attrs['to'] as number, url: n.attrs['target'] as string, bare: true };
+    const mark = n?.marks.find((m) => m.type.name === 'link');
+    return mark ? { from: mark.attrs['from'] as number, to: mark.attrs['to'] as number, url: mark.attrs['url'] as string | null } : null;
+  };
+  if (from === to) {
+    const $at = doc.resolve(from);
+    // A bare address is a chip: beside one, the cursor is not in it.
+    const beside = [$at.nodeBefore, $at.nodeAfter].filter((n) => n?.type.name !== 'chip' || n.attrs['kind'] !== 'link');
+    return of(beside[0]) ?? of(beside[1]);
+  }
+  const found: (Link | null)[] = [];
+  doc.nodesBetween(from, to, (n) => {
+    if (n.isInline) found.push(of(n));
+  });
+  const first = found[0] ?? null;
+  if (found.every((l) => l?.from === first?.from)) return first;
+  return 'mixed';
+}
+
 /** The file's `#bibliography(...)` call and the style it names, for the style picker (issue #21). */
 export function bibliographyCall(view: EditorView): { call: SourceRange; style: string | null } | null {
   for (const b of view.blocks) {
@@ -1207,11 +1315,21 @@ export function wordsIn(text: string): { word: string; index: number }[] {
 /** Every word the visual editor shows of a view, for the spelling check. */
 export function wordsInView(view: EditorView): string[] {
   const out: string[] = [];
+  const styles = new Set((view.styles?.character ?? []).map((s) => s.name));
+  /** The text as it is drawn: a word that is bold only in part is one word. */
+  const read = (inlines: Inline[]): string =>
+    inlines
+      .map((i) => {
+        if (i.type === 'text') return i.exact ? i.text : ' ';
+        if (i.type !== 'call') return ' ';
+        const body = styles.has(i.name) ? styledBody(i) : dressedBody(i);
+        if (body) return read(body.inlines);
+        walkArgs(i.args ?? []);
+        return ' ';
+      })
+      .join('');
   const walk = (inlines: Inline[]) => {
-    for (const i of inlines) {
-      if (i.type === 'text' && i.exact) for (const w of wordsIn(i.text)) out.push(w.word);
-      else if (i.type === 'call') walkArgs(i.args ?? []);
-    }
+    for (const w of wordsIn(read(inlines))) out.push(w.word);
   };
   const walkArgs = (args: Arg[]) => {
     for (const a of args) {

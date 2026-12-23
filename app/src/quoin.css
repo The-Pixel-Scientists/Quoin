@@ -200,6 +200,15 @@
   text-decoration: underline dotted var(--color-muted);
   text-underline-offset: 0.2em;
 }
+/* Words that link somewhere, and words Typst sets in small capitals (#186). */
+.q-visual .q-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.q-visual .q-dress-smallcaps {
+  font-variant-caps: small-caps;
+}
 .q-visual .q-chip {
   display: inline-block;
   padding: 0 0.4em;
@@ -236,6 +245,18 @@
 .q-visual .q-chip-ref::before {
   content: '→ ';
 }
+/* These read as words of the sentence: on its line, and broken with it. A
+   clipped box sits higher than the words beside it. */
+.q-visual .q-chip-ref,
+.q-visual .q-chip-cite,
+.q-visual .q-chip-link {
+  display: inline;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 /* A citation reads as its authors and year in brackets (issue #21). */
 .q-visual .q-chip-cite {
   font-family: inherit;
@@ -247,6 +268,13 @@
 }
 .q-visual .q-chip-cite::after {
   content: ')';
+}
+/* These open to be changed (#186). */
+.q-visual .q-chip-footnote,
+.q-visual .q-chip-ref,
+.q-visual .q-chip-cite,
+.q-visual .q-chip-link {
+  cursor: pointer;
 }
 /* An escaped or shorthand character (\*, \#, --) is text to the reader:
    it reads as the character, and only the cursor treats it as one piece. */

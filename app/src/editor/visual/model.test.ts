@@ -189,8 +189,8 @@ describe('the visual model', () => {
     built.doc.descendants((n) => {
       if (n.type.name === 'chip') chips.push(n.attrs);
     });
-    expect(chips.find((c) => c['kind'] === 'footnote')).toMatchObject({ label: '1', title: 'Footnote 1: A note.' });
-    expect(chips.find((c) => c['kind'] === 'ref')).toMatchObject({ label: 'Café notes', title: 'A cross-reference to the heading “Café notes”. Its number follows the page.' });
+    expect(chips.find((c) => c['kind'] === 'footnote')).toMatchObject({ label: '1', title: 'Footnote 1: A note. Click to change it.' });
+    expect(chips.find((c) => c['kind'] === 'ref')).toMatchObject({ label: 'Café notes', title: 'A cross-reference to the heading “Café notes”. Its number follows the page. Click to change it.' });
     expect(chips.find((c) => c['kind'] === 'label')).toMatchObject({ label: 'intro' });
     const lost = build({ ...view, targets: [] });
     const chip: Record<string, unknown>[] = [];

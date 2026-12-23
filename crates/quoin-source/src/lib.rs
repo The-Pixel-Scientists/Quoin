@@ -24,6 +24,8 @@ pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
 mod insert;
+mod notes;
+pub use notes::Note;
 mod pour;
 mod reading;
 mod redline;
@@ -456,6 +458,11 @@ impl Document {
     /// Patch to insert plain text at byte `at`, escaped so it reads as
     /// text and nothing else.
     pub fn insert_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
+        Ok(self.apart_from_code(self.insert_plain(at, text)?))
+    }
+
+    /// [`Document::insert_text`] with nothing kept apart from code before it.
+    fn insert_plain(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
@@ -741,10 +748,7 @@ impl Document {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
-        let ok_scheme = ["https://", "http://", "mailto:"]
-            .iter()
-            .any(|s| url.starts_with(s));
-        if !ok_scheme || url.chars().any(char::is_whitespace) {
+        if !notes::address_ok(url) {
             return Err(EditError::WrongKind);
         }
         self.owned_block_for(&range)?;
@@ -874,7 +878,7 @@ impl Document {
             '_' => "emph",
             _ => return Err(EditError::WrongKind),
         };
-        let plain = self.insert_text(at, text)?;
+        let plain = self.insert_plain(at, text)?;
         let inner = plain.text.trim_end_matches('\n');
         let s = self.src.text();
         let before = s[..at].chars().next_back();
@@ -1545,6 +1549,7 @@ impl Document {
         if touched > 1 {
             return self.delete_across(range);
         }
+        let range = self.with_empty_dress(range);
         let block = self.owned_block_for(&range)?;
         Ok(self.keeping_words(range, block.range.end))
     }
