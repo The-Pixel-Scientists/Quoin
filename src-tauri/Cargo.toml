@@ -51,3 +51,7 @@ winreg = "0.56"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1.10"
+
+# Tauri's own window toolkit, for a copied picture (clip.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"

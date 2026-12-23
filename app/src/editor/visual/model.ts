@@ -15,6 +15,8 @@
 import { Schema } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
 
+import type { Rich } from './clipboard.ts';
+
 export interface SourceRange {
   start: number;
   end: number;
@@ -237,6 +239,7 @@ export type ChosenKind = { type: 'paragraph' } | { type: 'heading'; level: numbe
 export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
+  | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
@@ -533,7 +536,8 @@ export const schema = new Schema({
       inline: true,
       atom: true,
       attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null } },
-      toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
+      // A reference says where it points, so that a copy of it can too (#206).
+      toDOM: (n) => ['span', { ...(['ref', 'cite'].includes(n.attrs['kind'] as string) ? { 'data-target': (n.attrs['target'] as string | null) ?? undefined, 'data-words': (n.attrs['words'] as string | null) ?? undefined } : {}), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
   marks: {
@@ -552,7 +556,7 @@ export const schema = new Schema({
       excludes: '',
       toDOM: (m) => {
         const url = m.attrs['url'] as string | null;
-        return ['span', { class: 'q-link', role: 'link', title: url ? `A link to ${url}. Choose Link to change it.` : 'A link to a place in the document.' }, 0];
+        return ['span', { class: 'q-link', role: 'link', 'data-url': url ?? undefined, title: url ? `A link to ${url}. Choose Link to change it.` : 'A link to a place in the document.' }, 0];
       },
     },
     // Words Typst underlines, strikes out, raises and so on.

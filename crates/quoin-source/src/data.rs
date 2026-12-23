@@ -445,7 +445,7 @@ fn count_of(e: Expr) -> Option<u32> {
 }
 
 /// Where a new block may go.
-enum Spot {
+pub(crate) enum Spot {
     /// Splitting the text here is safe: it is plain text in a paragraph.
     Split(Range<usize>),
     /// After the block that ends here.
@@ -712,7 +712,7 @@ impl Document {
         }
     }
 
-    fn spot(&self, at: usize) -> Result<Spot, EditError> {
+    pub(crate) fn spot(&self, at: usize) -> Result<Spot, EditError> {
         let s = self.source();
         if at > s.len() || !s.is_char_boundary(at) {
             return Err(EditError::OutOfBounds);

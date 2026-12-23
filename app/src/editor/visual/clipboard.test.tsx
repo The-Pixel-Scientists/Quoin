@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Pasting with formatting (issue #206). The HTML is cut down from what each
+// program puts on the clipboard.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { readClipboard } from './clipboard.ts';
+import type { Rich, RichRun } from './clipboard.ts';
+import type { Edit, EditorView } from './model.ts';
+import { VisualEditor } from './VisualEditor.tsx';
+import type { VisualEditorHandle } from './VisualEditor.tsx';
+import pieces from './pieces-view.json';
+import sample from './sample-view.json';
+
+const p = (...runs: (string | RichRun)[]): Rich => ({ type: 'paragraph', runs: runs.map((r) => (typeof r === 'string' ? { text: r } : r)) });
+const strong = (text: string): RichRun => ({ text, marks: ['strong'] });
+
+describe('what was copied (issue #206)', () => {
+  it('from a web page: headings, marks, links, lists, code and quotations', () => {
+    const html = `<meta charset="utf-8"><h2 style="font-weight: 700"><b>Tides</b></h2>
+      <div><p>The <strong>high</strong> <em>tide</em>&nbsp;
+      is <a href="https://a.org/x"><u>here</u></a>, H<sub>2</sub>O and <code>x &lt; 1</code>.<br></p>
+      <a href="/home">Home</a></div><script>alert(1)</script>
+      <ul><li>One</li><li><p>Two</p><ol start="3"><li>In</li></ol></li></ul>
+      <blockquote><p>Said</p></blockquote><hr><pre>a
+  b
+</pre>`;
+    expect(readClipboard(html)).toEqual([
+      { type: 'heading', level: 2, runs: [{ text: 'Tides' }] },
+      p('The ', strong('high'), ' ', { text: 'tide', marks: ['emph'] }, ' is ', { text: 'here', link: 'https://a.org/x' }, ', H', { text: '2', marks: ['sub'] }, 'O and ', { text: 'x < 1', marks: ['code'] }, '.'),
+      p('Home'),
+      { type: 'list', items: [[p('One')], [p('Two'), { type: 'list', start: 3, items: [[p('In')]] }]] },
+      { type: 'quote', blocks: [p('Said')] },
+      { type: 'rule' },
+      { type: 'code', text: 'a\n  b' },
+    ]);
+  });
+
+  it('from Google Docs, whose whole copy sits in a <b> that is not bold', () => {
+    const html = '<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400;font-style:normal;text-decoration:none;vertical-align:baseline;">Plain and </span><span style="font-weight:700;">bold</span><span style="font-style:italic;text-decoration:underline;">both</span></p><ul><li dir="ltr"><p dir="ltr"><span style="font-weight:400">Item</span></p></li></ul></b>';
+    expect(readClipboard(html)).toEqual([p('Plain and ', strong('bold'), { text: 'both', marks: ['emph', 'underline'] }), { type: 'list', items: [[p('Item')]] }]);
+  });
+
+  it('from Word, whose lists are paragraphs with the marker as text', () => {
+    const item = (level: number, marker: string, words: string) => `<p class=MsoListParagraph style='margin-left:36pt;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${marker}<span style='font:7pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>${words}<o:p></o:p></p>`;
+    const html = `<html><head><style>p.MsoNormal {margin:0}</style></head><body><!--StartFragment--><h1>Plan<o:p></o:p></h1><p class=MsoNormal><b><span style='font-size:12.0pt'>Now</span></b> or
+later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'First')}${item(2, 'a)', 'Under')}${item(1, '2.', 'Second')}${item(1, '·', 'Dot')}<!--EndFragment--></body></html>`;
+    expect(readClipboard(html)).toEqual([
+      { type: 'heading', level: 1, runs: [{ text: 'Plan' }] },
+      p(strong('Now'), ' or later.'),
+      { type: 'list', start: 1, items: [[p('First'), { type: 'list', start: 1, items: [[p('Under')]] }], [p('Second')]] },
+      { type: 'list', items: [[p('Dot')]] },
+    ]);
+  });
+
+  it('from Word where WebKit has taken its list styles out', () => {
+    const item = (margin: string, marker: string, words: string) => `<p class="MsoListParagraphCxSpMiddle" style="margin: 0cm 0cm 0cm ${margin}; text-indent: -18pt;"><span style="font-family: Symbol;"><span>${marker}<span style="font-size: 7pt;">&nbsp;&nbsp;&nbsp;<span class="Apple-converted-space">&nbsp;</span></span></span></span>${words}</p>`;
+    expect(readClipboard(item('36pt', '·', 'Dot <b>bold</b>') + item('72pt', '1.', 'In') + item('36pt', '·', 'Dot 2'))).toEqual([
+      { type: 'list', items: [[p('Dot ', strong('bold')), { type: 'list', start: 1, items: [[p('In')]] }], [p('Dot 2')]] },
+    ]);
+    // A list paragraph with no marker is only indented.
+    expect(readClipboard('<p class="MsoListParagraph">I am <b>here</b></p>')).toEqual([p('I am ', strong('here'))]);
+  });
+
+  it('from a table, with its heading rows and joined cells', () => {
+    const html = '<table><thead><tr><th colspan="2">Port</th></tr></thead><tbody><tr><td><p>Whitby</p></td><td><h3>Big</h3></td></tr></tbody></table>';
+    expect(readClipboard(html)).toEqual([
+      {
+        type: 'table',
+        header: 1,
+        rows: [[{ blocks: [p('Port')], columns: 2, rows: 1 }], [{ blocks: [p('Whitby')], columns: 1, rows: 1 }, { blocks: [p(strong('Big'))], columns: 1, rows: 1 }]],
+      },
+    ]);
+    // A table of one cell is a box in an email.
+    expect(readClipboard('<table><tr><td><p>In a <b>box</b></p></td></tr></table>')).toEqual([p('In a ', strong('box'))]);
+  });
+
+  it('from Quoin itself, with its lists, tables, links and references', () => {
+    const shown = render(<VisualEditor file="main.typ" view={sample as EditorView} send={async () => sample as EditorView} onView={() => {}} onRefused={() => {}} />);
+    const blocks = readClipboard(shown.container.querySelector('.ProseMirror')!.innerHTML)!;
+    const table = blocks.find((b) => b.type === 'table');
+    expect(table).toMatchObject({ header: 1 });
+    expect(table?.type === 'table' && table.rows.map((r) => r.length)).toEqual([2, 2, 2]);
+    expect(blocks.some((b) => b.type === 'list')).toBe(true);
+    expect(JSON.stringify(blocks)).not.toMatch(/alt text|leaves alone/i);
+  });
+
+  it('is nothing when it is only plain words, which paste from the plain text', () => {
+    expect(readClipboard('<p>One</p><div style="color:red">Two <span style="font-weight:400">more</span></div>')).toBeNull();
+    expect(readClipboard('')).toBeNull();
+  });
+});
+
+describe('pasting', () => {
+  const view = pieces as EditorView;
+  const at = view.source.indexOf('words');
+  function open(png = new ArrayBuffer(0)) {
+    const edits: Edit[] = [];
+    const onDropFiles = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={() => {}} onDropFiles={onDropFiles} pastedPicture={async () => png} />);
+    act(() => ref.current!.reveal(at));
+    const box = screen.getByRole('textbox');
+    const paste = (kinds: Record<string, string>, files: File[] = []) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      const data = { getData: (k: string) => kinds[k] ?? '', items: [], files, types: [...Object.keys(kinds), ...(files.length > 0 ? ['Files'] : [])] };
+      Object.assign(event, { clipboardData: data });
+      fireEvent(box, event);
+      return data;
+    };
+    return { edits, onDropFiles, box, paste };
+  }
+  const copied = { 'text/plain': 'new', 'text/html': '<b>new</b>' };
+
+  it('keeps the formatting, and leaves it out with Ctrl+Shift+V', async () => {
+    const { edits, box, paste } = open();
+    paste(copied);
+    await waitFor(() => expect(edits).toEqual([{ op: 'pasteRich', at, blocks: [p(strong('new'))], text: 'new' }]));
+    fireEvent.keyDown(box, { key: 'V', ctrlKey: true, shiftKey: true });
+    paste(copied);
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'pasteText', at, text: 'new' }));
+    // Only that once.
+    paste(copied);
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
+  });
+
+  it('asks for the picture where a paste says nothing of it', async () => {
+    const { onDropFiles, paste } = open(new ArrayBuffer(3));
+    paste({});
+    await waitFor(() => expect(onDropFiles).toHaveBeenCalledTimes(1));
+    expect(onDropFiles.mock.calls[0]![0].files[0]).toMatchObject({ name: 'image.png', size: 3 });
+    expect(onDropFiles.mock.calls[0]![1]).toBe(at);
+    paste(copied);
+    expect(onDropFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a picture as a dropped one, unless there are words with it', async () => {
+    const { edits, onDropFiles, paste } = open();
+    const picture = new File(['x'], 'image.png', { type: 'image/png' });
+    const data = paste({ 'text/html': '<img src="https://a.org/x.png">' }, [picture]);
+    expect(onDropFiles).toHaveBeenCalledWith(data, at);
+    paste({ 'text/plain': 'A1', 'text/html': '<table><tr><td>A1</td></tr></table>' }, [picture]);
+    await waitFor(() => expect(edits).toEqual([{ op: 'pasteText', at, text: 'A1' }]));
+    expect(onDropFiles).toHaveBeenCalledTimes(1);
+  });
+});

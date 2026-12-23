@@ -287,6 +287,8 @@ export interface Backend {
   picture?(file: string, path: string): Promise<ArrayBuffer>;
   /** Copies a file dropped on the window into the document; answers its path there. */
   addDropped?(kind: 'picture' | 'data' | 'bibliography', file: File): Promise<string>;
+  /** The copied picture, where a paste does not bring it to the page; empty when there is none (#206). */
+  pastedPicture?(): Promise<ArrayBuffer>;
   /** Entries of the document's bibliography files and Typst's citation styles (issue #21). */
   bibliography?(): Promise<Bibliography>;
   /** Asks for a bibliography file and copies it into the document; its path there, or null if cancelled. */
@@ -389,6 +391,7 @@ export const desktopBackend: Backend = {
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),
+  pastedPicture: () => call('pasted_picture'),
   addDropped: async (kind, file) => call('add_dropped_file', new Uint8Array(await file.arrayBuffer()), { 'x-quoin-kind': kind, 'x-quoin-name': encodeURIComponent(file.name) }),
   documentPresets: () => call('document_presets'),
   starters: () => call('starters'),

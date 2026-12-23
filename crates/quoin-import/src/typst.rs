@@ -179,7 +179,7 @@ pub fn broken(node: &typst_syntax::SyntaxNode) -> bool {
 }
 
 /// Blocks with a blank line between them.
-fn blocks(all: &[Block]) -> String {
+pub fn blocks(all: &[Block]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut numbered_before = false;
     for b in all {

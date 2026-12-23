@@ -19,7 +19,9 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { DRESSINGS, blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
-import { hasFiles } from '../../app/drops.ts';
+import { asDropped, hasFiles } from '../../app/drops.ts';
+import { readClipboard } from './clipboard.ts';
+import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
@@ -108,6 +110,8 @@ interface Props {
   onDropSlot?: (name: string, data: DataTransfer) => void;
   /** Files were dropped on the writing, at a source byte offset where they fell in some text. */
   onDropFiles?: (data: DataTransfer, at: number | null) => void;
+  /** The copied picture, for a paste that brought nothing; empty when there is none. */
+  pastedPicture?: (() => Promise<ArrayBuffer>) | undefined;
   file: string;
   view: EditorView;
   /** Basic hides the document's settings (#124); the cursor steps past them. */
@@ -301,7 +305,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -318,7 +322,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles });
+  /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
+  const pastePlain = useRef(false);
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -351,7 +357,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -465,14 +471,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   // Edits at the selection: what is selected goes first, then the new text.
   const replaceSelection = useCallback(
-    (text: string | null, paste = false): Intent =>
+    (text: string | null, paste: boolean | Rich[] = false): Intent =>
       (b, state) => {
         const r = toSourceRange(b, state.selection.from, state.selection.to);
         if (!r) return [];
         const { from: start, to: end } = r;
         const edits: Edit[] = [];
         if (end > start) edits.push({ op: 'deleteRange', from: start, to: end });
-        if (text) edits.push(paste ? { op: 'pasteText', at: start, text } : { op: 'insertText', at: start, text });
+        if (typeof paste === 'object') edits.push({ op: 'pasteRich', at: start, blocks: paste, text: text ?? '' });
+        else if (text) edits.push(paste ? { op: 'pasteText', at: start, text } : { op: 'insertText', at: start, text });
         return edits;
       },
     [],
@@ -581,9 +588,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         run(replaceSelection(text));
         return true;
       },
-      handlePaste(_view, event) {
-        const text = event.clipboardData?.getData('text/plain');
-        if (text) run(replaceSelection(text, true));
+      handlePaste(view, event) {
+        const data = event.clipboardData;
+        const plain = pastePlain.current;
+        pastePlain.current = false;
+        const text = data?.getData('text/plain') ?? '';
+        // A picture, such as a screenshot: it goes in as one dropped here does.
+        const picture = (files: DataTransfer) => latest.current.onDropFiles?.(files, toSourceRange(built.current, view.state.selection.from, view.state.selection.to)?.to ?? null);
+        if (!text.trim() && hasFiles(data)) {
+          picture(data);
+          return true;
+        }
+        const blocks = plain ? null : readClipboard(data?.getData('text/html') ?? '');
+        if (text || blocks) run(replaceSelection(text, blocks ?? true));
+        // Nothing the page can see. On Linux that may be a picture.
+        else void latest.current.pastedPicture?.().then((png) => png.byteLength > 0 && !view.isDestroyed && picture(asDropped([new File([png], 'image.png', { type: 'image/png' })])), latest.current.onRefused);
         return true;
       },
       // The editor's own drops go through the shell, like every edit: only
@@ -744,6 +763,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (e.isComposing || e.keyCode === 229 || view.composing || composing.current) return false;
         // WebKit on Linux does not name the key in Shift+Tab (#171).
         const key = e.key === 'Unidentified' && e.code === 'Tab' ? 'Tab' : e.key;
+        pastePlain.current = isMod(e) && e.shiftKey && !e.altKey && key.toLowerCase() === 'v';
         const keys = latest.current.shortcuts;
         if (matches(e, keys.spelling)) {
           askSpelling(view.state.doc, view.state.selection.head, false);
