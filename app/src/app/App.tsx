@@ -7,7 +7,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
@@ -41,11 +41,13 @@ import { VersionsDialog } from '../versions/VersionsView.tsx';
 import { OpenPublished } from '../versions/OpenPublished.tsx';
 import { useVersions } from '../versions/useVersions.ts';
 import { StoreProvider, useStore } from './store.tsx';
+import type { Page } from './store.tsx';
+import { PrintPages } from '../preview/PrintPages.tsx';
 
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved, findings } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved, findings, pages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -212,6 +214,17 @@ function Window() {
   }, [usualStarter, chooseStarter, importFile]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
+  /** The pages being printed, exactly as they are drawn (issue #208). */
+  const [printing, setPrinting] = useState<Page[] | null>(null);
+  // Not one of `print`'s own: it would change with every redraw, and what listens to the shell with it.
+  const pagesNow = useRef(pages);
+  pagesNow.current = pages;
+  const print = useCallback(() => {
+    if (pagesNow.current.length === 0) return say('There are no pages to print yet.', 'neutral');
+    setPrinting([...pagesNow.current]);
+  }, [say]);
+  // They stay until there are others: the dialog may still be reading them.
+  useEffect(() => setPrinting(null), [pages]);
   const exportAsPdf = useCallback(() => {
     if (doc) setExporting(true);
   }, [doc]);
@@ -258,6 +271,7 @@ function Window() {
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
+        else if (action === 'print') print();
         else if (action === 'versions') versionActions.current.toggleVersions();
         else if (action === 'save-version') {
           hintAfterClick('save-version');
@@ -290,7 +304,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, zoomBy, changedOnDisk, toggle]);
+  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, changedOnDisk, toggle]);
 
   /** Shows a panel where it last sat, if it is hidden. */
   const showPanel = useCallback(
@@ -444,7 +458,8 @@ function Window() {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
-          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf print png svg picture archive accessible', run: exportAsPdf },
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf png svg picture archive accessible', run: exportAsPdf },
+          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: print },
         );
       }
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
@@ -490,7 +505,7 @@ function Window() {
     );
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
 
   return (
     <>
@@ -520,6 +535,7 @@ function Window() {
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />
+      {printing && <PrintPages pages={printing} onReady={(width, height) => void printPages(width, height).catch(failed)} />}
       <ImportDropped
         name={importing?.name ?? null}
         onClose={() => setImporting(null)}

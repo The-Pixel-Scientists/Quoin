@@ -49,6 +49,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("save-version", "Save Version…"),
     ("versions", "Versions"),
     ("export-pdf", "Export…"),
+    ("print", "Print…"),
     ("preferences", "Preferences…"),
     ("toggle-preview", "Page Preview"),
     ("focus", "Focus View"),
@@ -80,6 +81,7 @@ pub const MENU_KEYS: &[(&str, &str)] = &[
     ("save", "CmdOrCtrl+S"),
     (SAVE_AS, "CmdOrCtrl+Shift+S"),
     ("export-pdf", "CmdOrCtrl+E"),
+    ("print", "CmdOrCtrl+P"),
     ("preferences", "CmdOrCtrl+,"),
     ("shortcuts", "CmdOrCtrl+/"),
     (CLOSE_WINDOW, "CmdOrCtrl+W"),
@@ -171,6 +173,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("versions")?)
         .separator()
         .item(&keyed("export-pdf", "Export…")?)
+        .item(&keyed("print", "Print…")?)
         .separator();
     // The system's own Close Window and Quit items are drawn disabled on
     // Linux, so outside macOS they are Quoin's own. Both still ask first

@@ -4021,6 +4021,8 @@ dependencies = [
  "gtk",
  "keyring",
  "notify",
+ "objc2-app-kit",
+ "objc2-foundation",
  "percent-encoding",
  "plist",
  "quoin-compile",
@@ -4041,6 +4043,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "unicode-normalization",
+ "webkit2gtk",
  "winreg",
 ]
 
