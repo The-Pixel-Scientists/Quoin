@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, EditError,
+    BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing, EditError,
     FramePicture, Geometry, Layer, Listing, Look, Note, Patch, PhraseError, Running, Side, Slot,
     Styles, Target,
 };
@@ -95,6 +95,29 @@ pub enum Edit {
     StartBlock {
         at: usize,
         kind: Kind,
+    },
+    /// Puts a mark on the text, or takes it off where all of it has it.
+    MakeMarked {
+        from: usize,
+        to: usize,
+        mark: MarkKind,
+    },
+    /// Sets the paragraphs from block `first` to `last` apart as a
+    /// quotation, or takes that away (#198). `at` is the cursor.
+    SetQuotation {
+        first: usize,
+        last: usize,
+        on: bool,
+        at: usize,
+    },
+    /// Starts a quotation on an empty line.
+    StartQuotation {
+        at: usize,
+    },
+    /// Who or what a quotation is from; no words take it away.
+    SetQuotationSource {
+        block: usize,
+        words: String,
     },
     MakeStrong {
         from: usize,
@@ -524,12 +547,27 @@ pub struct View {
     pub frame: Option<(usize, usize)>,
 }
 
-/// Bold or italic, for [`Edit::InsertMarked`].
+/// Bold, italic and the other marks, for [`Edit::InsertMarked`].
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MarkKind {
     Strong,
     Emph,
+    Underline,
+    Sub,
+    Super,
+}
+
+impl From<MarkKind> for Dressing {
+    fn from(kind: MarkKind) -> Self {
+        match kind {
+            MarkKind::Strong => Dressing::Strong,
+            MarkKind::Emph => Dressing::Emph,
+            MarkKind::Underline => Dressing::Underline,
+            MarkKind::Sub => Dressing::Sub,
+            MarkKind::Super => Dressing::Super,
+        }
+    }
 }
 
 /// One file open in the visual editor.
@@ -730,17 +768,15 @@ impl EditorDoc {
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
         let d = &self.doc;
         let mut set_caret = None;
+        let mut marked = None;
         let mut frame = None;
         let patch = match edit {
             Edit::InsertMarked { at, text, mark, on } => {
-                let delim = match mark {
-                    MarkKind::Strong => '*',
-                    MarkKind::Emph => '_',
-                };
+                let mark = (*mark).into();
                 let made = if *on {
-                    d.insert_marked(*at, text, delim)
+                    d.insert_marked(*at, text, mark)
                 } else {
-                    d.insert_unmarked(*at, text, delim)
+                    d.insert_unmarked(*at, text, mark)
                 };
                 made.map(|(patch, caret)| {
                     set_caret = Some(caret);
@@ -812,6 +848,30 @@ impl EditorDoc {
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
             Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
+            Edit::MakeMarked { from, to, mark } => d
+                .make_marked(range(*from, *to), (*mark).into())
+                .map(|(patch, text)| {
+                    marked = Some([text.start, text.end]);
+                    patch
+                }),
+            Edit::SetQuotation {
+                first,
+                last,
+                on,
+                at,
+            } => match d.set_quotation(*first, *last, *on) {
+                Err(EditError::WrongKind) if *on => {
+                    return Err("Only paragraphs can become a quotation.".into());
+                }
+                made => made.map(|(patch, moved)| {
+                    let words = patch.range.start..patch.range.start + patch.text.len();
+                    let to = at.saturating_add_signed(moved);
+                    set_caret = Some(to.clamp(words.start, words.end));
+                    patch
+                }),
+            },
+            Edit::StartQuotation { at } => with_caret(d.start_quotation(*at), &mut set_caret),
+            Edit::SetQuotationSource { block, words } => d.set_quotation_source(*block, words),
             Edit::MakeStrong { from, to } => d.make_strong(range(*from, *to)),
             Edit::MakeEmph { from, to } => d.make_emph(range(*from, *to)),
             Edit::IndentItem { block } => match d.indent_item(*block) {
@@ -1093,7 +1153,7 @@ impl EditorDoc {
                 let start = patch.range.start + before.len() + 1;
                 [start, start + cells.find(']').unwrap_or(0)]
             }),
-            _ => None,
+            _ => marked,
         };
         let locked = matches!(
             edit,
@@ -1863,6 +1923,45 @@ mod tests {
             }
         }
         assert!(seen >= 2, "found only {seen} sample views");
+    }
+
+    #[test]
+    fn a_mark_keeps_its_words_selected_and_a_quotation_its_cursor() {
+        let mut doc = EditorDoc::open("One two three.\n", None);
+        let mark = MarkKind::Underline;
+        let v = edit(
+            &mut doc,
+            Edit::MakeMarked {
+                from: 4,
+                to: 7,
+                mark,
+            },
+        );
+        assert_eq!(v.source, "One #underline[two] three.\n");
+        assert_eq!(v.selection, Some([15, 18]));
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.source, "One two three.\n");
+        let v = edit(
+            &mut doc,
+            Edit::SetQuotation {
+                first: 0,
+                last: 0,
+                on: true,
+                at: 4,
+            },
+        );
+        assert_eq!(v.source, "#quote(block: true)[One two three.]\n");
+        assert_eq!(v.caret, Some(24));
+        let v = edit(
+            &mut doc,
+            Edit::SetQuotation {
+                first: 0,
+                last: 0,
+                on: false,
+                at: 24,
+            },
+        );
+        assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
     }
 
     #[test]

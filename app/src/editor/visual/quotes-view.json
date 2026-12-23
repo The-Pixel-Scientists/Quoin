@@ -1,0 +1,364 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 17,
+            "start": 0
+          },
+          "text": "First words here.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 17,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 19,
+        "start": 17
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "block",
+              "range": {
+                "end": 37,
+                "start": 33
+              },
+              "source": "true",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 65,
+                    "start": 53
+                  },
+                  "text": "Ada Lovelace",
+                  "type": "text"
+                }
+              ],
+              "name": "attribution",
+              "range": {
+                "end": 66,
+                "start": 52
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 90,
+                    "start": 68
+                  },
+                  "text": "We may say most aptly.",
+                  "type": "text"
+                },
+                {
+                  "exact": false,
+                  "marks": [],
+                  "range": {
+                    "end": 92,
+                    "start": 90
+                  },
+                  "text": "\n\n",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 102,
+                    "start": 92
+                  },
+                  "text": "And so on.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 103,
+                "start": 67
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "quote",
+          "range": {
+            "end": 103,
+            "start": 19
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 103,
+        "start": 19
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 105,
+        "start": 103
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 106,
+            "start": 105
+          },
+          "text": "H",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 112,
+                    "start": 111
+                  },
+                  "text": "2",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 113,
+                "start": 110
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "sub",
+          "range": {
+            "end": 113,
+            "start": 106
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 119,
+            "start": 113
+          },
+          "text": "O and ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 135,
+                    "start": 130
+                  },
+                  "text": "lined",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 136,
+                "start": 129
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "underline",
+          "range": {
+            "end": 136,
+            "start": 119
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 143,
+            "start": 136
+          },
+          "text": " words.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 143,
+        "start": 105
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 145,
+        "start": 143
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "block",
+              "range": {
+                "end": 163,
+                "start": 159
+              },
+              "source": "true",
+              "type": "value"
+            },
+            {
+              "name": "attribution",
+              "range": {
+                "end": 183,
+                "start": 178
+              },
+              "source": "<key>",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 191,
+                    "start": 185
+                  },
+                  "text": "Short.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 192,
+                "start": 184
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "quote",
+          "range": {
+            "end": 192,
+            "start": 145
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 193,
+            "start": 192
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 193,
+        "start": 145
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 4,
+    "characters": 95,
+    "words": 20
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "First words here.\n\n#quote(block: true, attribution: [Ada Lovelace])[We may say most aptly.\n\nAnd so on.]\n\nH#sub[2]O and #underline[lined] words.\n\n#quote(block: true, attribution: <key>)[Short.]\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": [
+    {
+      "kind": "other",
+      "name": "key",
+      "range": {
+        "end": 183,
+        "start": 178
+      },
+      "text": ""
+    }
+  ]
+}

@@ -6,6 +6,10 @@
 // as words, never run as Typst.
 
 export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
+  { id: 'underline', title: 'Underline' },
+  { id: 'superscript', title: 'Superscript' },
+  { id: 'subscript', title: 'Subscript' },
+  { id: 'quotation', title: 'Quotation' },
   { id: 'picture', title: 'Picture' },
   { id: 'table', title: 'Table' },
   { id: 'footnote', title: 'Footnote' },

@@ -9,7 +9,7 @@
 // newest answer, so fast typing never lands in the wrong place.
 
 import { AllSelection, EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
@@ -18,13 +18,13 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { hasFiles } from '../../app/drops.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import type { Looks } from './pictures.ts';
-import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Edit, EditorView, Link, Mark, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -53,8 +53,10 @@ export interface VisualEditorHandle {
   endFind: () => void;
   /** Replaces the selected match of `query`, if it is one, then selects the next. */
   replaceMatch: (query: string, text: string, matchCase: boolean) => Promise<void>;
-  /** Bold or italic, as Ctrl+B and Ctrl+I do. */
-  toggleMark: (mark: Mark) => void;
+  /** Bold, italic and the like, as Ctrl+B and Ctrl+I do. */
+  toggleMark: (mark: Dressing) => void;
+  /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
+  toggleQuotation: () => void;
   /** Puts the cursor in a slot of the template, making a line there if it is empty. */
   openSlot: (name: string) => void;
   /** What is selected, as source bytes, or null: words, or a picture or other fixed block. */
@@ -93,8 +95,8 @@ const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link'] satisf
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
 export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
-  /** Bold and italic at the cursor, counting a choice made before typing (#123). */
-  marks?: readonly Mark[];
+  /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
+  marks?: readonly Dressing[];
   /** The cursor is in a link, or the selection is all of one. */
   link?: boolean;
 };
@@ -233,31 +235,23 @@ function thingAt(state: EditorState, block: BlockMap | undefined | null): string
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
+  if (block?.frame?.callee === 'quote') return 'Quotation';
   if (block?.role === 'part') return 'Frame';
   if (block?.kind.type === 'heading') return `Heading ${block.kind.level}`;
   if (block?.kind.type === 'term_item') return 'Term';
   return 'Other';
 }
 
-/** Bold and italic at the cursor, or over all of the selection. */
-function marksAt(state: EditorState): Mark[] {
-  const out: Mark[] = [];
-  for (const m of ['strong', 'emph'] as const) {
-    const type = state.schema.marks[m];
-    if (!type) continue;
-    const { from, to, empty, $head } = state.selection;
-    const on = empty ? type.isInSet(state.storedMarks ?? $head.marks()) !== undefined : state.doc.rangeHasMark(from, to, type) && allMarked(state, from, to, m);
-    if (on) out.push(m);
-  }
-  return out;
-}
-
-function allMarked(state: EditorState, from: number, to: number, m: Mark): boolean {
-  let all = true;
+/** Bold, italic and the like at the cursor, or over all of the selection. */
+function marksAt(state: EditorState): Dressing[] {
+  const { from, to, empty, $head } = state.selection;
+  const has = (marks: readonly PMMark[], d: Dressing) => marks.some((m) => m.type.name === d || (m.type.name === 'dress' && m.attrs['name'] === d));
+  if (empty) return DRESSINGS.filter((d) => has(state.storedMarks ?? $head.marks(), d));
+  const words: (readonly PMMark[])[] = [];
   state.doc.nodesBetween(from, to, (node) => {
-    if (node.isText && !node.marks.some((x) => x.type.name === m)) all = false;
+    if (node.isText) words.push(node.marks);
   });
-  return all;
+  return DRESSINGS.filter((d) => words.length > 0 && words.every((marks) => has(marks, d)));
 }
 
 /** What is selected, in source bytes: words, or a picture or other fixed block that can move. */
@@ -361,7 +355,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   /** What was selected when the mouse button went down. */
   const pressedOn = useRef<{ from: number; to: number } | null>(null);
   /** Bold or italic chosen with nothing selected, for the next text typed here (#123). */
-  const pendingMark = useRef<{ mark: Mark; on: boolean; at: number } | null>(null);
+  const pendingMark = useRef<{ mark: Dressing; on: boolean; at: number } | null>(null);
   const tellCaret = useCallback((state: EditorState) => {
     const b = built.current;
     const at = toSource(b, state.selection.head);
@@ -470,12 +464,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   );
 
   /**
-   * Bold or italic: over a selection it wraps the words, or takes the
+   * Bold, italic and the like: over a selection it wraps the words, or takes the
    * markup off when they are all bold already (#119); with nothing
    * selected it applies to the next text typed (#123).
    */
   const toggleMark = useCallback(
-    (mark: Mark) => {
+    (mark: Dressing) => {
       const v = pm.current;
       if (!v) return;
       if (v.state.selection.empty) {
@@ -486,13 +480,34 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         tellCaret(v.state);
         return;
       }
-      const op = mark === 'strong' ? 'makeStrong' : 'makeEmph';
       void run((bb, state) => {
         const r = toSourceRange(bb, state.selection.from, state.selection.to);
-        return r && r.to > r.from ? [{ op, from: r.from, to: r.to }] : [];
+        if (!r || r.to <= r.from) return [];
+        if (mark === 'strong' || mark === 'emph') return [{ op: mark === 'strong' ? 'makeStrong' : 'makeEmph', ...r }];
+        return [{ op: 'makeMarked', ...r, mark }];
       });
     },
     [run, tellCaret],
+  );
+
+  /** The paragraphs of the selection as one quotation, or the one the cursor is in as plain paragraphs (issue #198). */
+  const toggleQuotation = useCallback(
+    () =>
+      void run((bb, state) => {
+        const { from, to, head } = state.selection;
+        const first = blockAt(bb, from);
+        const last = blockAt(bb, to);
+        if (!first || !last) return [];
+        const at = toSource(bb, head) ?? first.src.start;
+        if (first.frame?.callee === 'quote') return [{ op: 'setQuotation', first: first.index, last: first.index, on: false, at }];
+        if (first.blank && first === last) return [{ op: 'startQuotation', at: first.empty }];
+        if ([first, last].some((b) => b.index < 0 || b.role !== 'block')) {
+          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose Quotation.' : 'Only paragraphs can become a quotation.');
+          return [];
+        }
+        return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, at }];
+      }),
+    [run],
   );
 
   useEffect(() => {
@@ -739,7 +754,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (here?.blank) return true;
           // A frame on the page holds as many paragraphs as fit (issue #39).
           const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
-          if (here?.role === 'part' && !onPage) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
+          // A quotation ends where its words do; in the middle of them it gets another paragraph.
+          const quote = here?.role === 'part' && here.frame?.callee === 'quote';
+          if (quote && (here.source || (sel.empty && sel.head === here.pmTo))) {
+            run((bb, state) => {
+              const part = blockAt(bb, state.selection.head);
+              return part?.role === 'part' ? [{ op: 'startAfter', block: part.index }] : [];
+            });
+            return true;
+          }
+          if (here?.role === 'part' && !onPage && !quote) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
           // The next paragraph goes after a caption's figure (issue #178).
           if (here?.role === 'caption') {
             run((bb, state) => {
@@ -749,7 +773,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           if (here?.role === 'cell') latest.current.onRefused('Each cell is one paragraph here. Tab goes to the next cell.');
-          if (here && here.role !== 'block' && !onPage) return true;
+          if (here && here.role !== 'block' && !onPage && !quote) return true;
           // An empty paragraph there is already the new line, too.
           if (onPage && here.runs.length === 0) return true;
           run((bb, state) => {
@@ -783,6 +807,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // Paragraphs in a frame on the page join by losing the break between them.
             const joint = key === 'Backspace' && sel.head === block.pmFrom ? block : key === 'Delete' && sel.head === block.pmTo ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
             if (block.role === 'part' && joint?.breakBefore && joint.index === block.index) return [{ op: 'deleteRange', from: joint.breakBefore.start, to: joint.breakBefore.end }];
+            // The start of a quotation's words: they are plain again.
+            if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // An empty paragraph goes as a whole, and so does one next to the cursor.
             // The one line of an empty slot stays, so there is somewhere to write.
@@ -814,6 +840,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         if (matches(e, keys.bold)) return toggleMark('strong'), true;
         if (matches(e, keys.italic)) return toggleMark('emph'), true;
+        if (matches(e, keys.underline)) return toggleMark('underline'), true;
+        if (matches(e, keys.superscript)) return toggleMark('super'), true;
+        if (matches(e, keys.subscript)) return toggleMark('sub'), true;
+        if (matches(e, keys.quotation)) return toggleQuotation(), true;
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
           if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
@@ -968,6 +998,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       toggleMark: (mark) => {
         toggleMark(mark);
+        pm.current?.focus();
+      },
+      toggleQuotation: () => {
+        toggleQuotation();
         pm.current?.focus();
       },
       openSlot: (name) => {

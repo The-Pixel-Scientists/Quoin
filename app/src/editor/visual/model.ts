@@ -22,6 +22,10 @@ export interface SourceRange {
 
 export type Mark = 'strong' | 'emph';
 
+/** What a button does to words: the marks, and the calls that have a button (issue #198). */
+export type Dressing = Mark | 'underline' | 'super' | 'sub';
+export const DRESSINGS: readonly Dressing[] = ['strong', 'emph', 'underline', 'super', 'sub'];
+
 /** An argument of a call the mapper owns. */
 export type Arg =
   | { type: 'content'; name: string | null; inlines: Inline[]; range: SourceRange }
@@ -245,7 +249,11 @@ export type Edit =
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
-  | { op: 'insertMarked'; at: number; text: string; mark: Mark; on: boolean }
+  | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
+  | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
+  | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
+  | { op: 'startQuotation'; at: number }
+  | { op: 'setQuotationSource'; block: number; words: string }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }
@@ -336,7 +344,7 @@ export interface FramePlace {
 }
 
 /** What a frame's tag calls each layout call. */
-const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned', frame: 'Frame on the page' };
+const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned', frame: 'Frame on the page', quote: 'Quotation' };
 
 /** Layout calls drawn as a frame whose content is edited in place (issue #58). */
 export const FRAME_CALLS = ['block', 'box', 'grid', 'columns', 'place', 'stack', 'pad', 'align'];
@@ -497,8 +505,9 @@ export const schema = new Schema({
     },
     part: {
       content: 'inline*',
-      attrs: { from: { default: 0 }, to: { default: 0 } },
-      toDOM: () => ['div', { class: 'q-part' }, 0],
+      // `source` says who or what a quotation is from.
+      attrs: { from: { default: 0 }, to: { default: 0 }, source: { default: false } },
+      toDOM: (n) => ['div', { class: n.attrs['source'] ? 'q-part q-quote-source' : 'q-part' }, 0],
     },
     text: { group: 'inline' },
     chip: {
@@ -585,6 +594,8 @@ export interface BlockMap {
    * the break between the two, which goes when they are joined.
    */
   breakBefore?: SourceRange;
+  /** It says who or what a quotation is from. */
+  source?: true;
   /** The one empty line of an empty slot, which stays so there is somewhere to write. */
   keep?: boolean;
 }
@@ -804,14 +815,17 @@ export function pageFrameName(source: string): string | null {
 }
 
 /** A block that is one layout call holding content, with perhaps a label after it. */
-function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number } | null {
+function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { call: Inline & { type: 'call' }; parts: (Arg & { type: 'content' })[]; frame: FramePlace; columns: number; /** Who or what a quotation is from. */ from: (Arg & { type: 'content' }) | null } | null {
   if (b.kind.type !== 'paragraph') return null;
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [first, second, ...rest] = parts;
   if (!first || first.type !== 'call' || rest.length > 0 || (second && second.type !== 'label')) return null;
   const onPage = first.name === pageFrame;
-  if (!onPage && !FRAME_CALLS.includes(first.name)) return null;
   const args = first.args ?? [];
+  // A quotation set apart from the text; one inside a line is a chip.
+  const block = named(args, 'block');
+  const quote = first.name === 'quote' && block?.type === 'value' && block.source.trim() === 'true';
+  if (!onPage && !quote && !FRAME_CALLS.includes(first.name)) return null;
   const contents: (Arg & { type: 'content' })[] = [];
   for (const a of positional(args)) {
     if (a.type === 'content') contents.push(a);
@@ -821,13 +835,14 @@ function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { 
     }
   }
   if (contents.length === 0) return null;
+  const from = named(args, 'attribution');
   const settings: FrameSetting[] = args
     .filter((a) => a.name !== null && a.type !== 'content')
     .map((a) => ({ name: a.name!, source: a.type === 'value' ? a.source : a.type === 'call' ? decoder.decode(source.slice(a.range.start, a.range.end)) : null, range: a.range }));
   const cols = first.name === 'grid' || first.name === 'columns' ? named(args, 'columns') : undefined;
   const fromPositional = first.name === 'columns' ? positional(args).find((a) => a.type === 'value') : undefined;
   const count = cols?.type === 'value' ? columnCount(cols.source) : fromPositional?.type === 'value' ? columnCount(fromPositional.source) : 1;
-  return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1 };
+  return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1, from: (quote && from?.type === 'content' ? from : null) };
 }
 
 /** One paragraph of the words in a frame on the page (issue #39). */
@@ -837,6 +852,8 @@ interface FrameParagraph {
   /** Where typing goes when it has no text. */
   empty: number;
   breakBefore?: SourceRange;
+  /** Who or what a quotation is from, and not its words. */
+  source?: true;
 }
 
 /**
@@ -1086,11 +1103,13 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       // <frame> opens at pos; each part opens one further in.
       let at = pos + 1;
       const parts: PMNode[] = [];
-      const pieces: FrameParagraph[] = frame.frame.callee === 'frame' ? frame.parts.flatMap((part) => frameParagraphs(part, raw)) : frame.parts.map((part) => ({ inlines: part.inlines, src: part.range, empty: part.range.start + 1 }));
-      for (const { inlines, src, empty, breakBefore } of pieces) {
+      const flows = frame.frame.callee === 'frame' || frame.frame.callee === 'quote';
+      const pieces: FrameParagraph[] = flows ? frame.parts.flatMap((part) => frameParagraphs(part, raw)) : frame.parts.map((part) => ({ inlines: part.inlines, src: part.range, empty: part.range.start + 1 }));
+      if (frame.from) pieces.push({ inlines: frame.from.inlines, src: frame.from.range, empty: frame.from.range.start + 1, source: true });
+      for (const { inlines, src, empty, breakBefore, source } of pieces) {
         const { content, runs, end } = inline(inlines, at + 1);
-        blocks.push({ index: b.index, kind: b.kind, role: 'part', pmFrom: at + 1, pmTo: end, src, empty, runs, editable: true, frame: frame.frame, ...(breakBefore ? { breakBefore } : {}) });
-        parts.push(schema.nodes['part']!.create({ from: src.start, to: src.end }, content));
+        blocks.push({ index: b.index, kind: b.kind, role: 'part', pmFrom: at + 1, pmTo: end, src, empty, runs, editable: true, frame: frame.frame, ...(breakBefore ? { breakBefore } : {}), ...(source ? { source } : {}) });
+        parts.push(schema.nodes['part']!.create({ from: src.start, to: src.end, source: source ?? false }, content));
         at = end + 1;
       }
       // A linked frame with no words of its own shows another one's (issue #39).
@@ -1127,6 +1146,14 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true });
   }
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
+}
+
+/** What a quotation says it is from, or null where that is more than words. */
+export function quotationSource(view: EditorView, index: number): string | null {
+  const call = view.blocks[index]?.inlines.find((i) => i.type === 'call' && i.name === 'quote');
+  const from = call?.type === 'call' ? named(call.args ?? [], 'attribution') : undefined;
+  if (!from) return '';
+  return from.type === 'content' && from.inlines.every((i) => i.type === 'text') ? wordsOf(from.inlines) : null;
 }
 
 /** Whole-block calls a writer meets in starters and templates, in plain words. */
