@@ -323,7 +323,7 @@ impl Document {
                 let block = node
                     .children()
                     .find(|c| c.kind() == SyntaxKind::ContentBlock);
-                if !words.is_empty() && !block.is_none_or(|b| only_words(b)) {
+                if !words.is_empty() && !block.is_none_or(only_words) {
                     return Err(EditError::WordsByHand);
                 }
                 let (before, after) = (&s[..reference.start], &s[reference.end..]);
