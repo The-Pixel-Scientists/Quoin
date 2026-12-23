@@ -1142,7 +1142,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
       {shown?.file === file && (
-        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} expert={expert} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} running={shown.view.running} expert={expert} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer

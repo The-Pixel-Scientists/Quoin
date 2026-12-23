@@ -353,6 +353,15 @@
     "characters": 41,
     "words": 7
   },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
   "settings": {},
   "source": "#import \"quoin-frames.typ\": frame\n\n#frame(x: 20mm, y: 30mm, width: 60mm, height: 40mm, link: \"story-1\")[First words \n\nSecond *bold* one\n\n\n\nThird\n\n= Heading\n\n- Item\n- Other\n\n]\n\nAfter.\n\n#frame(link: \"story-1\")[]\n",
   "styles": {

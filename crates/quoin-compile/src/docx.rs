@@ -16,9 +16,11 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use quoin_source::Running;
 use typst::World;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
+use crate::docx_edges;
 use crate::dom::{
     attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
     text_of, words_of,
@@ -27,13 +29,19 @@ use crate::drawn::{self, Picture};
 use crate::maths;
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
-/// fonts for the pictures drawn on the way.
-pub fn docx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, String> {
+/// fonts for the pictures drawn on the way, and `running` is what goes along
+/// the top and bottom of every page.
+pub(crate) fn docx(
+    document: &HtmlDocument,
+    world: &dyn World,
+    running: &Running,
+) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
     found.look(document.root(), Place::Text);
     found.targets.retain(|id| found.ids.contains(id));
     let mut w = Writer {
         world,
+        edges: docx_edges::edges(running),
         bookmarks: bookmark_names(&found.targets),
         marked: HashSet::new(),
         waiting: Vec::new(),
@@ -224,6 +232,8 @@ struct Paragraph {
 }
 
 struct Writer<'a> {
+    /// The insides of the header and the footer.
+    edges: [Option<String>; 2],
     world: &'a dyn World,
     body: String,
     paragraph: Option<Paragraph>,
@@ -967,6 +977,31 @@ impl Writer<'_> {
         if !self.footnotes.is_empty() {
             types.push_str(CONTENT_TYPE_FOOTNOTES);
         }
+        let mut rels = format!("{RELS_HEAD}{DOC_RELS}");
+        let mut edges = String::new();
+        for (inside, (name, tag)) in self
+            .edges
+            .iter()
+            .zip([("header", "hdr"), ("footer", "ftr")])
+        {
+            let Some(inside) = inside else {
+                continue;
+            };
+            let _ = write!(
+                types,
+                "<Override PartName=\"/word/{name}1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{name}+xml\"/>"
+            );
+            let _ = write!(
+                rels,
+                "<Relationship Id=\"r{name}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{name}\" Target=\"{name}1.xml\"/>"
+            );
+            let _ = write!(
+                edges,
+                "<w:{name}Reference w:type=\"default\" r:id=\"r{name}\"/>"
+            );
+            let part = format!("{XML_HEAD}<w:{tag} {NAMESPACES}>{inside}</w:{tag}>");
+            put(&format!("word/{name}1.xml"), part.as_bytes())?;
+        }
         types.push_str("</Types>");
         put("[Content_Types].xml", types.as_bytes())?;
         put("_rels/.rels", PACKAGE_RELS.as_bytes())?;
@@ -976,7 +1011,6 @@ impl Writer<'_> {
             CORE.replace("{title}", &title).as_bytes(),
         )?;
 
-        let mut rels = format!("{RELS_HEAD}{DOC_RELS}");
         if !self.footnotes.is_empty() {
             rels.push_str(REL_FOOTNOTES);
         }
@@ -1014,7 +1048,7 @@ impl Writer<'_> {
         // Places with nothing after them to belong to.
         let waiting: String = self.waiting.concat();
         let document = format!(
-            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}<w:sectPr>{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
+            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}<w:sectPr>{edges}{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
             self.body
         );
         put("word/document.xml", document.as_bytes())?;
@@ -1117,6 +1151,8 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="character" w:styleId="Code"><w:name w:val="Code"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4513"/><w:tab w:val="right" w:pos="9026"/></w:tabs><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="center" w:pos="4513"/><w:tab w:val="right" w:pos="9026"/></w:tabs><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>
 <w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 <w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>

@@ -52,6 +52,11 @@ struct Rule {
     close: usize,
     /// Named arguments: name, the whole `name: value` range, the value range.
     named: Vec<(String, Range<usize>, Range<usize>)>,
+    /// Where the last argument ends, with the comma after it if it has one.
+    /// A comment may follow.
+    last: Option<(usize, bool)>,
+    /// Whether it comes before the document's first words.
+    leading: bool,
 }
 
 impl Document {
@@ -59,6 +64,7 @@ impl Document {
         let mut out = Vec::new();
         let mut at = 0;
         let mut hash = None;
+        let mut leading = true;
         for child in self.src.root().children() {
             let start = at;
             at += child.len();
@@ -66,14 +72,44 @@ impl Document {
                 SyntaxKind::Hash => hash = Some(start),
                 SyntaxKind::SetRule => {
                     if let Some(rule) = read_rule(child, start, hash.unwrap_or(start)) {
-                        out.push(rule);
+                        out.push(Rule { leading, ..rule });
                     }
                     hash = None;
                 }
-                _ => hash = None,
+                kind => {
+                    hash = None;
+                    leading &= kind.is_trivia()
+                        || matches!(
+                            kind,
+                            SyntaxKind::Space
+                                | SyntaxKind::Parbreak
+                                | SyntaxKind::Semicolon
+                                | SyntaxKind::ShowRule
+                                | SyntaxKind::LetBinding
+                                | SyntaxKind::ModuleImport
+                        );
+                }
             }
         }
         out
+    }
+
+    /// Whether a rule after the first words names one of `names`, for the
+    /// part of the document from there on.
+    pub(crate) fn changes_later(&self, func: &str, names: &[&str]) -> bool {
+        let rules = self.top_rules();
+        let mut later = rules.iter().filter(|r| r.func == func && !r.leading);
+        later.any(|r| r.named.iter().any(|(n, ..)| names.contains(&&n[..])))
+    }
+
+    /// The value `#set func(name: ..)` gives the whole document, as written.
+    pub(crate) fn argument(&self, func: &str, name: &str) -> Option<&str> {
+        self.top_rules()
+            .iter()
+            .filter(|r| r.func == func && r.leading)
+            .flat_map(|r| &r.named)
+            .find(|(n, ..)| n == name)
+            .map(|(.., value)| &self.src.text()[value.clone()])
     }
 
     /// The document's settings, from its first rule of each kind that
@@ -112,7 +148,23 @@ impl Document {
         name: &str,
         value: Option<&str>,
     ) -> Result<Patch, EditError> {
-        let patch = self.doc_setting_patch(func, name, value)?;
+        if !ALLOWED.contains(&(func, name)) {
+            return Err(EditError::WrongKind);
+        }
+        self.argument_patch(func, name, value, false)
+    }
+
+    /// Patch to set or take out one argument of `#set func(..)`. With
+    /// `whole`, a rule after the first words is left alone: it is for a part
+    /// of the document.
+    pub(crate) fn argument_patch(
+        &self,
+        func: &str,
+        name: &str,
+        value: Option<&str>,
+        whole: bool,
+    ) -> Result<Patch, EditError> {
+        let patch = self.doc_setting_patch(func, name, value, whole)?;
         // A change inside a locked rule replaces the whole rule, as the
         // locked-Typst panel does.
         let s = self.src.text();
@@ -138,10 +190,8 @@ impl Document {
         func: &str,
         name: &str,
         value: Option<&str>,
+        whole: bool,
     ) -> Result<Patch, EditError> {
-        if !ALLOWED.contains(&(func, name)) {
-            return Err(EditError::WrongKind);
-        }
         if let Some(v) = value {
             let code = typst_syntax::parse_code(v);
             let exprs = code.children().filter(|c| !c.kind().is_trivia()).count();
@@ -151,10 +201,10 @@ impl Document {
         }
         let s = self.src.text();
         let rules = self.top_rules();
-        // The rule that already names it, else the first of that function.
         let named = rules
             .iter()
-            .find(|r| r.func == func && r.named.iter().any(|(n, ..)| n == name));
+            .filter(|r| r.func == func && (r.leading || !whole))
+            .find(|r| r.named.iter().any(|(n, ..)| n == name));
         if let Some(rule) = named {
             let (_, whole, value_range) = rule.named.iter().find(|(n, ..)| n == name).unwrap();
             return Ok(match value {
@@ -186,24 +236,24 @@ impl Document {
         let Some(v) = value else {
             return Err(EditError::OutOfBounds);
         };
-        if let Some(rule) = rules.iter().find(|r| r.func == func) {
-            let inside = s[rule.open + 1..rule.close].trim_end();
-            let sep = if inside.is_empty() {
-                ""
-            } else if inside.ends_with(',') {
-                " "
-            } else {
-                ", "
+        // One further down starts a part of the document, so it is no place
+        // for what the whole document is to have.
+        let first = rules.iter().find(|r| r.func == func && r.leading);
+        if let Some(rule) = first {
+            // After the last argument, and not in a comment that follows it.
+            let (at, sep) = match rule.last {
+                Some((at, true)) => (at, " "),
+                Some((at, false)) => (at, ", "),
+                None => (rule.open + 1, ""),
             };
-            let at = rule.open + 1 + inside.len();
             return Ok(Patch {
                 range: at..at,
                 text: format!("{sep}{name}: {v}"),
             });
         }
-        // A new rule, after the last top-level set rule, or at the start.
+        // A new rule, after the last one before the words, or at the start.
         let line = format!("#set {func}({name}: {v})\n");
-        match rules.last() {
+        match rules.iter().rfind(|r| r.leading) {
             Some(last) => {
                 let end = s[last.range.end..]
                     .find('\n')
@@ -239,10 +289,16 @@ fn read_rule(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
                 let mut open = None;
                 let mut close = None;
                 let mut named = Vec::new();
+                let mut last = None;
                 let mut a = here;
                 for arg in child.children() {
                     let s = a;
                     a += arg.len();
+                    match arg.kind() {
+                        SyntaxKind::LeftParen | SyntaxKind::RightParen => {}
+                        k if k.is_trivia() => {}
+                        k => last = Some((a, k == SyntaxKind::Comma)),
+                    }
                     match arg.kind() {
                         SyntaxKind::LeftParen => open = Some(s),
                         SyntaxKind::RightParen => close = Some(s),
@@ -273,23 +329,25 @@ fn read_rule(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
                         _ => {}
                     }
                 }
-                rule = Some((open?, close?, named));
+                rule = Some((open?, close?, named, last));
             }
             _ => {}
         }
     }
-    let (open, close, named) = rule?;
+    let (open, close, named, last) = rule?;
     Some(Rule {
         range: hash..at,
         func: func?,
         open,
         close,
         named,
+        last,
+        leading: false,
     })
 }
 
 /// The text of a plain string literal, or `None` for anything else.
-fn unquote(raw: &str) -> Option<String> {
+pub(crate) fn unquote(raw: &str) -> Option<String> {
     let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
     let mut out = String::new();
     let mut chars = inner.chars();

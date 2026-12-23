@@ -513,6 +513,15 @@
       "words": "One bold note."
     }
   ],
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
   "settings": {},
   "source": "= Start <start>\n\nSee #link(\"https://a.org\")[the *whole* report] today, or https://b.org now.\n\nun#strong[break]able and #underline[lined] #link(<start>)[above] #link(\"https://c.org\").\n\nAs @start says.#footnote[One *bold* note.] And @ghost.\n",
   "styles": {

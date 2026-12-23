@@ -1,0 +1,173 @@
+//! The header, footer and page numbers of a document (#197).
+
+use quoin_source::{Config, Document, Running, Side};
+
+fn open(s: &str) -> Document {
+    Document::open(s, Config::default())
+}
+
+/// The source once `change` is made to what it has, and read back the same.
+fn set(source: &str, change: impl Fn(&mut Running)) -> String {
+    let mut doc = open(source);
+    let mut want = doc.running();
+    change(&mut want);
+    let patch = doc.set_running(&want).unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.error_count(), 0, "{}", doc.source());
+    if want.numbers.is_none() {
+        (want.top, want.side) = (false, Side::Center);
+    }
+    assert_eq!(doc.running(), want, "{}", doc.source());
+    doc.source().to_string()
+}
+
+fn number(r: &mut Running, pattern: &str, top: bool, side: Side) {
+    r.numbers = Some(format!("\"{pattern}\""));
+    (r.top, r.side) = (top, side);
+}
+
+#[test]
+fn a_number_goes_where_it_is_asked_and_comes_off_again() {
+    let bare = "#set page(paper: \"a4\")\n\nHello.\n";
+    let bottom = set(bare, |r| number(r, "1", false, Side::Center));
+    assert_eq!(
+        bottom,
+        "#set page(paper: \"a4\", numbering: \"1\")\n\nHello.\n"
+    );
+    let top = set(&bottom, |r| number(r, "1 of 1", true, Side::Right));
+    assert!(
+        top.contains("numbering: \"1 of 1\", number-align: top + right)"),
+        "{top}"
+    );
+    assert_eq!(set(&top, |r| r.numbers = None), bare);
+    // With no rule for the page there is a new one.
+    assert_eq!(
+        set("Hello.\n", |r| number(r, "i", false, Side::Left)),
+        "#set page(numbering: \"i\", number-align: left)\n\nHello.\n"
+    );
+}
+
+#[test]
+fn words_carry_the_number_that_shares_their_edge() {
+    let source = "#set page(numbering: \"1\")\n\nHello.\n";
+    let header = set(source, |r| r.header = "Draft #2 - *not* final".into());
+    assert!(
+        header.contains(r"header: [Draft \#2 \- \*not\* final])"),
+        "{header}"
+    );
+    for side in [Side::Left, Side::Center, Side::Right] {
+        for pattern in ["1", "1 of 1"] {
+            let both = set(source, |r| {
+                number(r, pattern, false, side);
+                r.footer = "1. Annual report".into();
+            });
+            assert!(both.contains("counter(page).display("), "{both}");
+            assert_eq!(both.contains("both: true"), pattern != "1");
+            // The number leaves for the top, and the words stay.
+            let apart = set(&both, |r| r.top = true);
+            assert!(!apart.contains("counter(page)"), "{apart}");
+            // The words go, and Typst draws the number.
+            let alone = set(&both, |r| r.footer.clear());
+            assert!(!alone.contains("footer"), "{alone}");
+        }
+    }
+    // Words alone, in a document that asks for a number Typst then leaves out.
+    let hidden = open("#set page(numbering: \"1\", footer: [Draft])\n\nHello.\n");
+    assert_eq!(hidden.running().numbers, None);
+    assert_eq!(hidden.running().footer, "Draft");
+    assert_eq!(
+        set(hidden.source(), |r| r.footer.clear()),
+        "#set page()\n\nHello.\n"
+    );
+}
+
+#[test]
+fn a_footer_written_by_hand_is_left_alone() {
+    let source = "#set page(footer: context [_Mine_ #counter(page).display()])\n\nHello.\n";
+    let doc = open(source);
+    let now = doc.running();
+    assert!(now.footer_by_hand && !now.header_by_hand);
+    let mut want = now.clone();
+    number(&mut want, "1", false, Side::Center);
+    assert!(doc.set_running(&want).is_err());
+    let after = set(source, |r| {
+        number(r, "1", true, Side::Right);
+        r.header = "Draft".into();
+    });
+    assert!(
+        after.contains("footer: context [_Mine_ #counter(page).display()]"),
+        "{after}"
+    );
+    let dashes = open("#set page(header: [Draft -- 5~May])").running();
+    assert_eq!(dashes.header, "Draft \u{2013} 5\u{a0}May");
+    assert!(open("#set page(header: none)").running().header_by_hand);
+    assert!(
+        open("#set page(header: [A *bold* one])")
+            .running()
+            .header_by_hand
+    );
+}
+
+#[test]
+fn a_rule_for_one_part_is_not_the_whole_documents() {
+    let source = "#set text(size: 11pt)\n\nHello.\n\n#set page(flipped: true)\n\nWide.\n";
+    assert_eq!(
+        set(source, |r| number(r, "1", false, Side::Center)),
+        "#set text(size: 11pt)\n#set page(numbering: \"1\")\n\nHello.\n\n#set page(flipped: true)\n\nWide.\n"
+    );
+    // One that turns them off for an appendix still does.
+    let source = "#set page(paper: \"a4\")\n\nHello.\n\n#set page(numbering: none)\n\nMore.\n";
+    assert_eq!(
+        set(source, |r| number(r, "1", false, Side::Center)),
+        "#set page(paper: \"a4\", numbering: \"1\")\n\nHello.\n\n#set page(numbering: none)\n\nMore.\n"
+    );
+    assert!(open(source).running().later);
+    assert!(
+        !open("#set page(numbering: \"1\")\n\nHello.\n")
+            .running()
+            .later
+    );
+}
+
+#[test]
+fn only_what_changes_is_written() {
+    // Not into the comment after the last argument.
+    let source = "#set page(\n  paper: \"a4\", // for print\n)\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| r.header = "Draft".into()),
+        "#set page(\n  paper: \"a4\", header: [Draft] // for print\n)\n\nHello.\n"
+    );
+    // A header stays as it is written when a number goes at the bottom.
+    let source = "#set page(header: [Draft -- 5~May])\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| number(r, "1", false, Side::Center)),
+        "#set page(header: [Draft -- 5~May], numbering: \"1\")\n\nHello.\n"
+    );
+    // The words were all that printed the number, and it stays without them.
+    let source = "#set page(footer: [Draft #h(1fr) #context counter(page).display()])\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| r.footer.clear()),
+        "#set page(numbering: \"1\", number-align: right)\n\nHello.\n"
+    );
+}
+
+#[test]
+fn a_document_says_what_lays_it_out() {
+    let look = |s: &str| open(s).running().look;
+    assert_eq!(look("#show: report\n\nHi\n").as_deref(), Some("report"));
+    assert_eq!(
+        look("#show: house.report.with(title: [A])\n").as_deref(),
+        Some("house")
+    );
+    assert_eq!(
+        look("#show heading: set text(red)\n#show \"a\": [b]\n"),
+        None
+    );
+}
+
+#[test]
+fn nothing_changed_is_nothing_written() {
+    let doc = open("#set page(numbering: \"1\", number-align: end)\n\nHello.\n");
+    let patch = doc.set_running(&doc.running()).unwrap();
+    assert!(patch.range.is_empty() && patch.text.is_empty());
+}

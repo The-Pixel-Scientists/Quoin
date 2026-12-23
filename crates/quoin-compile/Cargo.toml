@@ -9,6 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+quoin-source = { path = "../quoin-source" }
 typst = "=0.15.1"
 typst-layout = "=0.15.1"
 typst-svg = "=0.15.1"
@@ -30,4 +31,3 @@ base64 = "0.22.1"
 [dev-dependencies]
 tempfile = "3"
 roxmltree = "0.21.3"
-quoin-source = { path = "../quoin-source" }

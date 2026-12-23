@@ -141,6 +141,15 @@
     "characters": 8,
     "words": 1
   },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
   "settings": {
     "lang": "en",
     "paper": "a4",

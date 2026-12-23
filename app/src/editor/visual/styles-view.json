@@ -225,6 +225,15 @@
     "characters": 51,
     "words": 11
   },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
   "settings": "[editor]\nparagraph-styles = [\"note\", \"key-point\"]\ncharacter-styles = [\"term\"]\n",
   "source": "#let note(body) = block(inset: 8pt, fill: luma(240), body)\n#let term(body) = emph(body)\n\nPlain words with a #term[term] in them.\n\n#note[A note on *method*.]\n",
   "styles": {

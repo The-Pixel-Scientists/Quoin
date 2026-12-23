@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, EditError,
-    FramePicture, Geometry, Layer, Listing, Look, Note, Patch, PhraseError, Slot, Styles, Target,
+    FramePicture, Geometry, Layer, Listing, Look, Note, Patch, PhraseError, Running, Side, Slot,
+    Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +51,16 @@ pub enum Edit {
         rule: String,
         name: String,
         value: Option<String>,
+    },
+    /// The header, footer and page numbers (#197), all of them as they are
+    /// to be.
+    SetRunning {
+        /// As Typst, such as `"1"`.
+        numbers: Option<String>,
+        top: bool,
+        side: Side,
+        header: String,
+        footer: String,
     },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
@@ -499,6 +510,8 @@ pub struct View {
     pub assistant: bool,
     /// The document's settings for its form (#124).
     pub settings: quoin_source::DocSettings,
+    /// The header, footer and page numbers, for the same form (#197).
+    pub running: Running,
     /// Words and characters in the text a reader sees, for the status line.
     pub counts: quoin_source::Counts,
     /// What stays selected after an edit that keeps a selection, such as
@@ -638,6 +651,7 @@ impl EditorDoc {
             assistant: false,
             counts: self.doc.counts(),
             settings: self.doc.doc_settings(),
+            running: self.doc.running(),
             selection: None,
             frame: None,
         }
@@ -769,6 +783,20 @@ impl EditorDoc {
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
             }
+            Edit::SetRunning {
+                numbers,
+                top,
+                side,
+                header,
+                footer,
+            } => d.set_running(&Running {
+                numbers: numbers.clone(),
+                top: *top,
+                side: *side,
+                header: header.clone(),
+                footer: footer.clone(),
+                ..Running::default()
+            }),
             Edit::ReplaceAll {
                 query,
                 text,
@@ -1069,7 +1097,10 @@ impl EditorDoc {
         };
         let locked = matches!(
             edit,
-            Edit::ReplaceLocked { .. } | Edit::SetDocSetting { .. } | Edit::MoveToSlot { .. }
+            Edit::ReplaceLocked { .. }
+                | Edit::SetDocSetting { .. }
+                | Edit::SetRunning { .. }
+                | Edit::MoveToSlot { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
         let mut changes = vec![Change { patch, locked }];
