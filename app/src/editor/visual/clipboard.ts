@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What was copied from a web page, an email, a word processor or Quoin
+// itself, read into the few kinds of block and mark the writing has (issue
+// #206). Fonts, colours and sizes stay behind: the document has its own.
+// The shell writes these as Typst (src-tauri/src/clip.rs).
+
+export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'super' | 'sub' | 'code';
+
+export type RichRun =
+  | { text: string; marks?: RichMark[]; link?: string }
+  /** `shown` is how it read, for a document that does not have what it points at. */
+  | { reference: string; words?: string; shown: string }
+  | { math: string }
+  | { footnote: string }
+  | { break: true };
+
+export type Rich =
+  | { type: 'paragraph'; runs: RichRun[] }
+  | { type: 'heading'; level: number; runs: RichRun[] }
+  | { type: 'list'; start?: number; items: Rich[][] }
+  | { type: 'quote'; blocks: Rich[] }
+  | { type: 'code'; text: string }
+  | { type: 'table'; header: number; rows: RichCell[][] }
+  | { type: 'rule' };
+
+export interface RichCell {
+  blocks: Rich[];
+  columns: number;
+  rows: number;
+}
+
+/** An item on its own, with how deep it is, before the lists are put together. */
+interface Item {
+  type: 'item';
+  level: number;
+  numbered: boolean;
+  runs: RichRun[];
+}
+
+/** More than this is not read, so that a whole site copied by mistake does not stop the window. */
+const MOST = 4_000_000;
+
+const SKIPPED = new Set(['SCRIPT', 'STYLE', 'HEAD', 'META', 'TITLE', 'LINK', 'NOSCRIPT', 'TEMPLATE', 'BUTTON', 'SVG', 'IFRAME', 'OBJECT', 'SELECT', 'TEXTAREA', 'INPUT']);
+const BLOCKS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'ADDRESS', 'FIGURE', 'FIGCAPTION', 'DL', 'DT', 'DD', 'FORM', 'FIELDSET', 'DETAILS', 'SUMMARY', 'CENTER', 'CAPTION', 'TR', 'TD', 'TH', 'LI']);
+const MARKS: Record<string, RichMark> = { B: 'strong', STRONG: 'strong', I: 'emph', EM: 'emph', CITE: 'emph', DFN: 'emph', VAR: 'emph', U: 'underline', INS: 'underline', S: 'strike', STRIKE: 'strike', DEL: 'strike', SUP: 'super', SUB: 'sub', CODE: 'code', KBD: 'code', SAMP: 'code', TT: 'code' };
+
+interface Around {
+  marks: ReadonlySet<RichMark>;
+  link?: string;
+  /** In a heading, whose words are bold already. */
+  heading?: boolean;
+  /** In a cell or an item, where a heading is only bold words and a table only its words. */
+  small?: boolean;
+}
+
+/** The marks on what is in `el`, its own style before its tag. */
+function marksOf(el: HTMLElement, around: Around): ReadonlySet<RichMark> {
+  const marks = new Set(around.marks);
+  const tag = MARKS[el.tagName];
+  if (tag) marks.add(tag);
+  const { fontWeight, fontStyle, verticalAlign } = el.style;
+  if (fontWeight) marks[/^(bold|bolder|[6-9]00)$/.test(fontWeight) ? 'add' : 'delete']('strong');
+  if (fontStyle) marks[/^(italic|oblique)/.test(fontStyle) ? 'add' : 'delete']('emph');
+  const line = el.style.textDecorationLine || el.style.textDecoration;
+  if (/underline/.test(line)) marks.add('underline');
+  if (/line-through/.test(line)) marks.add('strike');
+  if (verticalAlign === 'super' || verticalAlign === 'sub') marks.add(verticalAlign);
+  if (around.heading) marks.delete('strong');
+  // Links look underlined where they come from, not here.
+  if (around.link || el.tagName === 'A') marks.delete('underline');
+  return marks;
+}
+
+class Reader {
+  blocks: (Rich | Item)[] = [];
+  runs: RichRun[] = [];
+
+  /** Ends the paragraph being read, as `made` of its words. */
+  flush(made: (runs: RichRun[]) => Rich | Item = (runs) => ({ type: 'paragraph', runs })) {
+    const runs = trimmed(this.runs);
+    this.runs = [];
+    if (runs.length > 0) this.blocks.push(made(runs));
+  }
+
+  text(words: string, { marks, link }: Around) {
+    if (!words) return;
+    const last = this.runs.at(-1);
+    const all = [...marks];
+    if (last && 'text' in last && last.link === link && all.length === (last.marks?.length ?? 0) && all.every((m) => last.marks!.includes(m))) last.text += words;
+    else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}) });
+  }
+
+  /** One of Quoin's own chips, which stand in a line for what is not plain words. */
+  chip(el: HTMLElement, around: Around) {
+    const shown = el.textContent ?? '';
+    const { target, words } = el.dataset;
+    const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
+    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), shown });
+    else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
+    else if (is('link')) this.text(shown, { ...around, link: shown });
+    else if (is('math')) this.runs.push({ math: shown });
+    else if (is('linebreak')) this.runs.push({ break: true });
+    else if (is('footnote') && words) this.runs.push({ footnote: words });
+    else if (is('data')) this.text(shown, around);
+  }
+
+  within(node: Node, around: Around) {
+    for (const child of node.childNodes) this.read(child, around);
+  }
+
+  read(node: Node, around: Around) {
+    if (node.nodeType === Node.TEXT_NODE) return this.text(spaced(node.textContent ?? ''), around);
+    // By its nature and not its class: this document is another than the window's.
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const el = node as HTMLElement;
+    const tag = el.tagName.toUpperCase();
+    const style = el.getAttribute('style') ?? '';
+    if (SKIPPED.has(tag) || el.style?.display === 'none' || /mso-list:\s*ignore/i.test(style)) return;
+    if (el.classList.contains('q-chip')) return this.chip(el, around);
+    // What Quoin says about the writing, such as the name of a frame, is not in it.
+    if (el.getAttribute('contenteditable') === 'false' && /(^| )q-/.test(el.className)) return;
+    if (tag === 'BR') return void this.runs.push({ break: true });
+    if (tag === 'HR') {
+      this.flush();
+      if (!around.small) this.blocks.push({ type: 'rule' });
+      return;
+    }
+    const inner: Around = { ...around, marks: marksOf(el, around) };
+    const url = tag === 'A' ? el.getAttribute('href') : el.dataset['url'];
+    if (url && /^(https?:\/\/|mailto:)./i.test(url)) inner.link = url;
+    const own = (more: Partial<Around> = {}) => {
+      const reader = new Reader();
+      reader.within(el, { ...inner, ...more });
+      reader.flush();
+      return reader.done();
+    };
+    if (/^H[1-6]$/.test(tag)) {
+      this.flush();
+      this.within(el, around.small ? { ...inner, marks: new Set([...inner.marks, 'strong']) } : { ...inner, heading: true, marks: new Set([...inner.marks].filter((m) => m !== 'strong')) });
+      return this.flush(around.small ? undefined : (runs) => ({ type: 'heading', level: Number(tag[1]), runs }));
+    }
+    if (tag === 'PRE') {
+      this.flush();
+      el.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+      const text = (el.textContent ?? '').replace(/^\n|\s+$/g, '');
+      if (text) this.blocks.push({ type: 'code', text });
+      return;
+    }
+    if (tag === 'BLOCKQUOTE' || el.classList.contains('q-frame-quote')) {
+      this.flush();
+      const blocks = own();
+      if (around.small) this.blocks.push(...blocks);
+      else if (blocks.length > 0) this.blocks.push({ type: 'quote', blocks });
+      return;
+    }
+    if (tag === 'UL' || tag === 'OL') {
+      this.flush();
+      const items: Rich[][] = [];
+      for (const child of el.children) {
+        const reader = new Reader();
+        reader.read(child, { ...inner, small: true });
+        reader.flush();
+        const blocks = reader.done();
+        // A list straight inside a list belongs to the item before it.
+        if (/^[UO]L$/.test(child.tagName) && items.length > 0) items.at(-1)!.push(...blocks);
+        else if (blocks.length > 0) items.push(blocks);
+      }
+      const start = tag === 'OL' ? whole(el.getAttribute('start')) : undefined;
+      if (items.length > 0) this.blocks.push({ type: 'list', ...(start === undefined ? {} : { start }), items });
+      return;
+    }
+    if (tag === 'TABLE' || el.classList.contains('q-table')) {
+      this.flush();
+      const table = around.small || el.getAttribute('role') === 'presentation' && tag === 'TABLE' ? null : tableOf(el, inner);
+      const caption = tag === 'TABLE' && table ? el.querySelector(':scope > caption') : null;
+      if (caption) {
+        this.within(caption, inner);
+        this.flush();
+      }
+      if (table) this.blocks.push(table);
+      else this.within(el, inner);
+      return this.flush();
+    }
+    // Word writes a list as paragraphs that say how deep they are, with the
+    // bullet or number as text; Quoin draws its items the same way.
+    const word = wordItem(el, style);
+    if (word || el.classList.contains('q-item')) {
+      this.flush();
+      this.within(el, inner);
+      const { level, numbered } = word ?? { level: Number(el.dataset['depth'] ?? 0), numbered: !el.classList.contains('q-bullet') };
+      return this.flush((runs) => ({ type: 'item', level, numbered, runs: word?.left ? without(runs, word.left) : runs }));
+    }
+    const block = BLOCKS.has(tag);
+    if (block) this.flush();
+    this.within(el, inner);
+    if (block) this.flush();
+  }
+
+  /** What was read, with each run of items put together as a list. */
+  done(): Rich[] {
+    const out: Rich[] = [];
+    let items: Item[] = [];
+    const close = () => {
+      if (items.length > 0) out.push(...listed(items));
+      items = [];
+    };
+    for (const b of this.blocks) {
+      if (b.type === 'item') items.push(b);
+      else {
+        close();
+        out.push(b);
+      }
+    }
+    close();
+    return out;
+  }
+}
+
+/** A number or letter, or one of the bullets Word uses, before the wide space Word puts after it. */
+const MARKER = /^\s*(\(?(?:\d+|[a-z]{1,5})[.)]|[·•o§▪\uf000-\uf0ff-])[ \u00a0]*\u00a0[ \u00a0]*/i;
+const isNumber = (marker: string) => /^\(?(\d+|[a-z]{1,5})[.)]/i.test(marker);
+
+/**
+ * What Word says of an item. WebKit takes Word's own styles out of what is
+ * copied, and leaves the class, the indent and the marker among the words:
+ * `left` is as much of the text as the marker takes.
+ */
+function wordItem(el: HTMLElement, style: string): { level: number; numbered: boolean; left?: number } | null {
+  const level = /mso-list:[^;]*level(\d+)/i.exec(style)?.[1];
+  if (level !== undefined) return { level: Number(level) - 1, numbered: isNumber(el.querySelector('[style*="ignore" i]')?.textContent?.trim() ?? '') };
+  if (!/(^| )MsoList/.test(el.className)) return null;
+  const marker = MARKER.exec(el.textContent ?? '');
+  if (!marker) return null;
+  const indent = /^([\d.]+)(pt|px|in|cm)$/.exec(el.style.marginLeft);
+  // Word moves each level in by half an inch.
+  const inches = indent ? Number(indent[1]) / { pt: 72, px: 96, in: 1, cm: 2.54 }[indent[2] as 'pt' | 'px' | 'in' | 'cm'] : 0;
+  return { level: Math.max(0, Math.round(inches * 2) - 1), numbered: isNumber(marker[1]!), left: spaced(marker[0]).trim().length };
+}
+
+/** Runs less their first `left` characters, and the space after those. */
+function without(runs: RichRun[], left: number): RichRun[] {
+  const out = [...runs];
+  while (left > 0 && out[0] && 'text' in out[0]) {
+    const run = out[0];
+    const cut = Math.min(left, run.text.length);
+    left -= cut;
+    if (cut === run.text.length) out.shift();
+    else out[0] = { ...run, text: run.text.slice(cut) };
+  }
+  return trimmed(out);
+}
+
+/** Items one after another as lists, the deeper ones inside the item above them. */
+function listed(items: Item[]): Rich[] {
+  const top = Math.min(...items.map((i) => i.level));
+  const out: Extract<Rich, { type: 'list' }>[] = [];
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i]!;
+    let end = i + 1;
+    while (end < items.length && items[end]!.level > top) end++;
+    if (item.level > top) {
+      // The first is deeper than those after it, so it has none to go in.
+      out.push(...(listed(items.slice(i, end)) as typeof out));
+    } else {
+      const blocks: Rich[] = [{ type: 'paragraph', runs: item.runs }, ...(end > i + 1 ? listed(items.slice(i + 1, end)) : [])];
+      const last = out.at(-1);
+      if (last && (last.start !== undefined) === item.numbered) last.items.push(blocks);
+      else out.push({ type: 'list', ...(item.numbered ? { start: 1 } : {}), items: [blocks] });
+    }
+    i = end;
+  }
+  return out;
+}
+
+function tableOf(el: HTMLElement, around: Around): Rich | null {
+  const cell = (c: HTMLElement): RichCell => {
+    const reader = new Reader();
+    const header = c.tagName === 'TH' || c.classList.contains('q-cell-header');
+    reader.within(c, { ...around, marks: marksOf(c, around), small: true, heading: header });
+    reader.flush();
+    const span = (name: string) => Math.max(1, whole(c.getAttribute(name)));
+    return { blocks: reader.done(), columns: Number(/span (\d+)/.exec(c.style.gridColumn)?.[1]) || span('colspan'), rows: span('rowspan') };
+  };
+  const rows: { cells: RichCell[]; header: boolean }[] = [];
+  if (el.classList.contains('q-table')) {
+    // Quoin's cells follow one another; how many go in a row is in the style.
+    const columns = Number(/repeat\((\d+)/.exec(el.getAttribute('style') ?? '')?.[1]) || 1;
+    let filled = columns;
+    for (const c of el.children as unknown as Iterable<HTMLElement>) {
+      const made = cell(c);
+      if (filled + made.columns > columns) {
+        rows.push({ cells: [], header: c.classList.contains('q-cell-header') });
+        filled = 0;
+      }
+      rows.at(-1)!.cells.push(made);
+      filled += made.columns;
+    }
+  } else {
+    for (const tr of el.querySelectorAll('tr')) {
+      if (tr.closest('table') !== el) continue;
+      const cells = [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)) as HTMLElement[];
+      if (cells.length > 0) rows.push({ cells: cells.map(cell), header: tr.parentElement?.tagName === 'THEAD' || cells.every((c) => c.tagName === 'TH') });
+    }
+  }
+  // One cell is a box round some writing, not a table.
+  if (rows.length === 0 || (rows.length === 1 && rows[0]!.cells.length === 1)) return null;
+  const below = rows.findIndex((r) => !r.header);
+  return { type: 'table', header: below < 0 ? 0 : below, rows: rows.map((r) => r.cells) };
+}
+
+/** A whole number from an attribute, and 1 for anything else. */
+const whole = (value: string | null) => (value !== null && /^\d{1,9}$/.test(value.trim()) ? Number(value) : 1);
+
+/** Line ends in HTML are spaces, and so are the fixed ones programs put beside a space or at an end. */
+const spaced = (text: string) => text.replace(/[ \t\r\n\u00a0]*[ \t\r\n][ \t\r\n\u00a0]*|^\u00a0+|\u00a0+$/g, ' ');
+
+/** Runs with no space or line break at either end; none when they say nothing. */
+function trimmed(runs: RichRun[]): RichRun[] {
+  const out = runs.map((r) => ({ ...r }));
+  const blank = (r: RichRun | undefined) => r !== undefined && ('break' in r || ('text' in r && r.text.trim() === ''));
+  while (blank(out[0])) out.shift();
+  while (blank(out.at(-1))) out.pop();
+  const [first, last] = [out[0], out.at(-1)];
+  if (first && 'text' in first) first.text = first.text.replace(/^ +/, '');
+  if (last && 'text' in last) last.text = last.text.replace(/ +$/, '');
+  return out;
+}
+
+/** Whether these are only paragraphs of plain words, which the shell pastes better from the plain text. */
+const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link));
+
+/** The formatted blocks in some copied HTML, or null when it has no formatting the writing keeps. */
+export function readClipboard(html: string): Rich[] | null {
+  if (!html || html.length > MOST) return null;
+  const reader = new Reader();
+  // Parsed in a document of its own: nothing in it runs or is fetched.
+  reader.within(new DOMParser().parseFromString(html, 'text/html').body, { marks: new Set() });
+  reader.flush();
+  const blocks = reader.done();
+  return isPlain(blocks) ? null : blocks;
+}

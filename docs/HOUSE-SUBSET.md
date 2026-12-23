@@ -122,6 +122,7 @@ every file in `tests/corpus`.
 | --- | --- |
 | Type text | The text, escaped so it reads back exactly |
 | Paste plain text | Blank lines start new paragraphs (or items, in a list); single line breaks become spaces |
+| Paste with formatting | Words into the line, or headings, lists, tables, quotations and code between paragraphs, written as an import writes them. Items pasted into a list join it. Where the result would not read back the same, such as inside bold words, only the words go in |
 | Link | `#link("...")[text]` for web and mail addresses only |
 | Change a link | Its address only; a bare address becomes `#link("...")`. Removing one keeps its words |
 | Footnote | `#footnote[...]` with the note's text escaped |

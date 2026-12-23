@@ -52,6 +52,10 @@ they will in the finished document.
   JSON) goes where you drop it, once you have said what it shows. The words of a
   plain text file go straight in. A `.bib` or `.yml` bibliography is copied into
   the document, ready for **Citation**.
+- What you paste from Word, an email or a web page keeps its headings, bold and
+  italic words, links, lists and tables. Its fonts, colours and sizes stay behind.
+  Ctrl+Shift+V pastes only the words. A copied picture, such as a screenshot, goes
+  in as a dropped one does.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.

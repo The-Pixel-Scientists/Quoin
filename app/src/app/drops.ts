@@ -50,6 +50,10 @@ export function takeShellDrops(): () => void {
   };
 }
 
+/** Files as a drop holds them. */
+export const asDropped = (files: File[], folder: (index: number) => boolean = () => false) =>
+  ({ files, items: files.map((f, n) => ({ kind: 'file', webkitGetAsEntry: () => ({ name: f.name, isDirectory: folder(n) }) })), types: ['Files'], getData: () => '', dropEffect: 'copy' }) as unknown as DataTransfer;
+
 /** Drops files the shell took on whatever is at the place they fell. */
 export async function landShellDrop(drop: ShellDrop, read: (index: number) => Promise<ArrayBuffer>) {
   const on = document.elementFromPoint?.(drop.x, drop.y) ?? document.body;
@@ -59,10 +63,9 @@ export async function landShellDrop(drop: ShellDrop, read: (index: number) => Pr
       return new File(kind && kind !== 'typst' ? [await read(n)] : [], name);
     }),
   );
-  const items = drop.files.map((f) => ({ kind: 'file', webkitGetAsEntry: () => ({ name: f.name, isDirectory: f.folder }) }));
   const event = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: drop.x, clientY: drop.y });
   // A DataTransfer made here could not hold them either.
-  Object.defineProperty(event, 'dataTransfer', { value: { files, items, types: ['Files'], getData: () => '', dropEffect: 'copy' } });
+  Object.defineProperty(event, 'dataTransfer', { value: asDropped(files, (n) => drop.files[n]!.folder) });
   on.dispatchEvent(event);
 }
 

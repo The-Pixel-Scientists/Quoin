@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use quoin_compile::{
     Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Target,
 };
+use quoin_source::{Config, Document};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
@@ -796,6 +797,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_can_refer_to_labels_in_the_others_and_to_the_works_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |file: &str, text: &str| fs::write(dir.path().join(file), text).unwrap();
+        put("main.typ", "= One <one>\n\n#include \"two.typ\"\n");
+        put("two.typ", "= Two <two>\n");
+        put("other.typ", "= Three <three>\n");
+        put(
+            "refs.bib",
+            "@book{smith, title={A}, author={B Smith}, year={2020}}\n",
+        );
+        let known = || known_names(&Open::for_test(dir.path()), "two.typ");
+        assert_eq!(known(), HashSet::from(["one".into(), "two".into()]));
+        put(
+            "main.typ",
+            "#include \"two.typ\"\n\n#bibliography(\"refs.bib\")\n",
+        );
+        assert_eq!(known(), HashSet::from(["two".into(), "smith".into()]));
+    }
+
+    #[test]
     fn a_missing_file_is_not_mistaken_for_one_that_cannot_be_read() {
         let dir = temp("if-there");
         fs::create_dir_all(&dir).unwrap();
@@ -1054,7 +1075,7 @@ pub fn editor_edit<R: Runtime>(
     documents: tauri::State<'_, Documents>,
     assistant: tauri::State<'_, crate::assistant::Assistant>,
     path: String,
-    edit: Edit,
+    mut edit: Edit,
 ) -> Result<View, String> {
     let open = documents.get(window.label())?;
     let mut guard = open.lock().map_err(|e| e.to_string())?;
@@ -1062,11 +1083,37 @@ pub fn editor_edit<R: Runtime>(
     if edit.uses_frames() {
         crate::frames::bring(open)?;
     }
+    if let Some(blocks) = edit.pasted_references() {
+        let known = known_names(open, &path);
+        crate::clip::settle(blocks, &|name| known.contains(name));
+    }
     let uses_data = edit.uses_data();
     make_edit(open, &path, uses_data, |doc| match edit {
         Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
         edit => doc.edit(&edit),
     })
+}
+
+/// What the file at `path` can refer to: the labels in the document's files,
+/// and the entries of its bibliography where it has one.
+fn known_names(open: &Open, path: &str) -> HashSet<String> {
+    let text = |file: &str| open.compiler.source(file);
+    let mut parts = crate::zotero::made_of(&open.location.main, &text);
+    if !parts.iter().any(|(f, _)| f == path) {
+        parts = crate::zotero::made_of(path, &text);
+    }
+    let mut known: HashSet<String> = HashSet::new();
+    for (_, source) in &parts {
+        known.extend(Document::open(source.as_str(), Config::default()).labels());
+    }
+    if parts
+        .iter()
+        .any(|(_, s)| quoin_source::reads(s).bibliography)
+    {
+        let entries = read_bibliography(&open.location.root).entries;
+        known.extend(entries.into_iter().map(|e| e.key));
+    }
+    known
 }
 
 /// Has `make` change the editor's copy of `path`, and hands the new text to

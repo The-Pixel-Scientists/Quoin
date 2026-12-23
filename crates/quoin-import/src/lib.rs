@@ -21,6 +21,16 @@ mod xml;
 
 use std::path::Path;
 
+/// Blocks as Typst, without a document's settings, for putting into one.
+pub fn markup(blocks: &[model::Block]) -> String {
+    typst::blocks(blocks)
+}
+
+/// The words of a paragraph as Typst.
+pub fn words(runs: &[model::Inline]) -> String {
+    typst::content(runs)
+}
+
 use notes::Notes;
 use pictures::Pictures;
 

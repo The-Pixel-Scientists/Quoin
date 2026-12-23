@@ -2,6 +2,7 @@
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
 pub mod assistant;
+pub mod clip;
 pub mod compare;
 pub mod data;
 pub mod dialogs;
@@ -115,6 +116,7 @@ pub fn run() {
             zotero::zotero_refresh,
             files::add_dropped_file,
             drops::dropped_file,
+            clip::pasted_picture,
             files::picture,
             spell::check_spelling,
             spell::spelling_suggestions,

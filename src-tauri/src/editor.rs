@@ -38,6 +38,12 @@ pub enum Edit {
         at: usize,
         text: String,
     },
+    /// Something copied with its formatting; `text` is the plain words.
+    PasteRich {
+        at: usize,
+        blocks: Vec<crate::clip::Rich>,
+        text: String,
+    },
     /// Replaces the plain word at `from..to` with `text`: a spelling
     /// correction.
     ReplaceText {
@@ -461,6 +467,14 @@ impl Edit {
         )
     }
 
+    /// What is pasted, if it refers to anything by its label or key.
+    pub fn pasted_references(&mut self) -> Option<&mut [crate::clip::Rich]> {
+        match self {
+            Self::PasteRich { blocks, .. } if crate::clip::refers(blocks) => Some(blocks),
+            _ => None,
+        }
+    }
+
     /// Whether the document needs the live data functions after this.
     pub fn uses_data(&self) -> bool {
         matches!(self, Self::InsertData { .. } | Self::ReplaceData { .. })
@@ -842,6 +856,12 @@ impl EditorDoc {
             Edit::Assistant { .. } => return Err("That change is no longer asked for.".into()),
             Edit::InsertText { at, text } => d.insert_text(*at, text),
             Edit::PasteText { at, text } => d.paste_text(*at, text),
+            Edit::PasteRich { at, blocks, text } => {
+                crate::clip::paste(d, *at, blocks, text).map(|(patch, caret)| {
+                    set_caret = caret;
+                    patch
+                })
+            }
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
@@ -1141,7 +1161,10 @@ impl EditorDoc {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } | Edit::PasteText { .. } | Edit::StartBlock { .. } => {
+            Edit::InsertText { .. }
+            | Edit::PasteText { .. }
+            | Edit::PasteRich { .. }
+            | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.

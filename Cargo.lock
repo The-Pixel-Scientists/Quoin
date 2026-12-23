@@ -4018,6 +4018,7 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "getrandom 0.4.4",
+ "gtk",
  "keyring",
  "notify",
  "percent-encoding",
