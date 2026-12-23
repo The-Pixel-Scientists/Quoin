@@ -134,6 +134,8 @@ interface Props {
   onAsk?: (what: (typeof ASKS)[number]) => void;
   /** The person chose a footnote, reference, citation or address to change. */
   onChip?: (chip: ChipToChange) => void;
+  /** The person chose a table of contents or page break to change, by its index in the shell's view. */
+  onPiece?: (block: number) => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
   /** What each use of live data looks like now, by its source (issue #27). */
@@ -210,7 +212,7 @@ const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -233,6 +235,7 @@ function thingAt(state: EditorState, block: BlockMap | undefined | null): string
   const node = state.selection instanceof NodeSelection ? state.selection.node : null;
   if (node?.type.name === 'picture') return 'Picture';
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
+  if (block?.piece) return block.piece === 'outline' ? 'Table of contents' : 'Page break';
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
   if (block?.frame?.callee === 'quote') return 'Quotation';
@@ -292,7 +295,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -309,7 +312,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -324,6 +327,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onChip({ kind: kind as ChipToChange['kind'], from: from as number, to: to as number, target: target as string | null, ...(words ? { words: words as string } : {}) });
     return true;
   }, []);
+  /** Opens a table of contents or a page break for changing. */
+  const openPiece = useCallback((node: PMNode) => {
+    if (node.type.name !== 'piece' || !latest.current.onPiece) return false;
+    latest.current.onPiece(node.attrs['index'] as number);
+    return true;
+  }, []);
   /** A mouse button has just gone down in the page, which moves the cursor itself. */
   const clicking = useRef(false);
   /** Opens a number, table or chart from a data file for changing. */
@@ -336,7 +345,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -587,6 +596,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
         if (openMath(node) || openChip(node)) return true;
+        if (openPiece(node)) return true;
         // A card has buttons; one click selects it. A chip opens.
         if (node.type.name === 'chip' && openData(node)) return true;
         // A slot's name leads to its first line, made if there is none.
@@ -733,10 +743,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           askSpelling(view.state.doc, view.state.selection.head, false);
           return true;
         }
+        if (key === 'Enter' && isMod(e) && !e.shiftKey && !e.altKey) {
+          run((bb, state) => {
+            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            if (!r) return [];
+            const add: Edit = { op: 'insertPageBreak', at: r.from };
+            return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
+          });
+          return true;
+        }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
-          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node))) return true;
+          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node) || openPiece(sel.node))) return true;
           if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
@@ -799,6 +818,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const sel = state.selection;
             // A piece the editor can write anew can also go.
             if (sel instanceof NodeSelection && sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(bb, state);
+            if (sel instanceof NodeSelection && sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
             if (sel instanceof NodeSelection) {
               latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
               return [];
@@ -812,6 +832,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // The start of a quotation's words: they are plain again.
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
+            // A page break goes in one press, as it came. A table of contents
+            // is selected first, and the next press takes it out.
+            const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
+            if (beside?.piece === 'pagebreak') return [{ op: 'removePiece', block: beside.index }];
+            if (beside?.piece && !block.blank) {
+              v.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, beside.pmFrom)));
+              return [];
+            }
             // An empty paragraph goes as a whole, and so does one next to the cursor.
             // The one line of an empty slot stays, so there is somewhere to write.
             const takeBlank = (b: typeof block | undefined): Edit[] | null => (b?.keep ? [] : b?.blank ? [{ op: 'deleteRange', from: b.blank.start, to: b.blank.end }] : null);
@@ -1030,9 +1058,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const v = pm.current;
         if (!v) return null;
         const b = built.current;
-        const r = toSourceRange(b, v.state.selection.from, v.state.selection.to);
-        if (!r) return null;
         const { from, to, head } = v.state.selection;
+        const on = blockAt(b, from);
+        // With a table of contents or page break selected, what is added goes after it.
+        const r = v.state.selection instanceof NodeSelection && on?.piece ? { from: on.src.end, to: on.src.end } : toSourceRange(b, from, to);
+        if (!r) return null;
         return { ...r, place: placeOf(blockAt(b, head)), link: linkAt(v.state.doc, from, to) };
       },
     }),

@@ -29,6 +29,8 @@ mod insert;
 mod marks;
 mod notes;
 pub use notes::Note;
+mod pieces;
+pub use pieces::{DEEPEST, NextPage};
 mod pour;
 mod quotes;
 mod reading;

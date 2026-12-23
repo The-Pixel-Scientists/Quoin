@@ -429,11 +429,8 @@ impl Compiler {
                 preview_library: LazyHash::new(
                     Library::builder().with_inputs(preview_inputs()).build(),
                 ),
-                html_library: LazyHash::new(
-                    Library::builder()
-                        .with_features([Feature::Html].into_iter().collect())
-                        .build(),
-                ),
+                html_library: LazyHash::new(html_library()),
+                word_library: LazyHash::new(docx::library()),
                 fonts,
                 own_fonts,
                 files: FileStore::new(FolderLoader {
@@ -676,7 +673,10 @@ impl Compiler {
         };
         let world = ExportWorld {
             document: &self.world,
-            library: &self.world.html_library,
+            library: match format {
+                ExportFormat::Docx => &self.world.word_library,
+                _ => &self.world.html_library,
+            },
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
@@ -969,6 +969,8 @@ struct QuoinWorld {
     preview_library: LazyHash<Library>,
     /// The same library with Typst's HTML features, for web pages.
     html_library: LazyHash<Library>,
+    /// That one for Word documents, which keep page breaks.
+    word_library: LazyHash<Library>,
     fonts: Arc<FontStore>,
     /// How many of them, from the first, are in the document's folder.
     own_fonts: usize,
@@ -977,6 +979,12 @@ struct QuoinWorld {
     /// reuse what it knew about the old text.
     overlay: HashMap<FileId, Source>,
     time: Time,
+}
+
+fn html_library() -> Library {
+    Library::builder()
+        .with_features([Feature::Html].into_iter().collect())
+        .build()
 }
 
 /// What `sys.inputs` holds in the page preview: `quoin: "preview"`. A

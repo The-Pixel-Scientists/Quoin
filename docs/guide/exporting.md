@@ -44,7 +44,8 @@ restyling the document in Word works as usual. Footnotes sit at the foot of the
 page, and Word numbers them. A link to a figure, table or heading jumps to it.
 Equations can be edited in Word. The header, footer and page numbers you set in
 Settings come across. A header or footer written by hand in Typst does not.
-Drawings and diagrams arrive as pictures.
+A page break starts a new page in Word too, though not always a right-hand or
+left-hand one. Drawings and diagrams arrive as pictures.
 
 ## PowerPoint slides
 

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing, EditError,
-    FramePicture, Geometry, Layer, Listing, Look, Note, Patch, PhraseError, Running, Side, Slot,
-    Styles, Target,
+    FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError, Running,
+    Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -309,6 +309,33 @@ pub enum Edit {
         header: bool,
         #[serde(default)]
         caption: String,
+    },
+    /// Puts a contents list at `at` (#199). No title is Typst's own, and an
+    /// empty one is none.
+    InsertContents {
+        at: usize,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        depth: Option<u8>,
+    },
+    SetContents {
+        block: usize,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        depth: Option<u8>,
+    },
+    InsertPageBreak {
+        at: usize,
+    },
+    SetPageBreak {
+        block: usize,
+        next: NextPage,
+    },
+    /// Takes out a contents list or page break.
+    RemovePiece {
+        block: usize,
     },
     /// The change a connected assistant asked for, by the number the window
     /// was given (#50). The shell holds what it is.
@@ -985,6 +1012,18 @@ impl EditorDoc {
                     ));
                 }
             },
+            Edit::InsertContents { at, title, depth } => with_caret(
+                d.insert_contents(*at, title.as_deref(), *depth),
+                &mut set_caret,
+            ),
+            Edit::SetContents {
+                block,
+                title,
+                depth,
+            } => d.set_contents(*block, title.as_deref(), *depth),
+            Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
+            Edit::SetPageBreak { block, next } => d.set_page_break(*block, *next),
+            Edit::RemovePiece { block } => with_caret(d.remove_piece(*block), &mut set_caret),
             Edit::InsertData {
                 at,
                 item,
@@ -1129,6 +1168,10 @@ impl EditorDoc {
             Edit::DeleteRange { from, .. } => Some(patch.range.start.min(*from)),
             Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
+            }
+            // One that is all there is on its line has no words of its own.
+            Edit::SetContents { .. } | Edit::SetPageBreak { .. } => {
+                Some(patch.range.start + patch.text.len())
             }
             Edit::OpenSlot { .. } => set_caret,
             _ => None,
@@ -1965,6 +2008,28 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn a_page_break_and_a_contents_list_say_where_the_cursor_goes() {
+        let mut doc = EditorDoc::open("One two.\n", None);
+        let run = |doc: &mut EditorDoc, v: serde_json::Value| {
+            let v = doc.edit(&serde_json::from_value(v).unwrap()).unwrap();
+            (v.source, v.caret)
+        };
+        let insert = serde_json::json!({"op": "insertPageBreak", "at": 4});
+        let broken = "One\n\n#pagebreak()\n\ntwo.\n";
+        assert_eq!(run(&mut doc, insert), (broken.into(), Some(19)));
+        // At its end, which the page draws as the start of the words after it.
+        let set = serde_json::json!({"op": "setPageBreak", "block": 2, "next": "odd"});
+        let odd = "One\n\n#pagebreak(to: \"odd\")\n\ntwo.\n";
+        assert_eq!(run(&mut doc, set), (odd.into(), Some(26)));
+        let remove = serde_json::json!({"op": "removePiece", "block": 2});
+        assert_eq!(run(&mut doc, remove), ("One\n\ntwo.\n".into(), Some(5)));
+        let insert = serde_json::json!({"op": "insertContents", "at": 0, "title": "", "depth": 2});
+        let listed = "#outline(title: none, depth: 2)\n\nOne\n\ntwo.\n";
+        assert_eq!(run(&mut doc, insert), (listed.into(), Some(33)));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One\n\ntwo.\n");
     }
 
     #[test]

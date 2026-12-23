@@ -180,6 +180,40 @@
   font-weight: 600;
 }
 
+/* A table of contents and a page break (issue #199): what they are, in
+   the interface's own type, since the pages show what they make. */
+.q-visual .q-piece {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75em;
+  margin-block: 1em;
+  color: var(--color-muted);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+.q-visual .q-piece-label {
+  font-weight: 600;
+}
+.q-visual .q-piece-outline {
+  padding: 0.6em 0.9em;
+  border: 1px solid var(--color-divider);
+  border-radius: 0.3em;
+  background: var(--color-sunken);
+}
+.q-visual .q-piece-pagebreak {
+  align-items: center;
+}
+.q-visual .q-piece-pagebreak::before,
+.q-visual .q-piece-pagebreak::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--color-muted);
+}
+
 /* Styles the template declares (issue #17): the page shows how they
    look; here a rule and the style's name say which is which. */
 .q-visual .q-styled {

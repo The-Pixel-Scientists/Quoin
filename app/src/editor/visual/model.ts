@@ -279,6 +279,11 @@ export type Edit =
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
+  | { op: 'insertContents'; at: number; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
+  | { op: 'setContents'; block: number; title?: string; depth?: number }
+  | { op: 'insertPageBreak'; at: number }
+  | { op: 'setPageBreak'; block: number; next: NextPage }
+  | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
   | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string }
@@ -388,6 +393,19 @@ export const schema = new Schema({
         { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', 'data-setting': n.attrs['setting'] ? '' : undefined, contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
+    },
+    // A table of contents or a page break (issue #199), drawn as what it
+    // is: the pages show the headings and the new page.
+    piece: {
+      group: 'block',
+      atom: true,
+      selectable: true,
+      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null } },
+      toDOM: (n) => {
+        const detail = n.attrs['detail'] as string | null;
+        const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
+        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: 'Click to change it or take it out.' }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
+      },
     },
     // Where one of the template's slots starts (issue #30): its name, and
     // what goes in it while it is empty. What it holds is the blocks after.
@@ -594,6 +612,8 @@ export interface BlockMap {
    * the break between the two, which goes when they are joined.
    */
   breakBefore?: SourceRange;
+  /** A table of contents or a page break, which takes no words. */
+  piece?: Piece['name'];
   /** It says who or what a quotation is from. */
   source?: true;
   /** The one empty line of an empty slot, which stays so there is somewhere to write. */
@@ -1009,6 +1029,14 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       continue;
     }
 
+    const piece = pieceOf(b);
+    if (piece) {
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: CALL_NAMES[piece.name]!, detail: pieceDetail(piece) }));
+      blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
+      pos += 1;
+      continue;
+    }
+
     const fig = figureOf(b);
     if (fig) {
       // <figure> opens at pos; its first child starts at pos + 1.
@@ -1156,6 +1184,48 @@ export function quotationSource(view: EditorView, index: number): string | null 
   return from.type === 'content' && from.inlines.every((i) => i.type === 'text' && i.marks.length === 0) ? wordsOf(from.inlines) : null;
 }
 
+/** Which page the words after a page break go on. */
+export type NextPage = 'any' | 'odd' | 'even';
+
+/** A table of contents or a page break that is a block of its own (issue #199). */
+export type Piece = {
+  /** Its index in the shell's view. */
+  block: number;
+  /** All it says is what its form can set. */
+  plain: boolean;
+} & ({ name: 'outline'; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage });
+
+/** The table of contents or page break that is all there is in a block, or null. */
+export function pieceOf(b: BlockView): Piece | null {
+  const [only, ...more] = b.inlines.filter((i) => i.type !== 'text' || i.text.trim() !== '');
+  if (b.kind.type !== 'paragraph' || more.length > 0 || only?.type !== 'call') return null;
+  const args = only.args ?? [];
+  const value = (name: string) => {
+    const a = named(args, name);
+    return a?.type === 'value' ? a.source.trim() : undefined;
+  };
+  if (only.name === 'pagebreak') {
+    const to = value('to');
+    const next = to === undefined || to === 'none' ? 'any' : stringValue(to);
+    const known = next === 'any' || next === 'odd' || next === 'even';
+    return { name: 'pagebreak', block: b.index, next: known ? next : 'any', plain: known && positional(args).length === 0 };
+  }
+  if (only.name !== 'outline') return null;
+  const heading = named(args, 'title');
+  const title = heading?.type === 'content' && heading.inlines.every((i) => i.type === 'text' && i.marks.length === 0) ? wordsOf(heading.inlines) : value('title');
+  const words = title === undefined || title === 'auto' ? null : title === 'none' ? '' : heading?.type === 'content' ? title : stringValue(title);
+  const depth = value('depth') ?? 'none';
+  const titled = heading === undefined || title === 'auto' || (title !== undefined && words !== null);
+  return { name: 'outline', block: b.index, title: words, depth: /^[1-6]$/.test(depth) ? Number(depth) : null, plain: titled && /^([1-6]|none)$/.test(depth) && positional(args).length === 0 && !named(args, 'target') };
+}
+
+/** What a table of contents or page break says of itself in the writing. */
+function pieceDetail(p: Piece): string | null {
+  if (p.name === 'pagebreak') return p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
+  const depth = p.depth === null ? null : p.depth === 1 ? 'top headings only' : `down to heading ${p.depth}`;
+  return [p.title === '' ? 'no title' : p.title, depth].filter((x) => x !== null).join(', ') || null;
+}
+
 /** Whole-block calls a writer meets in starters and templates, in plain words. */
 const CALL_NAMES: Record<string, string> = {
   outline: 'Table of contents',
@@ -1210,19 +1280,20 @@ export function describeLocked(source: string): string | undefined {
 }
 
 /**
- * The figure or frame that ends the document, by its index in the shell's
+ * The figure, frame, table of contents or page break that ends the document, by its index in the shell's
  * view. Nothing after it takes the cursor, so the keys and clicks that
  * would go there make a paragraph instead (issue #178).
  */
 export function lastFigure(doc: PMNode): number | null {
   const last = doc.lastChild;
-  return last && (last.type.name === 'figure' || last.type.name === 'frame') ? (last.attrs['index'] as number) : null;
+  return last && ['figure', 'frame', 'piece'].includes(last.type.name) ? (last.attrs['index'] as number) : null;
 }
 
 /** Is this position in the last thing of the document's last block: its caption, its last row of cells, or its only picture? */
 export function inLastLine(built: Built, pm: number): boolean {
   const { doc } = built;
   const last = doc.lastChild;
+  if (last?.type.name === 'piece') return pm >= doc.content.size - last.nodeSize;
   if (!last?.lastChild) return false;
   const end = doc.content.size - 1;
   if (pm < end - last.lastChild.nodeSize) return false;
