@@ -17,7 +17,7 @@ import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
 import { wordsIn } from '../layout/wordsIn.ts';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
-import type { Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
+import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
@@ -293,6 +293,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         setMathAt({ at: sel.to });
         return;
       }
+      if (what === 'link' && sel.link) {
+        if (sel.link === 'mixed') return say('Some of those words are a link already. Select only words that are not, or put the cursor in the link to change it.', 'neutral');
+        const { from, to, url, bare } = sel.link;
+        setAskedAt({ from: sel.from, to: sel.to, block: null, change: { from, to, now: url, bare } });
+      }
       if (what === 'comment') {
         if (sel.to <= sel.from) say('Select the words to comment on first.', 'neutral');
         else {
@@ -306,6 +311,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       setAsking(what);
     },
     [shown, readBibliography, say, text],
+  );
+  /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
+  const changeChip = useCallback(
+    ({ kind, from, to, target }: ChipToChange) => {
+      const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === from) : undefined;
+      if (kind === 'footnote' && !note) return say('This footnote is written by hand in Typst. Change it in the Typst view.', 'neutral');
+      pane.current?.focus();
+      if (kind === 'cite') readBibliography();
+      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}) } });
+      setAsking(kind === 'ref' ? 'reference' : kind === 'cite' ? 'citation' : kind);
+    },
+    [shown, readBibliography, say],
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
@@ -857,7 +874,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           )}
           {onBar('link') && (
             <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
-              Link
+              {place?.link ? 'Change link' : 'Link'}
             </Button>
           )}
           {onBar('comment') && (
@@ -909,6 +926,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       <CitationDialog
         open={asking === 'citation'}
         at={askedAt?.to ?? null}
+        change={askedAt?.change ?? null}
         bibliography={bibliography}
         call={shown ? bibliographyCall(shown.view) : null}
         zotero={backend.zotero}
@@ -990,7 +1008,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

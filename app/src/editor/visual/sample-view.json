@@ -702,6 +702,15 @@
     "characters": 107,
     "words": 25
   },
+  "notes": [
+    {
+      "range": {
+        "end": 91,
+        "start": 73
+      },
+      "words": "A note."
+    }
+  ],
   "settings": {
     "margin": "1cm"
   },

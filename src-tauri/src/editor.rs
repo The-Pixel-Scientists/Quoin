@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Listing,
-    Patch, PhraseError, Slot, Styles, Target,
+    Note, Patch, PhraseError, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -179,6 +179,32 @@ pub enum Edit {
     InsertFootnote {
         at: usize,
         text: String,
+    },
+    /// Changes the words of the footnote at exactly `from..to` (#186).
+    SetNote {
+        from: usize,
+        to: usize,
+        text: String,
+    },
+    /// Points the cross-reference or citation at `from..to` at `label`.
+    PointReference {
+        from: usize,
+        to: usize,
+        label: String,
+        /// As for `InsertReference`.
+        #[serde(default)]
+        file: Option<String>,
+    },
+    /// Sends the link at `from..to` to `url`.
+    SetLink {
+        from: usize,
+        to: usize,
+        url: String,
+    },
+    /// Takes the link at `from..to` away and keeps its words.
+    RemoveLink {
+        from: usize,
+        to: usize,
     },
     /// Adds a cross-reference to `label` at `at`.
     InsertReference {
@@ -392,6 +418,9 @@ pub struct View {
     /// Every number, table and chart that comes from a data file.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataUse>,
+    /// Every footnote with its words, for changing them (#186).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
     /// The template's slots and what the file puts in them (#30).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Slot>,
@@ -538,6 +567,7 @@ impl EditorDoc {
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
+            notes: self.doc.notes(),
             slots: self.doc.slots(),
             caret,
             assistant: false,
@@ -708,6 +738,22 @@ impl EditorDoc {
             Edit::InsertMath { at, math } => d.insert_math(*at, math),
             Edit::InsertReference { at, label, .. } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
+            Edit::SetNote { from, to, text } => match d.set_note(range(*from, *to), text) {
+                Err(PhraseError::Same) => return Ok(self.view(Some(*to))),
+                Err(PhraseError::Edit(e)) => Err(e),
+                Err(PhraseError::Empties) => {
+                    return Err("A footnote needs some words. Choose Remove to take it out.".into());
+                }
+                Err(_) => {
+                    return Err("That changes words that are partly formatted, or an equation or a reference in the note. Change the plain words on each side of it, or change the note in the Typst view.".into());
+                }
+                Ok(patch) => Ok(patch),
+            },
+            Edit::PointReference {
+                from, to, label, ..
+            } => d.point_reference(range(*from, *to), label),
+            Edit::SetLink { from, to, url } => d.set_link(range(*from, *to), url),
+            Edit::RemoveLink { from, to } => d.remove_link(range(*from, *to)),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
             Edit::SetParagraphStyle { block, style } => {
                 d.set_paragraph_style(*block, style.as_deref())
@@ -846,6 +892,7 @@ impl EditorDoc {
             Edit::UnlinkFrame { from, to, rest } => d.unlink_frame(range(*from, *to), *rest),
         }
         .map_err(describe)?;
+        let patch = self.doc.keep_semicolon(patch);
         if patch.range.is_empty() && patch.text.is_empty() {
             // Room already, or in its place already: only the cursor moves.
             return Ok(self.view(set_caret));
@@ -873,7 +920,12 @@ impl EditorDoc {
             | Edit::InsertMath { .. }
             | Edit::InsertReference { .. }
             | Edit::MakeLink { .. } => Some(patch.range.start + before_rest(&patch.text).len()),
-            Edit::DeleteRange { from, .. } => Some(*from),
+            Edit::SetNote { to, .. }
+            | Edit::PointReference { to, .. }
+            | Edit::SetLink { to, .. }
+            | Edit::RemoveLink { to, .. } => Some(*to - patch.range.len() + patch.text.len()),
+            // A link goes with the last of its words.
+            Edit::DeleteRange { from, .. } => Some(patch.range.start.min(*from)),
             Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
@@ -908,6 +960,9 @@ impl EditorDoc {
         // What the edit needs elsewhere in the file to work.
         let needed = match edit {
             Edit::InsertReference {
+                file: Some(file), ..
+            }
+            | Edit::PointReference {
                 file: Some(file), ..
             } => match self.doc.list_bibliography(file) {
                 Listing::Listed => None,
@@ -1078,6 +1133,9 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::NoNeighbour => "There is nothing next to it to do that with.".into(),
         EditError::BadLevel => "Headings go from level 1 to 6.".into(),
         EditError::LineBreak => "Line breaks start a new paragraph instead.".into(),
+        EditError::PartlyFormatted => {
+            "That word is partly formatted. Correct it by hand, letter by letter.".into()
+        }
         EditError::WrongKind => "That cannot be done to this part of the document.".into(),
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {
@@ -1672,6 +1730,54 @@ mod tests {
             })
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
+        assert_eq!(doc.source(), source);
+    }
+
+    #[test]
+    fn notes_links_and_references_change_once_they_are_there() {
+        let source =
+            "See #link(\"https://a.org\")[this] and @a.#footnote[One.]\n\n= A <a>\n\n= B <b>\n";
+        let mut doc = EditorDoc::open(source, None);
+        let note = doc.view(None).notes[0].clone();
+        assert_eq!(note.words, "One.");
+        let v = edit(
+            &mut doc,
+            Edit::SetNote {
+                from: note.range.start,
+                to: note.range.end,
+                text: "One more.".into(),
+            },
+        );
+        assert!(v.source.contains("#footnote[One more.]"));
+        assert_eq!(v.caret, Some(v.source.find("\n").unwrap()));
+        let from = v.source.find("@a").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::PointReference {
+                from,
+                to: from + 2,
+                label: "b".into(),
+                file: None,
+            },
+        );
+        assert!(v.source.contains("and @b.#foot"));
+        let (from, to) = (4, v.source.find(" and").unwrap());
+        let v = edit(
+            &mut doc,
+            Edit::SetLink {
+                from,
+                to,
+                url: "https://b.org".into(),
+            },
+        );
+        let to = v.source.find(" and").unwrap();
+        assert_eq!(v.caret, Some(to));
+        let v = edit(&mut doc, Edit::RemoveLink { from, to });
+        assert!(v.source.starts_with("See this and @b."));
+        assert_eq!(v.caret, Some("See this".len()));
+        for _ in 0..4 {
+            edit(&mut doc, Edit::Undo);
+        }
         assert_eq!(doc.source(), source);
     }
 

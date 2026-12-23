@@ -24,6 +24,8 @@ pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::Target;
 mod insert;
+mod notes;
+pub use notes::Note;
 mod pour;
 mod reading;
 mod redline;
@@ -289,6 +291,8 @@ pub enum EditError {
     BadName,
     /// Another label has that name, or the block has a name already.
     NameTaken,
+    /// The letters to change are partly formatted and partly not.
+    PartlyFormatted,
     /// The template declares no style of that name and kind.
     UnknownStyle,
     /// Neither the template nor the document has a slot of that name.
@@ -456,6 +460,11 @@ impl Document {
     /// Patch to insert plain text at byte `at`, escaped so it reads as
     /// text and nothing else.
     pub fn insert_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
+        Ok(self.apart_from_code(self.insert_plain(at, text)?))
+    }
+
+    /// [`Document::insert_text`] with nothing kept apart from code before it.
+    fn insert_plain(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
@@ -614,7 +623,7 @@ impl Document {
             .chars()
             .any(|c| !(c.is_alphanumeric() || matches!(c, '\'' | '’' | '-')))
         {
-            return Err(EditError::WrongKind);
+            return self.replace_dressed(range, text);
         }
         let before = s[..range.start].chars().next_back();
         let after = s[range.end..].chars().next();
@@ -741,12 +750,10 @@ impl Document {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
-        let ok_scheme = ["https://", "http://", "mailto:"]
-            .iter()
-            .any(|s| url.starts_with(s));
-        if !ok_scheme || url.chars().any(char::is_whitespace) {
+        if !notes::address_ok(url) {
             return Err(EditError::WrongKind);
         }
+        let range = self.whole_dress(range);
         self.owned_block_for(&range)?;
         let inner = &self.src.text()[range.clone()];
         let quoted = url.replace('\\', "\\\\").replace('"', "\\\"");
@@ -825,6 +832,7 @@ impl Document {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
+        let range = self.whole_dress(range);
         self.owned_block_for(&range)?;
         let s = self.src.text();
         let inner = &s[range.clone()];
@@ -874,7 +882,7 @@ impl Document {
             '_' => "emph",
             _ => return Err(EditError::WrongKind),
         };
-        let plain = self.insert_text(at, text)?;
+        let plain = self.insert_plain(at, text)?;
         let inner = plain.text.trim_end_matches('\n');
         let s = self.src.text();
         let before = s[..at].chars().next_back();
@@ -1087,48 +1095,10 @@ impl Document {
         Ok((patch, end + 2))
     }
 
-    /// Where a split at `at` goes given the bold and italic markup around
-    /// it, with the markup to close before it and open again after it.
+    /// Where a split at `at` goes given the markup that dresses the words
+    /// around it, with what to close before it and open again after it.
     fn split_markup(&self, at: usize, only: Option<char>) -> (usize, String, String) {
-        // Markup around `at`, innermost first: (whole range, opener, closer).
-        let mut around: Vec<(Range<usize>, String, String)> = Vec::new();
-        let src = self.src.text();
-        fn walk(
-            node: &SyntaxNode,
-            offset: usize,
-            at: usize,
-            src: &str,
-            out: &mut Vec<(Range<usize>, String, String)>,
-        ) {
-            let mut here = offset;
-            for child in node.children() {
-                let r = here..here + child.len();
-                here = r.end;
-                if !(r.start < at && at < r.end) {
-                    continue;
-                }
-                match child.kind() {
-                    SyntaxKind::Strong | SyntaxKind::Emph => {
-                        let d = src[r.start..r.start + 1].to_string();
-                        out.insert(0, (r.clone(), d.clone(), d));
-                    }
-                    SyntaxKind::FuncCall => {
-                        let text = &src[r.clone()];
-                        for f in ["strong[", "emph["] {
-                            if text.starts_with(f)
-                                && text.ends_with(']')
-                                && src[..r.start].ends_with('#')
-                            {
-                                out.insert(0, (r.start - 1..r.end, format!("#{f}"), "]".into()));
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                walk(child, r.start, at, src, out);
-            }
-        }
-        walk(self.src.root(), 0, at, src, &mut around);
+        let mut around = self.dress_around(at);
         if let Some(delim) = only {
             let call = if delim == '*' { "#strong[" } else { "#emph[" };
             around.retain(|(_, open, _)| open.starts_with(delim) || open == call);
@@ -1537,6 +1507,19 @@ impl Document {
 
     /// Patch to delete `range`.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
+        let (range, closes, opens) = self.crossing_dress(range);
+        if !closes.is_empty() || !opens.is_empty() {
+            let inside = |b: &Block| b.range.start <= range.start && range.end <= b.range.end;
+            if self.blocks.iter().any(inside) {
+                self.owned_block_for(&range)?;
+                let text = format!("{closes}{opens}");
+                if self.src.text()[range.clone()] == text {
+                    // Nothing but the markup itself.
+                    return Err(EditError::BreaksSyntax);
+                }
+                return Ok(Patch { range, text });
+            }
+        }
         let touched = self
             .blocks
             .iter()
@@ -1545,6 +1528,7 @@ impl Document {
         if touched > 1 {
             return self.delete_across(range);
         }
+        let range = self.with_empty_dress(range);
         let block = self.owned_block_for(&range)?;
         Ok(self.keeping_words(range, block.range.end))
     }

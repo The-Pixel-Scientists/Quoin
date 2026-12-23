@@ -18,11 +18,11 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { blockAt, build, inLastLine, lastFigure, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import type { Looks } from './pictures.ts';
-import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Edit, EditorView, Mark, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Edit, EditorView, Link, Mark, Picture, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -68,13 +68,29 @@ export interface VisualEditorHandle {
   /** Whether an input method is part way through a word. */
   composing: () => boolean;
   /** The selection in source bytes, and the block it is in. */
-  selection: () => { from: number; to: number; place: Place | null } | null;
+  selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null } | null;
 }
+
+/** One word, as the shell replaces it in place. */
+const PLAIN_WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
+
+/** A footnote, cross-reference, citation or bare address to change (issue #186). */
+export interface ChipToChange {
+  kind: 'footnote' | 'ref' | 'cite' | 'link';
+  from: number;
+  to: number;
+  /** The label it points at, or the address. */
+  target: string | null;
+}
+
+const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
 export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
   /** Bold and italic at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Mark[];
+  /** The cursor is in a link, or the selection is all of one. */
+  link?: boolean;
 };
 
 interface Props {
@@ -106,6 +122,8 @@ interface Props {
   onLocked?: (range: SourceRange) => void;
   /** The person pressed the keys for a footnote, cross-reference, citation or link. */
   onAsk?: (what: (typeof ASKS)[number]) => void;
+  /** The person chose a footnote, reference, citation or address to change. */
+  onChip?: (chip: ChipToChange) => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
   /** What each use of live data looks like now, by its source (issue #27). */
@@ -128,14 +146,15 @@ interface Props {
   onSpelling?: (word: { word: string; from: number; to: number }) => void;
 }
 
-/** Underlines each misspelt word that sits whole in one run of text. */
+/** Underlines each misspelt word, also one that is bold only in part. */
 function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>): DecorationSet {
   if (misspelt.size === 0) return DecorationSet.empty;
   const marks: Decoration[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText) return;
-    for (const w of wordsIn(node.text ?? '')) {
-      if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + w.index, pos + w.index + w.word.length, { class: 'q-misspelt' }));
+    if (!node.isTextblock) return;
+    // Atoms count as one character, so offsets match positions.
+    for (const w of wordsIn(node.textBetween(0, node.content.size, undefined, '\ufffc'))) {
+      if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + 1 + w.index, pos + 1 + w.index + w.word.length, { class: 'q-misspelt' }));
     }
   });
   return DecorationSet.create(doc, marks);
@@ -262,13 +281,16 @@ const ASKS = ['footnote', 'reference', 'citation', 'link', 'math', 'comment'] as
 
 const DEFAULT_KEYS = resolveShortcuts();
 
+/** Chips that are not deleted while selected: Typst the editor leaves alone, and calls it has no dialog for. */
+const LEFT_ALONE: readonly string[] = ['chip', 'call', 'comment', 'label'];
+
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
   const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -285,13 +307,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
     const range = { start: node.attrs['from'] as number, end: node.attrs['to'] as number };
     const source = new TextDecoder().decode(new TextEncoder().encode(shownView.current.source).slice(range.start, range.end));
     latest.current.onMath({ range, source });
+    return true;
+  }, []);
+  /** Opens a footnote, reference, citation or bare address for changing. */
+  const openChip = useCallback((node: PMNode) => {
+    const { kind, from, to, target } = node.attrs;
+    if (node.type.name !== 'chip' || !CHANGEABLE.includes(kind as string) || !latest.current.onChip) return false;
+    latest.current.onChip({ kind: kind as ChipToChange['kind'], from: from as number, to: to as number, target: target as string | null });
     return true;
   }, []);
   /** A mouse button has just gone down in the page, which moves the cursor itself. */
@@ -306,7 +335,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -339,6 +368,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const p = pendingMark.current;
       if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
       place.marks = [...here];
+      const link = linkAt(state.doc, state.selection.from, state.selection.to);
+      place.link = link !== null && link !== 'mixed';
     }
     latest.current.onPlace?.(place);
     latest.current.onThing?.(thingAt(state, block));
@@ -386,7 +417,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const before = shownSource.current;
         let answer: EditorView | null = null;
         let refused: string | null = null;
-        for (const edit of edits) {
+        for (const [n, each] of edits.entries()) {
+          // Deleting all of a link's words takes the link too, so what
+          // replaces them goes where the shell left the cursor.
+          const last = edits[n - 1];
+          const edit = last?.op === 'deleteRange' && 'at' in each && each.at === last.from ? { ...each, at: answer?.caret ?? each.at } : each;
           try {
             answer = await latest.current.send(edit);
           } catch (e) {
@@ -500,8 +535,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (pending && view.state.selection.empty) {
           pendingMark.current = null;
           run((bb, state) => {
-            const at = toSource(bb, state.selection.head);
-            return at === undefined ? [] : [{ op: 'insertMarked', at, text, mark: pending.mark, on: pending.on }];
+            const at = toSourceRange(bb, state.selection.head, state.selection.head);
+            return at === undefined ? [] : [{ op: 'insertMarked', at: at.from, text, mark: pending.mark, on: pending.on }];
           });
           return true;
         }
@@ -524,7 +559,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       // One click on a locked piece opens its Typst in the drawer.
       handleClickOn(_view, _pos, node) {
-        if (openMath(node)) return true;
+        if (openMath(node) || openChip(node)) return true;
         // A card has buttons; one click selects it. A chip opens.
         if (node.type.name === 'chip' && openData(node)) return true;
         // A slot's name leads to its first line, made if there is none.
@@ -601,7 +636,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const r = toSourceRange(b, view.posAtDOM(target.startContainer, target.startOffset), view.posAtDOM(target.endContainer, target.endOffset));
           if (!r) return true;
           const { from, to } = r;
+          const was = b.doc.textBetween(view.posAtDOM(target.startContainer, target.startOffset), view.posAtDOM(target.endContainer, target.endOffset), ' ', ' ');
           run(() => {
+            // As one edit, so that a word that is all of a link stays one.
+            if (PLAIN_WORD.test(was) && PLAIN_WORD.test(text)) return [{ op: 'replaceText', from, to, text }];
             const edits: Edit[] = [];
             if (to > from) edits.push({ op: 'deleteRange', from, to });
             if (text) edits.push({ op: 'insertText', at: from, text });
@@ -656,7 +694,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
-          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node))) return true;
+          if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node))) return true;
           if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
             if (p) latest.current.onAlt?.(p);
@@ -706,6 +744,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Backspace' || key === 'Delete') {
           run((bb, state) => {
             const sel = state.selection;
+            // A piece the editor can write anew can also go.
+            if (sel instanceof NodeSelection && sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(bb, state);
             if (sel instanceof NodeSelection) {
               latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
               return [];
@@ -734,9 +774,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // Step over a whole character, surrogate pairs included.
             const text = state.doc.textBetween(Math.min(other, sel.head), Math.max(other, sel.head), '', '\ufffc');
             const width = text && /[\udc00-\udfff]/.test(text) ? 2 : 1;
-            const a = toSource(bb, key === 'Backspace' ? sel.head - width : sel.head);
-            const z = toSource(bb, key === 'Backspace' ? sel.head : sel.head + width);
-            return a !== undefined && z !== undefined && z > a ? [{ op: 'deleteRange', from: a, to: z }] : [];
+            const gone = key === 'Backspace' ? toSourceRange(bb, sel.head - width, sel.head) : toSourceRange(bb, sel.head, sel.head + width);
+            return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to }] : [];
           });
           return true;
         }
@@ -928,7 +967,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const b = built.current;
         const r = toSourceRange(b, v.state.selection.from, v.state.selection.to);
         if (!r) return null;
-        return { ...r, place: placeOf(blockAt(b, v.state.selection.head)) };
+        const { from, to, head } = v.state.selection;
+        return { ...r, place: placeOf(blockAt(b, head)), link: linkAt(v.state.doc, from, to) };
       },
     }),
     [run],

@@ -123,8 +123,11 @@ every file in `tests/corpus`.
 | Type text | The text, escaped so it reads back exactly |
 | Paste plain text | Blank lines start new paragraphs (or items, in a list); single line breaks become spaces |
 | Link | `#link("...")[text]` for web and mail addresses only |
+| Change a link | Its address only; a bare address becomes `#link("...")`. Removing one keeps its words |
 | Footnote | `#footnote[...]` with the note's text escaped |
+| Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |
 | Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
+| Change a reference or citation | The label only, so a supplement such as a page number stays |
 | Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
@@ -132,7 +135,7 @@ every file in `tests/corpus`.
 | Delete at the end of a paragraph | Joins it to the next paragraph |
 | Heading level | Changes the `=` marker only |
 | Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
-| Delete a range | Removes it, if that leaves no new syntax errors |
+| Delete a range | Removes it, if that leaves no new syntax errors. A link or a formatting call goes with the last of its words |
 | Edit an equation | Replaces the whole `$...$`, refused if the new maths does not parse |
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |

@@ -40,9 +40,9 @@ impl From<EditError> for PhraseError {
 
 /// One character as a reader sees it, and the source that draws it.
 #[derive(Debug, Clone)]
-struct Cell {
-    ch: char,
-    range: Range<usize>,
+pub(crate) struct Cell {
+    pub(crate) ch: char,
+    pub(crate) range: Range<usize>,
     /// The marks around it when it is plain text; `None` when it stands for
     /// something that is not text.
     marks: Option<Vec<Mark>>,
@@ -56,7 +56,7 @@ fn stand_in(text: &str, range: &Range<usize>, out: &mut Vec<Cell>) {
     }));
 }
 
-fn cells(inlines: &[Inline], out: &mut Vec<Cell>) {
+pub(crate) fn cells(inlines: &[Inline], out: &mut Vec<Cell>) {
     for i in inlines {
         match i {
             Inline::Text {
@@ -134,7 +134,7 @@ fn alike(a: char, b: char) -> bool {
     fold(a) == fold(b)
 }
 
-fn same_reading(a: &str, b: &str) -> bool {
+pub(crate) fn same_reading(a: &str, b: &str) -> bool {
     let (a, b) = (a.trim(), b.trim());
     a.chars().count() == b.chars().count() && a.chars().zip(b.chars()).all(|(a, b)| alike(a, b))
 }
@@ -244,7 +244,7 @@ impl Document {
 
     /// The source behind the cells in `at`, which must be plain text under
     /// one set of marks. With no cells, the place between two of them.
-    fn source_of(
+    pub(crate) fn source_of(
         &self,
         row: &[Cell],
         at: Range<usize>,

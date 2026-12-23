@@ -1,0 +1,272 @@
+//! Changing notes, links and references that are already there (#186).
+
+use std::ops::Range;
+
+use quoin_source::{Config, Document, EditError, PhraseError};
+
+fn open(s: &str) -> Document {
+    Document::open(s, Config::default())
+}
+
+fn at(doc: &Document, needle: &str) -> Range<usize> {
+    let start = doc.source().find(needle).unwrap();
+    start..start + needle.len()
+}
+
+#[test]
+fn a_note_changes_only_where_its_words_do() {
+    for (note, words, new) in [
+        ("A note.", "A longer note.", "A longer note."),
+        ("Se _Emma_, p. 4", "See Emma, p. 45", "See _Emma_, p. 45"),
+        ("Two *bold* words", "Three bold wards", "Three *bold* wards"),
+        ("Ask @smith now", "Ask @smith today", "Ask @smith today"),
+        ("Cost", "Cost #5 [a]", "Cost \\#5 \\[a\\]"),
+        ("", "New", "New"),
+    ] {
+        let mut doc = open(&format!("One#footnote[{note}] two.\n"));
+        let call = doc.notes()[0].range.clone();
+        let patch = doc.set_note(call, words).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("One#footnote[{new}] two.\n"));
+        assert_eq!(doc.notes()[0].words, words);
+    }
+}
+
+#[test]
+fn a_note_refuses_what_it_cannot_do_cleanly() {
+    let doc = open("One#footnote[Ask @smith now] two.\n");
+    let call = doc.notes()[0].range.clone();
+    let set = |w: &str| doc.set_note(call.clone(), w);
+    assert_eq!(set("Ask @smyth now"), Err(PhraseError::CrossesMarkup));
+    assert_eq!(set("Ask @smith now"), Err(PhraseError::Same));
+    assert_eq!(set("  "), Err(PhraseError::Empties));
+    assert!(doc.set_note(0..3, "x").is_err());
+}
+
+#[test]
+fn notes_are_found_in_captions_and_cells_but_not_repeats() {
+    let doc = open(
+        "#figure(image(\"a.png\"), caption: [A#footnote[In a caption.] b])\n\n\
+         #table(columns: 1, [x#footnote[In a cell.]])\n\n\
+         Again#footnote(<n>).\n",
+    );
+    let words: Vec<_> = doc.notes().into_iter().map(|n| n.words).collect();
+    assert_eq!(words, ["In a caption.", "In a cell."]);
+}
+
+#[test]
+fn a_link_goes_somewhere_else_and_keeps_its_words() {
+    let mut doc = open("See #link(\"https://a.org\")[the *old* site] now.\n");
+    let link = at(&doc, "#link(\"https://a.org\")[the *old* site]");
+    let patch = doc.set_link(link, "https://b.org/x").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "See #link(\"https://b.org/x\")[the *old* site] now.\n"
+    );
+    let link = at(&doc, "#link(\"https://b.org/x\")[the *old* site]");
+    assert_eq!(
+        doc.set_link(link.clone(), "javascript:x"),
+        Err(EditError::WrongKind)
+    );
+    let patch = doc.remove_link(link).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See the *old* site now.\n");
+}
+
+#[test]
+fn a_bare_address_can_change_too() {
+    let mut doc = open("See https://a.org now.\n");
+    let patch = doc
+        .set_link(at(&doc, "https://a.org"), "https://b.org")
+        .unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See #link(\"https://b.org\") now.\n");
+    let link = at(&doc, "#link(\"https://b.org\")");
+    assert!(doc.remove_link(link).is_err());
+}
+
+#[test]
+fn references_point_elsewhere_and_keep_their_page_number() {
+    for (was, now) in [
+        ("@old", "@new"),
+        ("@old[p. 5]", "@new[p. 5]"),
+        ("#ref(<old>)", "#ref(<new>)"),
+        (
+            "#cite(<old>, supplement: [p. 5])",
+            "#cite(<new>, supplement: [p. 5])",
+        ),
+    ] {
+        let mut doc = open(&format!("As {was} says.\n"));
+        let patch = doc.point_reference(at(&doc, was), "new").unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("As {now} says.\n"));
+    }
+    let doc = open("As @old says.\n");
+    assert!(doc.point_reference(at(&doc, "@old"), "a b").is_err());
+    assert!(doc.point_reference(at(&doc, "says"), "new").is_err());
+}
+
+#[test]
+fn deleting_all_of_a_link_takes_the_link_too() {
+    for (source, words, left) in [
+        ("A #link(\"https://a.org\")[x] b.\n", "x", "A  b.\n"),
+        ("A #strong[big]s b.\n", "big", "A s b.\n"),
+        (
+            "A #link(\"https://a.org\")[#strong[x]] b.\n",
+            "x",
+            "A  b.\n",
+        ),
+        ("A#footnote[x] b.\n", "x", "A#footnote[] b.\n"),
+        (
+            "A #link(\"https://a.org\")[xy] b.\n",
+            "x",
+            "A #link(\"https://a.org\")[y] b.\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        let start = source.find(&format!("[{words}")).unwrap() + 1;
+        let patch = doc.delete_range(start..start + words.len()).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), left);
+    }
+}
+
+#[test]
+fn typing_after_a_link_never_joins_its_code() {
+    for (before, typed, after) in [
+        ("#link(\"https://a.org\")[x]", "(a)", ";(a)"),
+        ("#link(\"https://a.org\")[x].", "T", ";.T"),
+        ("#link(\"https://a.org\")[x]", ".", "."),
+        ("#link(\"https://a.org\")[x]", " y", " y"),
+        ("Plain]", "(a)", "(a)"),
+        ("(a).", "T", "T"),
+    ] {
+        let mut doc = open(&format!("{before}\n"));
+        let patch = doc.insert_text(before.len(), typed).unwrap();
+        doc.apply(&patch).unwrap();
+        let stem = if after.starts_with(";.") {
+            before.trim_end_matches('.')
+        } else {
+            before
+        };
+        assert_eq!(doc.source(), format!("{stem}{after}\n"), "{before}{typed}");
+    }
+}
+
+#[test]
+fn return_beside_and_inside_dressed_words_starts_a_paragraph() {
+    for (source, at, now) in [
+        ("A #underline[word]\n", "]", "A #underline[word]\n\n\n"),
+        (
+            "A #strike[word] b\n",
+            "rd]",
+            "A #strike[wo]\n\n#strike[rd] b\n",
+        ),
+        (
+            "- #link(\"https://a.org\")[one two]\n",
+            " two",
+            "- #link(\"https://a.org\")[one]\n- #link(\"https://a.org\")[two]\n",
+        ),
+        ("A #sub[*big*] b\n", "ig*", "A #sub[*b*]\n\n#sub[*ig*] b\n"),
+        ("A #super[2]; b\n", "2", "A\n\n#super[2]; b\n"),
+    ] {
+        let mut doc = open(source);
+        let patch = doc.split_block(source.find(at).unwrap()).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), now);
+    }
+}
+
+#[test]
+fn a_selection_that_ends_in_a_link_can_be_changed() {
+    let link = "#link(\"https://a.org\")[the report]";
+    let source = format!("See {link} now.\n");
+    let range = |from: &str, to: &str| {
+        let start = source.find(from).unwrap();
+        start..source.find(to).unwrap()
+    };
+    for (from, to, left) in [
+        ("See", "] now", " now.\n".to_string()),
+        ("the", ".\n", "See .\n".to_string()),
+        (
+            "See",
+            "report",
+            "#link(\"https://a.org\")[report] now.\n".into(),
+        ),
+        (
+            " report",
+            ".\n",
+            "See #link(\"https://a.org\")[the].\n".into(),
+        ),
+        (
+            "the",
+            " report",
+            "See #link(\"https://a.org\")[ report] now.\n".into(),
+        ),
+    ] {
+        let mut doc = open(&source);
+        let patch = doc.delete_range(range(from, to)).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), left, "{from} to {to}");
+    }
+    let mut doc = open(&source);
+    let patch = doc.make_strong(range("See", "] now")).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), format!("*See {link}* now.\n"));
+}
+
+#[test]
+fn a_semicolon_after_a_link_is_still_read() {
+    let mut doc = open("See https://a.org; then\n");
+    let link = at(&doc, "https://a.org");
+    let patch = doc.keep_semicolon(doc.set_link(link, "https://b.org").unwrap());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See #link(\"https://b.org\");; then\n");
+    let link = at(&doc, "#link(\"https://b.org\")");
+    let patch = doc.keep_semicolon(doc.set_link(link, "https://c.org").unwrap());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See #link(\"https://c.org\");; then\n");
+    for (source, now) in [
+        (
+            "#link(\"https://a.org\")[x]",
+            "#link(\"https://a.org\")[x];;",
+        ),
+        ("(plain)", "(plain);"),
+    ] {
+        let mut doc = open(&format!("{source}\n"));
+        let patch = doc.insert_text(source.len(), ";").unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("{now}\n"));
+    }
+}
+
+#[test]
+fn a_word_bold_only_in_part_can_be_corrected() {
+    for (source, word, now) in [
+        (
+            "un#strong[braek]able",
+            "unbreakable",
+            Some("un#strong[break]able"),
+        ),
+        (
+            "un#strong[break]abel",
+            "unbreakable",
+            Some("un#strong[break]able"),
+        ),
+        ("un#strong[a]ble", "unble", Some("unble")),
+        ("un#strong[braek]abel", "unbreakable", None),
+    ] {
+        let mut doc = open(&format!("An {source} thing.\n"));
+        match (doc.replace_text(3..3 + source.len(), word), now) {
+            (Ok(patch), Some(now)) => {
+                doc.apply(&patch).unwrap();
+                assert_eq!(doc.source(), format!("An {now} thing.\n"));
+            }
+            (Err(EditError::PartlyFormatted), None) => {}
+            (got, _) => panic!("{source}: {got:?}"),
+        }
+    }
+    let doc = open("A un#footnote[b]d.\n");
+    assert!(doc.replace_text(2..17, "und").is_err());
+}

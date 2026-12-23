@@ -11,6 +11,7 @@ import type { Backend, ZoteroAnswer, ZoteroItem } from '../../app/backend.ts';
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
+import type { Changing } from './InsertTools.tsx';
 import { citationLabel } from './model.ts';
 import type { Citation, Edit, SourceRange } from './model.ts';
 
@@ -26,6 +27,8 @@ interface Props {
   open: boolean;
   /** Where the citation goes, in source bytes. */
   at: number | null;
+  /** The citation to change, in source bytes, and the entry it cites now. */
+  change?: Changing | null;
   bibliography: Bibliography | null;
   /** The file's `#bibliography(...)` call, when it has one. */
   call: { call: SourceRange; style: string | null } | null;
@@ -71,7 +74,7 @@ const SHUT = {
   notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
 };
 
-export function CitationDialog({ open, at, bibliography, call, zotero, file, say, apply, onClose }: Props) {
+export function CitationDialog({ open, at, change = null, bibliography, call, zotero, file, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -108,18 +111,25 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
     setAnswer(null);
     setAdding(false);
     setChosen(null);
+    if (open && change) {
+      setChosen(change.now);
+      setInZotero(false);
+    }
     setRefused(null);
     setStyleNote('');
     return () => {
       opening.current += 1;
     };
-  }, [open]);
+  }, [open, change]);
   const entries = useMemo(() => bibliography?.entries ?? [], [bibliography]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return f ? entries.filter((c) => `${c.key} ${c.title} ${c.authors} ${c.year ?? ''}`.toLowerCase().includes(f)) : entries;
   }, [entries, filter]);
-  const pick = chosen && shown.some((c) => c.key === chosen) ? chosen : (shown[0]?.key ?? null);
+  // One whose entry is missing is not moved to the first of these.
+  const first = change && filter.trim() === '' ? null : (shown[0]?.key ?? null);
+  const pick = chosen && shown.some((c) => c.key === chosen) ? chosen : first;
+  const cited = (label: string, where: { file?: string } = {}): Edit => (change ? { op: 'pointReference', from: change.from, to: change.to, label, ...where } : { op: 'insertReference', at: at ?? 0, label, ...where });
   const items = answer?.state === 'ready' ? answer.items : [];
   const item = items.find((i) => idOf(i) === chosen) ?? items[0];
   const cite = async () => {
@@ -133,7 +143,7 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
       if (asked !== opening.current) return;
       // The bibliography is in this file, or nowhere yet: the edit sees to it.
       const here = call !== null || added.elsewhere === null;
-      const why = await apply({ op: 'insertReference', at, label: added.key, ...(here ? { file: added.file } : {}) });
+      const why = await apply(cited(added.key, here ? { file: added.file } : {}));
       if (why) return setRefused(why);
       if (!here && !added.elsewhere?.reads) say?.(`Add "/${added.file}" to the bibliography in ${added.elsewhere?.file}, so that the citation finds its entry.`);
       onClose();
@@ -146,7 +156,13 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
   const go = async () => {
     if (live) return cite();
     if (!pick || at === null) return;
-    const why = await apply({ op: 'insertReference', at, label: pick });
+    const why = change && pick === change.now ? null : await apply(cited(pick));
+    if (why) setRefused(why);
+    else onClose();
+  };
+  const remove = async () => {
+    if (!change) return;
+    const why = await apply({ op: 'deleteRange', from: change.from, to: change.to });
     if (why) setRefused(why);
     else onClose();
   };
@@ -160,14 +176,19 @@ export function CitationDialog({ open, at, bibliography, call, zotero, file, say
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Add a citation"
+      title={change ? 'Change the citation' : 'Add a citation'}
       description={live ? 'Cite an item from Zotero on this computer. The document keeps a copy, and follows what you change in Zotero.' : 'Cite an entry from the bibliography files in this document’s folder. Typst writes it in the citation style.'}
       wide
       actions={
         <>
+          {change && (
+            <Button className="mr-auto" onClick={() => void remove()}>
+              Remove citation
+            </Button>
+          )}
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={() => void go()} disabled={live ? !item || adding : !pick}>
-            Add citation
+            {change ? 'Save citation' : 'Add citation'}
           </Button>
         </>
       }

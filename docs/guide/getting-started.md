@@ -37,6 +37,8 @@ they will in the finished document.
 - For bold and italic, select the words and press Ctrl+B or Ctrl+I.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
+- To change or remove a footnote, cross-reference or citation, click it. For a
+  link, put the cursor in its words and choose **Change link**.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.

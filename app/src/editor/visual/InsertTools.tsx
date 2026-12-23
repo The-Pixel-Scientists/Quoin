@@ -23,6 +23,18 @@ export interface At {
   block: number | null;
   /** What naming would name, for `name`, and the words it would start from. */
   naming?: { kind: RefTarget['kind']; text: string } | null;
+  /** What is changed, when it is in the writing already (issue #186). */
+  change?: Changing | null;
+}
+
+/** A footnote, reference, citation or link in the writing, in source bytes, and what it holds now. */
+export interface Changing {
+  from: number;
+  to: number;
+  /** A footnote's words, the label a reference points at, or a link's address; null when Typst works the address out. */
+  now: string | null;
+  /** An address with no words of its own, which goes whole. */
+  bare?: boolean;
 }
 
 const KIND_WORD: Record<RefTarget['kind'], string> = { heading: 'Heading', figure: 'Figure', table: 'Table', equation: 'Equation', other: 'Label' };
@@ -61,7 +73,7 @@ interface Props {
 /** The dialog for whatever is being asked for. */
 export function InsertDialogs({ asking, at, targets, apply, onClose }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
-  useEffect(() => setRefused(null), [asking]);
+  useEffect(() => setRefused(null), [asking, at]);
   const send = async (edit: Edit) => {
     const why = await apply(edit);
     if (why) setRefused(why);
@@ -94,35 +106,55 @@ function Refused({ why }: { why: string | null }) {
   ) : null;
 }
 
+/** Brings the one chosen now into sight in a long list. */
+const intoView = (row: HTMLElement | null) => row?.scrollIntoView?.({ block: 'nearest' });
+
 const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-normal';
 
+/** The buttons under a dialog that adds something, or changes or removes what is there. */
+function Actions({ change, add, save, remove, ready, go, onRemove, onClose }: { change: Changing | null; add: string; save: string; remove: string; ready: boolean; go: () => void; onRemove: () => void; onClose: () => void }) {
+  return (
+    <>
+      {change && (
+        <Button className="mr-auto" onClick={onRemove}>
+          {remove}
+        </Button>
+      )}
+      <Button onClick={onClose}>Cancel</Button>
+      <Button variant="primary" onClick={go} disabled={!ready}>
+        {change ? save : add}
+      </Button>
+    </>
+  );
+}
+
 function FootnoteDialog({ open, at, refused, send, onClose }: DialogBits) {
+  const change = at?.change ?? null;
   const [text, setText] = useState('');
-  useEffect(() => setText(''), [open]);
+  useEffect(() => setText((open && change?.now) || ''), [open, change]);
   const ready = text.trim() !== '' && at !== null;
-  const go = () => ready && void send({ op: 'insertFootnote', at: at.to, text: text.trim() });
+  const go = () => {
+    if (!ready) return;
+    if (!change) return void send({ op: 'insertFootnote', at: at.to, text: text.trim() });
+    if (text === change.now) onClose();
+    else void send({ op: 'setNote', from: change.from, to: change.to, text });
+  };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Add a footnote"
-      description="It goes where the cursor was. Typst numbers footnotes on the page, so the numbers follow any change."
-      actions={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={go} disabled={!ready}>
-            Add footnote
-          </Button>
-        </>
-      }
+      title={change ? 'Change the footnote' : 'Add a footnote'}
+      description={change ? 'Bold and italic words stay as they are, unless you change those words.' : 'It goes where the cursor was. Typst numbers footnotes on the page, so the numbers follow any change.'}
+      actions={<Actions change={change} add="Add footnote" save="Save footnote" remove="Remove footnote" ready={ready} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         Footnote
         <textarea
           data-autofocus
-          rows={3}
+          rows={change ? 5 : 3}
           value={text}
-          onChange={(e) => setText(e.target.value.replace(/[\r\n]+/g, ' '))}
+          // A note keeps the line ends it has already.
+          onChange={(e) => setText(change?.now?.includes('\n') ? e.target.value : e.target.value.replace(/[\r\n]+/g, ' '))}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -138,34 +170,36 @@ function FootnoteDialog({ open, at, refused, send, onClose }: DialogBits) {
 }
 
 function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBits & { targets: RefTarget[] }) {
+  const change = at?.change ?? null;
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
     setFilter('');
-    setChosen(null);
-  }, [open]);
+    setChosen((open && change?.now) || null);
+  }, [open, change]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return f ? targets.filter((t) => `${t.name} ${t.text} ${KIND_WORD[t.kind]}`.toLowerCase().includes(f)) : targets;
   }, [targets, filter]);
-  const pick = chosen && shown.some((t) => t.name === chosen) ? chosen : (shown[0]?.name ?? null);
-  const go = () => pick && at && void send({ op: 'insertReference', at: at.to, label: pick });
+  // One that points at something in another file is not moved to the first here.
+  const first = change && filter.trim() === '' ? null : (shown[0]?.name ?? null);
+  const pick = chosen && shown.some((t) => t.name === chosen) ? chosen : first;
+  const go = () => {
+    if (!pick || !at) return;
+    if (!change) return void send({ op: 'insertReference', at: at.to, label: pick });
+    if (pick === change.now) onClose();
+    else void send({ op: 'pointReference', from: change.from, to: change.to, label: pick });
+  };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Add a cross-reference"
+      title={change ? 'Change the cross-reference' : 'Add a cross-reference'}
       description="Point at a named heading, figure, table or equation. The page shows its number, which follows any change."
       wide
-      actions={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={go} disabled={!pick}>
-            Add cross-reference
-          </Button>
-        </>
-      }
+      actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
+      {change && !targets.some((t) => t.name === change.now) && <p className="text-sm">It points at @{change.now} now, which is not named in this file.</p>}
       {targets.length === 0 ? (
         <p className="text-sm text-muted">Nothing in this file has a name yet. Put the cursor in a heading, caption or table and choose Name it, then come back.</p>
       ) : (
@@ -190,7 +224,7 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
             <legend className="sr-only">What to point at</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
             {shown.map((t) => (
-              <label key={t.name} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t.name && 'bg-accent-soft')}>
+              <label key={t.name} ref={t.name === change?.now ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t.name && 'bg-accent-soft')}>
                 <input type="radio" name="target" checked={pick === t.name} onChange={() => setChosen(t.name)} />
                 <span className="font-semibold">{KIND_WORD[t.kind]}</span>
                 <span className="min-w-0 flex-1 truncate">{t.text || t.name}</span>
@@ -206,30 +240,32 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
 }
 
 function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
+  const change = at?.change ?? null;
   const [url, setUrl] = useState('');
-  useEffect(() => setUrl(''), [open]);
+  useEffect(() => setUrl((open && change?.now) || ''), [open, change]);
   const selected = at !== null && at.to > at.from;
-  const full = /^(https?:\/\/|mailto:)/.test(url.trim()) ? url.trim() : url.includes('@') && !url.includes('/') ? `mailto:${url.trim()}` : `https://${url.trim()}`;
-  const ready = selected && url.trim() !== '' && !/\s/.test(url.trim());
-  const go = () => ready && void send({ op: 'makeLink', from: at.from, to: at.to, url: full });
+  /** A link to a place in the document, which only Typst can send elsewhere. */
+  const inside = change !== null && change.now === null;
+  const full = /^(https?:\/\/|mailto:|tel:)/i.test(url.trim()) ? url.trim() : url.includes('@') && !url.includes('/') ? `mailto:${url.trim()}` : `https://${url.trim()}`;
+  const ready = (selected || change !== null) && url.trim() !== '' && !/\s/.test(url.trim());
+  const go = () => {
+    if (!ready || !at) return;
+    if (!change) return void send({ op: 'makeLink', from: at.from, to: at.to, url: full });
+    if (url.trim() === change.now || full === change.now) onClose();
+    else void send({ op: 'setLink', from: change.from, to: change.to, url: full });
+  };
+  const remove = () => change && void send({ op: change.bare ? 'deleteRange' : 'removeLink', from: change.from, to: change.to });
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Make a link"
-      description={selected ? 'The selected words become a link to this address.' : undefined}
-      actions={
-        <>
-          <Button onClick={onClose}>{selected ? 'Cancel' : 'Close'}</Button>
-          {selected && (
-            <Button variant="primary" onClick={go} disabled={!ready}>
-              Make link
-            </Button>
-          )}
-        </>
-      }
+      title={change ? 'Change the link' : 'Make a link'}
+      description={change ? (change.bare ? undefined : 'Remove link keeps the words.') : selected ? 'The selected words become a link to this address.' : undefined}
+      actions={change || selected ? <Actions change={change} add="Make link" save="Save link" remove={change?.bare ? 'Remove address' : 'Remove link'} ready={ready} go={go} onRemove={remove} onClose={onClose} /> : <Button onClick={onClose}>Close</Button>}
     >
-      {selected ? (
+      {inside ? (
+        <p className="text-sm">This link goes to a place in the document. Change where it goes in the Typst view.</p>
+      ) : change || selected ? (
         <label className="flex flex-col gap-1.5 text-sm font-semibold">
           Web or email address
           <input

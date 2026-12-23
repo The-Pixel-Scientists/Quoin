@@ -117,9 +117,8 @@ fn make_strong_picks_safe_syntax() {
 
 #[test]
 fn deleting_half_a_delimiter_is_refused() {
-    let mut doc = open("one *two* three");
-    let p = doc.delete_range(4..5).unwrap();
-    assert_eq!(doc.apply(&p), Err(EditError::BreaksSyntax));
+    let doc = open("one *two* three");
+    assert_eq!(doc.delete_range(4..5), Err(EditError::BreaksSyntax));
     assert_eq!(doc.source(), "one *two* three");
 }
 
@@ -588,11 +587,12 @@ fn a_word_is_replaced_in_one_edit() {
     let patch = doc.replace_text(at..at + 7, "misspelt").unwrap();
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "A misspelt word and *bold*.\n");
-    // Markup is never part of a word to replace.
+    // Markup is never part of a word to replace: only its letters go.
     let star = doc.source().find('*').unwrap();
+    let patch = doc.replace_text(star..star + 5, "x").unwrap();
     assert_eq!(
-        doc.replace_text(star..star + 5, "x"),
-        Err(EditError::WrongKind)
+        (patch.range, patch.text.as_str()),
+        (star + 1..star + 5, "x")
     );
     // The replacement is escaped like typed text.
     let at = doc.source().find("word").unwrap();

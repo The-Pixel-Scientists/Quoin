@@ -1,0 +1,542 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 8,
+            "start": 2
+          },
+          "text": "Start ",
+          "type": "text"
+        },
+        {
+          "name": "start",
+          "range": {
+            "end": 15,
+            "start": 8
+          },
+          "type": "label"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 15,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 17,
+        "start": 15
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 21,
+            "start": 17
+          },
+          "text": "See ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 42,
+                "start": 27
+              },
+              "source": "\"https://a.org\"",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 48,
+                    "start": 44
+                  },
+                  "text": "the ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 54,
+                    "start": 49
+                  },
+                  "text": "whole",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 62,
+                    "start": 55
+                  },
+                  "text": " report",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 63,
+                "start": 43
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "link",
+          "range": {
+            "end": 63,
+            "start": 21
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 74,
+            "start": 63
+          },
+          "text": " today, or ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 87,
+            "start": 74
+          },
+          "type": "link",
+          "url": "https://b.org"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 92,
+            "start": 87
+          },
+          "text": " now.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 92,
+        "start": 17
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 94,
+        "start": 92
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 96,
+            "start": 94
+          },
+          "text": "un",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 109,
+                    "start": 104
+                  },
+                  "text": "break",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 110,
+                "start": 103
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "strong",
+          "range": {
+            "end": 110,
+            "start": 96
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 119,
+            "start": 110
+          },
+          "text": "able and ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 135,
+                    "start": 130
+                  },
+                  "text": "lined",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 136,
+                "start": 129
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "underline",
+          "range": {
+            "end": 136,
+            "start": 119
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 137,
+            "start": 136
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 150,
+                "start": 143
+              },
+              "source": "<start>",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 157,
+                    "start": 152
+                  },
+                  "text": "above",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 158,
+                "start": 151
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "link",
+          "range": {
+            "end": 158,
+            "start": 137
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 159,
+            "start": 158
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 180,
+                "start": 165
+              },
+              "source": "\"https://c.org\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "link",
+          "range": {
+            "end": 181,
+            "start": 159
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 182,
+            "start": 181
+          },
+          "text": ".",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 182,
+        "start": 94
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 184,
+        "start": 182
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 187,
+            "start": 184
+          },
+          "text": "As ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 193,
+            "start": 187
+          },
+          "target": "start",
+          "type": "ref"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 199,
+            "start": 193
+          },
+          "text": " says.",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 213,
+                    "start": 209
+                  },
+                  "text": "One ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 218,
+                    "start": 214
+                  },
+                  "text": "bold",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 225,
+                    "start": 219
+                  },
+                  "text": " note.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 226,
+                "start": 208
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "footnote",
+          "range": {
+            "end": 226,
+            "start": 199
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 231,
+            "start": 226
+          },
+          "text": " And ",
+          "type": "text"
+        },
+        {
+          "range": {
+            "end": 237,
+            "start": 231
+          },
+          "target": "ghost",
+          "type": "ref"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 238,
+            "start": 237
+          },
+          "text": ".",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 239,
+            "start": 238
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 239,
+        "start": 184
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 4,
+    "characters": 109,
+    "words": 22
+  },
+  "notes": [
+    {
+      "range": {
+        "end": 226,
+        "start": 199
+      },
+      "words": "One bold note."
+    }
+  ],
+  "settings": {},
+  "source": "= Start <start>\n\nSee #link(\"https://a.org\")[the *whole* report] today, or https://b.org now.\n\nun#strong[break]able and #underline[lined] #link(<start>)[above] #link(\"https://c.org\").\n\nAs @start says.#footnote[One *bold* note.] And @ghost.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": [
+    {
+      "kind": "heading",
+      "name": "start",
+      "range": {
+        "end": 15,
+        "start": 8
+      },
+      "text": "Start"
+    },
+    {
+      "kind": "other",
+      "name": "start",
+      "range": {
+        "end": 150,
+        "start": 143
+      },
+      "text": ""
+    }
+  ]
+}
