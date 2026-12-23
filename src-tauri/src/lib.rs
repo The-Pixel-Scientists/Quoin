@@ -17,6 +17,7 @@ pub mod packages;
 pub mod presets;
 pub mod publish;
 pub mod samples;
+pub mod search;
 pub mod spell;
 pub mod starters;
 pub mod unsaved;
@@ -124,6 +125,7 @@ pub fn run() {
             document::set_source,
             document::editor_view,
             document::editor_edit,
+            search::find_in_files,
             frames::put_frame,
             packages::packages_needed,
             packages::fetch_packages,

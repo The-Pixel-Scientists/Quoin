@@ -6,7 +6,7 @@
 // and keeps it like any other unsaved change. If the person typed on in the
 // meantime their text wins and the assistant is told to read again.
 
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { RefObject } from 'react';
 
 import type { Backend } from '../app/backend.ts';
@@ -84,20 +84,16 @@ interface Window {
   queue: RefObject<Promise<unknown>>;
   textOf: (file: string) => Promise<string>;
   /** Takes new text the shell already has. */
-  adopt: (file: string, text: string) => Promise<void>;
-  say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
+  adopt: (file: string, text: string) => void;
 }
 
-/** Makes the changes a connected assistant asks this window for. */
-export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window) {
-  useEffect(() => {
-    const link = backend.assistant;
-    if (!link) return;
-    let live = true;
-    let stop: (() => void) | undefined;
+/** Makes an edit in any file of the document. True when its answer is now this window's text. */
+export type EditIn = (file: string, edit: Edit) => Promise<boolean>;
 
-    /** Has the shell make `edit` on `file`. True when its answer is now this window's text. */
-    const make = async (file: string, edit: Edit): Promise<boolean> => {
+/** Edits to any file of the document, open in the editor or not, each in turn with the person's own. */
+export function useEditIn({ backend, queue, textOf, adopt }: Window): EditIn {
+  return useCallback(
+    async (file, edit) => {
       if (visual?.file === file && visual.ready()) return (await visual.apply(edit)) === null;
       const done = queue.current.then(async () => {
         const before = await textOf(file);
@@ -109,12 +105,30 @@ export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window
           await backend.setSource(file, now);
           return false;
         }
-        await adopt(file, view.source);
+        adopt(file, view.source);
         return true;
       });
       queue.current = done.catch(() => undefined);
       return done;
-    };
+    },
+    [backend, queue, textOf, adopt],
+  );
+}
+
+interface Asked {
+  backend: Backend;
+  textOf: (file: string) => Promise<string>;
+  make: EditIn;
+  say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
+}
+
+/** Makes the changes a connected assistant asks this window for. */
+export function useAssistantEdits({ backend, textOf, make, say }: Asked) {
+  useEffect(() => {
+    const link = backend.assistant;
+    if (!link) return;
+    let live = true;
+    let stop: (() => void) | undefined;
 
     const undo = async (file: string, after: string) => {
       if ((await textOf(file)) !== after) say(`${file} has changed since, so nothing was undone. Undo in the editor steps back through every change.`);
@@ -144,5 +158,5 @@ export function useAssistantEdits({ backend, queue, textOf, adopt, say }: Window
       live = false;
       stop?.();
     };
-  }, [backend, queue, textOf, adopt, say]);
+  }, [backend, textOf, make, say]);
 }

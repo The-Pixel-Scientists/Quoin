@@ -51,6 +51,34 @@ impl Document {
         out
     }
 
+    /// The words of each match as a reader sees them, with those of its
+    /// block before and after it.
+    pub fn in_context(&self, matches: &[Range<usize>]) -> Vec<(String, String, String)> {
+        let blocks = self.view();
+        let around = |at: &Range<usize>| {
+            let (mut before, mut words, mut after) = <(String, String, String)>::default();
+            let mut runs = Vec::new();
+            let i = blocks.partition_point(|b| b.range.end < at.end);
+            if let Some(block) = blocks.get(i) {
+                every_run(&block.inlines, &mut runs);
+            }
+            for (text, range, exact) in runs {
+                if range.end <= at.start {
+                    before.push_str(&text);
+                } else if range.start >= at.end {
+                    after.push_str(&text);
+                } else if exact {
+                    let (from, to) = (at.start - range.start, at.end - range.start);
+                    before.push_str(&text[..from]);
+                    words = text[from..to].to_string();
+                    after.push_str(&text[to..]);
+                }
+            }
+            (before, words, after)
+        };
+        matches.iter().map(around).collect()
+    }
+
     /// One patch replacing every match of `query` with `replacement`,
     /// escaped for where it lands. Fails with `OutOfBounds` when nothing
     /// matches.
@@ -92,6 +120,29 @@ fn text_runs(inlines: &[Inline], out: &mut Vec<(String, usize)>) {
                 for a in args {
                     if let Arg::Content { inlines, .. } = a {
                         text_runs(inlines, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Every run of text, with where it is and whether it is shown as it is
+/// written. Parts of a figure or table are a space apart.
+fn every_run(inlines: &[Inline], out: &mut Vec<(String, Range<usize>, bool)>) {
+    for i in inlines {
+        match i {
+            Inline::Text {
+                text, range, exact, ..
+            } => out.push((text.clone(), range.clone(), *exact)),
+            Inline::Linebreak { range } => out.push((" ".into(), range.clone(), false)),
+            Inline::Call { args, .. } => {
+                for a in args {
+                    if let Arg::Content { inlines, range, .. } = a {
+                        out.push((" ".into(), range.start..range.start, false));
+                        every_run(inlines, out);
+                        out.push((" ".into(), range.end..range.end, false));
                     }
                 }
             }

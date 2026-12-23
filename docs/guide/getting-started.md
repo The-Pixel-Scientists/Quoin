@@ -75,6 +75,18 @@ from a template has its page numbers under **Template**.
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.
 
+## Find and replace words
+
+Press Ctrl+F while you write. Enter goes to the next match and Shift+Enter to the
+one before. **Replace** changes the one you are on, and **Replace all** changes
+them all.
+
+In a document with more than one file, tick **Every file** to look in all of them.
+The matches are listed file by file; click one to go to it. **Replace all** then
+changes every file at once. They stay unsaved, and **Undo** on the message takes
+all of it back. The files of a template are left out, and so are code and
+equations.
+
 ## See the pages
 
 Choose **Pages** at the top, or press `Ctrl+\`, to see the pages exactly as they
