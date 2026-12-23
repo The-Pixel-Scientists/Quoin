@@ -605,6 +605,11 @@ impl Compiler {
         Some(self.world.files.file(id).ok()?.to_vec())
     }
 
+    /// Where that file is, from the document's folder.
+    pub fn path_beside(&self, from: &str, path: &str) -> Option<String> {
+        Some(file_name(beside(project_file(from).ok()?, path)?))
+    }
+
     /// Compiles the document to a tagged PDF.
     pub fn pdf(&mut self) -> Result<Vec<u8>, Vec<Diagnostic>> {
         self.export(&ExportFormat::Pdf { standard: None })

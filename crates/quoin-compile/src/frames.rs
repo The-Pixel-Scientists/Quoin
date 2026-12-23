@@ -35,6 +35,26 @@ pub struct Margins {
     pub left: f64,
 }
 
+/// How a frame is drawn, whichever way its source says so.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawnLook {
+    /// `#rrggbb`, or `other` for a gradient or a colour that is seen
+    /// through. Nothing when it has no colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    /// The colour of the line round it, in the same way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+    /// How thick that line is, in points.
+    pub border_width: f64,
+    /// How far its corners are rounded, in points.
+    pub radius: f64,
+    /// The space between its edge and its words, in points.
+    pub inset: f64,
+    pub ellipse: bool,
+}
+
 /// One frame as drawn. Lengths are points from the page's top left corner,
 /// before the frame is turned; `rotate` is degrees clockwise.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -58,6 +78,8 @@ pub struct DrawnFrame {
     /// to the next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// How it is drawn (#189).
+    pub look: DrawnLook,
     /// Whether the words are too many for the frame, or for the last frame
     /// of its story.
     pub over: bool,
@@ -94,6 +116,37 @@ pub(crate) fn notes(document: &PagedDocument) -> Vec<(usize, Dict)> {
         .collect()
 }
 
+/// A frame's look, plain where a note from before version 3 has none.
+fn look(note: &Dict) -> DrawnLook {
+    let line = match note.get("stroke") {
+        Ok(Value::Dict(line)) => Some(line),
+        _ => None,
+    };
+    DrawnLook {
+        fill: note.get("fill").ok().and_then(paint),
+        border: line.and_then(|l| paint(l.get("paint").ok()?)),
+        border_width: line.and_then(|l| length(l, "thickness")).unwrap_or(0.0),
+        radius: length(note, "radius").unwrap_or(0.0),
+        inset: length(note, "inset").unwrap_or(0.0),
+        ellipse: matches!(note.get("shape"), Ok(Value::Str(s)) if s.as_str() == "ellipse"),
+    }
+}
+
+/// A colour for the interface to show.
+fn paint(value: &Value) -> Option<String> {
+    match value {
+        Value::None => None,
+        Value::Color(colour) => {
+            let hex = colour.to_hex();
+            Some(match hex.len() {
+                7 => hex.to_string(),
+                _ => "other".into(),
+            })
+        }
+        _ => Some("other".into()),
+    }
+}
+
 fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
     notes(document)
         .iter()
@@ -122,6 +175,7 @@ fn drawn(document: &PagedDocument, world: &dyn World) -> Vec<DrawnFrame> {
                     Ok(Value::Str(link)) => Some(link.as_str().to_string()),
                     _ => None,
                 },
+                look: look(note_of),
                 over: note_of.get("over") == Ok(&Value::Bool(true)),
             })
         })

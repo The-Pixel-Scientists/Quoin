@@ -1059,7 +1059,7 @@ pub fn editor_edit<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut guard = open.lock().map_err(|e| e.to_string())?;
     let open = &mut *guard;
-    if matches!(edit, Edit::LinkFrame { .. }) {
+    if edit.uses_frames() {
         crate::frames::bring(open)?;
     }
     let uses_data = edit.uses_data();

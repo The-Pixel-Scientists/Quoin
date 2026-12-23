@@ -254,8 +254,13 @@ its own line:
   which a tagged PDF marks as decoration.
 - A frame is drawn over the frames before it in the source. Changing its
   layer makes calls trade places.
-- In a web page, Word or LaTeX export, a frame's words go in line, since
-  there are no fixed pages.
+- `fill`, `stroke`, `radius`, `inset` and `shape` say how it is drawn. The
+  colour and the line are marked as decoration in a tagged PDF, and so is a
+  frame that holds nothing, which is a plain shape.
+- A picture in a frame is an `image` 100% wide and high, so it fits the frame
+  at any size.
+- In a web page, Word or LaTeX export, a frame's words and picture go in line,
+  since there are no fixed pages, and a plain shape is left out.
 
 Beside each frame the function leaves a note (Typst metadata) of where it
 is. After each compile `quoin-compile` reads the notes back, and the shell

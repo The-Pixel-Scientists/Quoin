@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Backend, PlacedFrame } from '../app/backend.ts';
+import type { Backend, FramePicture, PlacedFrame } from '../app/backend.ts';
 import type { Page } from '../app/store.tsx';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 import type { Arranged, ArrangeActions } from './ArrangeLayer.tsx';
@@ -37,6 +37,9 @@ export function frameWords(source: string): string {
   return words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words;
 }
 
+/** What changes in how a frame is drawn. A fill of `none`, or a border with no width, takes it away. */
+export type LookChange = Omit<Extract<Edit, { op: 'setFrameLook' }>, 'op' | 'from' | 'to'>;
+
 export interface Arranging {
   available: boolean;
   on: boolean;
@@ -57,6 +60,10 @@ export interface Arranging {
   actions: ArrangeActions;
   add: () => void;
   layer: (step: LayerStep) => void;
+  /** Changes how the chosen frame is drawn (issue #189). */
+  dress: (look: LookChange) => void;
+  /** Puts a picture in the chosen frame. */
+  fill: (picture: FramePicture) => void;
   runOn: (index: number | null) => void;
   unlink: () => void;
 }
@@ -172,9 +179,11 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     [pages, frames, grid],
   );
 
-  /** Runs one change in the shell and shows its answer. */
+  const chosenNow = useRef(chosen);
+  chosenNow.current = chosen;
+  /** Runs one change in the shell and shows its answer. The frame it changed stays chosen, unless `of` was and another is by now. */
   const run = useCallback(
-    async (change: () => Promise<EditorView>) => {
+    async (change: () => Promise<EditorView>, of?: number) => {
       if (!file) return;
       setBusy(true);
       try {
@@ -182,7 +191,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
         // the Typst view is showing. Asking again for text it has is free.
         await backend.editorView(file, text);
         const view = await change();
-        follow.current = view.frame?.[0] ?? null;
+        follow.current = of === undefined || chosenNow.current === of ? (view.frame?.[0] ?? null) : null;
         onView(view);
       } catch (e) {
         setMoving(null);
@@ -193,7 +202,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     },
     [backend, file, text, onView, say],
   );
-  const edit = useCallback((e: Edit) => run(() => backend.editorEdit(file ?? '', e)), [run, backend, file]);
+  const edit = useCallback((e: Edit, of?: number) => run(() => backend.editorEdit(file ?? '', e), of), [run, backend, file]);
 
   const place = useCallback(
     (index: number, box: Box) => {
@@ -206,7 +215,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
       setMoving({ index, box });
       // Only what changed is sent, so only that is written.
       const change = Object.fromEntries((['x', 'y', 'width', 'height', 'rotate'] as const).filter((k) => Math.abs(f[k] - box[k]) >= 0.01).map((k) => [k, box[k]]));
-      void edit({ op: 'setFrame', from: f.from, to: f.to, ...change });
+      void edit({ op: 'setFrame', from: f.from, to: f.to, ...change }, index);
     },
     [frames, edit],
   );
@@ -297,6 +306,18 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     void edit({ op: 'layerFrame', from: f.from, to: f.to, page: samePage.map((i) => [i.item.frame.from, i.item.frame.to]), layer: step });
   };
 
+  const dress = (look: LookChange) => {
+    if (!chosenItem) return;
+    const { index, frame } = chosenItem.item;
+    void edit({ op: 'setFrameLook', from: frame.from, to: frame.to, ...look }, index);
+  };
+  const fill = (picture: FramePicture) => {
+    if (!chosenItem) return;
+    const { from, to } = chosenItem.item.frame;
+    focusNext.current = true;
+    void edit({ op: 'fillFrame', from, to, ...picture });
+  };
+
   const story = chosenItem?.item.chain ? mates(frames, chosenItem.item.frame) : [];
   const next = chosenItem ? (story[story.indexOf(chosenItem.item.index) + 1] ?? null) : null;
   // Text fills frames in the order of the pages, so it can run on to any
@@ -340,6 +361,8 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     actions,
     add,
     layer,
+    dress,
+    fill,
     runOn,
     unlink,
   };

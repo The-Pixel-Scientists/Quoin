@@ -38,6 +38,7 @@ function shell(frames: PlacedFrame[], look?: string) {
     read: async (f) => (look !== undefined && f === LOOK_FILE ? look : source),
     ...(look === undefined ? {} : { files: async () => ['main.typ', LOOK_FILE], open: async () => ({ root: '/docs/poster', main: 'main.typ', name: 'poster', files: ['main.typ', LOOK_FILE] }) }),
     compile: async () => ({ diagnostics: [], millis: 1, frames: list, pages: [{ hash: source, width: 420, height: 595, svg: '<svg></svg>' }] }),
+    addPicture: async () => 'assets/new.png',
     editorView: async () => view(),
     editorEdit: async (_file, e) => {
       edits.push(e);
@@ -242,6 +243,96 @@ describe('arranging frames', () => {
     // The warning stays once arranging is done.
     await user.click(within(bar).getByRole('button', { name: 'Arrange frames' }));
     expect(within(bar).getByText('The text doesn’t fit in one frame.')).toBeTruthy();
+  });
+
+  it('colours, lines and shapes the chosen frame, each as one edit', async () => {
+    const [a, b] = two();
+    const look = { fill: '#dde8f5', border: 'other', borderWidth: 2, radius: 0, inset: toPt(3), ellipse: true };
+    const { user, edits } = await arranging([a!, { ...b!, look, plainLine: false }]);
+    await user.click(await frame(/^Frame 1/));
+    const bar = within(screen.getByRole('group', { name: 'How it is drawn' }));
+    const call = { op: 'setFrameLook', from: a!.from, to: a!.to };
+    const said = async (n: number, change: object) => {
+      await waitFor(() => expect(edits).toHaveLength(n));
+      expect(edits.at(-1)).toEqual({ ...call, ...change });
+    };
+    await user.type(bar.getByRole('textbox', { name: 'Fill' }), 'red{Enter}');
+    expect((bar.getByRole('textbox', { name: 'Fill' }) as HTMLInputElement).value).toBe('');
+    await user.type(bar.getByRole('textbox', { name: 'Fill' }), '#12263A{Enter}');
+    await said(1, { fill: '#12263a' });
+    fireEvent.change(bar.getByLabelText('Pick a colour for the line'), { target: { value: '#ff0000' } });
+    await said(2, { border: { colour: '#ff0000' } });
+    const width = bar.getByRole('textbox', { name: /Line width/ });
+    await user.clear(width);
+    await user.type(width, '2{Enter}');
+    await said(3, { border: { width: 2 } });
+    const corners = bar.getByRole('textbox', { name: /Round corners/ });
+    await user.clear(corners);
+    await user.type(corners, '3{Enter}');
+    await said(4, { radius: expect.closeTo(toPt(3), 5) });
+    await user.selectOptions(bar.getByRole('combobox', { name: 'Shape' }), 'Ellipse');
+    await said(5, { ellipse: true });
+
+    // What one has shows, and what does not apply cannot be changed.
+    await user.click(await frame(/^Frame 2/));
+    await waitFor(() => expect((bar.getByRole('textbox', { name: 'Fill' }) as HTMLInputElement).value).toBe('#dde8f5'));
+    expect((bar.getByRole('textbox', { name: /Round corners/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((bar.getByRole('textbox', { name: /Line width/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((bar.getByRole('textbox', { name: 'Line' }) as HTMLInputElement).placeholder).toBe('Other');
+    expect((bar.getByRole('textbox', { name: 'Line' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/Code sets its line\. Change that in the Typst view\./)).toBeTruthy();
+    await user.clear(bar.getByRole('textbox', { name: 'Fill' }));
+    await user.tab();
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setFrameLook', from: b!.from, to: b!.to, fill: 'none' }));
+    const { violations } = await axe.run(screen.getByRole('toolbar', { name: 'Frames' }), { rules: { 'color-contrast': { enabled: false } } });
+    expect(violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('gives what was typed for one frame to it, though another is chosen next', async () => {
+    const [a, b] = two();
+    const { user, edits } = await arranging([a!, b!]);
+    await user.click(await frame(/^Frame 1/));
+    const box = (name: RegExp) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+    // The frames have the same look, and not the same place.
+    await user.type(box(/^Fill/), '#12263a');
+    await user.click(await frame(/^Frame 2/));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setFrameLook', from: a!.from, to: a!.to, fill: '#12263a' }]));
+    expect(box(/^Fill/).value).toBe('');
+    expect(box(/^Across/).value).toBe('50');
+    await user.clear(box(/^Across/));
+    await user.type(box(/^Across/), '55');
+    await user.click(await frame(/^Frame 1/));
+    await waitFor(() => expect(edits).toHaveLength(2));
+    expect(edits[1]).toEqual({ op: 'setFrame', from: b!.from, to: b!.to, x: expect.closeTo(toPt(55), 5) });
+    // The answer about the other frame leaves the new one chosen.
+    await frame(/^Frame 2.*55 mm across/);
+    expect(box(/^Across/).value).toBe('20');
+  });
+
+  it('puts a picture in an empty frame, and changes one that is there', async () => {
+    const [a, b] = two();
+    const picture = { path: 'assets/quay.png', alt: 'A quay', crop: true };
+    const { user, edits } = await arranging([a!, { ...b!, empty: true }, placed(400, SECOND, 10, 10, { picture })]);
+    await user.click(await frame(/^Frame 1/));
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    // Its words would be lost.
+    expect(button('Add picture').disabled).toBe(true);
+    await user.click(await frame(/^Frame 2/));
+    await user.click(button('Add picture'));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a picture to the frame' });
+    expect(within(dialog).getByText(/assets\/new\.png/)).toBeTruthy();
+    await user.type(within(dialog).getByRole('textbox', { name: /What it shows/ }), 'A crane{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'fillFrame', from: b!.from, to: b!.to, path: 'assets/new.png', alt: 'A crane', crop: false }]));
+
+    await user.click(await frame(/^Frame 3/));
+    await user.click(button('Change picture'));
+    const change = await screen.findByRole('dialog', { name: 'Change the picture' });
+    expect((within(change).getByRole('textbox') as HTMLTextAreaElement).value).toBe('A quay');
+    const { violations } = await axe.run(change, { rules: { 'color-contrast': { enabled: false } } });
+    expect(violations.map((v) => v.id)).toEqual([]);
+    await user.click(within(change).getByRole('radio', { name: 'Show all of it' }));
+    await user.click(within(change).getByRole('button', { name: 'Save picture' }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'fillFrame', ...picture, crop: false }));
   });
 
   it('says why a frame set by code or in another file stays put', async () => {

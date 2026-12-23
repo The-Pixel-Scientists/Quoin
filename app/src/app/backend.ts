@@ -66,6 +66,33 @@ export interface PlacedFrame {
   link?: string;
   /** Its words are too many for it, or for the last frame of its story. */
   over: boolean;
+  look?: FrameLook;
+  /** It holds nothing, so a picture can go in. */
+  empty?: boolean;
+  picture?: FramePicture;
+  /** False when changing its line, or its corners, would lose some of what the source says. */
+  plainLine?: boolean;
+  plainCorners?: boolean;
+}
+
+/** How a frame is drawn (issue #189). Colours are `#rrggbb`, or `other` for one only the source can say. */
+export interface FrameLook {
+  fill?: string;
+  border?: string;
+  /** Points, like the lengths of the frame. */
+  borderWidth: number;
+  radius: number;
+  inset: number;
+  ellipse: boolean;
+}
+
+/** A picture that fits its frame. */
+export interface FramePicture {
+  /** From the document's folder. */
+  path: string;
+  alt: string;
+  /** It covers the whole frame, and loses what falls outside. */
+  crop: boolean;
 }
 
 /** Something that would stop a person using the finished document (issue #188). */
