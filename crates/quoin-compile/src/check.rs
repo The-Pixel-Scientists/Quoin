@@ -134,7 +134,7 @@ fn check(document: &PagedDocument, world: &QuoinWorld) -> Vec<Finding> {
     if title.trim().is_empty() {
         walk.add(Problem::NoTitle, String::new(), None);
     }
-    if !names_language(world) {
+    if document.info().locale.is_auto() || !names_language(world) {
         walk.add(Problem::NoLanguage, String::new(), None);
     }
     for (page, drawn) in document.pages().iter().enumerate() {
@@ -383,21 +383,39 @@ fn is_header(cell: &TableCell) -> bool {
     )
 }
 
-/// Whether any file of the document says which language it is in.
+/// Whether any file of the document says which language it is in. Typst takes
+/// the language of the first passage that has one for the whole document's, so
+/// what it found is not enough: `#text(lang: "fr")[bonjour]` says nothing of
+/// the rest.
 fn names_language(world: &QuoinWorld) -> bool {
     fn walk(node: &SyntaxNode, from: FileId, next: &mut Vec<FileId>) -> bool {
         let mut children = node.children();
         match node.kind() {
             SyntaxKind::Named => {
                 let name = children.next().map(|c| c.leaf_text().to_string());
-                if matches!(name.as_deref(), Some("lang" | "language")) {
+                if name.is_some_and(|n| n.contains("lang")) {
                     return true;
+                }
+            }
+            SyntaxKind::FuncCall => {
+                let name = children.next().map(|c| c.full_text());
+                if matches!(name.as_deref(), Some("text" | "raw" | "raw.where")) {
+                    // Only of what is in it, which may hold rules of its own.
+                    return node
+                        .children()
+                        .flat_map(|c| c.children())
+                        .filter(|c| c.kind() != SyntaxKind::Named)
+                        .any(|c| walk(c, from, next));
                 }
             }
             SyntaxKind::ModuleInclude | SyntaxKind::ModuleImport => {
                 let path = children
                     .find(|c| c.kind() == SyntaxKind::Str)
                     .map(|c| c.leaf_text().trim_matches('"').to_string());
+                // A package is not read: a template there may set it.
+                if path.as_deref().is_some_and(|p| p.starts_with('@')) {
+                    return true;
+                }
                 if let Some(id) = path.and_then(|p| crate::beside(from, &p)) {
                     next.push(id);
                 }

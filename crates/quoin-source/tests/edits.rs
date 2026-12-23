@@ -1,6 +1,6 @@
 //! Edits become minimal patches that parse back as intended.
 
-use quoin_source::{BlockKind, BlockKindView, Config, Document, EditError, Inline, Patch};
+use quoin_source::{Arg, BlockKind, BlockKindView, Config, Document, EditError, Inline, Patch};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -963,6 +963,74 @@ fn an_equation_can_say_what_it_is_in_words() {
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "A#math.equation(alt: \"x\", $x$);(b) c\n");
     assert_eq!(at(&doc).0, 1..doc.source().find("(b)").unwrap());
+}
+
+#[test]
+fn a_semicolon_after_an_equation_stays_on_the_page() {
+    let mut doc = open("If $x$; then\n");
+    let patch = doc.replace_math(3..6, "$x$", Some("x")).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "If #math.equation(alt: \"x\", $x$);; then\n");
+    let Inline::Math { range, .. } = doc.view()[0].inlines[1].clone() else {
+        panic!("{:?}", doc.view()[0].inlines);
+    };
+    let patch = doc.replace_math(range, "$x$", Some("")).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "If $x$; then\n");
+    let patch = doc.insert_math(6, "$y$", "y").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(
+        doc.source(),
+        "If $x$#math.equation(alt: \"y\", $y$);; then\n"
+    );
+}
+
+#[test]
+fn an_equation_written_as_an_argument_can_have_words() {
+    for (source, maths, described) in [
+        (
+            "#table(columns: 2, $x$, $y$)\n",
+            "$y$",
+            "#table(columns: 2, $x$, math.equation(alt: \"why\", $y$))\n",
+        ),
+        (
+            "#figure($ x $, caption: [Sum])\n",
+            "$ x $",
+            "#figure(math.equation(block: true, alt: \"why\", $ x $), caption: [Sum])\n",
+        ),
+        (
+            "#table(columns: 2, [$x$], [b])\n",
+            "$x$",
+            "#table(columns: 2, [#math.equation(alt: \"why\", $x$)], [b])\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        let start = source.find(maths).unwrap();
+        let patch = doc
+            .replace_math(start..start + maths.len(), maths, Some("why"))
+            .unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), described);
+        // The words are read back, and can go again.
+        let Inline::Call { args, .. } = doc.view()[0].inlines[0].clone() else {
+            panic!("{:?}", doc.view()[0].inlines);
+        };
+        let range = args
+            .iter()
+            .find_map(|a| match a {
+                Arg::Content { inlines, .. } => inlines.iter().find_map(|i| match i {
+                    Inline::Math { range, alt, .. } if alt.as_deref() == Some("why") => {
+                        Some(range.clone())
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap();
+        let patch = doc.replace_math(range, maths, Some("")).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), source);
+    }
 }
 
 #[test]

@@ -103,6 +103,21 @@ fn every_file_is_looked_at_and_named() {
 }
 
 #[test]
+fn the_language_of_a_passage_is_not_the_documents() {
+    for body in [
+        "#raw(lang: \"rust\", \"fn main() {}\")",
+        "He said #text(lang: \"fr\")[bonjour].",
+        "#show raw.where(lang: \"rust\"): it => it\nWords.",
+        "#let code(lang: \"rust\", body) = body\n#code[Words]",
+    ] {
+        let main = format!("#set document(title: \"T\")\n{body}\n");
+        let (found, _) = check(&[("main.typ", &main)]);
+        let kinds: Vec<_> = found.into_iter().map(|f| f.problem).collect();
+        assert_eq!(kinds, [Problem::NoLanguage], "{body}");
+    }
+}
+
+#[test]
 fn a_language_set_in_any_file_counts() {
     let (found, _) = check(&[
         (

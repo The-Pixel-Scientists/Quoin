@@ -1366,20 +1366,25 @@ impl Document {
     ) -> Result<Patch, EditError> {
         self.owned_block_for(&range)?;
         let s = self.src.text();
-        let was = if s[range.clone()].starts_with('#') {
+        let (was, place) = if s[range.clone()].starts_with('#') {
             let call = find_node_at(self.src.root(), 0, range.start + 1, SyntaxKind::FuncCall);
             let shown = call.and_then(|c| described_math(c, range.start + 1));
-            shown.ok_or(EditError::WrongKind)?.alt
+            let was = shown.ok_or(EditError::WrongKind)?.alt;
+            (was, MathPlace::Words(&s[range.end..]))
         } else {
             let node = find_node(self.src.root(), 0, &range).ok_or(EditError::WrongKind)?;
-            if node.kind() != SyntaxKind::Equation {
-                return Err(EditError::WrongKind);
+            match node.kind() {
+                SyntaxKind::Equation if in_code(self.src.root(), &range) => (None, MathPlace::Code),
+                SyntaxKind::Equation => (None, MathPlace::Words(&s[range.end..])),
+                _ => {
+                    let shown = described_math(node, range.start).ok_or(EditError::WrongKind)?;
+                    (shown.alt, MathPlace::Code)
+                }
             }
-            None
         };
         let alt = alt.map(str::to_string).or(was).unwrap_or_default();
         Ok(Patch {
-            text: math_markup(math, &alt, &s[range.end..])?,
+            text: math_markup(math, &alt, place)?,
             range,
         })
     }
@@ -1398,7 +1403,7 @@ impl Document {
         }
         Ok(Patch {
             range: at..at,
-            text: math_markup(math, alt, &self.src.text()[at..])?,
+            text: math_markup(math, alt, MathPlace::Words(&self.src.text()[at..]))?,
         })
     }
 
@@ -2623,9 +2628,33 @@ fn stands_alone(math: &str) -> bool {
         && math[..math.len() - 1].ends_with(char::is_whitespace)
 }
 
-/// The maths `$...$` as source, described by `alt` unless that is empty,
-/// with `next` after it.
-fn math_markup(math: &str, alt: &str, next: &str) -> Result<String, EditError> {
+/// Where an equation is written, which decides how a call is.
+enum MathPlace<'a> {
+    /// Among words, with this after it.
+    Words(&'a str),
+    /// As an argument, such as a table cell `$x$` rather than `[$x$]`.
+    Code,
+}
+
+/// Whether the node at `range` is written where Typst reads code.
+fn in_code(root: &SyntaxNode, range: &Range<usize>) -> bool {
+    fn walk(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> Option<bool> {
+        let mut o = offset;
+        for c in node.children() {
+            let here = o..o + c.len();
+            if here.start <= range.start && range.end <= here.end {
+                return walk(c, o, range)
+                    .or_else(|| (here == *range).then(|| node.kind() != SyntaxKind::Markup));
+            }
+            o = here.end;
+        }
+        None
+    }
+    walk(root, 0, range).unwrap_or(false)
+}
+
+/// The maths `$...$` as source, described by `alt` unless that is empty.
+fn math_markup(math: &str, alt: &str, place: MathPlace) -> Result<String, EditError> {
     if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
         return Err(EditError::WrongKind);
     }
@@ -2638,17 +2667,21 @@ fn math_markup(math: &str, alt: &str, next: &str) -> Result<String, EditError> {
     } else {
         ""
     };
-    // Typst would read a bracket, or a full stop and a letter, straight
-    // after the call as more of it.
+    let alt = string_literal(&alt);
+    let call = format!("math.equation({block}alt: {alt}, {math})");
+    let MathPlace::Words(next) = place else {
+        return Ok(call);
+    };
+    // Typst would read a bracket, a semicolon, or a full stop and a letter,
+    // straight after the call as more of it.
     let mut after = next.chars();
     let joins = match after.next() {
-        Some('(' | '[') => true,
+        Some('(' | '[' | ';') => true,
         Some('.') => after.next().is_some_and(|c| c.is_alphabetic() || c == '_'),
         _ => false,
     };
     let end = if joins { ";" } else { "" };
-    let alt = string_literal(&alt);
-    Ok(format!("#math.equation({block}alt: {alt}, {math}){end}"))
+    Ok(format!("#{call}{end}"))
 }
 
 /// Own an argument, or record it as a chip. For a named argument only the

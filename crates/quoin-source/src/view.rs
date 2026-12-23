@@ -425,6 +425,16 @@ impl Walker<'_> {
                     range,
                 });
             }
+            // An equation with words of its own, written straight in.
+            SyntaxKind::FuncCall if crate::described_math(node, offset).is_some() => {
+                let mut inlines = Vec::new();
+                self.expr(node, offset, range.clone(), &[], &mut inlines);
+                out.push(Arg::Content {
+                    name,
+                    inlines,
+                    range,
+                });
+            }
             SyntaxKind::FuncCall => {
                 let mut kids = node.children();
                 let callee = kids.next().expect("a call has a callee");
