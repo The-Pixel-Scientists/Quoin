@@ -268,6 +268,12 @@ function selectedIn(built: Built, state: EditorState): { from: number; to: numbe
   return r && r.to > r.from ? r : null;
 }
 
+/** The source of a selection. With a table of contents or page break selected, the place after it. */
+function chosen(built: Built, sel: Selection): { from: number; to: number } | undefined {
+  const piece = sel instanceof NodeSelection && built.blocks.find((b) => b.piece && b.pmFrom === sel.from);
+  return piece ? { from: piece.src.end, to: piece.src.end } : toSourceRange(built, sel.from, sel.to);
+}
+
 /** The slot a drop at `pos` is for: its name was under the pointer, or its one empty line. */
 function slotDropped(built: Built, doc: PMNode, pos: number): string | null {
   const $at = doc.resolve(pos);
@@ -745,10 +751,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         if (key === 'Enter' && isMod(e) && !e.shiftKey && !e.altKey) {
           run((bb, state) => {
-            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            const r = chosen(bb, state.selection);
             if (!r) return [];
             const add: Edit = { op: 'insertPageBreak', at: r.from };
-            return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
+            // In a cell or a caption the page starts after all of it, so its words stay.
+            const words = [state.selection.from, state.selection.to].every((pos) => blockAt(bb, pos)?.role === 'block');
+            return words && r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
           });
           return true;
         }
@@ -1059,9 +1067,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!v) return null;
         const b = built.current;
         const { from, to, head } = v.state.selection;
-        const on = blockAt(b, from);
-        // With a table of contents or page break selected, what is added goes after it.
-        const r = v.state.selection instanceof NodeSelection && on?.piece ? { from: on.src.end, to: on.src.end } : toSourceRange(b, from, to);
+        const r = chosen(b, v.state.selection);
         if (!r) return null;
         return { ...r, place: placeOf(blockAt(b, head)), link: linkAt(v.state.doc, from, to) };
       },

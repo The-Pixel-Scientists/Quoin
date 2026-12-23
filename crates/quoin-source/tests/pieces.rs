@@ -43,6 +43,27 @@ fn a_page_break_leaves_the_cursor_on_the_next_page() {
             "One.|\r\n\r\nTwo.\r\n",
             "One.\n\n#pagebreak()\r\n\r\n|Two.\r\n",
         ),
+        // Beside and inside marked words, which carry on after it.
+        ("*|Note* that.\n", "#pagebreak()\n\n|*Note* that.\n"),
+        ("*No |te* that.\n", "*No*\n\n#pagebreak()\n\n|*te* that.\n"),
+        (
+            "See *Note|* that.\n",
+            "See *Note*\n\n#pagebreak()\n\n|that.\n",
+        ),
+        (
+            "See *Note*| that.\n",
+            "See *Note*\n\n#pagebreak()\n\n|that.\n",
+        ),
+        (
+            "#underline[a *b |c* d].\n",
+            "#underline[a *b*]\n\n#pagebreak()\n\n|#underline[*c* d].\n",
+        ),
+        (
+            "*a#footnote[b |c]* d.\n",
+            "*a#footnote[b c]* d.\n\n#pagebreak()\n\n|\n",
+        ),
+        // After a table of contents that ends the file.
+        ("#outline()\n|", "#outline()\n\n#pagebreak()\n\n|\n"),
         // On an empty paragraph, which it takes the place of.
         ("One.\n\n|\nTwo.\n", "One.\n\n#pagebreak()\n\n|Two.\n"),
     ] {
@@ -53,6 +74,22 @@ fn a_page_break_leaves_the_cursor_on_the_next_page() {
     let figure = "#figure(rect(), caption: [A])\n";
     let made = broken(&format!("One.|\n\n{figure}"));
     assert_eq!(made, format!("One.\n\n#pagebreak()\n\n|\n\n{figure}"));
+}
+
+#[test]
+fn a_page_does_not_start_in_a_slot_that_may_be_a_box() {
+    let mut config = Config::default();
+    let slots = "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"sender\"\n[[tool.quoin.slots]]\nname = \"body\"\nmain = true\n";
+    config.add_declarations(slots).unwrap();
+    let source = "#slot(\"sender\")\n\nMe.\n\n#slot(\"body\")\n\nDear you.\n";
+    let doc = Document::open(source, config);
+    let at = |words| source.find(words).unwrap();
+    for word in ["Me.", "e.", ".\n\n#"] {
+        let made = doc.insert_page_break(at(word));
+        assert_eq!(made, Err(EditError::PageBreakInSlot), "{word}");
+    }
+    assert!(doc.insert_page_break(at("you")).is_ok());
+    assert!(doc.insert_contents(at("e."), None, None).is_ok());
 }
 
 #[test]

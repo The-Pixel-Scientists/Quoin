@@ -152,23 +152,57 @@ impl Document {
         take(start..s.len(), if above == 0 { "" } else { "\n" })
     }
 
+    /// Patch to put `markup` in the paragraph at `at` where that is in or at
+    /// the edge of bold or other marked words, which close before it and open
+    /// again after it, as they do for Enter.
+    fn split_around(&self, at: usize, markup: &str) -> Result<Option<Patch>, EditError> {
+        let block = self.block_at(at.saturating_sub(1)).map(|(_, b)| b);
+        let block = match self.blocks().iter().find(|b| b.range.start == at) {
+            Some(starts) => Some(starts),
+            None => block,
+        };
+        let Some(block) = block.filter(|b| b.kind == BlockKind::Paragraph) else {
+            return Ok(None);
+        };
+        let (to, closes, opens) = self.split_markup(at, None);
+        if closes.is_empty() {
+            return match to == at {
+                true => Ok(None),
+                false => self.insert_block(to, markup).map(Some),
+            };
+        }
+        let s = self.source();
+        let start = s[block.range.start..to].trim_end_matches(' ').len() + block.range.start;
+        let end = to + s[to..].len() - s[to..].trim_start_matches(' ').len();
+        Ok(Some(Patch {
+            range: start..end,
+            text: format!("{closes}\n\n{markup}\n\n{opens}"),
+        }))
+    }
+
     /// `markup` as a block, with the start of the words after it. An empty
     /// paragraph is made where none follow.
     fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
-        let mut patch = self.insert_block(at, markup)?;
-        let s = self.source();
-        let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
-        let made = Document::open(
-            format!("{before}{}{after}", patch.text),
-            self.config.clone(),
-        );
-        let start = patch.range.start + patch.text.find(markup).unwrap_or(0);
-        let is_it = |b: &crate::Block| b.range.start == start;
-        let piece = made
-            .blocks()
-            .iter()
-            .position(is_it)
-            .ok_or(EditError::BreaksSyntax)?;
+        let made = |patch: Patch| {
+            let s = self.source();
+            let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
+            let made = format!("{before}{}{after}", patch.text);
+            let made = Document::open(made, self.config.clone());
+            let start = patch.range.start + patch.text.find(markup)?;
+            let is_it = |b: &crate::Block| b.range.start == start;
+            let piece = made.blocks().iter().position(is_it)?;
+            made.only_call(piece).is_some().then_some(())?;
+            Some((patch, made, start, piece))
+        };
+        let split = self.split_around(at, markup)?.and_then(made);
+        let (mut patch, made, start, piece) = match split {
+            Some(split) => split,
+            None => made(self.insert_block(at, markup)?).ok_or(EditError::BreaksSyntax)?,
+        };
+        let inside = |s: &crate::Slot| s.declared && !s.main && s.content.contains(&start);
+        if made.is_page_break(piece) && made.slots().iter().any(inside) {
+            return Err(EditError::PageBreakInSlot);
+        }
         // One empty line apart: a second is a paragraph to write in.
         let rest = &made.source()[start + markup.len()..];
         let gap = &rest[..rest.len() - rest.trim_start().len()];

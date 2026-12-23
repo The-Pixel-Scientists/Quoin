@@ -1200,23 +1200,27 @@ export function pieceOf(b: BlockView): Piece | null {
   const [only, ...more] = b.inlines.filter((i) => i.type !== 'text' || i.text.trim() !== '');
   if (b.kind.type !== 'paragraph' || more.length > 0 || only?.type !== 'call') return null;
   const args = only.args ?? [];
+  /** What an argument is set to: undefined when it is not there, and empty when it is worked out by code. */
   const value = (name: string) => {
     const a = named(args, name);
-    return a?.type === 'value' ? a.source.trim() : undefined;
+    return a && (a.type === 'value' ? a.source.trim() : '');
   };
   if (only.name === 'pagebreak') {
-    const to = value('to');
-    const next = to === undefined || to === 'none' ? 'any' : stringValue(to);
+    const to = value('to') ?? 'none';
+    const next = to === 'none' ? 'any' : stringValue(to);
     const known = next === 'any' || next === 'odd' || next === 'even';
     return { name: 'pagebreak', block: b.index, next: known ? next : 'any', plain: known && positional(args).length === 0 };
   }
   if (only.name !== 'outline') return null;
   const heading = named(args, 'title');
-  const title = heading?.type === 'content' && heading.inlines.every((i) => i.type === 'text' && i.marks.length === 0) ? wordsOf(heading.inlines) : value('title');
-  const words = title === undefined || title === 'auto' ? null : title === 'none' ? '' : heading?.type === 'content' ? title : stringValue(title);
+  let title: string | null = null;
+  let known = true;
+  if (heading?.type === 'content' && heading.inlines.every((i) => i.type === 'text' && i.marks.length === 0)) title = wordsOf(heading.inlines);
+  else if (value('title') === 'none') title = '';
+  else if (heading && value('title') !== 'auto') known = (title = stringValue(value('title')!)) !== null;
   const depth = value('depth') ?? 'none';
-  const titled = heading === undefined || title === 'auto' || (title !== undefined && words !== null);
-  return { name: 'outline', block: b.index, title: words, depth: /^[1-6]$/.test(depth) ? Number(depth) : null, plain: titled && /^([1-6]|none)$/.test(depth) && positional(args).length === 0 && !named(args, 'target') };
+  const deep = /^[1-6]$/.test(depth) ? Number(depth) : null;
+  return { name: 'outline', block: b.index, title, depth: deep, plain: known && (deep !== null || depth === 'none') && positional(args).length === 0 && !named(args, 'target') };
 }
 
 /** What a table of contents or page break says of itself in the writing. */

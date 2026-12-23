@@ -737,6 +737,32 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_page_can_start_in_the_main_part_of_every_template() {
+        let dir = temp("pages");
+        let templates = dir.join("templates");
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let doc = dir.join(s.id);
+            let location = create(&doc, s.id, &templates).unwrap();
+            let mut mapped = mapped(s);
+            let slots = mapped.slots();
+            let body = slots.iter().find(|s| s.main).unwrap();
+            let (patch, _) = mapped.insert_page_break(body.content.end).unwrap();
+            mapped.apply(&patch).unwrap();
+            fs::write(doc.join(MAIN_FILE), mapped.source()).unwrap();
+            let compiled = Compiler::open(&location)
+                .unwrap()
+                .compile(&Default::default());
+            assert!(
+                compiled.pages.is_some_and(|p| p.len() > 1),
+                "{}: {:?}",
+                s.id,
+                compiled.diagnostics
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// A starter's main file as the visual editor opens it.
     fn mapped(s: &Shipped) -> quoin_source::Document {
         let mut config = quoin_source::Config::default();

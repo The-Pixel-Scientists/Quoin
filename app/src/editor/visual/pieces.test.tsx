@@ -3,34 +3,35 @@
 // A table of contents and page breaks (issue #199). pieces-view.json is what
 // the shell's mapper answers.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { build, pieceOf } from './model.ts';
-import type { Edit, EditorView, Piece } from './model.ts';
+import type { Arg, Edit, EditorView, Piece } from './model.ts';
 import { PieceDialog } from './PageTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import pieces from './pieces-view.json';
+import sample from './sample-view.json';
 
 const view = pieces as EditorView;
 const at = (words: string) => view.source.indexOf(words);
 
-function open() {
+function open(shown = view) {
   const edits: Edit[] = [];
   const onPiece = vi.fn();
   const onThing = vi.fn();
   const ref = createRef<VisualEditorHandle>();
-  render(
+  const { container } = render(
     <VisualEditor
       ref={ref}
       file="pieces.typ"
-      view={view}
+      view={shown}
       send={async (e) => {
         edits.push(e);
-        return view;
+        return shown;
       }}
       onView={() => {}}
       onRefused={() => {}}
@@ -38,7 +39,7 @@ function open() {
       onThing={onThing}
     />,
   );
-  return { edits, onPiece, onThing, editor: ref.current!, box: screen.getByRole('textbox') };
+  return { edits, onPiece, onThing, editor: ref.current!, box: within(container).getByRole('textbox') };
 }
 
 function form(piece: Piece | null) {
@@ -62,6 +63,37 @@ describe('a table of contents and page breaks (issue #199)', () => {
     ]);
     // One that lists figures is not for the form.
     expect(found.map((p) => p.plain)).toEqual([true, true, true, false, true]);
+  });
+
+  it('leaves arguments worked out by code to the Typst view', () => {
+    const piece = (name: string, args: Arg[]) => pieceOf({ ...view.blocks[found[0]!.block]!, inlines: [{ type: 'call', name, args, marks: [], range: { start: 0, end: 1 } }] });
+    const code = (name: string): Arg => ({ type: 'chip', name, range: { start: 0, end: 1 } });
+    for (const p of [piece('outline', [code('depth')]), piece('outline', [code('title')]), piece('pagebreak', [code('to')])]) expect(p?.plain).toBe(false);
+    for (const p of [piece('outline', []), piece('pagebreak', [])]) expect(p?.plain).toBe(true);
+  });
+
+  it('adds after the one that is selected, whatever stands right above it', async () => {
+    const { box, editor, edits } = open();
+    const last = view.source.lastIndexOf('#outline()');
+    act(() => editor.reveal(last));
+    expect(box.querySelectorAll('.q-piece')[4]!.classList.contains('ProseMirror-selectednode')).toBe(true);
+    // The last block has the file's last line break in it.
+    expect(editor.selection()?.from).toBe(view.source.length);
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: view.source.length }]));
+  });
+
+  it('keeps the selected words of a cell, since the page starts after its table', async () => {
+    const table = sample as EditorView;
+    const { box, edits, editor } = open(table);
+    act(() => void editor.find('Ann', true, 0));
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: new TextEncoder().encode(table.source.split('Ann')[0]).length }]));
+    // Words in a paragraph make way for it.
+    const plain = open();
+    act(() => void plain.editor.find('words', true, 0));
+    fireEvent.keyDown(plain.box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(plain.edits[0]).toEqual({ op: 'deleteRange', from: at('words'), to: at('words') + 5 }));
   });
 
   it('opens one with Enter once it is selected', async () => {

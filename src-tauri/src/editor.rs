@@ -1412,6 +1412,9 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::WordsByHand => {
             "What follows this citation is more than plain words, so change it in its Typst.".into()
         }
+        EditError::PageBreakInSlot => {
+            "This part of the template may be a box on the page, where a new page cannot start. Put the page break in the main part.".into()
+        }
         EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
