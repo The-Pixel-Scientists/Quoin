@@ -541,6 +541,23 @@ pub fn bibliography<R: Runtime>(
     Ok(read_bibliography(&root))
 }
 
+/// Another part of the document that holds its bibliography, when the file
+/// being written in does not, and whether it reads `file` yet (#187).
+#[tauri::command]
+pub fn bibliography_elsewhere<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    writing: String,
+    file: String,
+) -> Result<Option<crate::zotero::Elsewhere>, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    let main = open.location.main.clone();
+    Ok(crate::zotero::elsewhere(&main, &writing, &file, |f| {
+        open.compiler.source(f)
+    }))
+}
+
 /// The font families the open document can use, for the template editor (#32).
 #[tauri::command]
 pub fn font_families<R: Runtime>(

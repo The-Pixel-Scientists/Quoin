@@ -39,6 +39,10 @@ they will in the finished document.
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
+- You can also drop a file on the writing. A picture or a data file (CSV, TSV or
+  JSON) goes where you drop it, once you have said what it shows. The words of a
+  plain text file go straight in. A `.bib` or `.yml` bibliography is copied into
+  the document, ready for **Citation**.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.

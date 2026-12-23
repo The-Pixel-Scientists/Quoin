@@ -32,6 +32,10 @@ interface Props {
   bibliography: Bibliography | null;
   /** The file's `#bibliography(...)` call, when it has one. */
   call: { call: SourceRange; style: string | null } | null;
+  /** Asks for a bibliography file and copies it into the folder; whether one came. */
+  addFile?: () => Promise<boolean>;
+  /** Another file that holds the document's bibliography, for an entry of `file`. */
+  elsewhere?: Backend['bibliographyElsewhere'];
   /** Zotero on this computer, where the shell can reach it. */
   zotero?: Backend['zotero'];
   /** The file being written in. */
@@ -74,7 +78,7 @@ const SHUT = {
   notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
 };
 
-export function CitationDialog({ open, at, change = null, bibliography, call, zotero, file, say, apply, onClose }: Props) {
+export function CitationDialog({ open, at, change = null, bibliography, call, addFile, elsewhere, zotero, file, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -132,6 +136,15 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
   const cited = (label: string, where: { file?: string } = {}): Edit => (change ? { op: 'pointReference', from: change.from, to: change.to, label, ...where } : { op: 'insertReference', at: at ?? 0, label, ...where });
   const items = answer?.state === 'ready' ? answer.items : [];
   const item = items.find((i) => idOf(i) === chosen) ?? items[0];
+  /** Writes the citation, and has the document read the file its entry is in. */
+  const write = async (key: string, from: string, held: { file: string; reads: boolean } | null) => {
+    // The bibliography is in this file, or nowhere yet: the edit sees to it.
+    const here = call !== null || held === null;
+    const why = await apply(cited(key, here ? { file: from } : {}));
+    if (why) return setRefused(why);
+    if (!here && !held?.reads) say?.(`Add "/${from}" to the bibliography in ${held?.file}, so that the citation finds its entry.`);
+    onClose();
+  };
   const cite = async () => {
     if (!zotero || !item || at === null || adding) return;
     const asked = opening.current;
@@ -141,12 +154,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
       const added = await zotero.add(item, file ?? '');
       // Closed while Zotero was answering: the person changed their mind.
       if (asked !== opening.current) return;
-      // The bibliography is in this file, or nowhere yet: the edit sees to it.
-      const here = call !== null || added.elsewhere === null;
-      const why = await apply(cited(added.key, here ? { file: added.file } : {}));
-      if (why) return setRefused(why);
-      if (!here && !added.elsewhere?.reads) say?.(`Add "/${added.file}" to the bibliography in ${added.elsewhere?.file}, so that the citation finds its entry.`);
-      onClose();
+      await write(added.key, added.file, added.elsewhere);
     } catch (e) {
       if (asked === opening.current) setRefused(e instanceof Error ? e.message : String(e));
     } finally {
@@ -156,9 +164,22 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
   const go = async () => {
     if (live) return cite();
     if (!pick || at === null) return;
-    const why = change && pick === change.now ? null : await apply(cited(pick));
-    if (why) setRefused(why);
-    else onClose();
+    if (change && pick === change.now) return onClose();
+    const from = entries.find((c) => c.key === pick)?.file;
+    if (!from || !elsewhere) {
+      const why = await apply(cited(pick));
+      return why ? setRefused(why) : onClose();
+    }
+    const asked = opening.current;
+    const held = await elsewhere(file ?? '', from).catch(() => null);
+    if (asked === opening.current) await write(pick, from, held);
+  };
+  const add = async () => {
+    try {
+      if (await addFile?.()) setRefused(null);
+    } catch (e) {
+      setRefused(`That file could not be added: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
   const remove = async () => {
     if (!change) return;
@@ -244,7 +265,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
       ) : bibliography === null ? (
         <p className="text-sm text-muted">Reading the bibliography…</p>
       ) : entries.length === 0 ? (
-        <p className="text-sm text-muted">No entries yet. Put a .bib or .yml bibliography file in the document’s folder, such as an export from your reference manager, and it shows here.</p>
+        <p className="text-sm text-muted">No entries yet. Add a .bib or .yml bibliography file, such as an export from your reference manager.</p>
       ) : (
         <>
           <Find value={filter} onChange={setFilter} onEnter={() => void go()} />
@@ -261,6 +282,11 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
             ))}
           </fieldset>
         </>
+      )}
+      {addFile && !live && (
+        <div>
+          <Button onClick={() => void add()}>Add a file</Button>
+        </div>
       )}
       {bibliography?.problems.map((p) => (
         <p key={p} className="text-sm text-danger">
@@ -283,7 +309,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, zo
               </select>
             </label>
           ) : (
-            <p className="text-muted">This file has no bibliography list. Add one where it should print, such as #bibliography("refs.bib") at the end, in the Typst view; then the citation style can be chosen here.</p>
+            <p className="text-muted">{elsewhere ? 'This file has no list of references yet. Unless another part of the document has one, your first citation adds it at the end, and the citation style can then be chosen here.' : 'This file has no bibliography list. Add one where it should print, such as #bibliography("refs.bib") at the end, in the Typst view; then the citation style can be chosen here.'}</p>
           )}
           <span role="status" className="text-muted">
             {styleNote}

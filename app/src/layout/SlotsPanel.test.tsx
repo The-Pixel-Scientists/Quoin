@@ -80,7 +80,7 @@ describe('filling slots in the app', () => {
       jumpFromClick: async () => target,
       jumpFromCursor: async () => [],
       addPicture: async () => 'assets/quay.png',
-      addDroppedPicture: vi.fn(async (f: File) => `assets/${f.name}`),
+      addDropped: vi.fn(async (_: string, f: File) => `assets/${f.name}`),
     };
     render(<App backend={backend} />);
     return { edits, backend, user: userEvent.setup() };
@@ -99,7 +99,7 @@ describe('filling slots in the app', () => {
 
     fireEvent.drop(card, { dataTransfer: carried([new File(['x'], 'crane.png', { type: 'image/png' })]) });
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'pictureToSlot', name: 'summary', file: 'assets/crane.png' }));
-    expect(backend.addDroppedPicture).toHaveBeenCalledTimes(1);
+    expect(backend.addDropped).toHaveBeenCalledTimes(1);
 
     fireEvent.drop(card, { dataTransfer: carried([], 'Words from elsewhere') });
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'textToSlot', name: 'summary', text: 'Words from elsewhere' }));

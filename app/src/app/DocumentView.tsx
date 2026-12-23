@@ -7,6 +7,7 @@
 // one never moves another.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -16,6 +17,7 @@ import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
 import { wordsIn } from '../layout/wordsIn.ts';
+import { dropKind } from './drops.ts';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
@@ -100,6 +102,9 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
   return null;
 }
 
+/** Takes files dropped on the window, at a source byte offset when they fell in the writing. */
+export type TakeFiles = (files: File[], at: number | null) => void;
+
 const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
 const NO_TARGETS: RefTarget[] = [];
@@ -122,7 +127,7 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, zoom, onFit, onExport, canExport, versions }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined }) {
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -278,6 +283,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   /** The footnote, cross-reference, link or name being asked for, and where. */
   const [asking, setAsking] = useState<Asking | null>(null);
+  /** The data file the Data dialog opens on, when one was dropped. */
+  const [dataFile, setDataFile] = useState<string | null>(null);
   const [askedAt, setAskedAt] = useState<At | null>(null);
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
   const ask = useCallback(
@@ -355,10 +362,17 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, say],
   );
+  /** What waits for the open dialog to close: the next of several dropped files. */
+  const afterDialog = useRef<(() => void) | null>(null);
+  const dialogClosed = useCallback(() => {
+    afterDialog.current?.();
+    afterDialog.current = null;
+  }, []);
   const doneAdding = useCallback(() => {
     setAdding(null);
+    dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
-  }, []);
+  }, [dialogClosed]);
   const sendAdd = useCallback(
     async (e: Edit) => {
       const applying = pane.current?.apply(e, true);
@@ -371,8 +385,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const doneAsking = useCallback(() => {
     setAsking(null);
     setDataUse(null);
+    setDataFile(null);
+    dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
-  }, []);
+  }, [dialogClosed]);
   /** A source offset to put the visual cursor at once its view arrives. */
   const pending = useRef<number | null>(null);
 
@@ -549,13 +565,60 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         void (async () => {
           for (const f of files) {
             if (/\.(txt|text)$/i.test(f.name)) await put({ op: 'textToSlot', name, text: await wordsIn(f) }, `Added the text of ${f.name} to ${labelOf(name)}.`);
-            else if (backend.addDroppedPicture) await place(name, await backend.addDroppedPicture(f));
+            else if (backend.addDropped) await place(name, await backend.addDropped('picture', f));
           }
           if (files.length === 0 && words.trim()) await put({ op: 'textToSlot', name, text: words }, `Added to ${labelOf(name)}.`);
         })().catch(failed);
       },
     };
   }, [shown, say, openSlot, backend]);
+  /** Files dropped on the window go in one after another, each after the dialog of the one before (#187). */
+  const taking = useRef<Promise<void>>(Promise.resolve());
+  const takeFiles = useCallback<TakeFiles>(
+    (files, at) => {
+      if (!pane.current || !backend.addDropped) return say('Files go into the writing. Choose Visual, then drop it again.', 'neutral');
+      const closed = () => new Promise<void>((done) => (afterDialog.current = done));
+      taking.current = taking.current.then(async () => {
+        let spot = at;
+        for (const f of files) {
+          const here = spot ?? pane.current?.selection()?.to;
+          if (here === undefined) return say('Put the cursor in some text first, then drop it again.', 'neutral');
+          try {
+            const kind = dropKind(f.name);
+            if (kind === 'picture') {
+              setAddRefused(null);
+              setAdding({ kind, at: here, path: await backend.addDropped!(kind, f) });
+              await closed();
+            } else if (kind === 'data') {
+              setDataFile(await backend.addDropped!(kind, f));
+              setAskedAt({ from: here, to: here, block: null });
+              setAsking('data');
+              await closed();
+            } else if (kind === 'bibliography') {
+              const path = await backend.addDropped!(kind, f);
+              readBibliography();
+              say(`Added ${path}. Choose Citation to cite from it.`, 'success');
+            } else if (kind === 'text') {
+              const why = await pane.current?.apply({ op: 'pasteText', at: here, text: await wordsIn(f) }, true);
+              if (why) say(why, 'danger');
+            }
+          } catch (e) {
+            say(e instanceof Error ? e.message : String(e), 'danger');
+          }
+          // The next goes after what this one put in.
+          spot = null;
+        }
+      });
+    },
+    [backend, say, readBibliography],
+  );
+  useEffect(() => {
+    if (!drops) return;
+    drops.current = takeFiles;
+    return () => {
+      drops.current = null;
+    };
+  }, [drops, takeFiles]);
   const onDrag = useCallback((range: { from: number; to: number } | null) => {
     dragged.current = range;
   }, []);
@@ -929,6 +992,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         change={askedAt?.change ?? null}
         bibliography={bibliography}
         call={shown ? bibliographyCall(shown.view) : null}
+        addFile={backend.addBibliography && (() => backend.addBibliography!().then((path) => (path && readBibliography(), path !== null)))}
+        elsewhere={backend.bibliographyElsewhere}
         zotero={backend.zotero}
         file={file}
         say={say}
@@ -940,6 +1005,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           open={asking === 'data' || dataUse !== null}
           at={askedAt?.to ?? null}
           use={dataUse}
+          start={dataFile}
           data={backend.data}
           apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
           onClose={doneAsking}
@@ -1008,7 +1074,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

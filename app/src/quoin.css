@@ -686,3 +686,11 @@
   stroke: var(--frame);
   stroke-opacity: 0.35;
 }
+
+/* Where a file dragged over the writing would go (#187). */
+.q-drop-line {
+  position: fixed;
+  width: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}

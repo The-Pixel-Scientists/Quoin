@@ -86,7 +86,7 @@ pub struct Added {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Elsewhere {
     pub file: String,
-    /// It already names Quoin's Zotero file.
+    /// It already names the file asked about.
     pub reads: bool,
 }
 
@@ -420,7 +420,7 @@ fn made_of(first: &str, text: &impl Fn(&str) -> Option<String>) -> Vec<(String, 
 /// Another file of the same document that holds its bibliography, when the
 /// file being written in does not. Files in the folder that the document
 /// does not use say nothing about it.
-fn elsewhere(
+pub(crate) fn elsewhere(
     main: &str,
     writing: &str,
     file: &str,

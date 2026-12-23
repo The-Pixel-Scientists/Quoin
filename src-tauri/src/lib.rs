@@ -6,6 +6,7 @@ pub mod compare;
 pub mod data;
 pub mod dialogs;
 pub mod document;
+pub mod drops;
 pub mod editor;
 pub mod files;
 pub mod frames;
@@ -31,6 +32,15 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     nvidia_workaround();
 
+    // The page takes drops itself (issue #31), except on Linux, where it
+    // cannot read what was dropped (drops.rs).
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    for window in &mut context.config_mut().app.windows {
+        window.drag_drop_enabled = true;
+    }
+
     let app = tauri::Builder::default()
         // A second launch, such as a double-clicked .typ file, hands its
         // documents to the running app instead of starting another.
@@ -41,9 +51,13 @@ pub fn run() {
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .on_window_event(|window, event| {
             guard::on_window_event(window, event);
+            if let WindowEvent::DragDrop(drop) = event {
+                drops::on_drag_drop(window, &window.state::<drops::Drops>(), drop);
+            }
             if let WindowEvent::Destroyed = event {
                 window.state::<document::Documents>().close(window.label());
                 window.state::<compare::Comparisons>().close(window.label());
+                window.state::<drops::Drops>().forget(window.label());
                 window.state::<unsaved::Unsaved>().forget(window.label());
             }
         })
@@ -59,6 +73,7 @@ pub fn run() {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
             app.manage(compare::Comparisons::default());
+            app.manage(drops::Drops::default());
             app.manage(guard::Guard::default());
             app.manage(unsaved::Unsaved::load(app.handle()));
             app.manage(update::Updates::load(app.handle()));
@@ -88,6 +103,7 @@ pub fn run() {
             document::document_files,
             document::document_presets,
             document::bibliography,
+            document::bibliography_elsewhere,
             document::font_families,
             data::data_files,
             data::draw_data,
@@ -96,6 +112,7 @@ pub fn run() {
             zotero::zotero_add,
             zotero::zotero_refresh,
             files::add_dropped_file,
+            drops::dropped_file,
             files::picture,
             spell::check_spelling,
             spell::spelling_suggestions,
@@ -115,6 +132,7 @@ pub fn run() {
             document::jump_from_cursor,
             import::pick_import_file,
             import::import_document,
+            import::import_dropped,
             menu::pick_document_command,
             menu::pick_folder_command,
             menu::pick_new_folder_command,
@@ -161,7 +179,7 @@ pub fn run() {
             update::check_for_updates,
             update::install_update
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Quoin could not start");
 
     app.run(|app, event| match event {

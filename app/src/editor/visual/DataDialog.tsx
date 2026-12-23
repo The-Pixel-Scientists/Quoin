@@ -218,13 +218,15 @@ interface Props {
   at: number | null;
   /** The one being changed, or null to add one. */
   use: DataUse | null;
+  /** The file to begin with, for something new. */
+  start?: string | null;
   data: NonNullable<Backend['data']>;
   /** Sends the edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
   onClose: () => void;
 }
 
-export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
+export function DataDialog({ open, at, use, start = null, data, apply, onClose }: Props) {
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [choice, setChoice] = useState<Choice>(() => firstChoice(undefined));
   const [caption, setCaption] = useState('');
@@ -251,7 +253,7 @@ export function DataDialog({ open, at, use, data, apply, onClose }: Props) {
     data.files().then(
       (found) => {
         if (!live) return;
-        const first = use?.item ? choiceOf(use.item, found) : firstChoice(found.find((f) => !f.problem) ?? found[0]);
+        const first = use?.item ? choiceOf(use.item, found) : firstChoice(found.find((f) => f.file === start) ?? found.find((f) => !f.problem) ?? found[0]);
         setFiles(found);
         setChoice(first);
         setDetailed(Boolean(first.xTitle || first.yTitle || first.digits || first.percent || first.thousands));

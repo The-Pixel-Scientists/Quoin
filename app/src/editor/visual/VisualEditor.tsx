@@ -19,6 +19,8 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { hasFiles } from '../../app/drops.ts';
+import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import type { Looks } from './pictures.ts';
@@ -98,6 +100,8 @@ interface Props {
   onDrag?: (range: { from: number; to: number } | null) => void;
   /** Something was dropped on a slot's name or its empty line. */
   onDropSlot?: (name: string, data: DataTransfer) => void;
+  /** Files were dropped on the writing, at a source byte offset where they fell in some text. */
+  onDropFiles?: (data: DataTransfer, at: number | null) => void;
   file: string;
   view: EditorView;
   /** Basic hides the document's settings (#124); the cursor steps past them. */
@@ -290,7 +294,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -307,7 +311,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const shownView = useRef(view);
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -335,7 +339,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onDropFiles };
   const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.commented = commented;
@@ -493,6 +497,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const b = build(view, cites.current, looks.current);
     built.current = b;
     shownSource.current = view.source;
+    const dropLine = new DropLine(host.current);
     const v = new PMView(host.current, {
       state: (() => {
         const first = EditorState.create({ doc: b.doc });
@@ -555,6 +560,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
         const name = at && slotDropped(built.current, view.state.doc, at.inside >= 0 ? at.inside : at.pos);
         if (name && e.dataTransfer) latest.current.onDropSlot?.(name, e.dataTransfer);
+        else if (hasFiles(e.dataTransfer)) {
+          const spot = at ? near(view.state.doc, at.pos).head : null;
+          latest.current.onDropFiles?.(e.dataTransfer, spot === null ? null : (toSourceRange(built.current, spot, spot)?.from ?? null));
+        }
         return true;
       },
       // One click on a locked piece opens its Typst in the drawer.
@@ -587,6 +596,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         },
         dragstart(view) {
           latest.current.onDrag?.(pressedOn.current ?? selectedIn(built.current, view.state));
+          return false;
+        },
+        // A line shows where a file would go.
+        dragover(view, e) {
+          const at = hasFiles(e.dataTransfer) ? view.posAtCoords({ left: e.clientX, top: e.clientY }) : null;
+          if (at && !slotDropped(built.current, view.state.doc, at.inside >= 0 ? at.inside : at.pos)) dropLine.show(view.coordsAtPos(near(view.state.doc, at.pos).head));
+          else dropLine.hide();
+          return false;
+        },
+        dragleave(view, e) {
+          if (!(e.relatedTarget instanceof Node && view.dom.contains(e.relatedTarget))) dropLine.hide();
+          return false;
+        },
+        drop() {
+          dropLine.hide();
           return false;
         },
         dragend() {
@@ -817,6 +841,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     pm.current = v;
     tellCaret(v.state);
     return () => {
+      dropLine.hide();
       v.destroy();
       pm.current = null;
     };

@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Files dropped on the window (issue #187): each kind leads to the dialog or
+// edit it does from the Insert bar.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Edit, EditorView } from '../editor/visual/model.ts';
+import sample from '../editor/visual/sample-view.json';
+import type * as Desktop from '../shell/desktop.ts';
+import { App } from './App.tsx';
+import type { Backend, DocumentInfo } from './backend.ts';
+import { dropKind, filesIn, landShellDrop } from './drops.ts';
+
+vi.mock('../shell/desktop.ts', async (original) => ({
+  ...(await original<typeof Desktop>()),
+  listenToShell: async () => () => {},
+  takePendingOpens: async () => ['/docs/report'],
+  recentDocuments: async () => [],
+  setWindowUnsaved: async () => {},
+  pickNewFolder: async () => '/docs/new',
+}));
+
+/** What a drop carries; jsdom has no DataTransfer of its own. */
+const carried = (...files: File[]) => ({ files, types: ['Files'], items: [], getData: () => '', dropEffect: '' });
+const file = (name: string, words = 'x') => new File([words], name);
+
+describe('what a dropped file is', () => {
+  it('goes by its name', () => {
+    expect(['a.PNG', 'b.csv', 'c.bib', 'd.docx', 'e.txt', 'main.typ', 'f.zip', 'png'].map(dropKind)).toEqual(['picture', 'data', 'bibliography', 'document', 'text', 'typst', null, null]);
+  });
+
+  it('tells a folder from a file', () => {
+    const entry = (name: string, isDirectory: boolean) => ({ kind: 'file', webkitGetAsEntry: () => ({ name, isDirectory }) });
+    const data = { files: [file('Report'), file('a.png')], items: [entry('Report', true), entry('a.png', false)] } as unknown as DataTransfer;
+    const found = filesIn(data);
+    expect(found.folder).toBe(true);
+    expect(found.files.map((f) => f.name)).toEqual(['a.png']);
+  });
+});
+
+describe('dropping files on a document', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('quoin.mode', 'basic');
+  });
+
+  async function setup() {
+    const edits: Edit[] = [];
+    const view = sample as EditorView;
+    const info: DocumentInfo = { root: '/docs/report', main: 'main.typ', name: 'report', files: ['main.typ'] };
+    const added = vi.fn(async (kind: string, f: File) => (kind === 'bibliography' ? f.name : `${kind === 'data' ? 'data' : 'assets'}/${f.name}`));
+    const imported = vi.fn(async (_path: string, _source: string | File) => ({ document: info, notes: [] }));
+    const backend: Backend = {
+      kind: 'desktop',
+      open: async () => info,
+      create: async () => info,
+      saveAs: async () => info,
+      importDocument: imported,
+      files: async () => info.files,
+      read: async () => view.source,
+      write: async () => {},
+      setSource: async () => {},
+      compile: async () => ({ diagnostics: [], millis: 1, pages: [] }),
+      exportDocument: async () => [],
+      visual: true,
+      editorView: async () => view,
+      editorEdit: async (_file, edit) => (edits.push(edit), { ...view, source: `${view.source}\n`.repeat(edits.length) }),
+      highlight: async () => [],
+      jumpFromClick: async () => null,
+      jumpFromCursor: async () => [],
+      addDropped: added,
+      data: { files: async () => ['data/a.csv', 'data/b.csv'].map((f) => ({ file: f, tables: [], values: [{ at: ['x'], text: f }] }) as never), draw: async () => [], add: async () => null },
+    };
+    render(<App backend={backend} />);
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    return { edits, added, imported, writing, user: userEvent.setup() };
+  }
+  const header = () => document.querySelector('header')!;
+
+  it('asks for each picture’s alt text in turn', async () => {
+    const { edits, user } = await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('one.png'), file('two.jpg')) });
+    for (const [path, alt] of [['assets/one.png', 'A crane'], ['assets/two.jpg', 'A quay']] as const) {
+      await screen.findByText(`The picture is in the document's folder as ${path}.`);
+      await user.type(screen.getAllByRole('textbox').find((b) => b.closest('[role=dialog]'))!, `${alt}{Enter}`);
+      await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'insertPicture', path, alt }));
+    }
+    expect(edits).toHaveLength(2);
+  });
+
+  it('opens the Data dialog on a data file', async () => {
+    await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('b.csv')) });
+    const box = (await screen.findByRole('combobox', { name: /file/i })) as HTMLSelectElement;
+    expect(box.value).toBe('data/b.csv');
+  });
+
+  it('keeps a bibliography, and puts in the words of a text file', async () => {
+    const { edits, added } = await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('refs.bib'), file('notes.txt', 'Some words')) });
+    expect(await screen.findByText('Added refs.bib. Choose Citation to cite from it.')).toBeTruthy();
+    expect(added.mock.calls.map(([kind]) => kind)).toEqual(['bibliography']);
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteText', text: 'Some words' }));
+  });
+
+  it('asks before importing a document', async () => {
+    const { imported, user } = await setup();
+    const letter = file('Letter.docx');
+    fireEvent.drop(header(), { dataTransfer: carried(letter) });
+    await screen.findByRole('dialog', { name: 'Import Letter.docx?' });
+    // A second drop waits its turn.
+    fireEvent.drop(header(), { dataTransfer: carried(file('Other.docx')) });
+    expect(screen.getByRole('dialog', { name: 'Import Letter.docx?' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Choose a folder' }));
+    await waitFor(() => expect(imported).toHaveBeenCalledWith('/docs/new', letter));
+  });
+
+  it('lands a drop the shell took on whatever is under it', async () => {
+    const { added } = await setup();
+    document.elementFromPoint = () => header();
+    const read = vi.fn(async () => new TextEncoder().encode('@book{a}').buffer as ArrayBuffer);
+    await act(() => landShellDrop({ files: [{ name: 'refs.bib', folder: false }, { name: 'song.mp3', folder: false }], x: 5, y: 5 }, read));
+    expect(await screen.findByText('Added refs.bib. Choose Citation to cite from it.')).toBeTruthy();
+    // Nothing is read that Quoin would not take.
+    expect(read.mock.calls).toEqual([[0]]);
+    expect(await added.mock.calls[0]![1].text()).toBe('@book{a}');
+  });
+
+  it('says what can be dropped when something else is', async () => {
+    const { edits } = await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('song.mp3')) });
+    expect(await screen.findByText(/^Quoin cannot use song.mp3. You can drop pictures/)).toBeTruthy();
+    fireEvent.drop(header(), { dataTransfer: carried(file('main.typ')) });
+    expect(await screen.findByText(/Choose Open in the File menu/)).toBeTruthy();
+    expect(edits).toEqual([]);
+  });
+});

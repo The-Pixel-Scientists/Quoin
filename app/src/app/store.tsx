@@ -64,7 +64,7 @@ interface Store {
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
-  importAt: (path: string, source: string) => Promise<string[] | null>;
+  importAt: (path: string, source: string | File) => Promise<string[] | null>;
   /** The folder of the document just made in this window, so it can be made ready to type in. */
   made: string | null;
   /** Opens the person's own copy of a sample (issue #38). */
@@ -321,7 +321,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const openSample = useCallback((id: string) => once(`sample ${id}`, () => run(() => backend.openSample!(id), 'The sample could not be opened')), [backend, once, run]);
 
   const importAt = useCallback(
-    async (path: string, source: string) => {
+    async (path: string, source: string | File) => {
       let notes: string[] | null = null;
       await run(async () => {
         const imported = await backend.importDocument!(path, source);

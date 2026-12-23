@@ -12,6 +12,7 @@ use tauri::{AppHandle, Runtime, WebviewWindow};
 
 use crate::dialogs::{self, Pick, Start};
 use crate::document::{self, DocumentInfo, SETTINGS_FILE, write_atomic};
+use crate::files;
 use crate::starters::{STARTER_SETTINGS, ensure_empty};
 
 /// The new document, and what did not come across.
@@ -96,9 +97,54 @@ pub async fn import_document<R: Runtime>(
     Ok(ImportedDocument { document, notes })
 }
 
+/// Reads a document dropped on the window into a new folder and opens it.
+/// The page has the file but not where it is, so the bytes come as the body
+/// and stay in a folder of their own only while they are read. Anything the
+/// document names beside it is not there, and the notes say so.
+#[tauri::command]
+pub async fn import_dropped<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ImportedDocument, String> {
+    let path = PathBuf::from(files::header(&request, "x-quoin-path")?);
+    let name = files::header(&request, "x-quoin-name")?;
+    let bytes = files::contents(&request)?;
+    let (location, notes) = tauri::async_runtime::spawn_blocking(move || {
+        let imported = read_dropped(&name, &bytes)?;
+        let location = write(&path, &imported)?;
+        Ok::<_, String>((location, imported.notes))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let document = document::open_in(&app, &window, location).await?;
+    Ok(ImportedDocument { document, notes })
+}
+
+fn read_dropped(name: &str, bytes: &[u8]) -> Result<Imported, String> {
+    let name = files::plain_name(name)?;
+    let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let file = folder.path().join(name);
+    fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    quoin_import::import(&file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_document_is_read_from_its_bytes() {
+        let read = read_dropped("My notes.md", b"# Hello\n\n![A cat](cat.png)\n").unwrap();
+        assert!(read.main.contains("Hello"), "{}", read.main);
+        assert!(
+            read.notes.iter().any(|n| n.contains("cat.png")),
+            "{:?}",
+            read.notes
+        );
+        assert!(read_dropped("../notes.md", b"x").is_err());
+        assert!(read_dropped("notes.pages", b"x").is_err());
+    }
 
     #[test]
     fn an_import_becomes_a_document_folder() {
