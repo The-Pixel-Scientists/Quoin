@@ -18,6 +18,7 @@ import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
 import { FindBar } from '../editor/visual/FindBar.tsx';
 import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
+import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { AltTextDialog, FrameTools, TableTools } from '../editor/visual/FigureTools.tsx';
@@ -131,7 +132,7 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 const NARROW_REM = 56;
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
+  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges, changedOnDisk } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -365,6 +366,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, say],
   );
+  /** A package Typst stopped at, while Quoin asks whether to fetch it (#190). */
+  const [packageWanted, setPackageWanted] = useState<string | null>(null);
   /** The picture going into the chosen frame, while Quoin asks about it (#189). */
   const [framePicture, setFramePicture] = useState<FramePicture | null>(null);
   const chooseForFrame = useCallback(
@@ -504,7 +507,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1112,6 +1115,19 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      {backend.packages && (
+        <PackagesDialog
+          first={packageWanted}
+          packages={backend.packages}
+          onCame={(names) => {
+            if (names.length > 0) say(`Added ${new Intl.ListFormat('en-GB').format(names)}.`, 'success');
+            // The pages are drawn again with them.
+            void changedOnDisk([]);
+          }}
+          onFailed={(why) => say(why, 'danger')}
+          onClose={() => setPackageWanted(null)}
+        />
+      )}
       <FramePictureDialog
         picture={framePicture}
         had={arrange.chosen?.frame.picture !== undefined}
@@ -1314,6 +1330,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                     </span>
                   ))}
                 </span>
+                {d.package && backend.packages && (
+                  <button type="button" onClick={() => setPackageWanted(d.package!)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                    Get the package
+                  </button>
+                )}
                 {d.file && d.range && (
                   <button type="button" onClick={() => goTo(d)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
                     {expert ? `Go to ${d.file}` : 'Show me'}

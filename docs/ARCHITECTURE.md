@@ -324,6 +324,25 @@ a chip, edited in a source drawer, and never rewritten.
 Edits are small text patches. A file opened and saved with no changes is
 byte-for-byte the same; CI checks this against a corpus of real documents.
 
+## Packages
+
+A document may import packages from Typst Universe. Those on the computer
+are used as they are. For any other, Typst's error names it, and the interface
+offers to fetch it (`src-tauri/src/packages.rs`).
+
+- **Nothing without a yes.** The question names every package the document's
+  files import that is missing. The packages those need in turn are only
+  known once they are here, so the question says they come too, and Quoin
+  names all that came.
+- **Typst's own folders.** Packages go in the cache folder where the Typst
+  program keeps them, so each is fetched once for all.
+- **An archive is not trusted.** Only plain files and folders are unpacked,
+  never over one another, never outside the package's folder, and only up to
+  a size. It is unpacked beside its place and moved there once it is whole and
+  its manifest names the package that was asked for.
+- **What a package can do** is up to Typst, which gives its code no files but
+  the package's own and no network.
+
 ## Import
 
 Importing makes a new document folder and never changes the original. Each

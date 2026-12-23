@@ -2,7 +2,8 @@
 //! Signed updates (issue #35).
 //!
 //! Quoin checks GitHub Releases for a signed update manifest. The check is
-//! the only network call Quoin makes, so it can be switched off two ways:
+//! the only network call Quoin makes without being asked, so it can be
+//! switched off two ways:
 //!
 //! - by the user, with `checkForUpdates: false` in `settings.json` in the
 //!   app's config folder (the interface sets it through `set_update_checks`);

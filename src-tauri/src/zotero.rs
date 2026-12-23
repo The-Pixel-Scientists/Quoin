@@ -403,7 +403,10 @@ fn from_root(from: &str, written: &str) -> Option<String> {
 
 /// The Typst files that `first` is made of, itself included, each with its
 /// text.
-fn made_of(first: &str, text: &impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+pub(crate) fn made_of(
+    first: &str,
+    text: &impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     let mut next = vec![first.to_string()];
     while let Some(file) = next.pop() {
