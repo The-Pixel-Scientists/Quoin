@@ -449,10 +449,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
   }, [dialogClosed]);
+  /** One of these is being put in: a second press of the same button is not a second one. */
+  const sendingAdd = useRef(false);
   const sendAdd = useCallback(
     async (e: Edit) => {
+      if (sendingAdd.current) return;
+      sendingAdd.current = true;
       const applying = pane.current?.apply(e, true);
-      const why = applying ? await applying : 'The visual editor is not open.';
+      const why = await (applying ?? Promise.resolve('The visual editor is not open.')).finally(() => (sendingAdd.current = false));
       if (why) return setAddRefused(why);
       doneAdding();
       // A new file is in the list at once, and its name is read.
@@ -596,7 +600,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;

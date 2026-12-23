@@ -31,6 +31,8 @@ function view(source: string): EditorView {
 
 function shell(texts: Record<string, string>) {
   const edits: [string, Edit][] = [];
+  /** What an edit waits for, as on a long document. */
+  const slow = { until: Promise.resolve() };
   const names = () => Object.keys(texts).sort();
   const info = () => ({ root: '/docs/book', main: 'main.typ', name: 'Book', files: names() });
   const backend: Backend = {
@@ -46,6 +48,7 @@ function shell(texts: Record<string, string>) {
     editorView: async (f, text) => view((texts[f] = text)),
     editorEdit: async (f, edit) => {
       edits.push([f, edit]);
+      await slow.until;
       if (edit.op !== 'addChapter') throw new Error('Not here.');
       if (edit.chapter === 'No') throw new Error('It cannot go there.');
       texts['chapters/tides.typ'] = `= ${edit.chapter}\n\n\n`;
@@ -53,7 +56,7 @@ function shell(texts: Record<string, string>) {
     },
     chapters: async () => names().map((file) => ({ file, title: /^= (.*)$/m.exec(texts[file]!)?.[1] ?? null })),
   };
-  return { backend, edits };
+  return { backend, edits, slow };
 }
 
 const editor = (file: string) => screen.findByRole('textbox', { name: `Visual editor for ${file}` });
@@ -96,4 +99,32 @@ it('adds a chapter, names it by its heading, opens it and comes back', async () 
   expect(await screen.findByText(/gone.typ could not be opened/)).toBeTruthy();
   expect(await editor('main.typ')).toBeTruthy();
   under.mockRestore();
+});
+
+it('adds one chapter however often Enter is pressed, and holds an assistant’s change meanwhile', async () => {
+  const { backend, edits, slow } = shell({ 'main.typ': 'Start.\n' });
+  let ask!: (asked: { id: number; file: string }) => void;
+  const answers: unknown[][] = [];
+  backend.assistant = {
+    status: async () => ({ enabled: true, changes: true, config: {}, calls: [] }),
+    set: async () => ({ enabled: true, changes: true, config: {}, calls: [] }),
+    kept: async (...answer) => void answers.push(answer),
+    onEdit: async (then) => ((ask = then), () => {}),
+    onCalled: async () => () => {},
+  };
+  render(<App backend={backend} />);
+  const user = userEvent.setup();
+  await editor('main.typ');
+  await user.click(screen.getByRole('button', { name: 'Chapter' }));
+  ask({ id: 5, file: 'main.typ' });
+  await waitFor(() => expect(answers).toEqual([[5, false, true]]));
+
+  let answer!: () => void;
+  slow.until = new Promise((done) => (answer = done));
+  await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Tides{Enter}{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Add chapter' }));
+  answer();
+  await waitFor(() => expect(boxes()).toEqual(['Tides']));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(edits).toHaveLength(1);
 });
