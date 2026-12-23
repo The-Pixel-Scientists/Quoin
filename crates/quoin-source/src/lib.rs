@@ -16,6 +16,8 @@ mod data;
 pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
 mod find;
 pub use find::Counts;
+mod frame_looks;
+pub use frame_looks::{Border, Colour, FramePicture, Holds, Look};
 mod frames;
 mod stories;
 pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
@@ -2720,9 +2722,15 @@ fn owned_arg(
         // table cell `$x$` rather than `[$x$]`.
         Equation | Raw => inline_owned(node, offset, config, chips),
         FuncCall => owned_expr(node, offset, config, chips),
-        // Alignments added together, such as `top + right`.
+        // Alignments added together, such as `top + right`, and a line's
+        // width and colour, such as `1pt + rgb("#12263a")`.
         Binary => node.children().all(|c| match c.kind() {
-            Plus | Space => true,
+            Plus | Space | Numeric => true,
+            FuncCall => {
+                let colour = c.children().next().and_then(callee_name);
+                matches!(colour.as_deref(), Some("rgb" | "luma" | "cmyk"))
+                    && owned_arg(c, offset, config, &mut Vec::new())
+            }
             Ident => HOUSE_VALUES.contains(&c.leaf_text().as_str()),
             _ => false,
         }),

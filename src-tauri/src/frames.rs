@@ -13,7 +13,7 @@ use std::path::Path;
 use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::{Compiled, Compiler};
-use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry};
+use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
 
@@ -37,6 +37,21 @@ pub struct PlacedFrame {
     pub to: usize,
     /// False when code sets the frame's place, so it cannot be dragged.
     pub movable: bool,
+    /// Whether it holds nothing, so that a picture can go in (#189).
+    pub empty: bool,
+    /// The picture that fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<FramePicture>,
+}
+
+/// A picture that fits its frame.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FramePicture {
+    /// From the document's folder.
+    pub path: String,
+    pub alt: String,
+    /// It covers the whole frame, and loses what falls outside.
+    pub crop: bool,
 }
 
 /// The pages, and the frames on them.
@@ -83,6 +98,15 @@ pub fn placed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Vec<
                 from: call.range.start,
                 to: call.range.end,
                 movable: call.movable,
+                empty: call.holds == Holds::Nothing,
+                picture: match &call.holds {
+                    Holds::Picture(p) => Some(FramePicture {
+                        path: p.path.trim_start_matches('/').to_string(),
+                        alt: p.alt.clone(),
+                        crop: p.crop,
+                    }),
+                    _ => None,
+                },
                 drawn,
             })
         })
@@ -355,7 +379,7 @@ pub(crate) fn draw(open: &mut Open, known: &HashSet<String>) -> Drawn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{Edit, LayerStep};
+    use crate::editor::{Edit, FrameBorder, LayerStep};
     use quoin_compile::ExportFormat;
 
     const MM: f64 = 72.0 / 25.4;
@@ -723,6 +747,71 @@ mod tests {
         std::fs::write(&path, "// Quoin frames, version 0.\n").unwrap();
         folder.add(0).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), FRAMES_TYPST);
+    }
+
+    #[test]
+    fn a_shape_and_a_picture_are_drawn_and_a_reader_passes_over_the_shape() {
+        let mut folder = Folder::new(
+            "looks",
+            "#set document(title: \"T\")\n#set text(lang: \"en\")\n= Title\n\nWords.\n",
+        );
+        std::fs::write(
+            folder.root.join("dot.svg"),
+            "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20' fill='#f00'/></svg>",
+        )
+        .unwrap();
+        folder.add(0).unwrap();
+        let frame = folder.draw().remove(0);
+        assert!(frame.empty && frame.picture.is_none());
+        assert_eq!(frame.drawn.look, Default::default());
+        let (from, to) = (frame.from, frame.to);
+        let look = Edit::SetFrameLook {
+            from,
+            to,
+            fill: Some("#12263a".into()),
+            border: Some(FrameBorder::new("#ff0000", 2.0)),
+            radius: Some(3.0 * MM),
+            inset: None,
+            ellipse: Some(true),
+        };
+        assert!(look.uses_frames());
+        folder.edit(look);
+        let shape = folder.draw().remove(0);
+        assert_eq!(shape.drawn.look.fill.as_deref(), Some("#12263a"));
+        assert_eq!(shape.drawn.look.border.as_deref(), Some("#ff0000"));
+        assert!(near(shape.drawn.look.border_width, 2.0));
+        assert!(shape.drawn.look.ellipse && !shape.drawn.over);
+        // A shape is decoration: accessible PDF asks for no words for it.
+        let strict = ExportFormat::Pdf {
+            standard: Some(quoin_compile::PdfKind::Ua1),
+        };
+        folder.open.compiler.export(&strict).unwrap();
+        let html = folder.open.compiler.export(&ExportFormat::Html).unwrap();
+        let html = String::from_utf8(html[0].clone()).unwrap();
+        assert!(html.contains("Words.") && !html.contains("<div"), "{html}");
+
+        let fill = |alt: &str| Edit::FillFrame {
+            from: shape.from,
+            to: shape.to,
+            path: "dot.svg".into(),
+            alt: alt.into(),
+            crop: false,
+        };
+        folder.edit(fill(""));
+        let filled = folder.draw().remove(0);
+        assert!(!filled.empty && !filled.drawn.over);
+        assert_eq!(filled.picture.unwrap().path, "dot.svg");
+        // A picture is not decoration, so its missing words are found.
+        assert!(folder.open.compiler.export(&strict).is_err());
+        folder.edit(Edit::Undo);
+        folder.edit(fill("A red dot"));
+        folder.open.compiler.export(&strict).unwrap();
+        // One undo for each change, back to the empty frame.
+        folder.edit(Edit::Undo);
+        folder.edit(Edit::Undo);
+        let plain = folder.draw().remove(0);
+        assert_eq!((plain.from, plain.to), (from, to));
+        assert_eq!(plain.drawn.look, Default::default());
     }
 
     #[test]

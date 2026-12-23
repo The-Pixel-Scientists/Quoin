@@ -11,8 +11,8 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    BlockKind, BlockView, Config, DataItem, DataUse, Document, EditError, Geometry, Layer, Listing,
-    Note, Patch, PhraseError, Slot, Styles, Target,
+    BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, EditError,
+    FramePicture, Geometry, Layer, Listing, Look, Note, Patch, PhraseError, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -325,6 +325,31 @@ pub enum Edit {
         height: Option<f64>,
         rotate: Option<f64>,
     },
+    /// Changes how the frame at `from..to` is drawn (#189). What is left
+    /// out stays as it is.
+    SetFrameLook {
+        from: usize,
+        to: usize,
+        /// A colour as `#rrggbb`, or `none`.
+        fill: Option<String>,
+        /// The line round it, or a width of 0 for none.
+        border: Option<FrameBorder>,
+        /// Points, as the inset is.
+        radius: Option<f64>,
+        inset: Option<f64>,
+        ellipse: Option<bool>,
+    },
+    /// Puts the picture at `path`, already in the document's folder, in the
+    /// frame at `from..to`, which holds nothing or another picture (#189).
+    FillFrame {
+        from: usize,
+        to: usize,
+        path: String,
+        #[serde(default)]
+        alt: String,
+        #[serde(default)]
+        crop: bool,
+    },
     /// Draws the frame at `from..to` over or under others on its page,
     /// whose calls `page` lists.
     LayerFrame {
@@ -359,9 +384,32 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// Whether the document's frames file has to be this version's.
+    pub fn uses_frames(&self) -> bool {
+        matches!(self, Self::LinkFrame { .. } | Self::SetFrameLook { .. })
+    }
+
     /// Whether the document needs the live data functions after this.
     pub fn uses_data(&self) -> bool {
         matches!(self, Self::InsertData { .. } | Self::ReplaceData { .. })
+    }
+}
+
+/// A line round a frame.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FrameBorder {
+    colour: String,
+    /// In points.
+    width: f64,
+}
+
+#[cfg(test)]
+impl FrameBorder {
+    pub fn new(colour: &str, width: f64) -> Self {
+        Self {
+            colour: colour.into(),
+            width,
+        }
     }
 }
 
@@ -821,14 +869,7 @@ impl EditorDoc {
                 alt,
                 caption,
             } => {
-                // Only a path inside the folder, as add_file answers it.
-                let inside = !path.is_empty()
-                    && !path.starts_with(['/', '\\'])
-                    && !path.contains(':')
-                    && !path.split(['/', '\\']).any(|part| part == "..");
-                if !inside {
-                    return Err("The picture must be in the document's folder.".into());
-                }
+                in_folder(path)?;
                 d.insert_block(*at, &quoin_source::picture_markup(path, alt, caption))
             }
             Edit::InsertTable {
@@ -870,6 +911,57 @@ impl EditorDoc {
                     rotate: *rotate,
                 };
                 d.set_frame(range(*from, *to), place).inspect(|patch| {
+                    frame = Some((*from, *to - patch.range.len() + patch.text.len()));
+                })
+            }
+            Edit::SetFrameLook {
+                from,
+                to,
+                fill,
+                border,
+                radius,
+                inset,
+                ellipse,
+            } => {
+                let colour = |hex: &str| {
+                    Colour::new(hex).ok_or("A colour is six digits or letters, such as #12263a.")
+                };
+                let look = Look {
+                    fill: match fill.as_deref() {
+                        Some("none") => Some(None),
+                        Some(hex) => Some(Some(colour(hex)?)),
+                        None => None,
+                    },
+                    border: match border {
+                        Some(b) if b.width == 0.0 => Some(None),
+                        Some(b) => Some(Some(Border {
+                            colour: colour(&b.colour)?,
+                            width: b.width,
+                        })),
+                        None => None,
+                    },
+                    radius: *radius,
+                    inset: *inset,
+                    ellipse: *ellipse,
+                };
+                d.set_look(range(*from, *to), &look).inspect(|patch| {
+                    frame = Some((*from, *to - patch.range.len() + patch.text.len()));
+                })
+            }
+            Edit::FillFrame {
+                from,
+                to,
+                path,
+                alt,
+                crop,
+            } => {
+                in_folder(path)?;
+                let picture = FramePicture {
+                    path: path.clone(),
+                    alt: alt.clone(),
+                    crop: *crop,
+                };
+                d.fill_frame(range(*from, *to), &picture).inspect(|patch| {
                     frame = Some((*from, *to - patch.range.len() + patch.text.len()));
                 })
             }
@@ -1123,6 +1215,19 @@ pub fn highlight_typst(text: String) -> Vec<quoin_source::Token> {
 
 fn range(from: usize, to: usize) -> Range<usize> {
     from.min(to)..from.max(to)
+}
+
+/// Refuses a picture's path that is not inside the document's folder, as
+/// `add_file` answers it.
+fn in_folder(path: &str) -> Result<(), String> {
+    let inside = !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && !path.contains(':')
+        && !path.split(['/', '\\']).any(|part| part == "..");
+    if inside {
+        return Ok(());
+    }
+    Err("The picture must be in the document's folder.".into())
 }
 
 /// Why an edit was refused, as the interface shows it.

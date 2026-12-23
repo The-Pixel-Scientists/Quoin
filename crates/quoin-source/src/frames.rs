@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use crate::frame_looks::{Holds, holds};
 use crate::stories::plain_string;
 use crate::{Document, EditError, Patch, callee_name, find_node_at};
 
@@ -24,6 +25,11 @@ const FRAME: &str = "frame";
 
 /// What a document that already has a `frame` of its own calls Quoin's.
 const OTHER_NAME: &str = "quoin-frame";
+
+/// What Quoin writes in a frame's call, in the order it writes them.
+const ARGUMENTS: [&str; 10] = [
+    "x", "y", "width", "height", "rotate", "fill", "stroke", "radius", "inset", "shape",
+];
 
 /// Points in a millimetre.
 const PT_PER_MM: f64 = 72.0 / 25.4;
@@ -73,15 +79,17 @@ pub struct FrameCall {
     /// The name of the story it shares with the frames its text runs on
     /// to, when it is linked (see `stories.rs`).
     pub link: Option<String>,
+    /// What it holds, which decides whether a picture can go in (#189).
+    pub holds: Holds,
 }
 
 /// A length in points as Typst source, in millimetres to a hundredth.
-fn millimetres(pt: f64) -> String {
+pub(crate) fn millimetres(pt: f64) -> String {
     format!("{}mm", trimmed(pt / PT_PER_MM))
 }
 
 /// A number to two decimal places, without zeros it does not need.
-fn trimmed(n: f64) -> String {
+pub(crate) fn trimmed(n: f64) -> String {
     let n = (n * 100.0).round() / 100.0;
     // Never "-0".
     format!("{}", if n == 0.0 { 0.0 } else { n })
@@ -118,7 +126,7 @@ fn written_as(node: &SyntaxNode) -> String {
 }
 
 /// The value node of the named argument `name` in a call.
-fn named<'a>(call: &'a SyntaxNode, name: &str) -> Option<&'a SyntaxNode> {
+pub(crate) fn named<'a>(call: &'a SyntaxNode, name: &str) -> Option<&'a SyntaxNode> {
     call.children()
         .filter(|c| c.kind() == SyntaxKind::Args)
         .flat_map(|args| args.children())
@@ -189,6 +197,7 @@ impl Document {
                 FrameCall {
                     movable: hash && plain && self.owned_block_for(&range).is_ok(),
                     link: call.and_then(|c| named(c, "link")).and_then(plain_string),
+                    holds: call.map_or(Holds::Words, holds),
                     range,
                 }
             })
@@ -207,23 +216,46 @@ impl Document {
     /// Patch to move, size or turn the frame at `call`. Only values that
     /// change are written, each in the unit it already had.
     pub fn set_frame(&self, call: Range<usize>, to: Geometry) -> Result<Patch, EditError> {
-        self.movable_frame(&call)?;
-        let mut next = self.clone();
-        let mut end = call.end;
-        for (name, value) in to.values() {
-            let Some(value) = value else { continue };
-            if !value.is_finite() || (matches!(name, "width" | "height") && value <= 0.0) {
-                return Err(EditError::OutOfBounds);
-            }
-            let node = find_node_at(next.src.root(), 0, call.start + 1, SyntaxKind::FuncCall)
-                .ok_or(EditError::WrongKind)?;
-            let written = named(node, name).map(written_as);
-            let text = match (name, &written) {
+        let bad = |name, value: f64| {
+            !value.is_finite() || (matches!(name, "width" | "height") && value <= 0.0)
+        };
+        if to
+            .values()
+            .iter()
+            .any(|&(n, v)| v.is_some_and(|v| bad(n, v)))
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        self.set_frame_args(call, |name, written| {
+            let (_, value) = to.values().into_iter().find(|(n, _)| *n == name)?;
+            let value = value?;
+            Some(match (name, written) {
                 // A frame that was never turned needs no `rotate: 0deg`.
-                ("rotate", None) if trimmed(value) == "0" => continue,
+                ("rotate", None) if trimmed(value) == "0" => return None,
                 ("rotate", _) => format!("{}deg", trimmed(value)),
                 (_, Some(written)) => length_like(value, written),
                 (_, None) => millimetres(value),
+            })
+        })
+    }
+
+    /// Patch to change arguments of the frame at `call`. `value` is given
+    /// each one's name and how it is written now, and answers what it is to
+    /// be, or nothing to leave it.
+    pub(crate) fn set_frame_args(
+        &self,
+        call: Range<usize>,
+        value: impl Fn(&str, Option<&str>) -> Option<String>,
+    ) -> Result<Patch, EditError> {
+        self.movable_frame(&call)?;
+        let mut next = self.clone();
+        let mut end = call.end;
+        for name in ARGUMENTS {
+            let node = find_node_at(next.src.root(), 0, call.start + 1, SyntaxKind::FuncCall)
+                .ok_or(EditError::WrongKind)?;
+            let written = named(node, name).map(written_as);
+            let Some(text) = value(name, written.as_deref()) else {
+                continue;
             };
             if written.as_deref() == Some(text.as_str()) {
                 continue;

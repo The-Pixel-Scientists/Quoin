@@ -53,6 +53,7 @@ import type { SlotActions } from '../layout/SlotsPanel.tsx';
 import type { Layout, PanelId } from '../layout/presets.ts';
 import { ArrangeLayer } from '../frames/ArrangeLayer.tsx';
 import { FrameBar } from '../frames/FrameBar.tsx';
+import { FramePictureDialog } from '../frames/FramePictureDialog.tsx';
 import { useArrange } from '../frames/useArrange.ts';
 import { LOOK_FILE } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
@@ -63,7 +64,7 @@ import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
-import type { Diagnostic, Finding, PagePoint, Target } from './backend.ts';
+import type { Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 
 const NO_SNIPPETS: readonly Snippet[] = [];
@@ -364,6 +365,23 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, say],
   );
+  /** The picture going into the chosen frame, while Quoin asks about it (#189). */
+  const [framePicture, setFramePicture] = useState<FramePicture | null>(null);
+  const chooseForFrame = useCallback(
+    async (now?: FramePicture) => {
+      choosing.current = true;
+      try {
+        const path = await backend.addPicture?.();
+        // Words about the old picture may not be true of a new one.
+        if (path) setFramePicture({ path, alt: '', crop: now?.crop ?? false });
+      } catch (e) {
+        say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
+      } finally {
+        choosing.current = false;
+      }
+    },
+    [backend, say],
+  );
   /** What waits for the open dialog to close: the next of several dropped files. */
   const afterDialog = useRef<(() => void) | null>(null);
   const dialogClosed = useCallback(() => {
@@ -486,7 +504,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1094,6 +1112,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <FramePictureDialog
+        picture={framePicture}
+        had={arrange.chosen?.frame.picture !== undefined}
+        onChoose={() => void chooseForFrame(framePicture ?? undefined)}
+        onSave={(picture) => {
+          setFramePicture(null);
+          arrange.fill(picture);
+        }}
+        onClose={() => setFramePicture(null)}
+      />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && shown?.file === file && <FindBar editor={() => pane.current} onClose={() => setFinding(false)} say={(t) => say(t, 'success')} />}
@@ -1210,6 +1238,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                       onAdd={arrange.add}
                       onPlace={(box) => arrange.chosen && arrange.actions.place(arrange.chosen.index, box)}
                       onLayer={arrange.layer}
+                      onDress={arrange.dress}
+                      onPicture={
+                        backend.addPicture &&
+                        (() => {
+                          const now = arrange.chosen?.frame.picture;
+                          if (now) setFramePicture(now);
+                          else void chooseForFrame();
+                        })
+                      }
                       onRunOn={arrange.runOn}
                       onUnlink={arrange.unlink}
                       onRemove={() => arrange.chosen && arrange.actions.remove(arrange.chosen.index)}

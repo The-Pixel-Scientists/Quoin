@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// Quoin frames, version 2.
+// Quoin frames, version 3.
 //
 // Quoin copies this file into a document that has frames, so the document
 // compiles the same with or without Quoin. Quoin replaces it when a newer
@@ -262,6 +262,14 @@
 ///
 /// Frames with the same `link` share their text: it fills the first, runs
 /// on into the next, and so on in the order the frames are written.
+///
+/// `fill` and `stroke` colour the frame and draw a line round it, `radius`
+/// rounds its corners, and `shape` is "rectangle" or "ellipse". `inset` is
+/// the space between its edge and its words: 3 mm once a frame has a colour
+/// or a line, unless it is set. A frame that holds nothing is a plain shape,
+/// which screen readers pass over.
+///
+/// A picture that is 100% wide and high fits the frame at any size.
 #let frame(
   x: 20mm,
   y: 20mm,
@@ -269,16 +277,38 @@
   height: 50mm,
   rotate: 0deg,
   link: none,
+  fill: none,
+  stroke: none,
+  radius: 0pt,
+  inset: auto,
+  shape: "rectangle",
   body,
 ) = context {
-  // A web page or a Word file has no fixed pages, so the words go in line.
-  if target() == "html" { return block(body) }
+  assert(
+    shape in ("rectangle", "ellipse"),
+    message: "a frame's shape is \"rectangle\" or \"ellipse\"",
+  )
+  let empty = _parts(body).all(_is-blank)
+  let picture = body.func() == image
+  // A web page or a Word file has no fixed pages, so the words go in line
+  // and a shape without words is left out.
+  if target() == "html" { return if not empty { block(body) } }
 
   let size = (width: width.to-absolute(), height: height.to-absolute())
+  let round = shape == "ellipse"
+  let drawn = fill != none or stroke != none or round
+  let inset = if inset != auto { inset.to-absolute() } else if (
+    drawn and not picture and (link != none or not empty)
+  ) { 3mm } else { 0pt }
+  // The largest box inside an ellipse is as wide as it over the root of two.
+  let within(side) = {
+    calc.max(0pt, side / if round { calc.sqrt(2) } else { 1 } - 2 * inset)
+  }
+  let inner = (width: within(size.width), height: within(size.height))
   let held = body
   let over = false
   let story = none
-  if link == none { over = not _fits(body, size) } else {
+  if link == none { over = not picture and not _fits(body, inner) } else {
     let linked(it) = it.value.link == link
     let frames = query(<quoin-frame>).filter(linked)
     let before = query(selector(<quoin-frame>).before(here())).filter(linked).len()
@@ -286,7 +316,7 @@
     if before == 0 and frames.len() > 0 {
       story = _pour(
         frames.map(it => it.value.body).join(parbreak()),
-        frames.map(it => (width: it.value.width, height: it.value.height)),
+        frames.map(it => it.value.inner),
       )
     }
     // Until every frame can see that, the words stay where they are written,
@@ -312,13 +342,45 @@
         line: measure[H].height + par.leading.to-absolute(),
         link: link,
         over: over,
+        inner: inner,
+        fill: fill,
+        // The line as it is drawn, whichever way it was written.
+        stroke: if stroke != none {
+          let line = std.stroke(stroke)
+          let or-usual(value, usual) = if value == auto { usual } else { value }
+          (
+            paint: or-usual(line.paint, black),
+            thickness: or-usual(line.thickness, 1pt).to-absolute(),
+          )
+        },
+        radius: radius,
+        inset: inset,
+        shape: shape,
         body: body,
       )) <quoin-frame>]
     if story != none [#metadata((link: link, story: story)) <quoin-story>]
     std.rotate(
       rotate,
       origin: center + horizon,
-      box(width: width, height: height, held),
+      if not drawn and inset == 0pt and radius == 0pt {
+        box(width: width, height: height, held)
+      } else {
+        // The line goes over a picture, and neither it nor the colour is
+        // for a screen reader.
+        let outline = if round { ellipse } else { rect.with(radius: radius) }
+        let outline = outline.with(width: 100%, height: 100%)
+        let part(body) = place(top + left, pdf.artifact(body))
+        box(width: width, height: height, {
+          if fill != none { part(outline(fill: fill, stroke: none)) }
+          place(center + horizon, box(
+            ..inner,
+            clip: picture,
+            radius: if picture and not round { radius } else { 0pt },
+            align(top + left, held),
+          ))
+          if stroke != none { part(outline(stroke: stroke)) }
+        })
+      },
     )
   })
 }

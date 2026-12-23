@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Backend, PlacedFrame } from '../app/backend.ts';
+import type { Backend, FramePicture, PlacedFrame } from '../app/backend.ts';
 import type { Page } from '../app/store.tsx';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 import type { Arranged, ArrangeActions } from './ArrangeLayer.tsx';
@@ -37,6 +37,9 @@ export function frameWords(source: string): string {
   return words.length > 32 ? `${words.slice(0, 31).trimEnd()}…` : words;
 }
 
+/** What changes in how a frame is drawn. A fill of `none`, or a border with no width, takes it away. */
+export type LookChange = Omit<Extract<Edit, { op: 'setFrameLook' }>, 'op' | 'from' | 'to'>;
+
 export interface Arranging {
   available: boolean;
   on: boolean;
@@ -57,6 +60,10 @@ export interface Arranging {
   actions: ArrangeActions;
   add: () => void;
   layer: (step: LayerStep) => void;
+  /** Changes how the chosen frame is drawn (issue #189). */
+  dress: (look: LookChange) => void;
+  /** Puts a picture in the chosen frame. */
+  fill: (picture: FramePicture) => void;
   runOn: (index: number | null) => void;
   unlink: () => void;
 }
@@ -297,6 +304,18 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     void edit({ op: 'layerFrame', from: f.from, to: f.to, page: samePage.map((i) => [i.item.frame.from, i.item.frame.to]), layer: step });
   };
 
+  const dress = (look: LookChange) => {
+    if (!chosenItem) return;
+    const { from, to } = chosenItem.item.frame;
+    void edit({ op: 'setFrameLook', from, to, ...look });
+  };
+  const fill = (picture: FramePicture) => {
+    if (!chosenItem) return;
+    const { from, to } = chosenItem.item.frame;
+    focusNext.current = true;
+    void edit({ op: 'fillFrame', from, to, ...picture });
+  };
+
   const story = chosenItem?.item.chain ? mates(frames, chosenItem.item.frame) : [];
   const next = chosenItem ? (story[story.indexOf(chosenItem.item.index) + 1] ?? null) : null;
   // Text fills frames in the order of the pages, so it can run on to any
@@ -340,6 +359,8 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     actions,
     add,
     layer,
+    dress,
+    fill,
     runOn,
     unlink,
   };

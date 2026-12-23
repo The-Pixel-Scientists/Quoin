@@ -242,6 +242,8 @@ export type Edit =
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
+  | { op: 'setFrameLook'; from: number; to: number; fill?: string; border?: { colour: string; width: number }; radius?: number; inset?: number; ellipse?: boolean }
+  | { op: 'fillFrame'; from: number; to: number; path: string; alt: string; crop: boolean }
   | { op: 'layerFrame'; from: number; to: number; page: [number, number][]; layer: 'forward' | 'backward' | 'front' | 'back' }
   | { op: 'deleteFrame'; from: number; to: number }
   | { op: 'linkFrame'; from: number; to: number; into: [number, number]; page: [number, number][] }

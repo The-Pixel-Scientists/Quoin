@@ -26,6 +26,27 @@ over which.
 
 One press of Ctrl+Z takes back one move.
 
+## Put a picture in
+
+Choose an empty frame, then **Add picture** above the pages. Say what the
+picture shows, for people who cannot see it. The picture keeps to the frame
+when you size it. **Show all of it** leaves space where the shapes differ, and
+**Fill the frame** cuts off what is outside. **Change picture** opens the same
+questions again.
+
+## Colours, lines and shapes
+
+With a frame chosen, the row above the pages sets how it is drawn:
+
+- **Shape** makes it a rectangle or an ellipse.
+- **Fill** and **Line** take a colour such as `#12263a`. Empty the box for none.
+- **Line width** is in points. **Round corners** is in millimetres.
+- **Space inside** keeps the words off the edge. A frame with a colour or a line
+  starts with 3 mm.
+
+A frame with no words in it is a plain shape. It is decoration, so screen
+readers pass over it.
+
 ## Run text from one frame to the next
 
 When a frame holds more than fits, Quoin says so. Make it larger, or choose
@@ -41,4 +62,5 @@ Tables, pictures and equations move whole. They are never cut in two.
   before it, it can move to a later page.
 - Screen readers reach a frame's words at that place in the text.
 - PDF, PNG and SVG keep frames where they are. Word, PowerPoint, EPUB, web page
-  and LaTeX have no fixed pages, so the words go in line with the rest.
+  and LaTeX have no fixed pages, so the words and pictures go in line with the
+  rest, and plain shapes are left out.
