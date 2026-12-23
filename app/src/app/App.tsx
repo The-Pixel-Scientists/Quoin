@@ -132,7 +132,17 @@ function Window() {
   // store holds the opening until the answer comes.
   const [replacing, setReplacing] = useState<((go: boolean) => void) | null>(null);
   useEffect(() => {
-    askBeforeReplacing(() => new Promise<boolean>((resolve) => setReplacing(() => resolve)));
+    // One question at a time: a later document takes the place of the one
+    // still waiting for its answer, which is then not opened.
+    let waiting: ((go: boolean) => void) | null = null;
+    askBeforeReplacing(
+      () =>
+        new Promise<boolean>((resolve) => {
+          waiting?.(false);
+          waiting = resolve;
+          setReplacing(() => resolve);
+        }),
+    );
     return () => askBeforeReplacing(null);
   }, [askBeforeReplacing]);
   const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);

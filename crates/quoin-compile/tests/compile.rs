@@ -568,6 +568,8 @@ mod export {
         }
         // With no title in the settings, the first heading names the page.
         assert!(html.contains("<title>One</title>"), "{html}");
+        let html = page("web-noted", "= One#footnote[A note.]");
+        assert!(html.contains("<title>One</title>"), "{html}");
         let html = page("web-wordless", "Only words.");
         assert!(html.contains("<title>Untitled</title>"), "{html}");
         let html = page("web-styled", "#show link: underline\nA#footnote[B]");
@@ -700,6 +702,23 @@ mod export {
         assert!(
             doc.contains("</w:tbl><w:p><w:pPr><w:pStyle w:val=\"Caption\"/>"),
             "{doc}"
+        );
+    }
+
+    #[test]
+    fn a_word_document_counts_its_footnotes_the_way_the_document_does() {
+        // On a web page Typst counts the heading's note in the contents list
+        // too, so the first mark in the text is a \u{201c}b\u{201d}.
+        let text = "#set footnote(numbering: \"a\")\n#outline()\n= Plan#footnote[In a heading.]\nText#footnote[Twice.]<twice> and @twice.\n";
+        let folder = Folder::new("export-docx-letters", &[("main.typ", text)]);
+        let files = open(&folder).export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&files[0], "word/document.xml");
+        assert!(doc.contains("<w:numFmt w:val=\"lowerLetter\"/>"), "{doc}");
+        // The second mark of a note shows what Word gives the first.
+        let again = &doc[doc.find("NOTEREF _Note2 ").unwrap()..];
+        assert!(
+            again[..again.find("</w:fldSimple>").unwrap()].contains("<w:t>b</w:t>"),
+            "{again}"
         );
     }
 

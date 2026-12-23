@@ -21,7 +21,7 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
     attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
-    text_of,
+    text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::maths;
@@ -40,7 +40,8 @@ pub fn docx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, Strin
         notes: found.notes,
         marks: found.marks,
         written: HashMap::new(),
-        note_format: None,
+        note_format: found.series.first().map_or("decimal", |m| note_format(m)),
+        series: found.series,
         in_note: false,
         in_contents: false,
         footnotes: String::new(),
@@ -74,6 +75,9 @@ struct Found<'a> {
     notes: HashMap<&'a str, &'a HtmlElement>,
     /// How many marks in the text lead to each footnote.
     marks: HashMap<&'a str, usize>,
+    /// The footnotes' marks in the order they count up: a, b, c. Some may
+    /// belong to the contents list, which Word's notes leave out.
+    series: Vec<String>,
 }
 
 impl<'a> Found<'a> {
@@ -94,7 +98,10 @@ impl<'a> Found<'a> {
                     }
                     continue;
                 }
-                (Some("doc-backlink"), Place::Notes) => continue,
+                (Some("doc-backlink"), Place::Notes) => {
+                    self.series.push(text_of(e).trim().to_owned());
+                    continue;
+                }
                 _ => {}
             }
             if place == Place::Notes
@@ -161,9 +168,9 @@ fn bookmark_names(ids: &[&str]) -> HashMap<String, String> {
         .collect()
 }
 
-/// The way Word counts footnotes, going by the first mark in the text.
+/// The way Word counts footnotes, going by the first mark of the series.
 fn note_format(mark: &str) -> &'static str {
-    match mark.trim() {
+    match mark {
         "a" => "lowerLetter",
         "A" => "upperLetter",
         "i" => "lowerRoman",
@@ -245,7 +252,9 @@ struct Writer<'a> {
     marks: HashMap<&'a str, usize>,
     /// The number in Word of each footnote written so far.
     written: HashMap<String, usize>,
-    note_format: Option<&'static str>,
+    note_format: &'static str,
+    /// The marks footnotes count up through.
+    series: Vec<String>,
     /// Writing a footnote's text.
     in_note: bool,
     /// Writing the contents, which leave out the headings' footnotes.
@@ -574,7 +583,7 @@ impl Writer<'_> {
                         if let Some(id) = leads_to(el)
                             && !self.in_contents
                         {
-                            self.note(id, &text_of(el));
+                            self.note(id);
                         }
                         return;
                     }
@@ -679,17 +688,16 @@ impl Writer<'_> {
     /// A footnote's mark in the text. The first one takes the note with it;
     /// Word has no second mark for the same note, so a later one is a field
     /// that repeats the first one's number.
-    fn note(&mut self, id: &str, mark: &str) {
+    fn note(&mut self, id: &str) {
         let Some((&id, &text)) = self.notes.get_key_value(id) else {
             return;
         };
         if let Some(n) = self.written.get(id) {
             let xml = format!(
                 "<w:fldSimple w:instr=\" NOTEREF _Note{n} \\f \\h \"><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{}</w:t></w:r></w:fldSimple>",
-                // Typst also counts the marks in its contents list; Word does not.
-                match self.note_format {
-                    Some("decimal") => n.to_string(),
-                    _ => escape(mark.trim()),
+                match self.series.get(n - 1) {
+                    Some(mark) if self.note_format != "decimal" => escape(mark),
+                    _ => n.to_string(),
                 }
             );
             let p = self.paragraph();
@@ -700,13 +708,12 @@ impl Writer<'_> {
         if self.in_note {
             // Word allows no footnote inside a footnote. Its words go on
             // the line instead, so none are lost.
-            let words = text_of_note(text);
+            let words = words_of(text);
             self.text(&format!(" [{}]", words.trim()), RunStyle::default());
             return;
         }
         let n = self.written.len() + 1;
         self.written.insert(id.to_owned(), n);
-        self.note_format.get_or_insert(note_format(mark));
         let mut xml = format!(
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{n}\"/></w:r>"
         );
@@ -983,7 +990,7 @@ impl Writer<'_> {
             let _ = write!(
                 notes,
                 "<w:footnotePr><w:numFmt w:val=\"{}\"/></w:footnotePr>",
-                self.note_format.unwrap_or("decimal")
+                self.note_format
             );
             settings.push_str(
                 "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>",
@@ -1053,20 +1060,6 @@ fn relationships(rels: &[Rel]) -> String {
             "<Relationship Id=\"{id}\" Type=\"{kind}\" Target=\"{}\"{mode}/>",
             escape(target)
         );
-    }
-    out
-}
-
-/// A footnote's words, without the mark that leads back.
-fn text_of_note(el: &HtmlElement) -> String {
-    let mut out = String::new();
-    for child in &el.children {
-        match child {
-            HtmlNode::Text(t, _) => out.push_str(t),
-            HtmlNode::Element(e) if attr(e, "role") == Some("doc-backlink") => {}
-            HtmlNode::Element(e) => out.push_str(&text_of_note(e)),
-            _ => {}
-        }
     }
     out
 }

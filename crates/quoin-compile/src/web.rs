@@ -8,7 +8,7 @@
 
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElement, HtmlNode, HtmlTag};
 
-use crate::dom::{attr, collapse, find_title, tag, text_of};
+use crate::dom::{attr, collapse, find_title, tag, words_of};
 
 pub(crate) fn web_page(document: &HtmlDocument) -> Result<Vec<u8>, String> {
     let mut document = document.clone();
@@ -103,7 +103,7 @@ fn first_heading(el: &HtmlElement) -> Option<String> {
     el.children.iter().find_map(|c| match c {
         HtmlNode::Element(e) if attr(e, "role") == Some("doc-toc") => None,
         HtmlNode::Element(e) if heading_level(e).is_some() => {
-            let words = collapse(&text_of(e), true).trim().to_owned();
+            let words = collapse(&words_of(e), true).trim().to_owned();
             (!words.is_empty()).then_some(words)
         }
         HtmlNode::Element(e) => first_heading(e),
