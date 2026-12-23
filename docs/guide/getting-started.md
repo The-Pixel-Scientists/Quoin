@@ -39,6 +39,8 @@ they will in the finished document.
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
+- When you cite something, **Page or part** adds the place in it, such as `p. 14`.
+  Click the citation to change that later.
 - You can also drop a file on the writing. A picture or a data file (CSV, TSV or
   JSON) goes where you drop it, once you have said what it shows. The words of a
   plain text file go straight in. A `.bib` or `.yml` bibliography is copied into

@@ -81,6 +81,8 @@ const SHUT = {
 export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, file, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
+  /** The page or other place in the work, as the page prints it. */
+  const [words, setWords] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
   const [styleNote, setStyleNote] = useState('');
   /** Looking in Zotero rather than the document. It stays as it was last left. */
@@ -115,6 +117,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     setAnswer(null);
     setAdding(false);
     setChosen(null);
+    setWords((open && change?.words) || '');
     if (open && change) {
       setChosen(change.now);
       setInZotero(false);
@@ -133,7 +136,10 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
   // One whose entry is missing is not moved to the first of these.
   const first = change && filter.trim() === '' ? null : (shown[0]?.key ?? null);
   const pick = chosen && shown.some((c) => c.key === chosen) ? chosen : first;
-  const cited = (label: string, where: { file?: string } = {}): Edit => (change ? { op: 'pointReference', from: change.from, to: change.to, label, ...where } : { op: 'insertReference', at: at ?? 0, label, ...where });
+  const after = words.trim();
+  // Words left alone are not written again, so what is emphasised in them stays.
+  const moved = after !== (change?.words ?? '').trim();
+  const cited = (label: string, where: { file?: string } = {}): Edit => ({ ...(change ? { op: 'pointReference', from: change.from, to: change.to, label } : { op: 'insertReference', at: at ?? 0, label }), ...(moved ? { words: after } : {}), ...where });
   const items = answer?.state === 'ready' ? answer.items : [];
   const item = items.find((i) => idOf(i) === chosen) ?? items[0];
   /** Writes the citation, and has the document read the file its entry is in. */
@@ -164,9 +170,10 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
   const go = async () => {
     if (live) return cite();
     if (!pick || at === null) return;
-    if (change && pick === change.now) return onClose();
+    if (change && pick === change.now && !moved) return onClose();
     const asked = opening.current;
     const none = { add: null, holder: null };
+    if (change && pick === change.now) return write(pick, none);
     const files = entries.filter((c) => c.key === pick).map((c) => c.file);
     const needed = (await needs?.(file ?? '', files).catch(() => none)) ?? none;
     if (asked === opening.current) await write(pick, needed);
@@ -280,6 +287,25 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
           </fieldset>
         </>
       )}
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Page or part, if you want one
+        <input
+          type="text"
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void go();
+            }
+          }}
+          aria-describedby="cite-words"
+          className={field}
+        />
+        <span id="cite-words" className="font-normal text-muted">
+          Printed after the work as you write it, such as p. 14 or chapter 3.
+        </span>
+      </label>
       {addFile && !live && (
         <div>
           <Button onClick={() => void add()}>Add a file</Button>

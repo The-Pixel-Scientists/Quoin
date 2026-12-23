@@ -85,6 +85,8 @@ export interface ChipToChange {
   to: number;
   /** The label it points at, or the address. */
   target: string | null;
+  /** The page or other words after a citation. */
+  words?: string;
 }
 
 const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link'] satisfies ChipToChange['kind'][];
@@ -323,9 +325,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   }, []);
   /** Opens a footnote, reference, citation or bare address for changing. */
   const openChip = useCallback((node: PMNode) => {
-    const { kind, from, to, target } = node.attrs;
+    const { kind, from, to, target, words } = node.attrs;
     if (node.type.name !== 'chip' || !CHANGEABLE.includes(kind as string) || !latest.current.onChip) return false;
-    latest.current.onChip({ kind: kind as ChipToChange['kind'], from: from as number, to: to as number, target: target as string | null });
+    latest.current.onChip({ kind: kind as ChipToChange['kind'], from: from as number, to: to as number, target: target as string | null, ...(words ? { words: words as string } : {}) });
     return true;
   }, []);
   /** A mouse button has just gone down in the page, which moves the cursor itself. */

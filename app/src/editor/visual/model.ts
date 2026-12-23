@@ -34,7 +34,7 @@ export type Inline =
   | { type: 'chip'; label: string; range: SourceRange }
   | { type: 'math'; source: string; block: boolean; range: SourceRange; alt?: string }
   | { type: 'raw'; text: string; lang?: string | null; block: boolean; range: SourceRange }
-  | { type: 'ref'; target: string; range: SourceRange }
+  | { type: 'ref'; target: string; /** The page or other words after it. */ words?: string; range: SourceRange }
   | { type: 'label'; name: string; range: SourceRange }
   | { type: 'link'; url: string; range: SourceRange }
   | { type: 'linebreak'; range: SourceRange }
@@ -253,10 +253,10 @@ export type Edit =
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; file?: string }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; file?: string }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
   | { op: 'addLabel'; block: number; name: string }
@@ -485,7 +485,7 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null } },
       toDOM: (n) => ['span', { class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
@@ -596,14 +596,22 @@ export function wordsOf(inlines: Inline[]): string {
   return inlines
     .map((i) => (i.type === 'text' ? i.text : i.type === 'math' ? i.source : i.type === 'raw' ? i.text : i.type === 'call' ? wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []) : ''))
     .join('')
-    .replace(/\s+/g, ' ')
+    // Not a space that keeps "p." and its number on one line.
+    .replace(/[ \t\r\n]+/g, ' ')
     .trim();
 }
 
 const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
 
-/** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it. */
-function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string } {
+/** What a citation shows and says of itself. */
+function citationChip(key: string, c: Citation | undefined, words: string | undefined) {
+  const label = `${c ? citationLabel(c) : `@${key}`}${words ? `, ${words}` : ''}`;
+  const title = c ? `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page. Click to change it.` : `A citation of ${key}, which no bibliography file in this document has. Click to change it.`;
+  return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}) };
+}
+
+/** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it; `words` are those after a citation. */
+function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string } {
   switch (i.type) {
     case 'chip':
       return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
@@ -614,7 +622,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'ref': {
       const t = ctx?.targets.get(i.target);
       const c = t ? undefined : ctx?.citations.get(i.target);
-      if (c) return { label: citationLabel(c), kind: 'cite', target: i.target, title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page. Click to change it.` };
+      if (c) return citationChip(i.target, c, i.words);
       if (!t) return { label: `@${i.target}`, kind: 'ref', target: i.target, title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one. Click to change it.` };
       const what = WHAT[t.kind];
       return { label: t.text || i.target, kind: 'ref', target: i.target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page. Click to change it.` };
@@ -637,12 +645,10 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       }
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
       // How Quoin writes a reference that touches a word.
-      if (i.name === 'ref' && key) return chipLabel({ type: 'ref', target: key, range: i.range }, ctx);
-      if (i.name === 'cite') {
-        const c = key ? ctx?.citations.get(key) : undefined;
-        if (c) return { label: citationLabel(c), kind: 'cite', target: key, title: `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. Click to change it.` };
-        if (key) return { label: `@${key}`, kind: 'cite', target: key, title: `A citation of ${key}, which no bibliography file in this document has. Click to change it.` };
-      }
+      const after = i.args?.find((a) => a.name === 'supplement');
+      const words = after?.type === 'content' ? wordsOf(after.inlines) : after?.type === 'value' ? (stringValue(after.source) ?? '') : '';
+      if (i.name === 'ref' && key) return chipLabel({ type: 'ref', target: key, ...(words ? { words } : {}), range: i.range }, ctx);
+      if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words);
       // A link with no words of its own shows its address.
       const url = i.name === 'link' ? linkUrl(i) : null;
       if (url !== null) return { label: url, kind: 'link', target: url, title: 'A web address. Click to change it.' };
@@ -913,9 +919,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
-        const { label, kind, title, target } = chipLabel(i, ctx);
+        const { label, kind, title, target, words } = chipLabel(i, ctx);
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }

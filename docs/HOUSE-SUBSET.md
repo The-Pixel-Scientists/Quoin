@@ -127,7 +127,7 @@ every file in `tests/corpus`.
 | Footnote | `#footnote[...]` with the note's text escaped |
 | Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |
 | Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
-| Change a reference or citation | The label only, so a supplement such as a page number stays |
+| Change a reference or citation | The label, and the supplement only when the page is changed, so one with emphasis stays as it is |
 | Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |

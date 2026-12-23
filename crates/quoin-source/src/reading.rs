@@ -84,7 +84,7 @@ pub(crate) fn cells(inlines: &[Inline], out: &mut Vec<Cell>) {
             Inline::Chip { label, range } => stand_in(&format!("[locked: {label}]"), range, out),
             Inline::Math { source, range, .. } => stand_in(source, range, out),
             Inline::Raw { text, range, .. } => stand_in(&format!("`{text}`"), range, out),
-            Inline::Ref { target, range } => stand_in(&format!("@{target}"), range, out),
+            Inline::Ref { target, range, .. } => stand_in(&format!("@{target}"), range, out),
             Inline::Link { url, range } => stand_in(url, range, out),
             Inline::Linebreak { range } => stand_in(" ", range, out),
             Inline::Call {

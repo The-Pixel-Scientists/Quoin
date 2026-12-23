@@ -325,12 +325,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
-    ({ kind, from, to, target }: ChipToChange) => {
+    ({ kind, from, to, target, words }: ChipToChange) => {
       const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === from) : undefined;
       if (kind === 'footnote' && !note) return say('This footnote is written by hand in Typst. Change it in the Typst view.', 'neutral');
       pane.current?.focus();
       if (kind === 'cite') readBibliography();
-      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}) } });
+      setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}) } });
       setAsking(kind === 'ref' ? 'reference' : kind === 'cite' ? 'citation' : kind);
     },
     [shown, readBibliography, say],

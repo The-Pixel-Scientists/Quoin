@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{Config, Document, EditError, PhraseError};
+use quoin_source::{Config, Document, EditError, Inline, PhraseError};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -98,13 +98,120 @@ fn references_point_elsewhere_and_keep_their_page_number() {
         ),
     ] {
         let mut doc = open(&format!("As {was} says.\n"));
-        let patch = doc.point_reference(at(&doc, was), "new").unwrap();
+        let patch = doc.point_reference(at(&doc, was), "new", None).unwrap();
         doc.apply(&patch).unwrap();
         assert_eq!(doc.source(), format!("As {now} says.\n"));
     }
     let doc = open("As @old says.\n");
-    assert!(doc.point_reference(at(&doc, "@old"), "a b").is_err());
-    assert!(doc.point_reference(at(&doc, "says"), "new").is_err());
+    assert!(doc.point_reference(at(&doc, "@old"), "a b", None).is_err());
+    assert!(doc.point_reference(at(&doc, "says"), "new", None).is_err());
+}
+
+#[test]
+fn a_citation_takes_a_page_changes_it_and_loses_it() {
+    for (was, words, now) in [
+        ("@old", "p. 14", "@new[p. 14]"),
+        ("@old[p. 5]", " pp. 14\n[a] ", "@new[pp. 14 \\[a\\]]"),
+        ("@old[p. 5]", "", "@new"),
+        ("#cite(<old>)", "p. 14", "#cite(<new>, supplement: [p. 14])"),
+        ("#ref(<old>);", "p. 14", "#ref(<new>, supplement: [p. 14]);"),
+        (
+            "#cite(<old>, supplement: \"p. 5\", form: \"prose\")",
+            "p. 14",
+            "#cite(<new>, supplement: [p. 14], form: \"prose\")",
+        ),
+        (
+            "#cite(<old>, supplement: [p. 5], form: \"prose\")",
+            "",
+            "#cite(<new>, form: \"prose\")",
+        ),
+        ("#cite(supplement: [p. 5] , <old>)", "", "#cite(<new>)"),
+        ("#cite(<old> , supplement: [p. 5])", "", "#cite(<new> )"),
+    ] {
+        let mut doc = open(&format!("As {was} says.\n"));
+        let patch = doc
+            .point_reference(at(&doc, was), "new", Some(words))
+            .unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("As {now} says.\n"));
+    }
+    // Without its page it still ends where it did.
+    let mut doc = open("As @old[p. 5]ish.\n");
+    let patch = doc
+        .point_reference(at(&doc, "@old[p. 5]"), "old", Some(""))
+        .unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "As #ref(<old>)ish.\n");
+}
+
+#[test]
+fn a_page_keeps_what_the_box_cannot_show() {
+    let change = |src: &str, words: &str| {
+        let doc = open(src);
+        let from = src.find(['@', '#']).unwrap();
+        let to = src.rfind([']', ')']).unwrap() + 1;
+        doc.point_reference(from..to, "key", Some(words))
+            .map(|p| p.text)
+    };
+    for more in [
+        "@key[#sym.section 5]\n",
+        "@key[$x$ 5]\n",
+        "#cite(<key>, supplement: [#sym.section 5])\n",
+        "#cite(<key>, supplement: page(5))\n",
+    ] {
+        assert_eq!(change(more, "6"), Err(EditError::WordsByHand), "{more}");
+        assert!(change(more, "").is_ok(), "{more}");
+    }
+    // A number and a full stop first are no list, and a space that does not
+    // break stays one.
+    assert_eq!(
+        change("@key[*p.*~4]\n", "2. Kapitel").unwrap(),
+        "@key[2\\. Kapitel]"
+    );
+    assert_eq!(
+        change("@key[p.~4]\n", "p.\u{a0}5").unwrap(),
+        "@key[p.\u{a0}5]"
+    );
+}
+
+#[test]
+fn a_citation_goes_in_with_its_page_wherever_the_cursor_is() {
+    for (source, before, words, now) in [
+        (
+            "As says.\n",
+            " says",
+            "p. 14",
+            "As#ref(<key>, supplement: [p. 14]) says.\n",
+        ),
+        ("(As )\n", ")", "p. 14", "(As @key[p. 14])\n"),
+        ("As [so] said.\n", "[so", "", "As #ref(<key>);[so] said.\n"),
+        (
+            "As [so] said.\n",
+            "[so",
+            "p. 1",
+            "As @key[p. 1][so] said.\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        let at = source.find(before).unwrap();
+        let patch = doc.insert_reference(at, "key", words).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), now);
+    }
+}
+
+#[test]
+fn the_page_of_a_citation_is_in_the_view() {
+    let doc = open("As @old[p. *5* -- 6] and @old say.\n");
+    let words: Vec<_> = doc.view()[0]
+        .inlines
+        .iter()
+        .filter_map(|i| match i {
+            Inline::Ref { words, .. } => Some(words.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(words, [Some("p. 5 – 6".to_string()), None]);
 }
 
 #[test]

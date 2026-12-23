@@ -306,6 +306,8 @@ pub enum EditError {
     NothingToMove,
     /// The range holds the start of a slot, so it is in more than one.
     SeveralSlots,
+    /// What follows the citation is more than words, such as a symbol.
+    WordsByHand,
 }
 
 /// Byte counts for owned and locked source.
@@ -789,10 +791,15 @@ impl Document {
     }
 
     /// Patch to add a reference to `label` at `at`: `@label`, or
-    /// `#ref(<label>)` where text runs straight on after it.
-    pub fn insert_reference(&self, at: usize, label: &str) -> Result<Patch, EditError> {
-        let label_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
-        if label.is_empty() || !label.chars().all(label_char) || label.ends_with(['.', ':']) {
+    /// `#ref(<label>)` where text runs straight on after it. `words` are
+    /// what a citation says after the work, such as `p. 14`, or empty.
+    pub fn insert_reference(
+        &self,
+        at: usize,
+        label: &str,
+        words: &str,
+    ) -> Result<Patch, EditError> {
+        if !notes::is_label(label) {
             return Err(EditError::WrongKind);
         }
         let block = self.owned_block_for(&(at..at))?;
@@ -803,16 +810,9 @@ impl Document {
         if !s.is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        let after = s[at..].chars().next();
-        let before = s[..at].chars().next_back();
-        let text = if after.is_some_and(label_char) || before.is_some_and(char::is_alphanumeric) {
-            format!("#ref(<{label}>)")
-        } else {
-            format!("@{label}")
-        };
         Ok(Patch {
             range: at..at,
-            text,
+            text: notes::reference(label, words, &s[..at], &s[at..]),
         })
     }
 
@@ -2658,6 +2658,17 @@ fn in_code(root: &SyntaxNode, range: &Range<usize>) -> bool {
     walk(root, 0, range).unwrap_or(false)
 }
 
+/// Whether Typst would read what follows a call as more of it: a bracket, a
+/// semicolon, or a full stop and a letter. A semicolon ends the call there.
+pub(crate) fn joins_call(next: &str) -> bool {
+    let mut after = next.chars();
+    match after.next() {
+        Some('(' | '[' | ';') => true,
+        Some('.') => after.next().is_some_and(|c| c.is_alphabetic() || c == '_'),
+        _ => false,
+    }
+}
+
 /// The maths `$...$` as source, described by `alt` unless that is empty.
 fn math_markup(math: &str, alt: &str, place: MathPlace) -> Result<String, EditError> {
     if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
@@ -2677,15 +2688,7 @@ fn math_markup(math: &str, alt: &str, place: MathPlace) -> Result<String, EditEr
     let MathPlace::Words(next) = place else {
         return Ok(call);
     };
-    // Typst would read a bracket, a semicolon, or a full stop and a letter,
-    // straight after the call as more of it.
-    let mut after = next.chars();
-    let joins = match after.next() {
-        Some('(' | '[' | ';') => true,
-        Some('.') => after.next().is_some_and(|c| c.is_alphabetic() || c == '_'),
-        _ => false,
-    };
-    let end = if joins { ";" } else { "" };
+    let end = if joins_call(next) { ";" } else { "" };
     Ok(format!("#{call}{end}"))
 }
 

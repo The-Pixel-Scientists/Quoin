@@ -508,21 +508,21 @@ fn links_footnotes_and_references() {
 
     assert_eq!(doc.labels(), vec!["fig:a"]);
     let at = doc.source().find(" for more").unwrap();
-    let p = doc.insert_reference(at, "fig:a").unwrap();
+    let p = doc.insert_reference(at, "fig:a", "").unwrap();
     assert_eq!(p.text, "@fig:a");
     doc.clone().apply(&p).unwrap();
     let at = doc.source().find("more.").unwrap();
-    let p = doc.insert_reference(at, "fig:a").unwrap();
+    let p = doc.insert_reference(at, "fig:a", "").unwrap();
     assert_eq!(p.text, "#ref(<fig:a>)");
     let at = doc.source().find(" more.").unwrap() + 1;
     let mut with_space = doc.clone();
     let p = with_space.insert_text(at, " ").unwrap();
     with_space.apply(&p).unwrap();
-    let p = with_space.insert_reference(at, "fig:a").unwrap();
+    let p = with_space.insert_reference(at, "fig:a", "").unwrap();
     assert_eq!(p.text, "@fig:a");
     with_space.apply(&p).unwrap();
     assert_eq!(with_space.error_count(), 0);
-    assert!(doc.insert_reference(0, "bad label").is_err());
+    assert!(doc.insert_reference(0, "bad label", "").is_err());
 }
 
 /// Issue #15: the locked-block drawer changes locked Typst on purpose, one

@@ -7,6 +7,7 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use crate::reading::cells;
 use crate::{BlockKind, Document};
 
 /// One block as the editor shows it.
@@ -93,7 +94,14 @@ pub enum Inline {
         range: Range<usize>,
     },
     /// A reference such as `@intro`.
-    Ref { target: String, range: Range<usize> },
+    Ref {
+        target: String,
+        /// What it says after the work it cites, such as `p. 14`, or in
+        /// place of the usual word for what it points at.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        range: Range<usize>,
+    },
     /// A label such as `<intro>`.
     Label { name: String, range: Range<usize> },
     /// A bare link.
@@ -559,7 +567,22 @@ impl Walker<'_> {
                     .next()
                     .unwrap_or("")
                     .to_string();
-                out.push(Inline::Ref { target, range })
+                let mut inlines = Vec::new();
+                let mut at = o;
+                for c in n.children() {
+                    if c.kind() == SyntaxKind::ContentBlock {
+                        self.structural(c, at, range.end, &mut inlines);
+                    }
+                    at += c.len();
+                }
+                let mut read = Vec::new();
+                cells(&inlines, &mut read);
+                let words: String = read.iter().map(|c| c.ch).collect();
+                out.push(Inline::Ref {
+                    target,
+                    words: (!words.is_empty()).then_some(words),
+                    range,
+                })
             }
             SyntaxKind::Label => {
                 let name = n

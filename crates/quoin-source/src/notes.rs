@@ -10,7 +10,7 @@ use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
 use crate::reading::{Cell, cells};
 use crate::{Arg, Document, EditError, Inline, Patch, PhraseError};
-use crate::{callee_name, escape_text, string_literal};
+use crate::{callee_name, escape_text, joins_call, string_literal};
 
 /// A footnote and its words, for changing them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -20,6 +20,62 @@ pub struct Note {
     /// The words as a reader sees them. Anything that is not text stands in
     /// for itself, such as `@smith` or `$x$`.
     pub words: String,
+}
+
+/// Whether `label` is one that a reference can name.
+pub(crate) fn is_label(label: &str) -> bool {
+    !label.is_empty() && label.chars().all(in_label) && !label.ends_with(['.', ':'])
+}
+
+fn in_label(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')
+}
+
+/// The words after a reference, as Typst content. Nothing when there are
+/// none.
+fn supplement(words: &str) -> Option<String> {
+    // Not at a space that keeps "p." and its number on one line.
+    let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    (!words.is_empty()).then(|| format!("[{}]", escape_text(&words, None, Some(']'))))
+}
+
+/// Whether `node`, or the inside of a content block, is words and emphasis
+/// and nothing else, so that a reading of it holds all there is.
+fn only_words(node: &typst_syntax::SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::Str
+        | SyntaxKind::Text
+        | SyntaxKind::Space
+        | SyntaxKind::Escape
+        | SyntaxKind::Shorthand
+        | SyntaxKind::SmartQuote
+        | SyntaxKind::Star
+        | SyntaxKind::Underscore
+        | SyntaxKind::LeftBracket
+        | SyntaxKind::RightBracket => true,
+        SyntaxKind::ContentBlock | SyntaxKind::Markup | SyntaxKind::Strong | SyntaxKind::Emph => {
+            node.children().all(only_words)
+        }
+        _ => false,
+    }
+}
+
+/// A reference to `label` with `words` after it, written between `before`
+/// and `after`.
+pub(crate) fn reference(label: &str, words: &str, before: &str, after: &str) -> String {
+    let words = supplement(words);
+    let runs_in = before
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric);
+    // `@label[` would take what is in the brackets for its own.
+    let runs_on = words.is_none() && after.starts_with(|c| in_label(c) || c == '[');
+    if !runs_in && !runs_on {
+        return format!("@{label}{}", words.unwrap_or_default());
+    }
+    let words = words.map_or(String::new(), |w| format!(", supplement: {w}"));
+    let end = if joins_call(after) { ";" } else { "" };
+    format!("#ref(<{label}>{words}){end}")
 }
 
 /// Calls that only dress the words they hold: an empty one is nothing.
@@ -247,14 +303,15 @@ impl Document {
     }
 
     /// Patch to point the cross-reference or citation at `reference` at
-    /// `label` instead. Its page number or other words after it stay.
+    /// `label` instead. `words` are its page number or other words after it;
+    /// empty takes them away, and `None` leaves them as they are.
     pub fn point_reference(
         &self,
         reference: Range<usize>,
         label: &str,
+        words: Option<&str>,
     ) -> Result<Patch, EditError> {
-        let name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
-        if label.is_empty() || !label.chars().all(name) || label.ends_with(['.', ':']) {
+        if !is_label(label) {
             return Err(EditError::WrongKind);
         }
         self.owned_block_for(&reference)?;
@@ -262,6 +319,19 @@ impl Document {
         if let Some(node) = crate::find_node(self.src.root(), 0, &reference)
             && matches!(node.kind(), SyntaxKind::Ref | SyntaxKind::RefMarker)
         {
+            if let Some(words) = words {
+                let block = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::ContentBlock);
+                if !words.is_empty() && !block.is_none_or(only_words) {
+                    return Err(EditError::WordsByHand);
+                }
+                let (before, after) = (&s[..reference.start], &s[reference.end..]);
+                return Ok(Patch {
+                    text: crate::notes::reference(label, words, before, after),
+                    range: reference,
+                });
+            }
             let start = reference.start + 1;
             let marker = s[start..reference.end]
                 .find('[')
@@ -278,9 +348,54 @@ impl Document {
             .children()
             .find(|c| c.kind() == SyntaxKind::Label)
             .ok_or(EditError::Locked)?;
+        let label = format!("<{label}>");
+        let Some(words) = words else {
+            return Ok(Patch {
+                range: key.range(),
+                text: label,
+            });
+        };
+        let written = args.children().find(|a| {
+            a.kind() == SyntaxKind::Named
+                && a.children()
+                    .next()
+                    .is_some_and(|n| n.leaf_text() == "supplement")
+        });
+        let value = written.as_ref().and_then(|a| a.children().next_back());
+        if !words.is_empty() && !value.is_none_or(|v| only_words(&v)) {
+            return Err(EditError::WordsByHand);
+        }
+        let mut changes = vec![(key.range(), label)];
+        match (written, supplement(words)) {
+            (Some(a), Some(words)) => changes.push((a.range(), format!("supplement: {words}"))),
+            (None, Some(words)) => changes[0].1 += &format!(", supplement: {words}"),
+            // With the comma before it, or after it when it comes first.
+            (Some(a), None) => {
+                let comma = |s: &str| s.trim_end().ends_with(',');
+                let r = a.range();
+                let before = &s[args.offset() + 1..r.start];
+                let gone = if comma(before) {
+                    r.start - before.len() + before.trim_end().len() - 1..r.end
+                } else {
+                    let after = s[r.end..].trim_start().trim_start_matches(',').trim_start();
+                    r.start..s.len() - after.len()
+                };
+                changes.push((gone, String::new()));
+            }
+            (None, None) => {}
+        }
+        changes.sort_by_key(|(r, _)| r.start);
+        let mut text = String::new();
+        let mut at = reference.start;
+        for (range, new) in changes {
+            text.push_str(&s[at..range.start]);
+            text.push_str(&new);
+            at = range.end;
+        }
+        text.push_str(&s[at..reference.end]);
         Ok(Patch {
-            range: key.range(),
-            text: format!("<{label}>"),
+            range: reference,
+            text,
         })
     }
 
