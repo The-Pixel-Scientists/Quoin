@@ -11,7 +11,7 @@
 //! unpacked beside where it will live and moved there once it is whole, so
 //! one that is damaged leaves nothing behind.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -34,9 +34,12 @@ const MOST_FILES: usize = 20_000;
 /// More than a document and all its packages' packages need.
 const MOST_PACKAGES: usize = 60;
 
-/// Whether Typst finds `spec` in one of `folders`.
-fn is_here(spec: &PackageSpec, folders: &[PathBuf]) -> bool {
-    folders.iter().any(|f| f.join(place(spec)).is_dir())
+/// Where Typst finds `spec` in one of `folders`.
+fn found(spec: &PackageSpec, folders: &[PathBuf]) -> Option<PathBuf> {
+    folders
+        .iter()
+        .map(|f| f.join(place(spec)))
+        .find(|p| p.is_dir())
 }
 
 /// Where a package goes in a package folder.
@@ -77,7 +80,7 @@ pub fn packages_needed<R: Runtime>(
     let mut names = asked_for(&open.location.main, |f| open.compiler.source(f));
     names.extend(universe(&first).map(|spec| spec.to_string()));
     let folders = package_folders();
-    names.retain(|name| universe(name).is_some_and(|spec| !is_here(&spec, &folders)));
+    names.retain(|name| universe(name).is_some_and(|spec| found(&spec, &folders).is_none()));
     Ok(names.into_iter().collect())
 }
 
@@ -124,26 +127,50 @@ async fn fetch(
 ) -> Result<Vec<String>, String> {
     let client = client(from)?;
     let mut next = VecDeque::from(wanted);
-    let mut came = Vec::new();
+    let mut came: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
     while let Some(spec) = next.pop_front() {
-        if is_here(&spec, folders) {
+        // Two packages may ask for each other.
+        if !seen.insert(spec.to_string()) {
             continue;
         }
-        if came.len() == MOST_PACKAGES {
-            return Err(format!(
-                "Quoin stopped after {MOST_PACKAGES} packages. Compile the document again to fetch the rest."
-            ));
-        }
-        let packed = download(&client, from, &spec).await?;
-        let (to, of) = (into.to_path_buf(), spec.clone());
-        let needs = tauri::async_runtime::spawn_blocking(move || keep(&packed, &of, &to))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|why| format!("{spec} was not kept: {why}"))?;
+        let needs = if let Some(here) = found(&spec, folders) {
+            // What it needs may not be here, when an earlier try stopped
+            // half way.
+            needs_of(&here).unwrap_or_default()
+        } else {
+            let got = if came.len() == MOST_PACKAGES {
+                Err(format!(
+                    "Quoin stopped after {MOST_PACKAGES} packages. Try again to fetch the rest."
+                ))
+            } else {
+                fetch_one(&client, from, &spec, into).await
+            };
+            let needs = got.map_err(|why| match &came[..] {
+                [] => why,
+                came => format!("{why} Already added: {}.", came.join(", ")),
+            })?;
+            came.push(spec.to_string());
+            needs
+        };
         next.extend(needs.iter().filter_map(|name| universe(name)));
-        came.push(spec.to_string());
     }
     Ok(came)
+}
+
+/// Fetches one package, and answers those it needs.
+async fn fetch_one(
+    client: &reqwest::Client,
+    from: &str,
+    spec: &PackageSpec,
+    into: &Path,
+) -> Result<BTreeSet<String>, String> {
+    let packed = download(client, from, spec).await?;
+    let (to, of) = (into.to_path_buf(), spec.clone());
+    tauri::async_runtime::spawn_blocking(move || keep(&packed, &of, &to))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|why| format!("{spec} was not kept: {why}."))
 }
 
 async fn download(
@@ -193,6 +220,26 @@ struct About {
     entrypoint: String,
 }
 
+/// The text of `file` in the package at `root`. A package names its own
+/// files, so nothing outside it is read, whatever it says.
+fn read_in(root: &Path, file: &str) -> Option<String> {
+    let path = root.join(inside(Path::new(file))?);
+    // Not a device or a pipe, which may never end.
+    fs::metadata(&path).ok()?.is_file().then_some(())?;
+    fs::read_to_string(path).ok()
+}
+
+/// What the package at `root` says of itself.
+fn about(root: &Path) -> Option<About> {
+    let manifest: Manifest = toml::from_str(&read_in(root, "typst.toml")?).ok()?;
+    Some(manifest.package)
+}
+
+/// The packages that the one at `root` needs.
+fn needs_of(root: &Path) -> Option<BTreeSet<String>> {
+    Some(asked_for(&about(root)?.entrypoint, |f| read_in(root, f)))
+}
+
 /// Unpacks `packed` as the package `spec` in the package folder `into`, and
 /// answers the packages it needs.
 fn keep(packed: &[u8], spec: &PackageSpec, into: &Path) -> Result<BTreeSet<String>, String> {
@@ -220,15 +267,14 @@ fn keep_beside(
         .map_err(|e| e.to_string())?;
     let whole = half.path().join("package");
     unpack(packed, &whole, MOST_UNPACKED).map_err(|e| e.to_string())?;
-    let read = |file: &str| fs::read_to_string(whole.join(file)).ok();
-    let about = read("typst.toml")
-        .and_then(|text| toml::from_str::<Manifest>(&text).ok())
-        .ok_or("it does not say what it is")?
-        .package;
+    let about = about(&whole).ok_or("it does not say what it is")?;
     if about.name != spec.name.as_str() || about.version != spec.version.to_string() {
         return Err(format!("it is {} {}", about.name, about.version));
     }
-    let needs = asked_for(&about.entrypoint, read);
+    if read_in(&whole, &about.entrypoint).is_none() {
+        return Err("it has no Typst file to start from".into());
+    }
+    let needs = needs_of(&whole).unwrap_or_default();
     match fs::rename(&whole, to) {
         // Another Typst program fetched it meanwhile.
         Err(_) if to.is_dir() => Ok(needs),
@@ -370,6 +416,7 @@ mod tests {
     fn stand_in(files: HashMap<String, Vec<u8>>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
+        let cut = files.len() > 1;
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
@@ -379,7 +426,7 @@ mod tests {
                 let path = first.split(' ').nth(1).unwrap();
                 let (code, body, size) = match files.get(path) {
                     // One that ends too soon.
-                    Some(body) if path.contains("/cut-") => (200, &body[..20], body.len()),
+                    Some(body) if cut && path.contains("/cut-") => (200, &body[..20], body.len()),
                     Some(body) => (200, &body[..], body.len()),
                     None => (404, &b""[..], 0),
                 };
@@ -410,6 +457,10 @@ mod tests {
                 package("base", "1.0.0", "#import \"@preview/shapes:0.2.1\""),
             ),
             (
+                "/preview/half-1.0.0.tar.gz".to_string(),
+                package("half", "1.0.0", "#import \"@preview/cut:1.0.0\""),
+            ),
+            (
                 "/preview/cut-1.0.0.tar.gz".to_string(),
                 package("cut", "1.0.0", ""),
             ),
@@ -436,6 +487,26 @@ mod tests {
         // It is here now, so nothing is asked of anyone.
         assert!(get("shapes:0.2.1").unwrap().is_empty());
 
+        // One whose need did not come, and then did.
+        let why = get("half:1.0.0").unwrap_err();
+        assert!(
+            why.contains("cut:1.0.0 did not arrive whole")
+                && why.ends_with("Already added: @preview/half:1.0.0."),
+            "{why}"
+        );
+        let whole = stand_in(HashMap::from([(
+            "/preview/cut-1.0.0.tar.gz".to_string(),
+            package("cut", "1.0.0", ""),
+        )]));
+        let again = tauri::async_runtime::block_on(fetch(
+            &whole,
+            vec![spec("half:1.0.0")],
+            &into,
+            &folders,
+        ));
+        assert_eq!(again.unwrap(), ["@preview/cut:1.0.0"]);
+        fs::remove_dir_all(into.join("preview/cut")).unwrap();
+
         let before = all(folder.path());
         let why = get("none:1.0.0").unwrap_err();
         assert!(why.contains("has no @preview/none:1.0.0"), "{why}");
@@ -451,6 +522,10 @@ mod tests {
         let lib = ("src/lib.typ", EntryType::Regular, "");
         let file = |name| pack(&[toml, lib, (name, EntryType::Regular, "x")]);
         let other = |name, kind, to| pack(&[toml, lib, (name, kind, to)]);
+        let starts = |at| {
+            let about = about.replace("src/lib.typ", at);
+            pack(&[("typst.toml", EntryType::Regular, &about), lib])
+        };
         let archives = [
             ("a way out", file("../../../out.typ")),
             ("a way out later on", file("src/../../../out.typ")),
@@ -465,6 +540,9 @@ mod tests {
             ("another package", package("good", "1.0.0", "")),
             ("another version", package("bad", "1.0.1", "")),
             ("no manifest", pack(&[lib])),
+            ("a start that is a device", starts("/dev/zero")),
+            ("a start outside it", starts("../../../../typst.toml")),
+            ("a start that is not there", starts("lib.typ")),
             (
                 "not an archive",
                 b"<html>Sign in to the network</html>".to_vec(),
@@ -480,6 +558,24 @@ mod tests {
             assert_eq!(all(folder.path()), before, "{what}");
         }
         assert!(!Path::new("/tmp/quoin-out.typ").exists());
+    }
+
+    #[test]
+    fn a_package_reads_only_its_own_files() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(
+            folder.path().join("out.typ"),
+            "#import \"@preview/out:1.0.0\"",
+        )
+        .unwrap();
+        let root = folder.path().join("package");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("in.typ"), "Words").unwrap();
+        assert_eq!(read_in(&root, "./in.typ").as_deref(), Some("Words"));
+        let whole = folder.path().join("out.typ");
+        for file in ["../out.typ", whole.to_str().unwrap(), "C:/out.typ", ""] {
+            assert_eq!(read_in(&root, file), None, "{file}");
+        }
     }
 
     #[test]

@@ -58,6 +58,16 @@ it('draws the pages again with what came, and says what that was', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('says why nothing came after the question is closed', async () => {
+  let refuse = (_: Error) => {};
+  const { user, dialog } = await setup(() => new Promise((_, no) => (refuse = no)));
+  await user.click(within(dialog).getByRole('button', { name: 'Get packages' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  refuse(new Error('Typst Universe cannot be reached.'));
+  expect(await screen.findByText('Typst Universe cannot be reached.')).toBeTruthy();
+});
+
 it('says why nothing came, and lets the person try again', async () => {
   let tries = 0;
   const { user, dialog } = await setup(async (names) => {
