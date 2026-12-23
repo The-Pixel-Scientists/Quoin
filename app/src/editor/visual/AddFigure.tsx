@@ -69,7 +69,8 @@ export function PictureDialog({ open, at, path, refused, send, onClose }: Bits &
         <span className="font-normal text-muted">For people who cannot see it. A screen reader reads this out.</span>
         <textarea data-autofocus rows={2} value={alt} onChange={(e) => setAlt(e.target.value.replace(/[\r\n]+/g, ' '))} onKeyDown={enter} className={field} />
       </label>
-      {alt.trim() === '' && <p className="text-sm text-muted">Without these words the picture is silent to a screen reader, and an accessible PDF export will ask for them.</p>}
+      {/* Hidden, not gone, once there are words: the caption and the buttons stay under the mouse (issue #184). */}
+      <p className={`text-sm text-muted ${alt.trim() === '' ? '' : 'invisible'}`}>Without these words the picture is silent to a screen reader, and an accessible PDF export will ask for them.</p>
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         Caption (optional)
         <input value={caption} onChange={(e) => setCaption(e.target.value)} onKeyDown={enter} className={field} />

@@ -64,6 +64,11 @@ pub enum Edit {
     SplitBlock {
         at: usize,
     },
+    /// An empty paragraph after `block`, a figure or a frame, with the
+    /// cursor in it (#178).
+    StartAfter {
+        block: usize,
+    },
     JoinWithNext {
         block: usize,
     },
@@ -676,6 +681,7 @@ impl EditorDoc {
             } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
+            Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
                 Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
                 made => made,
@@ -1119,6 +1125,38 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn writing_goes_on_after_a_figure_at_the_end() {
+        let figure = "#figure(\n  image(\"a.png\"),\n  caption: [A dog],\n) <dog>";
+        // With and without a line end after it, and with more text or an
+        // empty line already there.
+        for (after, blank, written) in [
+            ("", "\n\n\n", "\n\nNew\n"),
+            ("\n", "\n\n\n", "\n\nNew\n"),
+            ("\r\n", "\n\n\r\n", "\n\nNew\r\n"),
+            ("\n\nMore.\n", "\n\n\n\nMore.\n", "\n\nNew\n\nMore.\n"),
+            ("\n\n\n", "\n\n\n", "\n\nNew\n"),
+            ("\n// note\n", "\n\n\n// note\n", "\n\nNew\n\n// note\n"),
+        ] {
+            let mut doc = EditorDoc::open(&format!("Words.\n\n{figure}{after}"), []);
+            let v = edit(&mut doc, Edit::StartAfter { block: 2 });
+            assert_eq!(v.source, format!("Words.\n\n{figure}{blank}"), "{after:?}");
+            let caret = v.caret.unwrap();
+            let v = edit(
+                &mut doc,
+                Edit::InsertText {
+                    at: caret,
+                    text: "New".into(),
+                },
+            );
+            assert_eq!(
+                v.source,
+                format!("Words.\n\n{figure}{written}"),
+                "{after:?}"
+            );
+        }
     }
 
     #[test]

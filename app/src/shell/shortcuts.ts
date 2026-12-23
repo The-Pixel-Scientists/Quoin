@@ -58,6 +58,29 @@ export const COMMANDS = Object.keys(SHORTCUTS) as ShortcutCommand[];
 /** The commands a preset may give other keys, in the order Preferences lists them. */
 export const CUSTOMISABLE: readonly ShortcutCommand[] = COMMANDS.filter((c) => !SHORTCUTS[c].fixed);
 
+/**
+ * The keys the desktop menus own, each with the menu item it chooses (its
+ * id in src-tauri/src/menu.rs). On Windows a key pressed in the page never
+ * reaches the menu, so the page hands these back to it (issue #177).
+ */
+export const MENU_KEYS: readonly { chord: string; item: string; command?: ShortcutCommand }[] = [
+  ...(
+    [
+      ['new', 'new-document'],
+      ['window', 'new-window'],
+      ['open', 'open'],
+      ['open-folder', 'open-folder'],
+      ['save', 'save'],
+      ['save-as', 'save-as'],
+      ['export', 'export-pdf'],
+      ['preferences', 'preferences'],
+      ['shortcuts', 'shortcuts'],
+    ] as const
+  ).map(([command, item]) => ({ chord: SHORTCUTS[command].chord, item, command })),
+  { chord: 'Mod+W', item: 'close-window' },
+  { chord: 'Mod+Q', item: 'quit' },
+];
+
 /** Keys the editor and the system keep for themselves. */
 const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'Mod+A', 'Mod+Q', 'Mod+W', 'Mod+Shift+V'];
 
@@ -118,10 +141,19 @@ export function chordKeys(text: string): string[] {
   return [c.mod && (isMac ? '⌘' : 'Ctrl'), c.alt && (isMac ? '⌥' : 'Alt'), c.shift && 'Shift', c.key].filter((k): k is string => typeof k === 'string');
 }
 
-/** The key a key press names, in the form chords use. Alt changes e.key on a Mac, so letters and digits come from e.code. */
-function pressedKey(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
-  const code = /^Key([A-Z])$/.exec(e.code) ?? /^Digit([0-9])$/.exec(e.code);
-  if (code) return code[1]!;
+/**
+ * The key a key press names, in the form chords use. A letter is the one the
+ * keyboard's own layout types: on a French one, Ctrl+A sits where Q is on an
+ * English one, and must not quit. Where the layout types no Latin letter
+ * (Greek, or Alt on a Mac), the key's place says which was meant. Digits
+ * always go by their place, since Shift changes them.
+ */
+function pressedKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'altKey'>): string {
+  const digit = /^Digit([0-9])$/.exec(e.code);
+  if (digit) return digit[1]!;
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  const typed = e.altKey ? /^[a-z]$/i : /^[!-~]$/;
+  if (letter && !typed.test(e.key)) return letter[1]!;
   return e.key.length === 1 ? e.key.toUpperCase() : e.key;
 }
 

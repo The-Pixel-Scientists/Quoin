@@ -9,8 +9,8 @@ use quoin_compile::{Location, MAIN_FILE};
 use quoin_import::Imported;
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
 
+use crate::dialogs::{self, Pick, Start};
 use crate::document::{self, DocumentInfo, SETTINGS_FILE, write_atomic};
 use crate::starters::{STARTER_SETTINGS, ensure_empty};
 
@@ -66,19 +66,15 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
 
 /// Asks which file to import.
 #[tauri::command]
-pub async fn pick_import_file<R: Runtime>(app: AppHandle<R>) -> Option<PathBuf> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog()
-        .file()
-        .set_title("Import a document")
-        .add_filter("Documents Quoin can import", quoin_import::EXTENSIONS)
-        .pick_file(move |file| {
-            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
-        });
-    tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .ok()
-        .flatten()
+pub async fn pick_import_file<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        "Import a document",
+        |dialog| dialog.add_filter("Documents Quoin can import", quoin_import::EXTENSIONS),
+    )
+    .await
 }
 
 /// Reads the document at `source` into a new folder at `path` and opens it.

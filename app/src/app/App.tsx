@@ -7,7 +7,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenToShell, newWindow, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
@@ -16,8 +16,9 @@ import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../s
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { keysFor, matches, setActiveShortcuts, shortcutGroups } from '../shell/shortcuts.ts';
+import { MENU_KEYS, keysFor, matches, setActiveShortcuts, shortcutGroups } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
+import { isWindows } from '../ui/icons.tsx';
 import { hintAfterClick, learnt } from './hints.ts';
 import { Toasts } from '../shell/Toasts.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -131,7 +132,17 @@ function Window() {
   // store holds the opening until the answer comes.
   const [replacing, setReplacing] = useState<((go: boolean) => void) | null>(null);
   useEffect(() => {
-    askBeforeReplacing(() => new Promise<boolean>((resolve) => setReplacing(() => resolve)));
+    // One question at a time: a later document takes the place of the one
+    // still waiting for its answer, which is then not opened.
+    let waiting: ((go: boolean) => void) | null = null;
+    askBeforeReplacing(
+      () =>
+        new Promise<boolean>((resolve) => {
+          waiting?.(false);
+          waiting = resolve;
+          setReplacing(() => resolve);
+        }),
+    );
     return () => askBeforeReplacing(null);
   }, [askBeforeReplacing]);
   const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
@@ -308,7 +319,8 @@ function Window() {
   useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
 
   // In-page shortcuts. In the desktop app the menus own Save, Export,
-  // Preferences and Shortcuts, so those keys are left to them.
+  // Preferences and Shortcuts, so those keys are left to them (see below
+  // for Windows).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) return;
@@ -335,6 +347,26 @@ function Window() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [desktop, save, zoomBy, toggle, workspace.shortcuts]);
+
+  // On Windows the menus never hear their own keys while the page has the
+  // keyboard, so the page passes them on (issue #177). It takes them before
+  // anything in the page does, as a menu would: Ctrl+/ would otherwise turn
+  // a line of Typst into a comment as well.
+  useEffect(() => {
+    if (!desktop || !isWindows) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || (e.target instanceof Element && e.target.closest('[data-hears-keys]'))) return;
+      const key = MENU_KEYS.find((k) => matches(e, k.chord));
+      if (!key) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (key.command) learnt(key.command);
+      void pressMenuKey(key.item).catch(failed);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [desktop, failed]);
 
   const actions = useMemo<Command[]>(() => {
     const all: Command[] = [];

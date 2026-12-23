@@ -11,9 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
+use crate::dialogs::{self, Pick, Start};
 use crate::document::write_atomic;
 
 /// The largest preset file Quoin reads. Real ones are a few hundred bytes.
@@ -96,36 +96,25 @@ pub fn save_presets<R: Runtime>(app: AppHandle<R>, files: Vec<PresetFile>) -> Re
     write_folder(&folder(&app)?, &files)
 }
 
-async fn wait<T: Send + 'static>(
-    start: impl FnOnce(std::sync::mpsc::Sender<Option<T>>),
-) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    start(tx);
-    tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .ok()
-        .flatten()
-}
-
 /// Asks where to save a preset, and saves it there. Returns the path, or
 /// nothing if the person cancelled.
 #[tauri::command]
 pub async fn export_preset<R: Runtime>(
-    app: AppHandle<R>,
+    window: WebviewWindow<R>,
     name: String,
     text: String,
 ) -> Result<Option<PathBuf>, String> {
-    let dialog = app
-        .dialog()
-        .file()
-        .set_title("Export workspace preset")
-        .set_file_name(&name)
-        .add_filter("Workspace preset", &["toml"]);
-    let Some(path) = wait(|tx| {
-        dialog.save_file(move |file| {
-            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
-        })
-    })
+    let Some(path) = dialogs::ask(
+        &window,
+        Pick::Save,
+        Start::LastUsed,
+        "Export workspace preset",
+        |dialog| {
+            dialog
+                .set_file_name(&name)
+                .add_filter("Workspace preset", &["toml"])
+        },
+    )
     .await
     else {
         return Ok(None);
@@ -137,17 +126,14 @@ pub async fn export_preset<R: Runtime>(
 
 /// Asks for a preset file and returns its text, or nothing if cancelled.
 #[tauri::command]
-pub async fn import_preset<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
-    let dialog = app
-        .dialog()
-        .file()
-        .set_title("Import workspace preset")
-        .add_filter("Workspace preset", &["toml"]);
-    let Some(path) = wait(|tx| {
-        dialog.pick_file(move |file| {
-            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
-        })
-    })
+pub async fn import_preset<R: Runtime>(window: WebviewWindow<R>) -> Result<Option<String>, String> {
+    let Some(path) = dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        "Import workspace preset",
+        |dialog| dialog.add_filter("Workspace preset", &["toml"]),
+    )
     .await
     else {
         return Ok(None);

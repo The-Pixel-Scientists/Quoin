@@ -128,6 +128,21 @@ pub(crate) fn text_of(el: &HtmlElement) -> String {
     out
 }
 
+/// The text of `el` without footnote marks, in the text or before a note.
+pub(crate) fn words_of(el: &HtmlElement) -> String {
+    let mut out = String::new();
+    for c in &el.children {
+        match c {
+            HtmlNode::Text(t, _) => out.push_str(t),
+            HtmlNode::Element(e)
+                if matches!(attr(e, "role"), Some("doc-noteref" | "doc-backlink")) => {}
+            HtmlNode::Element(e) => out.push_str(&words_of(e)),
+            _ => {}
+        }
+    }
+    out
+}
+
 pub(crate) fn collect_rows<'a>(el: &'a HtmlElement, rows: &mut Vec<Vec<(bool, &'a HtmlElement)>>) {
     for child in &el.children {
         let HtmlNode::Element(c) = child else {

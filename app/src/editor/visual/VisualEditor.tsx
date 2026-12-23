@@ -18,7 +18,7 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { blockAt, build, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { blockAt, build, inLastLine, lastFigure, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import type { Looks } from './pictures.ts';
@@ -620,7 +620,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           e.preventDefault();
           return true;
         },
-        click: (_view, e) => {
+        click: (view, e) => {
+          // So does a click on the empty page below one.
+          if (e.target === view.dom && view.dom.lastElementChild && e.clientY > view.dom.lastElementChild.getBoundingClientRect().bottom) {
+            const last = lastFigure(view.state.doc);
+            const { selection } = view.state;
+            if (last === null || (selection instanceof TextSelection && !selection.empty)) return false;
+            run(() => [{ op: 'startAfter', block: last }]);
+            return true;
+          }
           const button = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-action]') : null;
           if (!button) return false;
           e.preventDefault();
@@ -667,6 +675,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // A frame on the page holds as many paragraphs as fit (issue #39).
           const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
           if (here?.role === 'part' && !onPage) latest.current.onRefused('Each part of a frame is one paragraph here. Add more in the Typst view.');
+          // The next paragraph goes after a caption's figure (issue #178).
+          if (here?.role === 'caption') {
+            run((bb, state) => {
+              const caption = blockAt(bb, state.selection.head);
+              return caption?.role === 'caption' ? [{ op: 'startAfter', block: caption.index }] : [];
+            });
+            return true;
+          }
+          if (here?.role === 'cell') latest.current.onRefused('Each cell is one paragraph here. Tab goes to the next cell.');
           if (here && here.role !== 'block' && !onPage) return true;
           // An empty paragraph there is already the new line, too.
           if (onPage && here.runs.length === 0) return true;
@@ -676,6 +693,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const { from: at, to: end } = r;
             return end > at ? [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }] : [{ op: 'splitBlock', at }];
           });
+          return true;
+        }
+        // Down from a figure with nothing under it starts a paragraph there.
+        if (key === 'ArrowDown' && !e.shiftKey && !e.altKey && !isMod(e)) {
+          const sel = view.state.selection;
+          const last = lastFigure(view.state.doc);
+          if (last === null || !inLastLine(built.current, sel.from) || (sel instanceof TextSelection && !view.endOfTextblock('down'))) return false;
+          run(() => [{ op: 'startAfter', block: last }]);
           return true;
         }
         if (key === 'Backspace' || key === 'Delete') {

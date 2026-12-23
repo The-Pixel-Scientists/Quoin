@@ -4,6 +4,7 @@
 pub mod assistant;
 pub mod compare;
 pub mod data;
+pub mod dialogs;
 pub mod document;
 pub mod editor;
 pub mod files;
@@ -118,6 +119,7 @@ pub fn run() {
             menu::pick_folder_command,
             menu::pick_new_folder_command,
             menu::new_window_command,
+            menu::menu_key,
             guard::set_unsaved,
             guard::close_window,
             files::recent_files,

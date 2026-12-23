@@ -201,6 +201,8 @@ export type Edit =
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
+  /** An empty paragraph after a figure or a frame, with the cursor in it. */
+  | { op: 'startAfter'; block: number }
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
@@ -1074,6 +1076,29 @@ export function describeLocked(source: string): string | undefined {
   const call = /^#([\w.-]+)\s*\(/.exec(text);
   if (call && CALL_NAMES[call[1]!]) return CALL_NAMES[call[1]!];
   return undefined;
+}
+
+/**
+ * The figure or frame that ends the document, by its index in the shell's
+ * view. Nothing after it takes the cursor, so the keys and clicks that
+ * would go there make a paragraph instead (issue #178).
+ */
+export function lastFigure(doc: PMNode): number | null {
+  const last = doc.lastChild;
+  return last && (last.type.name === 'figure' || last.type.name === 'frame') ? (last.attrs['index'] as number) : null;
+}
+
+/** Is this position in the last thing of the document's last block: its caption, its last row of cells, or its only picture? */
+export function inLastLine(built: Built, pm: number): boolean {
+  const { doc } = built;
+  const last = doc.lastChild;
+  if (!last?.lastChild) return false;
+  const end = doc.content.size - 1;
+  if (pm < end - last.lastChild.nodeSize) return false;
+  const here = blockAt(built, pm);
+  if (here?.role !== 'cell') return true;
+  const cells = built.blocks.filter((b) => b.role === 'cell' && b.cell!.table.start === here.cell!.table.start);
+  return here.cell!.row === cells.at(-1)!.cell!.row;
 }
 
 /** The block a ProseMirror position is in. */

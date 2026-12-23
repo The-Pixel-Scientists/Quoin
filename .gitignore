@@ -32,3 +32,4 @@ Thumbs.db
 # Tauri's generated schemas and the icon renderer's output
 src-tauri/gen/
 src-tauri/icons/source/build/
+__pycache__/

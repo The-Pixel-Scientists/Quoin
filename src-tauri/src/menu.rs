@@ -6,7 +6,8 @@
 //! passed to the window in front as a `menu` event, and the interface does
 //! the work. The interface keeps its own in-page shortcuts (Ctrl+K and the
 //! like), so those menu items carry no accelerator here and a key press
-//! never fires twice.
+//! never fires twice. On Windows the page hears the menu's keys too, and
+//! hands them back through [`menu_key`].
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -18,8 +19,8 @@ use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use tauri_plugin_dialog::DialogExt;
 
+use crate::dialogs::{self, Pick, Start};
 use crate::files::Files;
 
 /// Emitted to one window with a [`MenuAction`] when its menu item is chosen.
@@ -68,6 +69,23 @@ const CLOSE_WINDOW: &str = "close-window";
 const QUIT: &str = "quit";
 const RECENT_PREFIX: &str = "recent:";
 
+/// The keys the menus own, by menu item. Undo, Redo and Select All have
+/// keys too, but those also work in the page. `shortcuts.ts` lists the
+/// same keys, and a test there reads this list.
+pub const MENU_KEYS: &[(&str, &str)] = &[
+    (NEW_DOCUMENT, "CmdOrCtrl+N"),
+    (NEW_WINDOW, "CmdOrCtrl+Shift+N"),
+    (OPEN, "CmdOrCtrl+O"),
+    (OPEN_FOLDER, "CmdOrCtrl+Shift+O"),
+    ("save", "CmdOrCtrl+S"),
+    (SAVE_AS, "CmdOrCtrl+Shift+S"),
+    ("export-pdf", "CmdOrCtrl+E"),
+    ("preferences", "CmdOrCtrl+,"),
+    ("shortcuts", "CmdOrCtrl+/"),
+    (CLOSE_WINDOW, "CmdOrCtrl+W"),
+    (QUIT, "CmdOrCtrl+Q"),
+];
+
 #[derive(Clone, Debug, Serialize)]
 pub struct MenuAction {
     pub action: String,
@@ -84,6 +102,10 @@ pub const OPEN_FILTERS: &[(&str, &[&str])] = &[("Typst documents", &["typ"])];
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item =
         |id: &str, label: &str, accel: Option<&str>| MenuItem::with_id(app, id, label, true, accel);
+    let keyed = |id: &str, label: &str| {
+        let keys = MENU_KEYS.iter().find(|(i, _)| *i == id).map(|(_, k)| *k);
+        item(id, label, keys)
+    };
     let action = |id: &str| {
         let (_, label) = INTERFACE_ACTIONS
             .iter()
@@ -132,27 +154,23 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item(NEW_DOCUMENT, "New Document…", Some("CmdOrCtrl+N"))?)
+        .item(&keyed(NEW_DOCUMENT, "New Document…")?)
         .item(&item("new-from-template", "New from Template…", None)?)
-        .item(&item(NEW_WINDOW, "New Window", Some("CmdOrCtrl+Shift+N"))?)
+        .item(&keyed(NEW_WINDOW, "New Window")?)
         .separator()
-        .item(&item(OPEN, "Open…", Some("CmdOrCtrl+O"))?)
-        .item(&item(
-            OPEN_FOLDER,
-            "Open Folder…",
-            Some("CmdOrCtrl+Shift+O"),
-        )?)
+        .item(&keyed(OPEN, "Open…")?)
+        .item(&keyed(OPEN_FOLDER, "Open Folder…")?)
         .item(&item("open-published", "Open Published…", None)?)
         .item(&recent)
         .item(&item("import", "Import…", None)?)
         .separator()
-        .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
-        .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
+        .item(&keyed("save", "Save")?)
+        .item(&keyed(SAVE_AS, "Save As…")?)
         .separator()
         .item(&action("save-version")?)
         .item(&action("versions")?)
         .separator()
-        .item(&item("export-pdf", "Export…", Some("CmdOrCtrl+E"))?)
+        .item(&keyed("export-pdf", "Export…")?)
         .separator();
     // The system's own Close Window and Quit items are drawn disabled on
     // Linux, so outside macOS they are Quoin's own. Both still ask first
@@ -164,9 +182,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )?);
     #[cfg(not(target_os = "macos"))]
     let file = file
-        .item(&item(CLOSE_WINDOW, "Close Window", Some("CmdOrCtrl+W"))?)
+        .item(&keyed(CLOSE_WINDOW, "Close Window")?)
         .separator()
-        .item(&item(QUIT, "Quit Quoin", Some("CmdOrCtrl+Q"))?);
+        .item(&keyed(QUIT, "Quit Quoin")?);
 
     // Undo and Redo are Quoin's own items, not the system's: the visual
     // editor keeps its undo in the shell, and on Windows the system items
@@ -187,7 +205,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     #[cfg(not(target_os = "macos"))]
     let edit = edit
         .separator()
-        .item(&item("preferences", "Preferences…", Some("CmdOrCtrl+,"))?);
+        .item(&keyed("preferences", "Preferences…")?);
     let edit = edit.build()?;
 
     let view = SubmenuBuilder::new(app, "View")
@@ -201,11 +219,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("find")?)
         .build()?;
 
-    let help = SubmenuBuilder::new(app, "Help").item(&item(
-        "shortcuts",
-        "Keyboard Shortcuts",
-        Some("CmdOrCtrl+/"),
-    )?);
+    let help = SubmenuBuilder::new(app, "Help").item(&keyed("shortcuts", "Keyboard Shortcuts")?);
     #[cfg(not(target_os = "macos"))]
     let help = help.separator().about(Some(about.clone()));
 
@@ -215,7 +229,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let app_menu = SubmenuBuilder::new(app, "Quoin")
             .about(Some(about))
             .separator()
-            .item(&item("preferences", "Preferences…", Some("CmdOrCtrl+,"))?)
+            .item(&keyed("preferences", "Preferences…")?)
             .separator()
             .services()
             .separator()
@@ -237,29 +251,49 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
 /// Handles a chosen menu item.
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let front = front_window(app);
-    let target = front.as_ref().map(|w| w.label().to_string());
-    let send = move |handle: &AppHandle<R>, event: &'static str, path: Option<PathBuf>| {
-        if let (Some(path), Some(label)) = (path, target.clone()) {
-            let _ = handle.emit_to(label.as_str(), event, OpenPath { path });
+    choose(app, id, front_window(app));
+}
+
+/// Sends the path a dialog answers to the window it was asked over.
+fn send_answer<R: Runtime, F>(
+    window: Option<WebviewWindow<R>>,
+    event: &'static str,
+    ask: impl FnOnce(WebviewWindow<R>) -> F + Send + 'static,
+) where
+    F: Future<Output = Option<PathBuf>> + Send,
+{
+    let Some(window) = window else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Some(path) = ask(window.clone()).await {
+            let _ = window.emit_to(window.label(), event, OpenPath { path });
         }
-    };
-    let handle = app.clone();
+    });
+}
+
+/// Does what the menu item `id` does, for the window in front.
+fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<R>>) {
     match id {
         NEW_WINDOW => {
-            if let Err(e) = new_window(app) {
-                eprintln!("quoin: could not open a window: {e}");
-            }
+            // On Windows a window made on the thread that handles events
+            // waits for itself for ever.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = new_window(&app) {
+                    eprintln!("quoin: could not open a window: {e}");
+                }
+            });
         }
-        OPEN => pick_document(app, move |p| send(&handle, OPEN_EVENT, p)),
-        OPEN_FOLDER => pick_folder(app, "Open document folder", move |p| {
-            send(&handle, OPEN_EVENT, p)
+        OPEN => send_answer(
+            front,
+            OPEN_EVENT,
+            |w| async move { pick_document(&w).await },
+        ),
+        OPEN_FOLDER => send_answer(front, OPEN_EVENT, |w| async move { pick_folder(&w).await }),
+        NEW_DOCUMENT => send_answer(front, NEW_EVENT, |w| async move {
+            pick_new_folder(&w, "New document", "Untitled").await
         }),
-        NEW_DOCUMENT => pick_new_folder(app, "New document", "Untitled", move |p| {
-            send(&handle, NEW_EVENT, p)
-        }),
-        SAVE_AS => pick_new_folder(app, "Save a copy of the document", "Copy", move |p| {
-            send(&handle, SAVE_AS_EVENT, p)
+        SAVE_AS => send_answer(front, SAVE_AS_EVENT, |w| async move {
+            pick_new_folder(&w, "Save a copy of the document", "Copy").await
         }),
         CLEAR_RECENT => crate::files::clear_recent(app),
         // Closing goes through CloseRequested, so unsaved writing is asked
@@ -277,7 +311,8 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         other if other.starts_with(RECENT_PREFIX) => {
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();
-            send(app, OPEN_EVENT, index.and_then(|i| recent.get(i)).cloned());
+            let path = index.and_then(|i| recent.get(i)).cloned();
+            send_answer(front, OPEN_EVENT, |_| async move { path });
         }
         other if INTERFACE_ACTIONS.iter().any(|(a, _)| *a == other) => {
             if let Some(window) = front {
@@ -329,84 +364,82 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
         .build()
 }
 
-/// Shows the Open dialog for a Typst file.
-pub fn pick_document<R: Runtime>(
-    app: &AppHandle<R>,
-    done: impl FnOnce(Option<PathBuf>) + Send + 'static,
-) {
-    let mut dialog = app.dialog().file().set_title("Open document");
-    for (name, extensions) in OPEN_FILTERS {
-        dialog = dialog.add_filter(*name, extensions);
-    }
-    dialog.pick_file(move |file| done(file.and_then(|f| f.into_path().ok())));
+/// Asks for a Typst file to open.
+pub async fn pick_document<R: Runtime>(window: &WebviewWindow<R>) -> Option<PathBuf> {
+    dialogs::ask(
+        window,
+        Pick::File,
+        Start::BesideLast,
+        "Open document",
+        |mut dialog| {
+            for (name, extensions) in OPEN_FILTERS {
+                dialog = dialog.add_filter(*name, extensions);
+            }
+            dialog
+        },
+    )
+    .await
 }
 
-/// Shows the system's folder picker.
-pub fn pick_folder<R: Runtime>(
-    app: &AppHandle<R>,
-    title: &str,
-    done: impl FnOnce(Option<PathBuf>) + Send + 'static,
-) {
-    app.dialog()
-        .file()
-        .set_title(title)
-        .pick_folder(move |folder| done(folder.and_then(|f| f.into_path().ok())));
+/// Asks for a document folder to open.
+pub async fn pick_folder<R: Runtime>(window: &WebviewWindow<R>) -> Option<PathBuf> {
+    let title = "Open document folder";
+    dialogs::ask(window, Pick::Folder, Start::BesideLast, title, |d| d).await
 }
 
 /// Asks for the name and place of a new document folder, with the save
 /// dialog, which lets the person type a name that does not exist yet.
-pub fn pick_new_folder<R: Runtime>(
-    app: &AppHandle<R>,
+pub async fn pick_new_folder<R: Runtime>(
+    window: &WebviewWindow<R>,
     title: &str,
     name: &str,
-    done: impl FnOnce(Option<PathBuf>) + Send + 'static,
-) {
-    app.dialog()
-        .file()
-        .set_title(title)
-        .set_file_name(name)
-        .save_file(move |file| done(file.and_then(|f| f.into_path().ok())));
-}
-
-async fn wait<T: Send + 'static>(
-    start: impl FnOnce(Box<dyn FnOnce(Option<T>) + Send>),
-) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    start(Box::new(move |v| {
-        let _ = tx.send(v);
-    }));
-    tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
-        .await
-        .ok()
-        .flatten()
+) -> Option<PathBuf> {
+    dialogs::ask(window, Pick::Save, Start::BesideLast, title, |dialog| {
+        dialog.set_file_name(name)
+    })
+    .await
 }
 
 /// The interface's Open button: a `.typ` file, or nothing if cancelled.
 #[tauri::command]
-pub async fn pick_document_command<R: Runtime>(app: AppHandle<R>) -> Option<PathBuf> {
-    wait(|done| pick_document(&app, done)).await
+pub async fn pick_document_command<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    pick_document(&window).await
 }
 
 /// The interface's Open Folder button.
 #[tauri::command]
-pub async fn pick_folder_command<R: Runtime>(app: AppHandle<R>) -> Option<PathBuf> {
-    wait(|done| pick_folder(&app, "Open document folder", done)).await
+pub async fn pick_folder_command<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    pick_folder(&window).await
 }
 
 /// The interface's New Document button: where to make the folder.
 #[tauri::command]
 pub async fn pick_new_folder_command<R: Runtime>(
-    app: AppHandle<R>,
+    window: WebviewWindow<R>,
     title: Option<String>,
     name: Option<String>,
 ) -> Option<PathBuf> {
     let title = title.unwrap_or_else(|| "New document".into());
     let name = name.unwrap_or_else(|| "Untitled".into());
-    wait(|done| pick_new_folder(&app, &title, &name, done)).await
+    pick_new_folder(&window, &title, &name).await
+}
+
+/// Runs the menu item whose keys were pressed in the page. Only Windows
+/// needs it: there the page has the keyboard, WebView2 keeps what is typed
+/// in it, and the menu never hears its own keys (issue #177). A press goes
+/// to the page or to the window around it, never both, so nothing runs
+/// twice.
+#[tauri::command(async)]
+pub fn menu_key<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, id: String) {
+    if MENU_KEYS.iter().any(|(known, _)| *known == id) {
+        choose(&app, &id, Some(window));
+    }
 }
 
 /// Opens another window, for the interface's own New Window control.
-#[tauri::command]
+/// Async, so that it is not made on the thread that handles events (see
+/// [`choose`]).
+#[tauri::command(async)]
 pub fn new_window_command<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     new_window(&app).map(|_| ()).map_err(|e| e.to_string())
 }

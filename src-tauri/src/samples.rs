@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use quoin_compile::data::{DATA_FILE, DATA_LIBRARY};
 use quoin_compile::{Location, MAIN_FILE};
@@ -16,7 +17,7 @@ use crate::document::{self, DocumentInfo, SETTINGS_FILE, write_atomic};
 use crate::starters::STARTER_SETTINGS;
 
 /// The folder in Documents that samples are copied into.
-const FOLDER: &str = "Quoin samples";
+pub const FOLDER: &str = "Quoin samples";
 
 pub struct Sample {
     pub id: &'static str,
@@ -66,9 +67,14 @@ pub struct SampleInfo {
     pub description: &'static str,
 }
 
+/// One copy is made at a time: a second click on a sample finds the first
+/// one's copy whole, not half written (issue #182).
+static COPYING: Mutex<()> = Mutex::new(());
+
 /// The copy of `sample` under `base`, made now if there is none. A folder
 /// of the same name that holds something else is left alone.
 fn copy(sample: &Sample, base: &Path) -> Result<PathBuf, String> {
+    let _one = COPYING.lock().unwrap_or_else(|p| p.into_inner());
     let mut folder = base.join(sample.name);
     let mut n = 2;
     while folder.exists() {
@@ -162,6 +168,20 @@ mod tests {
                 }
             }
         }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn clicking_a_sample_several_times_at_once_makes_one_copy() {
+        let base = temp("clicks");
+        let folders: HashSet<PathBuf> = std::thread::scope(|s| {
+            let clicks: Vec<_> = (0..8)
+                .map(|_| s.spawn(|| copy(&SAMPLES[1], &base).unwrap()))
+                .collect();
+            clicks.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(folders, HashSet::from([base.join(SAMPLES[1].name)]));
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
         fs::remove_dir_all(&base).unwrap();
     }
 

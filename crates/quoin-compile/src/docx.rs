@@ -2,14 +2,17 @@
 //
 //! Word documents (#24), written from Typst's HTML document rather than
 //! from the source, so what a template computes (numbering, generated
-//! text, footnote marks) comes across as the reader sees it. The page
-//! layout does not: Word lays out the text itself, with its own styles
+//! text) comes across as the reader sees it. Footnotes are Word's own, so
+//! Word numbers them and sets them at the foot of the page. The page
+//! layout does not come across: Word lays out the text itself, with its own styles
 //! named as Word expects (Heading 1, Title, List Paragraph, Caption), so
 //! a house template in Word can restyle it.
 //!
 //! A .docx is a zip of a few XML parts. Quoin writes only what it needs:
-//! the document, its styles, list numbering, links and pictures.
+//! the document, its styles and settings, list numbering, footnotes, links
+//! and pictures.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
@@ -18,6 +21,7 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::dom::{
     attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
+    text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::maths;
@@ -25,8 +29,24 @@ use crate::maths;
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way.
 pub fn docx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, String> {
+    let mut found = Found::default();
+    found.look(document.root(), Place::Text);
+    found.targets.retain(|id| found.ids.contains(id));
     let mut w = Writer {
         world,
+        bookmarks: bookmark_names(&found.targets),
+        marked: HashSet::new(),
+        waiting: Vec::new(),
+        notes: found.notes,
+        marks: found.marks,
+        written: HashMap::new(),
+        note_format: found.series.first().map_or("decimal", |m| note_format(m)),
+        series: found.series,
+        in_note: false,
+        in_contents: false,
+        footnotes: String::new(),
+        note_rels: Vec::new(),
+        language: attr(document.root(), "lang").map(str::to_owned),
         body: String::new(),
         paragraph: None,
         lists: Vec::new(),
@@ -42,6 +62,133 @@ pub fn docx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, Strin
     w.block(document.root());
     w.finish_paragraph();
     w.package()
+}
+
+/// What has to be known before the writing starts.
+#[derive(Default)]
+struct Found<'a> {
+    /// The ids that links lead to, in the order they are met.
+    targets: Vec<&'a str>,
+    /// Every id there is.
+    ids: HashSet<&'a str>,
+    /// The footnotes' text, by the id their marks lead to.
+    notes: HashMap<&'a str, &'a HtmlElement>,
+    /// How many marks in the text lead to each footnote.
+    marks: HashMap<&'a str, usize>,
+    /// The footnotes' marks in the order they count up: a, b, c. Some may
+    /// belong to the contents list, which Word's notes leave out.
+    series: Vec<String>,
+}
+
+impl<'a> Found<'a> {
+    fn look(&mut self, el: &'a HtmlElement, place: Place) {
+        for child in &el.children {
+            let HtmlNode::Element(e) = child else {
+                continue;
+            };
+            self.ids.extend(attr(e, "id"));
+            let mut place = place;
+            match (attr(e, "role"), place) {
+                (Some("doc-endnotes"), _) => place = Place::Notes,
+                (Some("doc-toc"), _) => place = Place::Contents,
+                (Some("doc-noteref"), Place::Contents) => continue,
+                (Some("doc-noteref"), _) => {
+                    if let Some(id) = leads_to(e) {
+                        *self.marks.entry(id).or_default() += 1;
+                    }
+                    continue;
+                }
+                (Some("doc-backlink"), Place::Notes) => {
+                    self.series.push(text_of(e).trim().to_owned());
+                    continue;
+                }
+                _ => {}
+            }
+            if place == Place::Notes
+                && tag(e) == "li"
+                && let Some(id) = attr(e, "id")
+            {
+                self.notes.insert(id, e);
+            }
+            if tag(e) == "a"
+                && let Some(id) = leads_to(e)
+                && !self.targets.contains(&id)
+            {
+                self.targets.push(id);
+            }
+            self.look(e, place);
+        }
+    }
+}
+
+/// Where in the document the look is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Text,
+    /// The contents list, which leaves out the headings' footnotes.
+    Contents,
+    Notes,
+}
+
+/// The id that `el`, or the first link in it, leads to in this document.
+/// Typst puts a footnote mark's role on the raised text around its link.
+fn leads_to(el: &HtmlElement) -> Option<&str> {
+    if tag(el) == "a" {
+        return attr(el, "href")?.strip_prefix('#');
+    }
+    el.children.iter().find_map(|c| match c {
+        HtmlNode::Element(e) => leads_to(e),
+        _ => None,
+    })
+}
+
+/// A bookmark name for each id. Word allows letters, digits and
+/// underscores, starting with a letter, at most 40 of them, and takes
+/// `Plan` and `plan` for the same name.
+fn bookmark_names(ids: &[&str]) -> HashMap<String, String> {
+    let mut used = HashSet::new();
+    ids.iter()
+        .map(|id| {
+            let mut base: String = id
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { '_' })
+                .collect();
+            if !base.starts_with(char::is_alphabetic) {
+                base.insert_str(0, "to_");
+            }
+            let mut name: String = base.chars().take(40).collect();
+            let mut n = 2;
+            while !used.insert(name.to_lowercase()) {
+                let end = format!("_{n}");
+                name = base.chars().take(40 - end.len()).collect::<String>() + &end;
+                n += 1;
+            }
+            ((*id).to_owned(), name)
+        })
+        .collect()
+}
+
+/// The way Word counts footnotes, going by the first mark of the series.
+fn note_format(mark: &str) -> &'static str {
+    match mark {
+        "a" => "lowerLetter",
+        "A" => "upperLetter",
+        "i" => "lowerRoman",
+        "I" => "upperRoman",
+        "*" => "chicago",
+        _ => "decimal",
+    }
+}
+
+type Rel = (String, &'static str, String, bool);
+
+/// A place in a table that a cell above reaches down into.
+#[derive(Clone, Copy, Default)]
+struct Reach {
+    /// Rows still to cover.
+    down: usize,
+    /// Columns the cell covers.
+    across: usize,
 }
 
 /// The abstract numberings in numbering.xml, by id.
@@ -69,6 +216,8 @@ struct Paragraph {
     style: Option<&'static str>,
     /// List numbering instance and level.
     number: Option<(usize, usize)>,
+    /// Bookmarks at its start.
+    marks: String,
     xml: String,
     /// The run properties of the last run, so text in the same style joins it.
     last: Option<String>,
@@ -83,7 +232,7 @@ struct Writer<'a> {
     /// Numbering instances, by the abstract numbering each follows.
     nums: Vec<ListKind>,
     /// Relationships beyond the fixed ones: (id, kind, target, external).
-    rels: Vec<(String, &'static str, String, bool)>,
+    rels: Vec<Rel>,
     media: Vec<(String, Vec<u8>)>,
     title: Option<String>,
     /// Inside <pre>: keep line breaks and spaces.
@@ -93,9 +242,53 @@ struct Writer<'a> {
     pictures: usize,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
+    /// The bookmark for each id a link leads to.
+    bookmarks: HashMap<String, String>,
+    /// Ids whose bookmark is in the document.
+    marked: HashSet<String>,
+    /// Bookmarks for the next paragraph.
+    waiting: Vec<String>,
+    notes: HashMap<&'a str, &'a HtmlElement>,
+    marks: HashMap<&'a str, usize>,
+    /// The number in Word of each footnote written so far.
+    written: HashMap<String, usize>,
+    note_format: &'static str,
+    /// The marks footnotes count up through.
+    series: Vec<String>,
+    /// Writing a footnote's text.
+    in_note: bool,
+    /// Writing the contents, which leave out the headings' footnotes.
+    in_contents: bool,
+    /// The footnotes, for footnotes.xml, and their own relationships.
+    footnotes: String,
+    note_rels: Vec<Rel>,
+    language: Option<String>,
 }
 
 impl Writer<'_> {
+    /// Marks the place of `el`, if a link leads there.
+    fn bookmark(&mut self, el: &HtmlElement) {
+        let Some(id) = attr(el, "id") else { return };
+        let Some(name) = self.bookmarks.get(id) else {
+            return;
+        };
+        if !self.marked.insert(id.to_owned()) {
+            return;
+        }
+        let n = self.marked.len();
+        let xml = format!(
+            "<w:bookmarkStart w:id=\"{n}\" w:name=\"{name}\"/><w:bookmarkEnd w:id=\"{n}\"/>"
+        );
+        match &mut self.paragraph {
+            Some(p) if p.xml.is_empty() => p.marks.push_str(&xml),
+            Some(p) => {
+                p.xml.push_str(&xml);
+                p.last = None;
+            }
+            None => self.waiting.push(xml),
+        }
+    }
+
     fn start_paragraph(&mut self, style: Option<&'static str>) {
         self.finish_paragraph();
         let number = match (style, self.lists.last()) {
@@ -105,6 +298,7 @@ impl Writer<'_> {
         self.paragraph = Some(Paragraph {
             style,
             number,
+            marks: self.waiting.drain(..).collect(),
             xml: String::new(),
             last: None,
         });
@@ -130,6 +324,7 @@ impl Writer<'_> {
             }
             self.body.push_str("</w:pPr>");
         }
+        self.body.push_str(&p.marks);
         self.body.push_str(&p.xml);
         self.body.push_str("</w:p>");
     }
@@ -205,7 +400,19 @@ impl Writer<'_> {
 
     fn block(&mut self, el: &HtmlElement) {
         let name = tag(el);
-        match name.as_str() {
+        // The footnotes went where their marks are.
+        if attr(el, "role") == Some("doc-endnotes") {
+            return;
+        }
+        self.bookmark(el);
+        let outside = self.in_contents;
+        self.in_contents |= attr(el, "role") == Some("doc-toc");
+        self.block_named(el, &name);
+        self.in_contents = outside;
+    }
+
+    fn block_named(&mut self, el: &HtmlElement, name: &str) {
+        match name {
             "head" => {
                 self.title = find_title(el);
             }
@@ -269,6 +476,11 @@ impl Writer<'_> {
                 self.figure_alt = None;
             }
             "figcaption" => {
+                // Right under its table, without the empty paragraph a
+                // table is usually followed by.
+                if self.body.ends_with("</w:tbl><w:p/>") {
+                    self.body.truncate(self.body.len() - "<w:p/>".len());
+                }
                 self.start_paragraph(Some("Caption"));
                 self.inlines(el, RunStyle::default());
                 self.finish_paragraph();
@@ -307,8 +519,12 @@ impl Writer<'_> {
     fn item(&mut self, nodes: &[HtmlNode], first: &mut bool) {
         for child in nodes {
             match child {
-                HtmlNode::Element(c) if tag(c) == "div" => self.item(&c.children, first),
+                HtmlNode::Element(c) if tag(c) == "div" => {
+                    self.bookmark(c);
+                    self.item(&c.children, first);
+                }
                 HtmlNode::Element(c) if *first && tag(c) == "p" && !has_blocks(c) => {
+                    self.bookmark(c);
                     self.inlines(c, RunStyle::default());
                     *first = false;
                 }
@@ -362,6 +578,22 @@ impl Writer<'_> {
             HtmlNode::Element(el) => {
                 let name = tag(el);
                 let mut s = style;
+                match attr(el, "role") {
+                    Some("doc-noteref") => {
+                        if let Some(id) = leads_to(el)
+                            && !self.in_contents
+                        {
+                            self.note(id);
+                        }
+                        return;
+                    }
+                    // The way back to the mark, which Word has of its own.
+                    Some("doc-backlink") if self.in_note => return,
+                    _ => {}
+                }
+                if !is_block(el) {
+                    self.bookmark(el);
+                }
                 match name.as_str() {
                     "strong" | "b" => s.bold = true,
                     "em" | "i" => s.italic = true,
@@ -417,11 +649,13 @@ impl Writer<'_> {
             self.paragraph = Some(Paragraph {
                 style: None,
                 number: None,
+                marks: String::new(),
                 xml: String::new(),
                 last: None,
             });
             self.inlines(el, style);
-            let inner = self.paragraph.take().map(|p| p.xml).unwrap_or_default();
+            let inner = self.paragraph.take().map(|p| p.marks + &p.xml);
+            let inner = inner.unwrap_or_default();
             self.paragraph = outer;
             inner
         };
@@ -434,25 +668,101 @@ impl Writer<'_> {
                 "<w:r><w:t ",
                 "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr><w:t ",
             );
-        let p = self.paragraph();
-        p.last = None;
-        if let Some(anchor) = href.strip_prefix('#') {
-            let _ = write!(
-                p.xml,
-                "<w:hyperlink w:anchor=\"{}\">{inner}</w:hyperlink>",
-                escape(anchor)
-            );
+        self.paragraph().last = None;
+        if let Some(name) = href.strip_prefix('#').and_then(|a| self.bookmarks.get(a)) {
+            let xml = format!("<w:hyperlink w:anchor=\"{name}\">{inner}</w:hyperlink>");
+            self.paragraph().xml.push_str(&xml);
         } else if href.starts_with("http://")
             || href.starts_with("https://")
             || href.starts_with("mailto:")
         {
             let id = format!("rLink{}", self.rels.len() + 1);
-            let p = self.paragraph.as_mut().unwrap();
+            let p = self.paragraph();
             let _ = write!(p.xml, "<w:hyperlink r:id=\"{id}\">{inner}</w:hyperlink>");
             self.rels.push((id, REL_LINK, href.to_owned(), true));
         } else {
-            p.xml.push_str(&inner);
+            self.paragraph().xml.push_str(&inner);
         }
+    }
+
+    /// A footnote's mark in the text. The first one takes the note with it;
+    /// Word has no second mark for the same note, so a later one is a field
+    /// that repeats the first one's number.
+    fn note(&mut self, id: &str) {
+        let Some((&id, &text)) = self.notes.get_key_value(id) else {
+            return;
+        };
+        if let Some(n) = self.written.get(id) {
+            let xml = format!(
+                "<w:fldSimple w:instr=\" NOTEREF _Note{n} \\f \\h \"><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{}</w:t></w:r></w:fldSimple>",
+                match self.series.get(n - 1) {
+                    Some(mark) if self.note_format != "decimal" => escape(mark),
+                    _ => n.to_string(),
+                }
+            );
+            let p = self.paragraph();
+            p.xml.push_str(&xml);
+            p.last = None;
+            return;
+        }
+        if self.in_note {
+            // Word allows no footnote inside a footnote. Its words go on
+            // the line instead, so none are lost.
+            let words = words_of(text);
+            self.text(&format!(" [{}]", words.trim()), RunStyle::default());
+            return;
+        }
+        let n = self.written.len() + 1;
+        self.written.insert(id.to_owned(), n);
+        let mut xml = format!(
+            "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{n}\"/></w:r>"
+        );
+        if self.marks.get(id).is_some_and(|m| *m > 1) {
+            // Set apart from the other bookmarks, whose ids count up from 1.
+            let at = self.bookmarks.len() + n;
+            xml = format!(
+                "<w:bookmarkStart w:id=\"{at}\" w:name=\"_Note{n}\"/>{xml}<w:bookmarkEnd w:id=\"{at}\"/>"
+            );
+        }
+        let p = self.paragraph();
+        p.xml.push_str(&xml);
+        p.last = None;
+        self.footnote(n, text);
+    }
+
+    /// The text of footnote `n`, for footnotes.xml.
+    fn footnote(&mut self, n: usize, el: &HtmlElement) {
+        let body = std::mem::take(&mut self.body);
+        let paragraph = self.paragraph.take();
+        let lists = std::mem::take(&mut self.lists);
+        let style = self.pending_style.replace("FootnoteText");
+        let waiting = std::mem::take(&mut self.waiting);
+        let pre = std::mem::replace(&mut self.pre, false);
+        std::mem::swap(&mut self.rels, &mut self.note_rels);
+        self.in_note = true;
+
+        self.start_paragraph(Some("FootnoteText"));
+        self.bookmark(el);
+        if let Some(p) = &mut self.paragraph {
+            p.marks.push_str("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>");
+        }
+        // The first paragraph carries on after the mark, as a list item's
+        // does after its number.
+        self.item(&el.children, &mut true);
+        self.finish_paragraph();
+
+        self.in_note = false;
+        std::mem::swap(&mut self.rels, &mut self.note_rels);
+        self.pre = pre;
+        self.waiting = waiting;
+        self.pending_style = style;
+        self.lists = lists;
+        self.paragraph = paragraph;
+        let text = std::mem::replace(&mut self.body, body);
+        let _ = write!(
+            self.footnotes,
+            "<w:footnote w:id=\"{n}\">{text}</w:footnote>"
+        );
     }
 
     /// An equation Word can edit, on its own line when it had one.
@@ -517,10 +827,44 @@ impl Writer<'_> {
     fn table(&mut self, el: &HtmlElement) {
         let mut rows: Vec<Vec<(bool, &HtmlElement)>> = Vec::new();
         collect_rows(el, &mut rows);
-        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        let span = |cell: &HtmlElement, name| {
+            attr(cell, name)
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 200)
+        };
+        let columns = {
+            // How far each row reaches, cells from above included.
+            let mut reach: Vec<usize> = Vec::new();
+            let mut most = 0;
+            for row in &rows {
+                let mut cells = row.iter();
+                let mut at = 0;
+                loop {
+                    if reach.get(at).is_some_and(|down| *down > 0) {
+                        reach[at] -= 1;
+                        at += 1;
+                        continue;
+                    }
+                    let Some((_, cell)) = cells.next() else {
+                        break;
+                    };
+                    let across = span(cell, "colspan");
+                    reach.resize(reach.len().max(at + across), 0);
+                    reach[at..at + across].fill(span(cell, "rowspan") - 1);
+                    at += across;
+                }
+                for down in reach.iter_mut().skip(at) {
+                    *down = down.saturating_sub(1);
+                }
+                most = most.max(reach.len());
+            }
+            most
+        };
         if columns == 0 {
             return;
         }
+        let mut reach = vec![Reach::default(); columns];
         self.body.push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid>");
         for _ in 0..columns {
             self.body.push_str("<w:gridCol/>");
@@ -532,9 +876,46 @@ impl Writer<'_> {
             if header {
                 self.body.push_str("<w:trPr><w:tblHeader/></w:trPr>");
             }
-            for (is_head, cell) in &row {
+            let mut cells = row.iter();
+            let mut at = 0;
+            while at < columns {
+                if reach[at].down > 0 {
+                    // Covered by a cell above, which Word wants said again.
+                    let across = reach[at].across;
+                    reach[at].down -= 1;
+                    self.body.push_str("<w:tc><w:tcPr>");
+                    if across > 1 {
+                        let _ = write!(self.body, "<w:gridSpan w:val=\"{across}\"/>");
+                    }
+                    self.body.push_str("<w:vMerge/></w:tcPr><w:p/></w:tc>");
+                    at += across;
+                    continue;
+                }
+                let Some((is_head, cell)) = cells.next() else {
+                    self.body.push_str("<w:tc><w:p/></w:tc>");
+                    at += 1;
+                    continue;
+                };
+                let across = span(cell, "colspan").min(columns - at);
+                let down = span(cell, "rowspan");
+                reach[at] = Reach {
+                    down: down - 1,
+                    across,
+                };
+                at += across;
                 self.body.push_str("<w:tc>");
+                if across > 1 || down > 1 {
+                    self.body.push_str("<w:tcPr>");
+                    if across > 1 {
+                        let _ = write!(self.body, "<w:gridSpan w:val=\"{across}\"/>");
+                    }
+                    if down > 1 {
+                        self.body.push_str("<w:vMerge w:val=\"restart\"/>");
+                    }
+                    self.body.push_str("</w:tcPr>");
+                }
                 let lists = std::mem::take(&mut self.lists);
+                self.bookmark(cell);
                 let start = self.body.len();
                 if has_blocks(cell) {
                     self.children(cell);
@@ -555,9 +936,6 @@ impl Writer<'_> {
                 }
                 self.lists = lists;
                 self.body.push_str("</w:tc>");
-            }
-            for _ in row.len()..columns {
-                self.body.push_str("<w:tc><w:p/></w:tc>");
             }
             self.body.push_str("</w:tr>");
         }
@@ -586,6 +964,10 @@ impl Writer<'_> {
             }
         }
         types.push_str(CONTENT_TYPES_TAIL);
+        if !self.footnotes.is_empty() {
+            types.push_str(CONTENT_TYPE_FOOTNOTES);
+        }
+        types.push_str("</Types>");
         put("[Content_Types].xml", types.as_bytes())?;
         put("_rels/.rels", PACKAGE_RELS.as_bytes())?;
         let title = escape(self.title.as_deref().unwrap_or(""));
@@ -594,28 +976,57 @@ impl Writer<'_> {
             CORE.replace("{title}", &title).as_bytes(),
         )?;
 
-        let mut rels = String::from(DOC_RELS_HEAD);
-        for (id, kind, target, external) in &self.rels {
-            let mode = if *external {
-                " TargetMode=\"External\""
-            } else {
-                ""
-            };
-            let _ = write!(
-                rels,
-                "<Relationship Id=\"{id}\" Type=\"{kind}\" Target=\"{}\"{mode}/>",
-                escape(target)
-            );
+        let mut rels = format!("{RELS_HEAD}{DOC_RELS}");
+        if !self.footnotes.is_empty() {
+            rels.push_str(REL_FOOTNOTES);
         }
+        rels.push_str(&relationships(&self.rels));
         rels.push_str("</Relationships>");
         put("word/_rels/document.xml.rels", rels.as_bytes())?;
 
+        let mut settings = String::from(SETTINGS_HEAD);
+        let mut notes = String::new();
+        if !self.footnotes.is_empty() {
+            let _ = write!(
+                notes,
+                "<w:footnotePr><w:numFmt w:val=\"{}\"/></w:footnotePr>",
+                self.note_format
+            );
+            settings.push_str(
+                "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>",
+            );
+            let footnotes = format!(
+                "{XML_HEAD}<w:footnotes {NAMESPACES}>{FOOTNOTE_LINES}{}</w:footnotes>",
+                self.footnotes
+            );
+            put("word/footnotes.xml", footnotes.as_bytes())?;
+            if !self.note_rels.is_empty() {
+                let rels = format!(
+                    "{RELS_HEAD}{}</Relationships>",
+                    relationships(&self.note_rels)
+                );
+                put("word/_rels/footnotes.xml.rels", rels.as_bytes())?;
+            }
+        }
+        settings.push_str(SETTINGS_TAIL);
+        put("word/settings.xml", settings.as_bytes())?;
+
+        // Places with nothing after them to belong to.
+        let waiting: String = self.waiting.concat();
         let document = format!(
-            "{DOCUMENT_HEAD}{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
+            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}<w:sectPr>{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
             self.body
         );
         put("word/document.xml", document.as_bytes())?;
-        put("word/styles.xml", STYLES.as_bytes())?;
+        let language = match &self.language {
+            // Word checks the spelling in it. It has no plain "en".
+            Some(l) if l.contains('-') => format!("<w:lang w:val=\"{}\"/>", escape(l)),
+            _ => String::new(),
+        };
+        put(
+            "word/styles.xml",
+            STYLES.replace("{language}", &language).as_bytes(),
+        )?;
 
         let mut numbering = numbering_head();
         for (i, kind) in self.nums.iter().enumerate() {
@@ -636,13 +1047,31 @@ impl Writer<'_> {
     }
 }
 
+fn relationships(rels: &[Rel]) -> String {
+    let mut out = String::new();
+    for (id, kind, target, external) in rels {
+        let mode = if *external {
+            " TargetMode=\"External\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            out,
+            "<Relationship Id=\"{id}\" Type=\"{kind}\" Target=\"{}\"{mode}/>",
+            escape(target)
+        );
+    }
+    out
+}
+
 const REL_LINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
 const CONTENT_TYPES_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>"#;
-const CONTENT_TYPES_TAIL: &str = r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>"#;
+const CONTENT_TYPES_TAIL: &str = r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>"#;
+const CONTENT_TYPE_FOOTNOTES: &str = r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>"#;
 
 const PACKAGE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#;
@@ -650,15 +1079,27 @@ const PACKAGE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="y
 const CORE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title></cp:coreProperties>"#;
 
-const DOC_RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>"#;
+const RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
+const DOC_RELS: &str = r#"<Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#;
+const REL_FOOTNOTES: &str = r#"<Relationship Id="rFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#;
 
-const DOCUMENT_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>"#;
+const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
+
+/// The line above a page's footnotes, and above one carried over. Word
+/// expects both, with these ids.
+const FOOTNOTE_LINES: &str = r#"<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#;
+
+/// Word opens a document with no `compatibilityMode` in Compatibility
+/// Mode. 15 is every Word since 2013.
+const SETTINGS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>"#;
+const SETTINGS_TAIL: &str = r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="differentiateMultirowTableHeaders" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat></w:settings>"#;
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>{language}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:rPr><w:sz w:val="52"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
@@ -668,14 +1109,17 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:styleId="Heading5"><w:name w:val="heading 5"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="4"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/><w:contextualSpacing/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListContinue"><w:name w:val="List Continue"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120"/></w:pPr><w:rPr><w:i/><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Figure"><w:name w:val="Figure"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="720" w:right="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Rule"><w:name w:val="Rule"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:style>
 <w:style w:type="character" w:styleId="Code"><w:name w:val="Code"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
-<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>
+<w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
+<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>
 </w:styles>"#;
 
 /// Bullets, numbers and plain indents, nine levels each.
@@ -701,13 +1145,18 @@ fn numbering_head() -> String {
                 ),
                 ListKind::Plain => ("none", String::new(), "w:firstLine=\"0\""),
             };
+            // No number, so no tab after one either.
+            let after = match kind {
+                ListKind::Plain => "<w:suff w:val=\"nothing\"/>",
+                _ => "",
+            };
             let left = match kind {
                 ListKind::Plain => 360 * level,
                 _ => 720 * (level + 1),
             };
             let _ = write!(
                 out,
-                "<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{format}\"/><w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" {indent}/></w:pPr></w:lvl>"
+                "<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{format}\"/>{after}<w:lvlText w:val=\"{text}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" {indent}/></w:pPr></w:lvl>"
             );
         }
         out.push_str("</w:abstractNum>");
