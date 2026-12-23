@@ -164,7 +164,7 @@ describe('typing while Quoin is busy', () => {
     const { backend, hold } = disk({ '/a': { 'main.typ': 'Main', 'look.toml': 'old' } });
     const store = await storeOn(backend);
     const go = hold('read look.toml');
-    let opening!: Promise<void>;
+    let opening!: Promise<unknown>;
     act(() => void (opening = store().openFile('look.toml')));
     act(() => store().amend('look.toml', 'new'));
     await act(async () => {

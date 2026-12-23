@@ -84,7 +84,8 @@ interface Store {
   /** Brings that writing back unsaved, deletes it, or leaves it for the next time the document is opened. */
   answerLeft: (answer: 'back' | 'drop' | 'later') => void;
   saveAsAt: (path: string) => Promise<void>;
-  openFile: (file: string) => Promise<void>;
+  /** Answers whether it could be opened. */
+  openFile: (file: string) => Promise<boolean>;
   /** New text for the open file. `sent` when the shell already has it, as after a visual edit. */
   edit: (text: string, sent?: boolean) => void;
   /** A file's text as it stands here, unsaved changes included. */
@@ -346,8 +347,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (next: string) => {
       try {
         present(next, (await load(next)).text);
+        return true;
       } catch (e) {
         say(`${next} could not be opened: ${message(e)}`, 'danger');
+        return false;
       }
     },
     [load, present, say],

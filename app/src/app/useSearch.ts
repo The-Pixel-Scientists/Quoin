@@ -39,22 +39,27 @@ export function useSearch({ backend, queue, textOf, make, say }: Needs): Search 
     };
     const tried = (file: string, edit: Parameters<EditIn>[1]) => make(file, edit).catch(() => false);
 
-    const undo = async (done: { file: string; after: string }[]) => {
+    const undo = async (done: { file: string; before: string; after: string }[]) => {
       const kept: string[] = [];
-      for (const { file, after } of done) {
-        if ((await textOf(file)) !== after || !(await tried(file, { op: 'undo' }))) kept.push(file);
+      for (const { file, before, after } of done) {
+        const undone = (await textOf(file)) === after && (await tried(file, { op: 'undo' }));
+        if (undone && (await textOf(file)) === before) continue;
+        // The last step was not the replacement, though the words are the same: put it back.
+        if (undone) await tried(file, { op: 'redo' });
+        kept.push(file);
       }
       if (kept.length === 0) say('The replacements are undone.', 'success');
       else say(`${kept.join(', ')} changed since, so the replacements there were kept. Undo in the editor steps back through every change.`, 'neutral', true);
     };
 
     const replaceAll = async (query: string, text: string, matchCase: boolean) => {
-      const done: { file: string; after: string }[] = [];
+      const done: { file: string; before: string; after: string }[] = [];
       const missed: string[] = [];
       let count = 0;
       for (const found of await find(query, matchCase)) {
+        const before = await textOf(found.file);
         if (await tried(found.file, { op: 'replaceAll', query, text, matchCase })) {
-          done.push({ file: found.file, after: await textOf(found.file) });
+          done.push({ file: found.file, before, after: await textOf(found.file) });
           count += found.count;
         } else missed.push(found.file);
       }

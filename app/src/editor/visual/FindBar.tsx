@@ -16,6 +16,9 @@ import type { VisualEditorHandle } from './VisualEditor.tsx';
 
 const field = 'min-h-control w-52 rounded-md border border-divider bg-surface px-2 text-sm text-ink';
 
+/** How long `text` is in the file, in bytes. */
+const size = (text: string) => new TextEncoder().encode(text).length;
+
 /** A place in one of the document's files, as a source byte. */
 interface Spot {
   file: string;
@@ -33,7 +36,8 @@ export interface FindBarProps {
   search?: Search | undefined;
   /** What a file is called here. */
   nameOf: (file: string) => string;
-  onOpen: (file: string) => void;
+  /** Opens a file, and answers whether it could. */
+  onOpen: (file: string) => Promise<boolean>;
   onClose: () => void;
   say: (text: string) => void;
 }
@@ -83,18 +87,41 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
 
   /** Where to go once the file it is in has been opened. */
   const wanted = useRef<Spot | null>(null);
-  const land = useCallback(
-    (to: Spot) => {
-      editor()?.reveal(to.from, true);
+  /** How many files are being opened, so a file someone else opened can be told from ours. */
+  const opening = useRef(0);
+  /** Goes to the first match in this file from `from` on. */
+  const goFrom = useCallback(
+    (from: number) => {
+      editor()?.reveal(from, true);
       go('cursor');
     },
     [editor, go],
   );
-  const goTo = (to: Spot) => {
-    if (to.file === file && ready) return land(to);
+  const land = useCallback(
+    (to: Spot) => {
+      const ed = editor();
+      goFrom(to.from);
+      if (ed?.selection()?.from === to.from) return;
+      // Words the editor does not show, as in a footnote: the cursor stays beside them.
+      ed?.reveal(to.from, true);
+      setSpot(to);
+    },
+    [editor, goFrom],
+  );
+  const goTo = async (to: Spot) => {
+    if (to.file === file && ready) {
+      wanted.current = null;
+      return land(to);
+    }
     wanted.current = to;
-    onOpen(to.file);
+    opening.current++;
+    const opened = await onOpen(to.file);
+    opening.current--;
+    if (!opened && wanted.current === to) wanted.current = null;
   };
+  useEffect(() => {
+    if (wanted.current && wanted.current.file !== file && opening.current === 0) wanted.current = null;
+  }, [file]);
   const drawn = useRef(file);
   useEffect(() => {
     if (!ready || drawn.current === file) return;
@@ -128,7 +155,35 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
       const after = order < 0 ? 0 : listed.findIndex((m) => found.findIndex((f) => f.file === m.file) > order || (m.file === file && m.from >= cursor));
       next = by > 0 ? after : (after < 0 ? listed.length : after) - 1;
     }
-    goTo(listed[((next % listed.length) + listed.length) % listed.length]!);
+    void goTo(listed[((next % listed.length) + listed.length) % listed.length]!);
+  };
+  const replaceOne = async () => {
+    const ed = editor();
+    const sel = ed?.selection();
+    if (!ed || !sel || count === 0 || wanted.current) return;
+    if (!all) {
+      await ed.replaceMatch(query, replacement, matchCase);
+      // On past the new words, which may have the old ones in them.
+      return goFrom(sel.from + size(replacement));
+    }
+    const match = listed[current];
+    // With no match of this file chosen, the first press goes to one.
+    if (!match || match.file !== file) return step(1);
+    // What is listed may be older than the writing.
+    if (new TextDecoder().decode(new TextEncoder().encode(text).slice(match.from, match.to)) !== match.words) return;
+    if (await ed.apply({ op: 'replaceText', from: match.from, to: match.to, text: replacement })) return;
+    const written = ed.source();
+    const now = await search.find(query, matchCase);
+    // Someone who went back to writing meanwhile is left there.
+    if (editor()?.source() !== written || document.activeElement?.closest('.ProseMirror')) return;
+    setFound(now);
+    // The files keep their order, also when this one has no match left.
+    const order = (f: string) => found.findIndex((x) => x.file === f);
+    const from = match.from + size(replacement);
+    const rest = now.flatMap((f) => f.matches.map((m) => ({ file: f.file, from: m.from })));
+    const next = rest.find((m) => order(m.file) > order(file) || (m.file === file && m.from >= from)) ?? rest[0];
+    if (next) await goTo(next);
+    else goFrom(from);
   };
   const close = () => {
     editor()?.endFind();
@@ -197,23 +252,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
         <Button
           variant="quiet"
           aria-disabled={none}
-          onClick={async () => {
-            const ed = editor();
-            const sel = ed?.selection();
-            if (!ed || !sel || count === 0 || wanted.current) return;
-            // With no match of this file selected, the first press goes to one.
-            if (at.count === 0 || (all && current < 0)) return step(1);
-            await ed.replaceMatch(query, replacement, matchCase);
-            // On past the new words, which may have the old ones in them.
-            const from = sel.from + new TextEncoder().encode(replacement).length;
-            const now = all ? await search.find(query, matchCase) : [];
-            setFound(now);
-            const order = (f: string) => now.findIndex((x) => x.file === f);
-            const rest = now.flatMap((f) => f.matches.map((m) => ({ file: f.file, from: m.from })));
-            const next = order(file) < 0 ? undefined : rest.find((m) => order(m.file) > order(file) || (m.file === file && m.from >= from));
-            if (all && (next ?? rest[0])) goTo((next ?? rest[0])!);
-            else land({ file, from });
-          }}
+          onClick={() => void replaceOne()}
         >
           Replace
         </Button>
@@ -250,7 +289,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
                   const here = spot?.file === f.file && spot.from === m.from;
                   return (
                     <li key={m.from}>
-                      <button type="button" aria-current={here || undefined} onClick={() => goTo({ file: f.file, from: m.from })} className={cx('block w-full truncate rounded-sm px-2 py-1 text-left text-sm', here ? 'bg-accent-soft' : 'hover:bg-sunken')}>
+                      <button type="button" aria-current={here || undefined} onClick={() => void goTo({ file: f.file, from: m.from })} className={cx('block w-full truncate rounded-sm px-2 py-1 text-left text-sm', here ? 'bg-accent-soft' : 'hover:bg-sunken')}>
                         {m.before}
                         <mark className="bg-transparent font-semibold text-inherit underline">{m.words}</mark>
                         {m.after}

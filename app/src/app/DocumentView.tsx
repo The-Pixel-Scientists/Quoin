@@ -1217,7 +1217,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           text={text}
           search={search && doc.files.filter(isWriting).length > 1 ? search : undefined}
           nameOf={nameOf}
-          onOpen={(f) => void openFile(f)}
+          onOpen={openFile}
           onClose={() => setFinding(false)}
           say={(t) => say(t, 'success')}
         />

@@ -106,6 +106,25 @@ describe('the visual editor', () => {
     expect(ref.current!.selection()).toMatchObject({ from: 3, to: 3 });
   });
 
+  it('scrolls to a match that is out of view, though the find bar has the keyboard (issue #204)', () => {
+    const { ref, box } = setup();
+    const scroller = box.parentElement!;
+    const area = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) });
+    let top = 900;
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this === scroller ? area(100, 300) : area(top, 20);
+    });
+    try {
+      act(() => void ref.current!.find('soft', false, 0));
+      expect(scroller.scrollTop).toBe(700);
+      top = 150;
+      act(() => void ref.current!.find('soft', false, 0));
+      expect(scroller.scrollTop).toBe(700);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('brings a nested item out a level with Backspace at its start (issue #174)', async () => {
     const { ref, box, edits } = setup();
     act(() => ref.current!.reveal(103));
