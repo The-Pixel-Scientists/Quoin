@@ -725,6 +725,19 @@ mod export {
     }
 
     #[test]
+    fn a_word_document_starts_pages_where_the_document_does() {
+        let text =
+            "One.\n\n#pagebreak()\n\n== Two\n\nThree.\n\n#pagebreak(to: \"odd\")\n#outline()\n";
+        let folder = Folder::new("docx-pages", &[("main.typ", text)]);
+        let file = open(&folder).export(&ExportFormat::Docx).unwrap().remove(0);
+        let doc = docx_part(&file, "word/document.xml");
+        assert_eq!(doc.matches("<w:pageBreakBefore/>").count(), 2, "{doc}");
+        let two = doc.find(">Two<").unwrap();
+        let near = doc[..two].rfind("<w:pageBreakBefore/>").unwrap();
+        assert!(!doc[near..two].contains("</w:p>"), "{doc}");
+    }
+
+    #[test]
     fn a_word_document_has_links_that_land_and_footnotes_of_its_own() {
         let text = "#set heading(numbering: \"1.\")\n#set text(lang: \"en\", region: \"GB\")\n#outline()\n= Plan#footnote[In a heading.] <the-plan>\nSee @the-plan and @trees.#footnote[Go to #link(\"https://example.org\")[the site], or @the-plan.#footnote[Inside.]] Again#footnote[Twice.]<twice> and @twice.\n\n#figure(table(columns: 2, table.header[Name][Count], [Ash#footnote[In a cell.]], [3]), caption: [Trees]) <trees>\n";
         let folder = Folder::new("export-docx-notes", &[("main.typ", text)]);

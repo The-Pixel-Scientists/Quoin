@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+//! Contents lists and page breaks (#199).
+
+use quoin_source::{Config, Document, EditError, NextPage, Patch};
+
+fn open(source: &str) -> Document {
+    Document::open(source, Config::default())
+}
+
+/// The source after a patch, with `|` where the cursor went.
+fn done(source: &str, made: Result<(Patch, usize), EditError>) -> String {
+    let (patch, caret) = made.unwrap();
+    let mut d = open(source);
+    d.apply(&patch).unwrap();
+    let mut s = d.source().to_owned();
+    s.insert(caret, '|');
+    s
+}
+
+/// `source` with a page break where its `|` is.
+fn broken(source: &str) -> String {
+    let at = source.find('|').unwrap();
+    let source = source.replace('|', "");
+    done(&source, open(&source).insert_page_break(at))
+}
+
+#[test]
+fn a_page_break_leaves_the_cursor_on_the_next_page() {
+    for (before, after) in [
+        ("One |two.\n", "One\n\n#pagebreak()\n\n|two.\n"),
+        ("|One.\n", "#pagebreak()\n\n|One.\n"),
+        // Nothing follows, so there is a new paragraph.
+        ("One.|\n", "One.\n\n#pagebreak()\n\n|\n"),
+        ("One.|\n\nTwo.\n", "One.\n\n#pagebreak()\n\n|Two.\n"),
+        ("One.|\n\n== Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
+        ("One.|\n\n1. Two\n", "One.\n\n#pagebreak()\n\n1. |Two\n"),
+        ("One.|\n== Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
+        ("= On|e\n\nTwo.\n", "= One\n\n#pagebreak()\n\n|Two.\n"),
+        ("- On|e\n- Two\n", "- One\n- Two\n\n#pagebreak()\n\n|\n"),
+        ("", "#pagebreak()\n\n|\n"),
+        (
+            "One.|\r\n\r\nTwo.\r\n",
+            "One.\n\n#pagebreak()\r\n\r\n|Two.\r\n",
+        ),
+        // Beside and inside marked words, which carry on after it.
+        ("*|Note* that.\n", "#pagebreak()\n\n|*Note* that.\n"),
+        ("*No |te* that.\n", "*No*\n\n#pagebreak()\n\n|*te* that.\n"),
+        (
+            "See *Note|* that.\n",
+            "See *Note*\n\n#pagebreak()\n\n|that.\n",
+        ),
+        (
+            "See *Note*| that.\n",
+            "See *Note*\n\n#pagebreak()\n\n|that.\n",
+        ),
+        (
+            "#underline[a *b |c* d].\n",
+            "#underline[a *b*]\n\n#pagebreak()\n\n|#underline[*c* d].\n",
+        ),
+        (
+            "*a#footnote[b |c]* d.\n",
+            "*a#footnote[b c]* d.\n\n#pagebreak()\n\n|\n",
+        ),
+        // After a table of contents that ends the file.
+        ("#outline()\n|", "#outline()\n\n#pagebreak()\n\n|\n"),
+        // On an empty paragraph, which it takes the place of.
+        ("One.\n\n|\nTwo.\n", "One.\n\n#pagebreak()\n\n|Two.\n"),
+    ] {
+        let before = if before.is_empty() { "|" } else { before };
+        assert_eq!(broken(before), after, "{before:?}");
+    }
+    // A figure takes no words, so there is a paragraph before it.
+    let figure = "#figure(rect(), caption: [A])\n";
+    let made = broken(&format!("One.|\n\n{figure}"));
+    assert_eq!(made, format!("One.\n\n#pagebreak()\n\n|\n\n{figure}"));
+}
+
+#[test]
+fn a_page_does_not_start_in_a_slot_that_may_be_a_box() {
+    let mut config = Config::default();
+    let slots = "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"sender\"\n[[tool.quoin.slots]]\nname = \"body\"\nmain = true\n";
+    config.add_declarations(slots).unwrap();
+    let source = "#slot(\"sender\")\n\nMe.\n\n#slot(\"body\")\n\nDear you.\n";
+    let doc = Document::open(source, config);
+    let at = |words| source.find(words).unwrap();
+    for word in ["Me.", "e.", ".\n\n#"] {
+        let made = doc.insert_page_break(at(word));
+        assert_eq!(made, Err(EditError::PageBreakInSlot), "{word}");
+    }
+    assert!(doc.insert_page_break(at("you")).is_ok());
+    assert!(doc.insert_contents(at("e."), None, None).is_ok());
+}
+
+#[test]
+fn a_contents_list_has_a_title_and_a_depth() {
+    let made = |title, depth| {
+        let source = "One.\n";
+        done(source, open(source).insert_contents(0, title, depth))
+    };
+    assert_eq!(made(None, None), "#outline()\n\n|One.\n");
+    assert_eq!(
+        made(Some(" What is *in*  it "), Some(2)),
+        "#outline(title: [What is \\*in\\* it], depth: 2)\n\n|One.\n"
+    );
+    assert_eq!(made(Some(""), None), "#outline(title: none)\n\n|One.\n");
+    assert!(open("One.\n").insert_contents(0, None, Some(0)).is_err());
+}
+
+#[test]
+fn what_the_form_does_not_know_is_kept() {
+    let set = |source: &str, patch: Result<Patch, EditError>| {
+        let mut d = open(source);
+        d.apply(&patch?).unwrap();
+        Ok::<_, EditError>(d.source().to_owned())
+    };
+    let source = "#outline(\n  title: [Old],\n  indent: 1em,\n)\n\nOne.\n";
+    assert_eq!(
+        set(source, open(source).set_contents(0, None, Some(3))).unwrap(),
+        "#outline(depth: 3, indent: 1em)\n\nOne.\n"
+    );
+    let source = "One.\n\n#pagebreak(weak: true)\n";
+    let to = |source: &str, next| set(source, open(source).set_page_break(2, next)).unwrap();
+    let odd = to(source, NextPage::Odd);
+    assert_eq!(odd, "One.\n\n#pagebreak(to: \"odd\", weak: true)\n");
+    assert_eq!(to(&odd, NextPage::Any), source);
+    // Not a list, not alone, or with a comment in it.
+    for source in [
+        "One.\n",
+        "Words #outline()\n",
+        "#outline() words\n",
+        "#outline(/* all */)\n",
+    ] {
+        assert!(
+            open(source).set_contents(0, None, None).is_err(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn taking_one_out_leaves_the_words_as_they_were() {
+    let gone = |source: &str, block| done(source, open(source).remove_piece(block));
+    assert_eq!(gone("One.\n\n#pagebreak()\n\nTwo.\n", 2), "One.\n\n|Two.\n");
+    assert_eq!(gone("#outline();\n= Two\n", 0), "|= Two\n");
+    assert_eq!(gone("One.\n\n#pagebreak()\n", 2), "One.|\n");
+    // The empty paragraph after it stays.
+    assert_eq!(gone("One.\n\n#pagebreak()\n\n\n", 2), "One.\n\n|\n");
+    assert_eq!(gone("#pagebreak()\n", 0), "|");
+    assert_eq!(
+        gone("#set text(size: 9pt)\n\n#pagebreak()\n", 2),
+        "#set text(size: 9pt)\n\n|\n"
+    );
+    // Typst refuses a page break in a quotation.
+    let across = open("One.\n\n#pagebreak()\n\nTwo.\n");
+    assert!(across.set_quotation(0, 4, true).is_err());
+    assert!(open("One.\n").remove_piece(0).is_err());
+    assert!(open("#lorem(5)\n").remove_piece(0).is_err());
+}

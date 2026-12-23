@@ -230,6 +230,9 @@ export function keysOf(command: ShortcutCommand): string[] {
   return chordKeys(active[command]);
 }
 
+/** Ctrl or ⌘ and Enter, which starts a new page in the visual editor. It takes no other keys, so it is only listed. */
+export const pageBreakKeys = () => [chordKeys('Mod+S')[0]!, 'Enter'];
+
 /** The keys for a palette command, if it has a shortcut where Quoin is running. */
 export function keysFor(id: string, desktop: boolean, chords: Record<ShortcutCommand, string> = active): string[] | undefined {
   const s = SHORTCUTS[id as ShortcutCommand] as (typeof SHORTCUTS)[ShortcutCommand] | undefined;
@@ -241,6 +244,7 @@ export function shortcutGroups(desktop: boolean, chords: Record<ShortcutCommand,
     title: g.title,
     shortcuts: g.commands.filter((c) => desktop || !SHORTCUTS[c].desktopOnly).map((c) => ({ keys: chordKeys(chords[c]), does: SHORTCUTS[c].does })),
   }));
+  groups[1]!.shortcuts.push({ keys: pageBreakKeys(), does: 'Start a new page' });
   groups.splice(2, 0, { title: 'Tables and lists', shortcuts: TAB_KEYS });
   return groups;
 }

@@ -29,6 +29,8 @@ mod insert;
 mod marks;
 mod notes;
 pub use notes::Note;
+mod pieces;
+pub use pieces::{DEEPEST, NextPage};
 mod pour;
 mod quotes;
 mod reading;
@@ -313,6 +315,8 @@ pub enum EditError {
     SeveralSlots,
     /// What follows the citation is more than words, such as a symbol.
     WordsByHand,
+    /// A page cannot start in that slot, which may be a box on the page.
+    PageBreakInSlot,
 }
 
 /// Byte counts for owned and locked source.

@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A table of contents and page breaks (issue #199). pieces-view.json is what
+// the shell's mapper answers.
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { build, pieceOf } from './model.ts';
+import type { Arg, Edit, EditorView, Piece } from './model.ts';
+import { PieceDialog } from './PageTools.tsx';
+import { VisualEditor } from './VisualEditor.tsx';
+import type { VisualEditorHandle } from './VisualEditor.tsx';
+import pieces from './pieces-view.json';
+import sample from './sample-view.json';
+
+const view = pieces as EditorView;
+const at = (words: string) => view.source.indexOf(words);
+
+function open(shown = view) {
+  const edits: Edit[] = [];
+  const onPiece = vi.fn();
+  const onThing = vi.fn();
+  const ref = createRef<VisualEditorHandle>();
+  const { container } = render(
+    <VisualEditor
+      ref={ref}
+      file="pieces.typ"
+      view={shown}
+      send={async (e) => {
+        edits.push(e);
+        return shown;
+      }}
+      onView={() => {}}
+      onRefused={() => {}}
+      onPiece={onPiece}
+      onThing={onThing}
+    />,
+  );
+  return { edits, onPiece, onThing, editor: ref.current!, box: within(container).getByRole('textbox') };
+}
+
+function form(piece: Piece | null) {
+  const sent: Edit[] = [];
+  render(<PieceDialog piece={piece} at={7} refused={null} send={async (e) => void sent.push(e)} onClose={() => {}} />);
+  return { sent, user: userEvent.setup() };
+}
+
+const found = view.blocks.flatMap((b) => pieceOf(b) ?? []);
+
+describe('a table of contents and page breaks (issue #199)', () => {
+  it('draws each as what it is, with what it is set to', () => {
+    expect(build(view).blocks.flatMap((b) => b.piece ?? [])).toEqual(['outline', 'pagebreak', 'pagebreak', 'outline', 'outline']);
+    const { box } = open();
+    expect([...box.querySelectorAll('.q-piece')].map((n) => [...n.children].map((c) => c.textContent).join(': '))).toEqual([
+      'Table of contents: What is in it, down to heading 2',
+      'Page break',
+      'Page break: to a right-hand page',
+      'Table of contents',
+      'Table of contents',
+    ]);
+    // One that lists figures is not for the form.
+    expect(found.map((p) => p.plain)).toEqual([true, true, true, false, true]);
+  });
+
+  it('leaves arguments worked out by code to the Typst view', () => {
+    const piece = (name: string, args: Arg[]) => pieceOf({ ...view.blocks[found[0]!.block]!, inlines: [{ type: 'call', name, args, marks: [], range: { start: 0, end: 1 } }] });
+    const code = (name: string): Arg => ({ type: 'chip', name, range: { start: 0, end: 1 } });
+    for (const p of [piece('outline', [code('depth')]), piece('outline', [code('title')]), piece('pagebreak', [code('to')])]) expect(p?.plain).toBe(false);
+    for (const p of [piece('outline', []), piece('pagebreak', [])]) expect(p?.plain).toBe(true);
+  });
+
+  it('adds after the one that is selected, whatever stands right above it', async () => {
+    const { box, editor, edits } = open();
+    const last = view.source.lastIndexOf('#outline()');
+    act(() => editor.reveal(last));
+    expect(box.querySelectorAll('.q-piece')[4]!.classList.contains('ProseMirror-selectednode')).toBe(true);
+    // The last block has the file's last line break in it.
+    expect(editor.selection()?.from).toBe(view.source.length);
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: view.source.length }]));
+  });
+
+  it('keeps the selected words of a cell, since the page starts after its table', async () => {
+    const table = sample as EditorView;
+    const { box, edits, editor } = open(table);
+    act(() => void editor.find('Ann', true, 0));
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: new TextEncoder().encode(table.source.split('Ann')[0]).length }]));
+    // Words in a paragraph make way for it.
+    const plain = open();
+    act(() => void plain.editor.find('words', true, 0));
+    fireEvent.keyDown(plain.box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(plain.edits[0]).toEqual({ op: 'deleteRange', from: at('words'), to: at('words') + 5 }));
+  });
+
+  it('opens one with Enter once it is selected', async () => {
+    const { box, editor, onPiece, onThing } = open();
+    act(() => editor.reveal(at('First')));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(onThing).toHaveBeenLastCalledWith('Table of contents'));
+    // What is added from the bar goes after it.
+    expect(editor.selection()?.to).toBe(at('\n\nFirst'));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onPiece).toHaveBeenCalledWith(found[0]!.block);
+  });
+
+  it('starts a page at the cursor with Ctrl+Enter', async () => {
+    const { box, edits, editor } = open();
+    act(() => editor.reveal(at('words')));
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: at('words') }]));
+  });
+
+  it('takes out a page break with one Backspace, and selects a table of contents first', async () => {
+    const { box, edits, editor, onThing } = open();
+    act(() => editor.reveal(at('Second')));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'removePiece', block: found[1]!.block }]));
+    act(() => editor.reveal(at('First')));
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(onThing).toHaveBeenLastCalledWith('Table of contents'));
+    expect(edits).toHaveLength(1);
+    fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'removePiece', block: found[0]!.block }));
+  });
+
+  it('adds a table of contents, with the title and depth when they are chosen', async () => {
+    const { sent, user } = form(null);
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    await user.type(screen.getByRole('textbox', { name: /Title/ }), 'In this report');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Headings to list' }), 'Down to heading 2');
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Show a title above it' }));
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    expect(sent).toEqual([
+      { op: 'insertContents', at: 7 },
+      { op: 'insertContents', at: 7, title: 'In this report', depth: 2 },
+      { op: 'insertContents', at: 7, title: '', depth: 2 },
+    ]);
+  });
+
+  it('changes and takes out the ones that are there', async () => {
+    const { sent, user } = form(found[0]!);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: /Title/ }).value).toBe('What is in it');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Headings to list' }), 'All of them');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    const { block } = found[0]!;
+    expect(sent).toEqual([
+      { op: 'setContents', block, title: 'What is in it' },
+      { op: 'removePiece', block },
+    ]);
+  });
+
+  it('says which page follows a page break', async () => {
+    const { sent, user } = form(found[2]!);
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'The next right-hand page' }).checked).toBe(true);
+    await user.click(screen.getByRole('radio', { name: 'The next page' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(sent).toEqual([{ op: 'setPageBreak', block: found[2]!.block, next: 'any' }]);
+  });
+
+  it('leaves one with settings of its own to the Typst view', () => {
+    form(found[3]!);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(false);
+  });
+});

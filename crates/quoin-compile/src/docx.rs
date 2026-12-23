@@ -17,8 +17,11 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
 use quoin_source::Running;
-use typst::World;
-use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
+use typst::foundations::{NativeElement, Recipe, Selector, Transformation};
+use typst::layout::PagebreakElem;
+use typst::syntax::Span;
+use typst::{Library, World};
+use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
 use crate::docx_edges;
 use crate::dom::{
@@ -44,6 +47,7 @@ pub(crate) fn docx(
         edges: docx_edges::edges(running),
         bookmarks: bookmark_names(&found.targets),
         marked: HashSet::new(),
+        new_page: false,
         waiting: Vec::new(),
         notes: found.notes,
         marks: found.marks,
@@ -220,10 +224,29 @@ struct RunStyle {
     underline: bool,
 }
 
+/// The class of what a page break leaves in the HTML that a Word document is
+/// written from. Typst itself leaves nothing.
+const PAGE_BREAK: &str = "quoin-page-break";
+
+/// Typst's library for a Word document, which has pages where a web page
+/// has none.
+pub(crate) fn library() -> Library {
+    let mark = HtmlElem::new(typst_html::tag::div).with_attr(typst_html::attr::class, PAGE_BREAK);
+    let mut library = crate::html_library();
+    library.styles.push(Recipe::new(
+        Some(Selector::Elem(PagebreakElem::ELEM, None)),
+        Transformation::Content(mark.pack()),
+        Span::detached(),
+    ));
+    library
+}
+
 struct Paragraph {
     style: Option<&'static str>,
     /// List numbering instance and level.
     number: Option<(usize, usize)>,
+    /// It starts a page.
+    new_page: bool,
     /// Bookmarks at its start.
     marks: String,
     xml: String,
@@ -256,6 +279,8 @@ struct Writer<'a> {
     bookmarks: HashMap<String, String>,
     /// Ids whose bookmark is in the document.
     marked: HashSet<String>,
+    /// The next paragraph starts a page.
+    new_page: bool,
     /// Bookmarks for the next paragraph.
     waiting: Vec<String>,
     notes: HashMap<&'a str, &'a HtmlElement>,
@@ -308,6 +333,7 @@ impl Writer<'_> {
         self.paragraph = Some(Paragraph {
             style,
             number,
+            new_page: !self.in_note && std::mem::take(&mut self.new_page),
             marks: self.waiting.drain(..).collect(),
             xml: String::new(),
             last: None,
@@ -319,10 +345,13 @@ impl Writer<'_> {
             return;
         };
         self.body.push_str("<w:p>");
-        if p.style.is_some() || p.number.is_some() {
+        if p.style.is_some() || p.number.is_some() || p.new_page {
             self.body.push_str("<w:pPr>");
             if let Some(style) = p.style {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
+            }
+            if p.new_page {
+                self.body.push_str("<w:pageBreakBefore/>");
             }
             if let Some((num, level)) = p.number {
                 let _ = write!(
@@ -515,6 +544,12 @@ impl Writer<'_> {
                 self.pre = before;
                 self.finish_paragraph();
             }
+            // The paragraph after it says so, which leaves no empty line at
+            // the top of the page.
+            "div" if attr(el, "class") == Some(PAGE_BREAK) => {
+                self.finish_paragraph();
+                self.new_page = true;
+            }
             "hr" => {
                 self.start_paragraph(Some("Rule"));
                 self.finish_paragraph();
@@ -659,6 +694,7 @@ impl Writer<'_> {
             self.paragraph = Some(Paragraph {
                 style: None,
                 number: None,
+                new_page: false,
                 marks: String::new(),
                 xml: String::new(),
                 last: None,

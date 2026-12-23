@@ -25,9 +25,10 @@ import { AltTextDialog, FrameTools, QuoteTools, TableTools } from '../editor/vis
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
+import { PieceDialog } from '../editor/visual/PageTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, mathsIn, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, mathsIn, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
@@ -37,7 +38,7 @@ import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, RefTarget, SourceRange } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, RefTarget, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -60,7 +61,7 @@ import { LOOK_FILE } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
-import { keysOf, matches } from '../shell/shortcuts.ts';
+import { keysOf, matches, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -337,6 +338,31 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
+  /** A table of contents to add at `at`, or one to change, or a page break (#199). */
+  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; at: number } | null>(null);
+  const changePiece = useCallback(
+    (block: number) => {
+      const found = shown?.view.blocks[block];
+      const piece = found ? pieceOf(found) : null;
+      if (!piece) return;
+      setAddRefused(null);
+      pane.current?.focus();
+      setPieceAt({ piece, at: 0 });
+    },
+    [shown],
+  );
+  const addContents = useCallback(() => {
+    const sel = pane.current?.selection();
+    if (!sel) return;
+    setAddRefused(null);
+    pane.current?.focus();
+    setPieceAt({ piece: null, at: sel.to });
+  }, []);
+  const addPageBreak = useCallback(() => {
+    const sel = pane.current?.selection();
+    if (sel) void pane.current?.apply({ op: 'insertPageBreak', at: sel.to });
+    pane.current?.focus();
+  }, []);
   const [addRefused, setAddRefused] = useState<string | null>(null);
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
@@ -393,6 +419,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, []);
   const doneAdding = useCallback(() => {
     setAdding(null);
+    setPieceAt(null);
     dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
   }, [dialogClosed]);
@@ -507,7 +534,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1015,6 +1042,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               Table
             </Button>
           )}
+          {onBar('contents') && (
+            <Button variant="quiet" onClick={addContents}>
+              Contents
+            </Button>
+          )}
+          {onBar('pagebreak') && (
+            <Button variant="quiet" onClick={addPageBreak} aria-keyshortcuts="Control+Enter Meta+Enter" title={`Page break (${pageBreakKeys().join('+')})`}>
+              Page break
+            </Button>
+          )}
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote
@@ -1140,6 +1177,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
+      {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       {backend.packages && (
         <PackagesDialog
@@ -1202,7 +1240,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

@@ -91,7 +91,7 @@ impl Document {
             .get(first..=last)
             .ok_or(EditError::OutOfBounds)?;
         let plain = |i: usize| match self.blocks[i].kind {
-            BlockKind::Paragraph => self.quote_in(i).is_none(),
+            BlockKind::Paragraph => self.quote_in(i).is_none() && !self.is_page_break(i),
             BlockKind::Break => true,
             _ => false,
         };

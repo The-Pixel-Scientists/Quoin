@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+//! Contents lists and page breaks (#199): `#outline()` and `#pagebreak()`,
+//! each a block of its own.
+
+use serde::Deserialize;
+use typst_syntax::{LinkedNode, SyntaxKind};
+
+use crate::{BlockKind, Document, EditError, Patch, escape_markup, is_item};
+
+/// Which page the words after a page break go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NextPage {
+    Any,
+    Odd,
+    Even,
+}
+
+/// Deepest level of heading a contents list can stop at.
+pub const DEEPEST: u8 = 6;
+
+/// The arguments the contents dialog sets. No title is Typst's own, in the
+/// document's language, and an empty one is none at all.
+fn contents(title: Option<&str>, depth: Option<u8>) -> Result<Vec<Argument>, EditError> {
+    if depth.is_some_and(|d| !(1..=DEEPEST).contains(&d)) {
+        return Err(EditError::OutOfBounds);
+    }
+    let title = title.map(|t| t.split_ascii_whitespace().collect::<Vec<_>>().join(" "));
+    let title = title.map(|t| match &t[..] {
+        "" => "none".to_owned(),
+        _ => format!("[{}]", escape_markup(&t)),
+    });
+    Ok(vec![
+        ("title", title),
+        ("depth", depth.map(|d| d.to_string())),
+    ])
+}
+
+fn break_to(next: NextPage) -> Vec<Argument> {
+    let side = match next {
+        NextPage::Any => None,
+        NextPage::Odd => Some("\"odd\"".to_owned()),
+        NextPage::Even => Some("\"even\"".to_owned()),
+    };
+    vec![("to", side)]
+}
+
+/// An argument's name, and its value or that it has none.
+type Argument = (&'static str, Option<String>);
+
+/// `#name(..)` with the arguments that have a value, and then `kept`.
+fn call(name: &str, arguments: Vec<Argument>, kept: &[&str]) -> String {
+    let set = arguments
+        .into_iter()
+        .filter_map(|(name, value)| Some(format!("{name}: {}", value?)));
+    let all: Vec<String> = set.chain(kept.iter().map(|k| (*k).to_owned())).collect();
+    format!("#{name}({})", all.join(", "))
+}
+
+impl Document {
+    /// The call that is all there is in `block`.
+    fn only_call(&self, block: usize) -> Option<LinkedNode<'_>> {
+        let b = self.blocks().get(block)?;
+        if b.kind != BlockKind::Paragraph {
+            return None;
+        }
+        let whole = self.source()[b.range.clone()].trim_end();
+        let end = b.range.start + whole.trim_end_matches(';').len();
+        let root = LinkedNode::new(self.syntax());
+        root.children()
+            .find(|n| n.kind() == SyntaxKind::FuncCall && n.range() == (b.range.start + 1..end))
+    }
+
+    /// Whether `block` is a page break, which Typst refuses inside anything.
+    pub(crate) fn is_page_break(&self, block: usize) -> bool {
+        self.only_call(block)
+            .and_then(|call| call.children().next())
+            .is_some_and(|callee| callee.leaf_text() == "pagebreak")
+    }
+
+    /// Patch to put a contents list at byte `at`, with where the cursor goes.
+    pub fn insert_contents(
+        &self,
+        at: usize,
+        title: Option<&str>,
+        depth: Option<u8>,
+    ) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, &call("outline", contents(title, depth)?, &[]))
+    }
+
+    /// Patch to put a page break at byte `at`, with where the cursor goes.
+    pub fn insert_page_break(&self, at: usize) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, "#pagebreak()")
+    }
+
+    /// Patch to change the title and depth of the contents list in `block`.
+    pub fn set_contents(
+        &self,
+        block: usize,
+        title: Option<&str>,
+        depth: Option<u8>,
+    ) -> Result<Patch, EditError> {
+        self.set_piece(block, "outline", contents(title, depth)?)
+    }
+
+    /// Patch to say which page the words after the page break in `block`
+    /// go on.
+    pub fn set_page_break(&self, block: usize, next: NextPage) -> Result<Patch, EditError> {
+        self.set_piece(block, "pagebreak", break_to(next))
+    }
+
+    /// Patch to take out the contents list or page break in `block`, with
+    /// where the cursor goes.
+    pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
+        let node = self.only_call(block).ok_or(EditError::WrongKind)?;
+        let callee = node.children().next().ok_or(EditError::WrongKind)?;
+        if !["outline", "pagebreak"].contains(&&callee.leaf_text()[..]) {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.source();
+        let range = self.blocks()[block].range.clone();
+        let (start, end) = (range.start, range.start + s[range.clone()].trim_end().len());
+        let rest = &s[end..];
+        let gap = rest.len() - rest.trim_start().len();
+        let mut lines = rest[..gap].match_indices('\n').map(|(i, _)| i + 1);
+        let take = |range, text: &str| {
+            let text = text.to_owned();
+            Ok((Patch { range, text }, start))
+        };
+        // The empty line that kept it apart from what follows goes too.
+        if let Some(second) = lines.nth(1) {
+            return take(start..end + second, "");
+        }
+        if gap < rest.len() {
+            return take(start..end + gap, "");
+        }
+        let above = s[..start].trim_end().len();
+        let words_above = self.blocks()[..block]
+            .iter()
+            .any(|b| b.kind.is_owned() && !matches!(b.kind, BlockKind::Break | BlockKind::Comment));
+        if words_above {
+            return Ok((
+                Patch {
+                    range: above..end,
+                    text: String::new(),
+                },
+                above,
+            ));
+        }
+        // Only settings are left, and a line to write on under them.
+        take(start..s.len(), if above == 0 { "" } else { "\n" })
+    }
+
+    /// Patch to put `markup` in the paragraph at `at` where that is in or at
+    /// the edge of bold or other marked words, which close before it and open
+    /// again after it, as they do for Enter.
+    fn split_around(&self, at: usize, markup: &str) -> Result<Option<Patch>, EditError> {
+        let block = self.block_at(at.saturating_sub(1)).map(|(_, b)| b);
+        let block = match self.blocks().iter().find(|b| b.range.start == at) {
+            Some(starts) => Some(starts),
+            None => block,
+        };
+        let Some(block) = block.filter(|b| b.kind == BlockKind::Paragraph) else {
+            return Ok(None);
+        };
+        let (to, closes, opens) = self.split_markup(at, None);
+        if closes.is_empty() {
+            return match to == at {
+                true => Ok(None),
+                false => self.insert_block(to, markup).map(Some),
+            };
+        }
+        let s = self.source();
+        let start = s[block.range.start..to].trim_end_matches(' ').len() + block.range.start;
+        let end = to + s[to..].len() - s[to..].trim_start_matches(' ').len();
+        Ok(Some(Patch {
+            range: start..end,
+            text: format!("{closes}\n\n{markup}\n\n{opens}"),
+        }))
+    }
+
+    /// `markup` as a block, with the start of the words after it. An empty
+    /// paragraph is made where none follow.
+    fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
+        let made = |patch: Patch| {
+            let s = self.source();
+            let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
+            let made = format!("{before}{}{after}", patch.text);
+            let made = Document::open(made, self.config.clone());
+            let start = patch.range.start + patch.text.find(markup)?;
+            let is_it = |b: &crate::Block| b.range.start == start;
+            let piece = made.blocks().iter().position(is_it)?;
+            made.only_call(piece).is_some().then_some(())?;
+            Some((patch, made, start, piece))
+        };
+        let split = self.split_around(at, markup)?.and_then(made);
+        let (mut patch, made, start, piece) = match split {
+            Some(split) => split,
+            None => made(self.insert_block(at, markup)?).ok_or(EditError::BreaksSyntax)?,
+        };
+        let inside = |s: &crate::Slot| s.declared && !s.main && s.content.contains(&start);
+        if made.is_page_break(piece) && made.slots().iter().any(inside) {
+            return Err(EditError::PageBreakInSlot);
+        }
+        // One empty line apart: a second is a paragraph to write in.
+        let rest = &made.source()[start + markup.len()..];
+        let gap = &rest[..rest.len() - rest.trim_start().len()];
+        let next = piece + 2;
+        if let Some(b) = made
+            .blocks()
+            .get(next)
+            .filter(|_| gap.matches('\n').count() <= 2)
+        {
+            let words = &made.source()[b.range.clone()];
+            if b.kind == BlockKind::Paragraph && made.only_call(next).is_none() {
+                return Ok((patch, b.range.start));
+            }
+            if matches!(b.kind, BlockKind::Heading { .. }) || is_item(&b.kind) {
+                // After the marker, which is not words.
+                let marker = words.find([' ', '\t']).unwrap_or(0);
+                let space = words[marker..].len() - words[marker..].trim_start().len();
+                return Ok((patch, b.range.start + marker + space));
+            }
+        }
+        let (room, caret) = made.start_after(piece)?;
+        patch
+            .text
+            .insert_str(room.range.start - patch.range.start, &room.text);
+        Ok((patch, caret))
+    }
+
+    fn set_piece(
+        &self,
+        block: usize,
+        name: &str,
+        arguments: Vec<Argument>,
+    ) -> Result<Patch, EditError> {
+        let node = self.only_call(block).ok_or(EditError::WrongKind)?;
+        let mut parts = node.children();
+        if parts.next().is_none_or(|c| c.leaf_text() != name) {
+            return Err(EditError::WrongKind);
+        }
+        let args = parts.next().ok_or(EditError::WrongKind)?;
+        let mut kept = Vec::new();
+        for arg in args.children() {
+            match arg.kind() {
+                SyntaxKind::Named => {
+                    let named = arg.children().next().map(|n| n.leaf_text().to_string());
+                    if !arguments.iter().any(|(n, _)| named.as_deref() == Some(*n)) {
+                        kept.push(&self.source()[arg.range()]);
+                    }
+                }
+                SyntaxKind::LeftParen
+                | SyntaxKind::RightParen
+                | SyntaxKind::Comma
+                | SyntaxKind::Space => {}
+                // A comment, or something these do not take.
+                _ => return Err(EditError::Locked),
+            }
+        }
+        Ok(Patch {
+            range: node.range().start - 1..node.range().end,
+            text: call(name, arguments, &kept),
+        })
+    }
+}
