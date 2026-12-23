@@ -368,12 +368,7 @@ describe('the visual editor', () => {
       fireEvent(box, event);
       expect(event.defaultPrevented).toBe(true);
       const from = at('soft');
-      await waitFor(() =>
-        expect(edits).toEqual([
-          { op: 'deleteRange', from, to: from + 4 },
-          { op: 'insertText', at: from, text: 'gentle' },
-        ]),
-      );
+      await waitFor(() => expect(edits).toEqual([{ op: 'replaceText', from, to: from + 4, text: 'gentle' }]));
     });
   });
 });

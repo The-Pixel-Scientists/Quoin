@@ -246,12 +246,12 @@ function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
   const selected = at !== null && at.to > at.from;
   /** A link to a place in the document, which only Typst can send elsewhere. */
   const inside = change !== null && change.now === null;
-  const full = /^(https?:\/\/|mailto:)/.test(url.trim()) ? url.trim() : url.includes('@') && !url.includes('/') ? `mailto:${url.trim()}` : `https://${url.trim()}`;
+  const full = /^(https?:\/\/|mailto:|tel:)/i.test(url.trim()) ? url.trim() : url.includes('@') && !url.includes('/') ? `mailto:${url.trim()}` : `https://${url.trim()}`;
   const ready = (selected || change !== null) && url.trim() !== '' && !/\s/.test(url.trim());
   const go = () => {
     if (!ready || !at) return;
     if (!change) return void send({ op: 'makeLink', from: at.from, to: at.to, url: full });
-    if (full === change.now) onClose();
+    if (url.trim() === change.now || full === change.now) onClose();
     else void send({ op: 'setLink', from: change.from, to: change.to, url: full });
   };
   const remove = () => change && void send({ op: change.bare ? 'deleteRange' : 'removeLink', from: change.from, to: change.to });

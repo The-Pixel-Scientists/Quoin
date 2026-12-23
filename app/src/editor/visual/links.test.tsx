@@ -135,6 +135,17 @@ describe('the dialogs that change them', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'setNote', from: 5, to: 20, text: 'One note. More.' }]));
   });
 
+  it('leaves the address of a phone link alone', async () => {
+    const { edits, onClose, user } = setup('link', { from: 5, to: 40, now: 'sms:+441234' });
+    await user.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(edits).toEqual([]);
+    const box = screen.getByRole('textbox', { name: 'Web or email address' });
+    await user.clear(box);
+    await user.type(box, 'tel:+445678{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'setLink', from: 5, to: 40, url: 'tel:+445678' }]));
+  });
+
   it('removes a footnote, and sends nothing when no words changed', async () => {
     const { edits, onClose, user } = setup('footnote', { from: 5, to: 20, now: 'One note.' });
     await user.click(screen.getByRole('button', { name: 'Save footnote' }));

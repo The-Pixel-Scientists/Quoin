@@ -37,7 +37,7 @@ const DRESS: &[&str] = &[
 
 /// Whether `url` is an address a link may go to.
 pub(crate) fn address_ok(url: &str) -> bool {
-    ["https://", "http://", "mailto:"]
+    ["https://", "http://", "mailto:", "tel:"]
         .iter()
         .any(|s| url.starts_with(s) && url.len() > s.len())
         && !url.chars().any(char::is_whitespace)
@@ -312,6 +312,206 @@ impl Document {
             .ok_or(EditError::WrongKind)
     }
 
+    /// The bold and italic text, links and other calls that dress words
+    /// around `at`, innermost first: the whole of each, what opens it and
+    /// what closes it.
+    pub(crate) fn dress_around(&self, at: usize) -> Vec<(Range<usize>, String, String)> {
+        let s = self.source();
+        let mut out = Vec::new();
+        let mut node = LinkedNode::new(self.src.root());
+        loop {
+            let r = node.range();
+            match node.kind() {
+                SyntaxKind::Strong | SyntaxKind::Emph => {
+                    let mark = s[r.start..r.start + 1].to_string();
+                    out.insert(0, (r, mark.clone(), mark));
+                }
+                SyntaxKind::FuncCall if s[..r.start].ends_with('#') => {
+                    let name = node.children().next().and_then(|c| callee_name(c.get()));
+                    let body = node
+                        .children()
+                        .next_back()
+                        .and_then(|args| args.children().next_back());
+                    if let (Some(name), Some(body)) = (name, body)
+                        && body.kind() == SyntaxKind::ContentBlock
+                        && self.dresses(&name)
+                    {
+                        let end = r.end + usize::from(s[r.end..].starts_with(';'));
+                        out.insert(
+                            0,
+                            (
+                                r.start - 1..end,
+                                s[r.start - 1..body.range().start + 1].to_string(),
+                                s[r.end - 1..end].to_string(),
+                            ),
+                        );
+                    }
+                }
+                _ => {}
+            }
+            let next = node
+                .children()
+                .find(|c| c.range().start < at && at < c.range().end);
+            match next {
+                Some(child) => node = child,
+                None => return out,
+            }
+        }
+    }
+
+    /// Whether the call to `name` only dresses the words it holds.
+    fn dresses(&self, name: &str) -> bool {
+        DRESS.contains(&name) || self.config.character_styles.iter().any(|c| c == name)
+    }
+
+    /// `range` with each end that lies at the edge of a link or other
+    /// dressed words moved outside them, where the other end is outside too.
+    /// Then what to close and what to open for the dressed words that the
+    /// range takes only a part of.
+    pub(crate) fn crossing_dress(&self, range: Range<usize>) -> (Range<usize>, String, String) {
+        let (mut start, mut end) = (range.start, range.end);
+        let (mut closes, mut opens) = (String::new(), String::new());
+        if range.is_empty() || end > self.source().len() {
+            return (range, closes, opens);
+        }
+        let (first, last) = (self.dress_around(start), self.dress_around(end));
+        let shared = |others: &[(Range<usize>, String, String)], whole: &Range<usize>| {
+            others.iter().any(|(r, ..)| r == whole)
+        };
+        for (whole, open, close) in first.iter().filter(|d| !shared(&last, &d.0)) {
+            if closes.is_empty() && start <= whole.start + open.len() {
+                start = whole.start;
+            } else {
+                closes.push_str(close);
+            }
+        }
+        for (whole, open, close) in last.iter().filter(|d| !shared(&first, &d.0)) {
+            if opens.is_empty() && end >= whole.end - close.len() {
+                end = whole.end;
+            } else {
+                opens.insert_str(0, open);
+            }
+        }
+        (start..end, closes, opens)
+    }
+
+    /// `range` moved outside the dressed words it takes in whole, as
+    /// [`Document::crossing_dress`] does.
+    pub(crate) fn whole_dress(&self, range: Range<usize>) -> Range<usize> {
+        match self.crossing_dress(range.clone()) {
+            (whole, closes, opens) if closes.is_empty() && opens.is_empty() => whole,
+            _ => range,
+        }
+    }
+
+    /// Patch to correct a word that is dressed only in part, such as
+    /// `un#strong[braek]able`. Only the letters that differ change.
+    pub(crate) fn replace_dressed(
+        &self,
+        range: Range<usize>,
+        text: &str,
+    ) -> Result<Patch, EditError> {
+        let mut row = Vec::new();
+        for b in self.view() {
+            if b.range.start < range.end && range.start < b.range.end {
+                self.letters(&b.inlines, &range, &mut row)?;
+            }
+        }
+        let was: Vec<char> = row.iter().map(|c| c.ch).collect();
+        let now: Vec<char> = text.chars().collect();
+        let short = was.len().min(now.len());
+        let head = (0..short).take_while(|&k| was[k] == now[k]).count();
+        let tail = (0..short - head)
+            .take_while(|&k| was[was.len() - 1 - k] == now[now.len() - 1 - k])
+            .count();
+        let changed = head..was.len() - tail;
+        let middle: String = now[head..now.len() - tail].iter().collect();
+        let gone = self
+            .source_of(&row, changed, middle.is_empty())
+            .map_err(|_| EditError::PartlyFormatted)?;
+        let gone = if middle.is_empty() {
+            self.with_empty_dress(gone)
+        } else {
+            gone
+        };
+        let s = self.source();
+        Ok(Patch {
+            text: escape_text(
+                &middle,
+                s[..gone.start].chars().next_back(),
+                s[gone.end..].chars().next(),
+            ),
+            range: gone,
+        })
+    }
+
+    /// The plain letters of `inlines` that lie in `range`, through any
+    /// dressing. Anything else there is refused.
+    fn letters(
+        &self,
+        inlines: &[Inline],
+        range: &Range<usize>,
+        out: &mut Vec<Cell>,
+    ) -> Result<(), EditError> {
+        for i in inlines {
+            match i {
+                Inline::Text { range: r, .. } if r.start < range.end && range.start < r.end => {
+                    let mut own = Vec::new();
+                    cells(std::slice::from_ref(i), &mut own);
+                    out.extend(
+                        own.into_iter()
+                            .filter(|c| range.start <= c.range.start && c.range.end <= range.end),
+                    );
+                }
+                Inline::Call { name, args, .. } if self.dresses(name) => {
+                    for a in args {
+                        if let Arg::Content { inlines, .. } = a {
+                            self.letters(inlines, range, out)?;
+                        }
+                    }
+                }
+                Inline::Text { .. } => {}
+                other => {
+                    let mut own = Vec::new();
+                    cells(std::slice::from_ref(other), &mut own);
+                    if own
+                        .iter()
+                        .any(|c| c.range.start < range.end && range.start < c.range.end)
+                    {
+                        return Err(EditError::WrongKind);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `patch`, with a second `;` where the text after it starts with one
+    /// that Typst would now take as the end of the code before it, and so
+    /// no longer print.
+    pub fn keep_semicolon(&self, patch: Patch) -> Patch {
+        let s = self.source();
+        if !s[patch.range.end..].starts_with(';') || !patch.text.ends_with([']', ')']) {
+            return patch;
+        }
+        let ends_code = |source: &typst_syntax::Source, at: usize| {
+            LinkedNode::new(source.root())
+                .leaf_at(at, Side::After)
+                .is_some_and(|n| n.kind() == SyntaxKind::Semicolon)
+        };
+        let mut next = self.src.clone();
+        next.edit(patch.range.clone(), &patch.text);
+        if ends_code(&self.src, patch.range.end)
+            || !ends_code(&next, patch.range.start + patch.text.len())
+        {
+            return patch;
+        }
+        Patch {
+            text: format!("{};", patch.text),
+            ..patch
+        }
+    }
+
     /// `gone` widened to the whole call when it is all that a link or
     /// another call that only dresses words holds. What was left would show
     /// nothing, and nobody could find it to take it out.
@@ -327,9 +527,7 @@ impl Document {
                 break;
             };
             let name = call.children().next().and_then(|c| callee_name(c.get()));
-            let dresses = name.is_some_and(|n| {
-                DRESS.contains(&n.as_str()) || self.config.character_styles.contains(&n)
-            });
+            let dresses = name.is_some_and(|n| self.dresses(&n));
             let start = call.range().start;
             if !dresses || !s[..start].ends_with('#') {
                 break;
@@ -349,6 +547,18 @@ impl Document {
         let at = patch.range.start;
         if !patch.range.is_empty() {
             return patch;
+        }
+        if patch.text.starts_with(';') {
+            // The first one is the end of the code, and the second is read.
+            let mut next = self.src.clone();
+            next.edit(patch.range.clone(), &patch.text);
+            let taken = LinkedNode::new(next.root())
+                .leaf_at(at, Side::After)
+                .is_some_and(|n| n.kind() == SyntaxKind::Semicolon);
+            return Patch {
+                text: format!("{}{}", if taken { ";" } else { "" }, patch.text),
+                ..patch
+            };
         }
         let typed = patch.text.trim_start_matches('\\');
         let dot = s[..at].ends_with('.');

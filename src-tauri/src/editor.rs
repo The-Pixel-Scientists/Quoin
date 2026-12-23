@@ -892,6 +892,7 @@ impl EditorDoc {
             Edit::UnlinkFrame { from, to, rest } => d.unlink_frame(range(*from, *to), *rest),
         }
         .map_err(describe)?;
+        let patch = self.doc.keep_semicolon(patch);
         if patch.range.is_empty() && patch.text.is_empty() {
             // Room already, or in its place already: only the cursor moves.
             return Ok(self.view(set_caret));
@@ -1132,6 +1133,9 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::NoNeighbour => "There is nothing next to it to do that with.".into(),
         EditError::BadLevel => "Headings go from level 1 to 6.".into(),
         EditError::LineBreak => "Line breaks start a new paragraph instead.".into(),
+        EditError::PartlyFormatted => {
+            "That word is partly formatted. Correct it by hand, letter by letter.".into()
+        }
         EditError::WrongKind => "That cannot be done to this part of the document.".into(),
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {

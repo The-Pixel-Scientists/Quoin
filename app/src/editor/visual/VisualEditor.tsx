@@ -71,6 +71,9 @@ export interface VisualEditorHandle {
   selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null } | null;
 }
 
+/** One word, as the shell replaces it in place. */
+const PLAIN_WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
+
 /** A footnote, cross-reference, citation or bare address to change (issue #186). */
 export interface ChipToChange {
   kind: 'footnote' | 'ref' | 'cite' | 'link';
@@ -633,7 +636,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const r = toSourceRange(b, view.posAtDOM(target.startContainer, target.startOffset), view.posAtDOM(target.endContainer, target.endOffset));
           if (!r) return true;
           const { from, to } = r;
+          const was = b.doc.textBetween(view.posAtDOM(target.startContainer, target.startOffset), view.posAtDOM(target.endContainer, target.endOffset), ' ', ' ');
           run(() => {
+            // As one edit, so that a word that is all of a link stays one.
+            if (PLAIN_WORD.test(was) && PLAIN_WORD.test(text)) return [{ op: 'replaceText', from, to, text }];
             const edits: Edit[] = [];
             if (to > from) edits.push({ op: 'deleteRange', from, to });
             if (text) edits.push({ op: 'insertText', at: from, text });

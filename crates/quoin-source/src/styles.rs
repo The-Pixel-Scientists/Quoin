@@ -196,6 +196,7 @@ impl Document {
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }
+        let range = self.whole_dress(range);
         self.owned_block_for(&range)?;
         let text = self.src.text();
         let inner = &text[range.clone()];

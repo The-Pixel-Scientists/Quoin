@@ -153,3 +153,120 @@ fn typing_after_a_link_never_joins_its_code() {
         assert_eq!(doc.source(), format!("{stem}{after}\n"), "{before}{typed}");
     }
 }
+
+#[test]
+fn return_beside_and_inside_dressed_words_starts_a_paragraph() {
+    for (source, at, now) in [
+        ("A #underline[word]\n", "]", "A #underline[word]\n\n\n"),
+        (
+            "A #strike[word] b\n",
+            "rd]",
+            "A #strike[wo]\n\n#strike[rd] b\n",
+        ),
+        (
+            "- #link(\"https://a.org\")[one two]\n",
+            " two",
+            "- #link(\"https://a.org\")[one]\n- #link(\"https://a.org\")[two]\n",
+        ),
+        ("A #sub[*big*] b\n", "ig*", "A #sub[*b*]\n\n#sub[*ig*] b\n"),
+        ("A #super[2]; b\n", "2", "A\n\n#super[2]; b\n"),
+    ] {
+        let mut doc = open(source);
+        let patch = doc.split_block(source.find(at).unwrap()).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), now);
+    }
+}
+
+#[test]
+fn a_selection_that_ends_in_a_link_can_be_changed() {
+    let link = "#link(\"https://a.org\")[the report]";
+    let source = format!("See {link} now.\n");
+    let range = |from: &str, to: &str| {
+        let start = source.find(from).unwrap();
+        start..source.find(to).unwrap()
+    };
+    for (from, to, left) in [
+        ("See", "] now", " now.\n".to_string()),
+        ("the", ".\n", "See .\n".to_string()),
+        (
+            "See",
+            "report",
+            "#link(\"https://a.org\")[report] now.\n".into(),
+        ),
+        (
+            " report",
+            ".\n",
+            "See #link(\"https://a.org\")[the].\n".into(),
+        ),
+        (
+            "the",
+            " report",
+            "See #link(\"https://a.org\")[ report] now.\n".into(),
+        ),
+    ] {
+        let mut doc = open(&source);
+        let patch = doc.delete_range(range(from, to)).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), left, "{from} to {to}");
+    }
+    let mut doc = open(&source);
+    let patch = doc.make_strong(range("See", "] now")).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), format!("*See {link}* now.\n"));
+}
+
+#[test]
+fn a_semicolon_after_a_link_is_still_read() {
+    let mut doc = open("See https://a.org; then\n");
+    let link = at(&doc, "https://a.org");
+    let patch = doc.keep_semicolon(doc.set_link(link, "https://b.org").unwrap());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See #link(\"https://b.org\");; then\n");
+    let link = at(&doc, "#link(\"https://b.org\")");
+    let patch = doc.keep_semicolon(doc.set_link(link, "https://c.org").unwrap());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "See #link(\"https://c.org\");; then\n");
+    for (source, now) in [
+        (
+            "#link(\"https://a.org\")[x]",
+            "#link(\"https://a.org\")[x];;",
+        ),
+        ("(plain)", "(plain);"),
+    ] {
+        let mut doc = open(&format!("{source}\n"));
+        let patch = doc.insert_text(source.len(), ";").unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("{now}\n"));
+    }
+}
+
+#[test]
+fn a_word_bold_only_in_part_can_be_corrected() {
+    for (source, word, now) in [
+        (
+            "un#strong[braek]able",
+            "unbreakable",
+            Some("un#strong[break]able"),
+        ),
+        (
+            "un#strong[break]abel",
+            "unbreakable",
+            Some("un#strong[break]able"),
+        ),
+        ("un#strong[a]ble", "unble", Some("unble")),
+        ("un#strong[braek]abel", "unbreakable", None),
+    ] {
+        let mut doc = open(&format!("An {source} thing.\n"));
+        match (doc.replace_text(3..3 + source.len(), word), now) {
+            (Ok(patch), Some(now)) => {
+                doc.apply(&patch).unwrap();
+                assert_eq!(doc.source(), format!("An {now} thing.\n"));
+            }
+            (Err(EditError::PartlyFormatted), None) => {}
+            (got, _) => panic!("{source}: {got:?}"),
+        }
+    }
+    let doc = open("A un#footnote[b]d.\n");
+    assert!(doc.replace_text(2..17, "und").is_err());
+}
