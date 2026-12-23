@@ -18,7 +18,7 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { DRESSINGS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -138,12 +138,14 @@ interface Props {
   onAsk?: (what: (typeof ASKS)[number]) => void;
   /** The person chose a footnote, reference, citation or address to change. */
   onChip?: (chip: ChipToChange) => void;
-  /** The person chose a table of contents or page break to change, by its index in the shell's view. */
+  /** The person chose a table of contents or page break to change, or a chapter to open, by its index in the shell's view. */
   onPiece?: (block: number) => void;
   /** Bibliography entries, so citations read as their authors and year (issue #21). */
   citations?: readonly Citation[];
   /** What each use of live data looks like now, by its source (issue #27). */
   drawings?: ReadonlyMap<string, DataDrawing>;
+  /** What each chapter is called, by its file as it is written here (issue #207). */
+  chapters?: ReadonlyMap<string, string>;
   /** The pictures, by the path each is written with (#169). */
   pictures?: Looks;
   /** The person asked to change a number, table or chart from a data file. */
@@ -234,12 +236,14 @@ function pastHidden(state: EditorState, hide: boolean, back = false): Selection 
   return null;
 }
 
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', chapter: 'Chapter' };
+
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
   const node = state.selection instanceof NodeSelection ? state.selection.node : null;
   if (node?.type.name === 'picture') return 'Picture';
   if (node?.type.name === 'data') return node.attrs['chart'] ? 'Chart' : 'Table';
-  if (block?.piece) return block.piece === 'outline' ? 'Table of contents' : 'Page break';
+  if (block?.piece) return THINGS[block.piece];
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
   if (block?.frame?.callee === 'quote') return 'Quotation';
@@ -305,17 +309,19 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
   cites.current = citations;
   const looks = useRef(drawings);
   looks.current = drawings;
+  const names = useRef(chapters);
+  names.current = chapters;
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
-  const built = useRef<Built>(build(view, citations, drawings));
+  const built = useRef<Built>(build(view, citations, drawings, chapters));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
@@ -339,7 +345,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     latest.current.onChip({ kind: kind as ChipToChange['kind'], from: from as number, to: to as number, target: target as string | null, ...(words ? { words: words as string } : {}) });
     return true;
   }, []);
-  /** Opens a table of contents or a page break for changing. */
+  /** Opens a table of contents or a page break for changing, or a chapter to write in. */
   const openPiece = useCallback((node: PMNode) => {
     if (node.type.name !== 'piece' || !latest.current.onPiece) return false;
     latest.current.onPiece(node.attrs['index'] as number);
@@ -402,7 +408,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (next: EditorView, keep?: { from: number; to: number }) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next, cites.current, looks.current);
+      const b = build(next, cites.current, looks.current, names.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -534,7 +540,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view, cites.current, looks.current);
+    const b = build(view, cites.current, looks.current, names.current);
     built.current = b;
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
@@ -953,17 +959,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
 
   // New bibliography entries change how citations read, and new drawings
-  // what comes from data files; the cursor stays.
-  const drawnCites = useRef(citations);
-  const drawnData = useRef(drawings);
+  // what comes from data files, as new names do chapters; the cursor stays.
+  const drawn = useRef([citations, drawings, chapters]);
   useEffect(() => {
     const v = pm.current;
-    if (!v || (drawnCites.current === citations && drawnData.current === drawings)) return;
-    drawnCites.current = citations;
-    drawnData.current = drawings;
+    const now = [citations, drawings, chapters];
+    if (!v || drawn.current.every((d, i) => d === now[i])) return;
+    drawn.current = now;
     const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
     show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
-  }, [citations, drawings, show]);
+  }, [citations, drawings, chapters, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {

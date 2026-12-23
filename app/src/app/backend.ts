@@ -240,6 +240,11 @@ export interface FontFamily {
 }
 
 /** One file's matches of the words looked for: how many, and those listed. */
+export interface Chapter {
+  file: string;
+  title: string | null;
+}
+
 export interface FoundIn {
   file: string;
   count: number;
@@ -285,6 +290,8 @@ export interface Backend {
   addPicture?(): Promise<string | null>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
+  /** The files a person writes in, with the first heading of each (issue #207). */
+  chapters?(): Promise<Chapter[]>;
   /** Copies a file dropped on the window into the document; answers its path there. */
   addDropped?(kind: 'picture' | 'data' | 'bibliography', file: File): Promise<string>;
   /** The copied picture, where a paste does not bring it to the page; empty when there is none (#206). */
@@ -386,6 +393,7 @@ export const desktopBackend: Backend = {
   visual: true,
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
+  chapters: () => call('chapters'),
   findInFiles: (query, matchCase) => call('find_in_files', { query, matchCase }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),

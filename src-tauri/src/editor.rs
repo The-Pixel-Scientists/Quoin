@@ -339,7 +339,20 @@ pub enum Edit {
         block: usize,
         next: NextPage,
     },
-    /// Takes out a contents list or page break.
+    /// Puts a chapter in at `at` (#207): a new file with `chapter` as its
+    /// heading, or the document's file of that path.
+    AddChapter {
+        at: usize,
+        chapter: String,
+        new: bool,
+    },
+    /// The same once there is a file, named as the one written in names it.
+    #[serde(skip)]
+    IncludeFile {
+        at: usize,
+        path: String,
+    },
+    /// Takes out a contents list, page break or chapter.
     RemovePiece {
         block: usize,
     },
@@ -1043,6 +1056,11 @@ impl EditorDoc {
             } => d.set_contents(*block, title.as_deref(), *depth),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
             Edit::SetPageBreak { block, next } => d.set_page_break(*block, *next),
+            // The window's command turns it into the next (chapters.rs).
+            Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),
+            Edit::IncludeFile { at, path } => {
+                with_caret(d.insert_chapter(*at, path), &mut set_caret)
+            }
             Edit::RemovePiece { block } => with_caret(d.remove_piece(*block), &mut set_caret),
             Edit::InsertData {
                 at,

@@ -1035,7 +1035,7 @@ impl Document {
     /// is there already is used again.
     pub fn start_after(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
-        if !b.kind.is_owned() {
+        if !b.kind.is_owned() && !self.is_chapter(block) {
             return Err(EditError::Locked);
         }
         if matches!(b.kind, BlockKind::Break | BlockKind::Comment) {

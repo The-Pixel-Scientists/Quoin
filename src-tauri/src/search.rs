@@ -39,7 +39,7 @@ pub struct Match {
 }
 
 /// Whether a person writes in `file`.
-fn is_writing(file: &str) -> bool {
+pub(crate) fn is_writing(file: &str) -> bool {
     file.ends_with(".typ")
         && !file.starts_with("template/")
         && ![DATA_FILE, FRAMES_FILE].contains(&file)

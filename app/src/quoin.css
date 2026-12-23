@@ -180,7 +180,7 @@
   font-weight: 600;
 }
 
-/* A table of contents and a page break (issue #199): what they are, in
+/* A table of contents, a page break (issue #199) and a chapter (#207): what they are, in
    the interface's own type, since the pages show what they make. */
 .q-visual .q-piece {
   display: flex;
@@ -198,7 +198,8 @@
 .q-visual .q-piece-label {
   font-weight: 600;
 }
-.q-visual .q-piece-outline {
+.q-visual .q-piece-outline,
+.q-visual .q-piece-chapter {
   padding: 0.6em 0.9em;
   border: 1px solid var(--color-divider);
   border-radius: 0.3em;

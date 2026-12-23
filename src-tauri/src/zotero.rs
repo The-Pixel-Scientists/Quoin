@@ -378,7 +378,7 @@ fn keys_elsewhere(root: &Path, file: &str) -> BTreeMap<String, String> {
 
 /// `written` in the file `from`, as a path from the document's folder.
 /// Nothing for a package or a way out of the folder.
-fn from_root(from: &str, written: &str) -> Option<String> {
+pub(crate) fn from_root(from: &str, written: &str) -> Option<String> {
     if written.starts_with('@') {
         return None;
     }

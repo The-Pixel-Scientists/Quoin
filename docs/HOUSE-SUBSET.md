@@ -125,6 +125,7 @@ every file in `tests/corpus`.
 | Paste with formatting | Words into the line, or headings, lists, tables, quotations and code between paragraphs, written as an import writes them. Items pasted into a list join it. Where the result would not read back the same, such as inside bold words, only the words go in |
 | Link | `#link("...")[text]` for web and mail addresses only |
 | Change a link | Its address only; a bare address becomes `#link("...")`. Removing one keeps its words |
+| Chapter | `#include "chapters/name.typ"` as a block of its own, with the file named from the one it goes in. A new file starts with its name as a heading. Only an include of a plain string is a chapter; one worked out by code is locked |
 | Footnote | `#footnote[...]` with the note's text escaped |
 | Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |
 | Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
