@@ -195,6 +195,8 @@ export interface Running {
   footerByHand: boolean;
   /** The function that lays out the whole document, which may set all of this again. */
   look?: string;
+  /** A part of the document further down sets its own. */
+  later: boolean;
 }
 
 export interface EditorView {

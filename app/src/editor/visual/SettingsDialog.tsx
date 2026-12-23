@@ -59,7 +59,7 @@ const PLACES = [
   ['top right', 'Top right'],
 ] as const;
 
-const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false };
+const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false };
 
 /** `text` as a Typst string. */
 export function typstString(text: string): string {
@@ -170,6 +170,7 @@ function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof 
         )}
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
       </div>
+      {running.later && <p className="mt-3 text-sm text-muted">A part of this document further down sets some of these for itself, and keeps them.</p>}
       {running.look && (
         <p className="mt-3 text-sm text-muted">
           {expert ? (

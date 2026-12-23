@@ -115,10 +115,39 @@ fn a_rule_for_one_part_is_not_the_whole_documents() {
         set(source, |r| number(r, "1", false, Side::Center)),
         "#set text(size: 11pt)\n#set page(numbering: \"1\")\n\nHello.\n\n#set page(flipped: true)\n\nWide.\n"
     );
-    // One that numbers the pages is where the words go too.
-    let source = "Cover\n\n#set page(numbering: \"1\")\n\nHello.\n";
+    // One that turns them off for an appendix still does.
+    let source = "#set page(paper: \"a4\")\n\nHello.\n\n#set page(numbering: none)\n\nMore.\n";
+    assert_eq!(
+        set(source, |r| number(r, "1", false, Side::Center)),
+        "#set page(paper: \"a4\", numbering: \"1\")\n\nHello.\n\n#set page(numbering: none)\n\nMore.\n"
+    );
+    assert!(open(source).running().later);
     assert!(
-        set(source, |r| r.header = "Draft".into()).contains("numbering: \"1\", header: [Draft])")
+        !open("#set page(numbering: \"1\")\n\nHello.\n")
+            .running()
+            .later
+    );
+}
+
+#[test]
+fn only_what_changes_is_written() {
+    // Not into the comment after the last argument.
+    let source = "#set page(\n  paper: \"a4\", // for print\n)\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| r.header = "Draft".into()),
+        "#set page(\n  paper: \"a4\", header: [Draft] // for print\n)\n\nHello.\n"
+    );
+    // A header stays as it is written when a number goes at the bottom.
+    let source = "#set page(header: [Draft -- 5~May])\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| number(r, "1", false, Side::Center)),
+        "#set page(header: [Draft -- 5~May], numbering: \"1\")\n\nHello.\n"
+    );
+    // The words were all that printed the number, and it stays without them.
+    let source = "#set page(footer: [Draft #h(1fr) #context counter(page).display()])\n\nHello.\n";
+    assert_eq!(
+        set(source, |r| r.footer.clear()),
+        "#set page(numbering: \"1\", number-align: right)\n\nHello.\n"
     );
 }
 

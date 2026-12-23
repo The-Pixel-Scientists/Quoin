@@ -43,6 +43,8 @@ pub struct Running {
     /// `#show: report`. It may set all of this again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
+    /// Whether a part of the document further down sets its own.
+    pub later: bool,
 }
 
 const ARGUMENTS: [&str; 4] = ["numbering", "number-align", "header", "footer"];
@@ -152,6 +154,7 @@ impl Document {
                 .filter(|v| *v != "none")
                 .map(str::to_string),
             look: self.look(),
+            later: self.changes_later("page", &ARGUMENTS),
             ..Running::default()
         };
         (out.top, out.side) = page("number-align").map(read_align).unwrap_or_default();
@@ -221,19 +224,31 @@ impl Document {
         if number_moves && want.numbers.is_some() && by_hand(want.top) {
             return Err(EditError::WrongKind);
         }
-        let mut changes: Vec<(&str, Option<String>)> = Vec::new();
         let words_change = want.header != now.header || want.footer != now.footer;
-        // A number that words hid must not come back when they go.
-        if number_moves || (words_change && want.numbers.is_none()) {
-            changes.push(("numbering", want.numbers.clone()));
-            let align = write_align(want.top, want.side);
-            changes.push(("number-align", align.filter(|_| want.numbers.is_some())));
+        let changed = number_moves || words_change;
+        let mut changes: Vec<(&str, Option<String>)> = Vec::new();
+        if changed {
+            // What is written, which may not be what shows: words may hide
+            // the number, or be all that prints it.
+            let numbers = self.argument("page", "numbering");
+            if want.numbers.as_deref() != numbers.filter(|v| !["auto", "none"].contains(v)) {
+                changes.push(("numbering", want.numbers.clone()));
+            }
+            let align = self.argument("page", "number-align");
+            let placed = align.map(read_align).unwrap_or_default();
+            if want.numbers.is_none() {
+                changes.push(("number-align", None));
+            } else if placed != (want.top, want.side) {
+                changes.push(("number-align", write_align(want.top, want.side)));
+            }
         }
         for (name, top, words, was) in [
             ("header", true, &want.header, &now.header),
             ("footer", false, &want.footer, &now.footer),
         ] {
-            if by_hand(top) || (words == was && !number_moves) {
+            // Left as it is written where nothing on it changes.
+            let on = |r: &Running| number_moves && r.numbers.is_some() && r.top == top;
+            if by_hand(top) || !(words != was || on(want) || on(&now)) {
                 continue;
             }
             let number = want.numbers.as_deref().filter(|_| want.top == top);
@@ -254,7 +269,7 @@ impl Document {
             if old == value.as_deref() {
                 continue;
             }
-            let patch = current.argument_patch("page", name, value.as_deref(), &ARGUMENTS)?;
+            let patch = current.argument_patch("page", name, value.as_deref(), true)?;
             let mut text = current.source().to_string();
             text.replace_range(patch.range.clone(), &patch.text);
             if doc.is_none() {

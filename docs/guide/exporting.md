@@ -43,7 +43,8 @@ Headings, lists, tables, footnotes and links use Word's own styles, so
 restyling the document in Word works as usual. Footnotes sit at the foot of the
 page, and Word numbers them. A link to a figure, table or heading jumps to it.
 Equations can be edited in Word. The header, footer and page numbers you set in
-Settings come across. Drawings and diagrams arrive as pictures.
+Settings come across. A header or footer written by hand in Typst does not.
+Drawings and diagrams arrive as pictures.
 
 ## PowerPoint slides
 

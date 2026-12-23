@@ -708,6 +708,18 @@ mod export {
             footer.contains("w:val=\"center\"") && footer.contains("PAGE \\* roman"),
             "{footer}"
         );
+        // The chapters' numbers, where the front has its own.
+        let file = word(
+            "docx-parts",
+            "#set page(numbering: \"i\")\n\nFront.\n\n#set page(numbering: \"1\")\n\nHello.\n",
+        );
+        assert!(docx_part(&file, "word/footer1.xml").contains(page));
+        // A footer written by hand prints no number unless it says so.
+        let file = word(
+            "docx-by-hand",
+            "#set page(numbering: \"1\", footer: [*Mine*])\nHello.\n",
+        );
+        assert!(!docx_part(&file, "[Content_Types].xml").contains("footer1"));
         let file = word("docx-bare", "Hello.\n");
         assert!(!docx_part(&file, "[Content_Types].xml").contains("footer1"));
     }

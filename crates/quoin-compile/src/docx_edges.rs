@@ -18,28 +18,24 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
     let mut out = Document::open(text, Config::default()).running();
     let none = Running {
         look: out.look.clone(),
+        later: out.later,
         ..Running::default()
     };
-    if out == none {
-        out.numbers = drawn.and_then(|document| {
-            document
-                .pages()
-                .iter()
-                .rev()
-                .find_map(|p| match &p.numbering {
-                    Some(Numbering::Pattern(pattern)) => {
-                        let pieces = pattern.pieces.iter();
-                        let shown: String = pieces
-                            .map(|(before, kind)| {
-                                format!("{before}{}", kind.shorthand().unwrap_or("1"))
-                            })
-                            .collect();
-                        Some(quoin_source::quote(&format!("{shown}{}", pattern.suffix)))
-                    }
-                    Some(Numbering::Func(_)) => Some("\"1\"".into()),
-                    None => None,
-                })
+    if out.numbers.is_some() || out == none {
+        // The last of them, where the first pages have their own.
+        let pages = drawn.map_or(&[][..], |d| d.pages());
+        let last = pages.iter().rev().find_map(|p| p.numbering.as_ref());
+        let shown = last.map(|numbering| match numbering {
+            Numbering::Pattern(pattern) => {
+                let pieces = pattern.pieces.iter();
+                let shown: String = pieces
+                    .map(|(before, kind)| format!("{before}{}", kind.shorthand().unwrap_or("1")))
+                    .collect();
+                quoin_source::quote(&format!("{shown}{}", pattern.suffix))
+            }
+            Numbering::Func(_) => "\"1\"".into(),
         });
+        out.numbers = shown.or(out.numbers);
     }
     out
 }
@@ -48,6 +44,10 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
 pub(crate) fn edges(running: &Running) -> [Option<String>; 2] {
     let number = running.numbers.as_deref().map(fields);
     [(true, &running.header), (false, &running.footer)].map(|(top, words)| {
+        // One written by hand may be anything, a number or none of it.
+        if [running.footer_by_hand, running.header_by_hand][usize::from(top)] {
+            return None;
+        }
         let style = if top { "Header" } else { "Footer" };
         let number = number.as_deref().filter(|_| running.top == top);
         let (align, inside) = match (words.is_empty(), number) {

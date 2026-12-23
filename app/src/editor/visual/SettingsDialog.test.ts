@@ -37,7 +37,7 @@ describe('document settings as a form (#124)', () => {
   });
 
   it('leaves a footer of the document’s own alone, and says so', () => {
-    const running = { top: false, side: 'center' as const, header: 'Draft', footer: '', headerByHand: false, footerByHand: true, look: 'house' };
+    const running = { top: false, side: 'center' as const, header: 'Draft', footer: '', headerByHand: false, footerByHand: true, look: 'house', later: false };
     render(createElement(SettingsDialog, { open: true, settings: {}, running, onClose: () => {}, apply: async () => null }));
     expect(screen.getByLabelText<HTMLInputElement>('Header').value).toBe('Draft');
     expect(screen.queryByLabelText('Footer')).toBeNull();
