@@ -28,5 +28,6 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate-flate
 base64 = "0.22.1"
 
 [dev-dependencies]
+tempfile = "3"
 roxmltree = "0.21.3"
 quoin-source = { path = "../quoin-source" }

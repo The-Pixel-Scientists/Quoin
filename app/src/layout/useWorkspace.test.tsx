@@ -38,7 +38,7 @@ describe('presets kept in the config folder (issue #42)', () => {
     ]);
 
     act(() => result.current.choose('own-a'));
-    expect(result.current.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' });
+    expect(result.current.layout).toEqual({ outline: 'end', preview: 'end', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden', check: 'hidden' });
     act(() => result.current.toggle('preview'));
     await waitFor(() => expect(files()![0]!.text).toContain('preview = "hidden"'));
     expect(files()![0]!.text).toContain('[returns]\npreview = "end"');
@@ -75,12 +75,12 @@ describe('presets kept in the config folder (issue #42)', () => {
     act(() => void (copy = result.current.duplicate('designer')));
     expect(copy.name).toBe('Designer copy');
     expect(result.current.current.id).toBe(copy.id);
-    expect(result.current.layout).toEqual({ outline: 'start', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' });
+    expect(result.current.layout).toEqual({ outline: 'start', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden', check: 'hidden' });
 
     act(() => result.current.choose('designer'));
     act(() => result.current.reset());
     expect(result.current.changed).toBe(false);
-    expect(result.current.layout).toEqual({ outline: 'hidden', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' });
+    expect(result.current.layout).toEqual({ outline: 'hidden', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden', check: 'hidden' });
 
     const { name, text } = result.current.toFile(copy.id);
     expect(name).toBe('Designer copy');
@@ -88,7 +88,7 @@ describe('presets kept in the config folder (issue #42)', () => {
     act(() => void (got = result.current.addFromFile(text)));
     expect(got).toMatchObject({ ok: true, preset: { name: 'Designer copy 2' }, warnings: [] });
     expect(result.current.current.name).toBe('Designer copy 2');
-    expect(result.current.layout).toEqual({ outline: 'start', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden' });
+    expect(result.current.layout).toEqual({ outline: 'start', preview: 'start', comments: 'hidden', versions: 'hidden', slots: 'hidden', template: 'hidden', check: 'hidden' });
     expect(result.current.addFromFile('= nope')).toMatchObject({ ok: false });
   });
 });

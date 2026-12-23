@@ -1,6 +1,6 @@
 //! Edits become minimal patches that parse back as intended.
 
-use quoin_source::{BlockKind, BlockKindView, Config, Document, EditError, Patch};
+use quoin_source::{BlockKind, BlockKindView, Config, Document, EditError, Inline, Patch};
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -358,21 +358,23 @@ fn maths_is_replaced_whole_and_checked() {
     let mut doc = open("Area is $pi r^2$ here.\n");
     let at = doc.source().find('$').unwrap();
     let range = at..at + "$pi r^2$".len();
-    let patch = doc.replace_math(range.clone(), "$pi r^2 / 2$").unwrap();
+    let patch = doc
+        .replace_math(range.clone(), "$pi r^2 / 2$", None)
+        .unwrap();
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
 
     let range = at..at + "$pi r^2 / 2$".len();
     assert_eq!(
-        doc.replace_math(range.clone(), "pi").unwrap_err(),
+        doc.replace_math(range.clone(), "pi", None).unwrap_err(),
         EditError::WrongKind
     );
     // Maths that does not parse is refused when applied.
-    let bad = doc.replace_math(range.clone(), "$frac(1$").unwrap();
+    let bad = doc.replace_math(range.clone(), "$frac(1$", None).unwrap();
     assert!(doc.apply(&bad).is_err());
     assert_eq!(doc.source(), "Area is $pi r^2 / 2$ here.\n");
     // Not maths at all.
-    assert!(doc.replace_math(0..4, "$x$").is_err());
+    assert!(doc.replace_math(0..4, "$x$", None).is_err());
 }
 
 #[test]
@@ -604,11 +606,11 @@ fn a_word_is_replaced_in_one_edit() {
 fn maths_is_inserted_whole_and_must_parse() {
     let mut doc = open("Area is .\n");
     let at = doc.source().find('.').unwrap();
-    let patch = doc.insert_math(at, "$pi r^2$").unwrap();
+    let patch = doc.insert_math(at, "$pi r^2$", "").unwrap();
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "Area is $pi r^2$.\n");
-    assert_eq!(doc.insert_math(at, "pi"), Err(EditError::WrongKind));
-    let broken = doc.insert_math(0, "$frac($").unwrap();
+    assert_eq!(doc.insert_math(at, "pi", ""), Err(EditError::WrongKind));
+    let broken = doc.insert_math(0, "$frac($", "").unwrap();
     assert_eq!(doc.apply(&broken), Err(EditError::BreaksSyntax));
 }
 
@@ -928,4 +930,53 @@ fn an_item_that_becomes_a_paragraph_stays_one_of_its_own() {
         paragraph("Up.\n\n- One\n\nDown.\n", "One"),
         "Up.\n\nOne\n\nDown.\n"
     );
+}
+
+#[test]
+fn an_equation_can_say_what_it_is_in_words() {
+    let mut doc = open("Area $pi r^2$. Next.\n");
+    let at = |doc: &Document| match &doc.view()[0].inlines[1] {
+        Inline::Math { range, alt, .. } => (range.clone(), alt.clone()),
+        other => panic!("{other:?}"),
+    };
+    let patch = doc
+        .replace_math(at(&doc).0, "$pi r^2$", Some("Pi times \"r\" squared"))
+        .unwrap();
+    doc.apply(&patch).unwrap();
+    let described = "Area #math.equation(alt: \"Pi times \\\"r\\\" squared\", $pi r^2$). Next.\n";
+    assert_eq!(doc.source(), described);
+    let (range, alt) = at(&doc);
+    assert_eq!(alt.as_deref(), Some("Pi times \"r\" squared"));
+    // New maths keeps the words, and takes a line of its own with them.
+    let patch = doc.replace_math(range, "$ r^2 $", None).unwrap();
+    doc.apply(&patch).unwrap();
+    assert!(
+        doc.source()
+            .starts_with("Area #math.equation(block: true, alt: ")
+    );
+    let patch = doc.replace_math(at(&doc).0, "$r$", Some("")).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "Area $r$. Next.\n");
+    // What follows is never read as part of the call.
+    let mut doc = open("A(b) c\n");
+    let patch = doc.insert_math(1, "$x$", "x").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "A#math.equation(alt: \"x\", $x$);(b) c\n");
+    assert_eq!(at(&doc).0, 1..doc.source().find("(b)").unwrap());
+}
+
+#[test]
+fn an_equation_with_more_to_it_is_left_alone() {
+    for call in [
+        "#math.equation(numbering: \"(1)\", $x$)",
+        "#math.equation(block: true, $x$)",
+        "#math.equation($#x$)",
+    ] {
+        let doc = open(&format!("A {call} b\n"));
+        assert!(
+            matches!(doc.view()[0].inlines[1], Inline::Chip { .. }),
+            "{call}"
+        );
+        assert!(doc.replace_math(2..2 + call.len(), "$y$", None).is_err());
+    }
 }

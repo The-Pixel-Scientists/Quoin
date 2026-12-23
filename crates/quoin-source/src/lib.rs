@@ -1354,30 +1354,41 @@ impl Document {
         self.write_in_blank(block.range.clone(), at, marker)
     }
 
-    /// Patch to replace the maths at `range` (a whole `$...$`) with new
-    /// maths source, as the maths editor produces it.
-    pub fn replace_math(&self, range: Range<usize>, math: &str) -> Result<Patch, EditError> {
+    /// Patch to replace the maths at `range` (a whole `$...$`, or a call
+    /// that gives it a description) with new maths source, as the maths
+    /// editor produces it. `alt` is what a screen reader says for it; empty
+    /// takes that away, and `None` leaves it as it is (#188).
+    pub fn replace_math(
+        &self,
+        range: Range<usize>,
+        math: &str,
+        alt: Option<&str>,
+    ) -> Result<Patch, EditError> {
         self.owned_block_for(&range)?;
-        let node = find_node(self.src.root(), 0, &range).ok_or(EditError::WrongKind)?;
-        if node.kind() != SyntaxKind::Equation {
-            return Err(EditError::WrongKind);
-        }
-        if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
-            return Err(EditError::WrongKind);
-        }
+        let s = self.src.text();
+        let was = if s[range.clone()].starts_with('#') {
+            let call = find_node_at(self.src.root(), 0, range.start + 1, SyntaxKind::FuncCall);
+            let shown = call.and_then(|c| described_math(c, range.start + 1));
+            shown.ok_or(EditError::WrongKind)?.alt
+        } else {
+            let node = find_node(self.src.root(), 0, &range).ok_or(EditError::WrongKind)?;
+            if node.kind() != SyntaxKind::Equation {
+                return Err(EditError::WrongKind);
+            }
+            None
+        };
+        let alt = alt.map(str::to_string).or(was).unwrap_or_default();
         Ok(Patch {
+            text: math_markup(math, &alt, &s[range.end..])?,
             range,
-            text: math.to_string(),
         })
     }
 
     /// Patch to insert maths at `at`: `$...$` as the maths editor writes it
     /// (#20). Inline maths needs no spaces inside the dollars; maths on its
-    /// own line has them, `$ x $`.
-    pub fn insert_math(&self, at: usize, math: &str) -> Result<Patch, EditError> {
-        if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
-            return Err(EditError::WrongKind);
-        }
+    /// own line has them, `$ x $`. `alt` is what a screen reader says for it,
+    /// or empty.
+    pub fn insert_math(&self, at: usize, math: &str, alt: &str) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
         if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
             return Err(EditError::WrongKind);
@@ -1387,7 +1398,7 @@ impl Document {
         }
         Ok(Patch {
             range: at..at,
-            text: math.to_string(),
+            text: math_markup(math, alt, &self.src.text()[at..])?,
         })
     }
 
@@ -2533,6 +2544,9 @@ fn owned_expr(
     let Some(name) = callee_name(callee) else {
         return false;
     };
+    if name == "math.equation" {
+        return described_math(node, offset).is_some();
+    }
     if !(HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name)) {
         return false;
     }
@@ -2549,6 +2563,92 @@ fn owned_expr(
         o += args.len();
     }
     true
+}
+
+/// An equation written as a call, so that it can say what it is in words.
+pub(crate) struct DescribedMath {
+    /// The `$...$` in it.
+    pub math: Range<usize>,
+    pub alt: Option<String>,
+}
+
+/// What the call `node` to `math.equation` holds, when it is only an
+/// equation, its description and whether it has a line of its own. Anything
+/// more, such as a numbering, is left to whoever wrote it.
+pub(crate) fn described_math(node: &SyntaxNode, offset: usize) -> Option<DescribedMath> {
+    let mut kids = node.children();
+    let callee = kids.next()?;
+    if callee_name(callee).as_deref() != Some("math.equation") {
+        return None;
+    }
+    let args = kids.next().filter(|_| kids.next().is_none())?;
+    let mut o = offset + callee.len();
+    let (mut math, mut alt, mut on_its_own) = (None, None, false);
+    for a in args.children() {
+        match a.kind() {
+            SyntaxKind::LeftParen
+            | SyntaxKind::RightParen
+            | SyntaxKind::Comma
+            | SyntaxKind::Space => {}
+            SyntaxKind::Named => {
+                let name = a.children().next()?.leaf_text().to_string();
+                let value = a.children().last()?;
+                match (name.as_str(), value.kind()) {
+                    ("alt", SyntaxKind::Str) => {
+                        alt = Some(value.cast::<typst_syntax::ast::Str>()?.get().to_string())
+                    }
+                    ("block", SyntaxKind::Bool) => on_its_own = value.leaf_text() == "true",
+                    _ => return None,
+                }
+            }
+            SyntaxKind::Equation
+                if math.is_none()
+                    && !contains_kind(a, SyntaxKind::Hash)
+                    && !contains_kind(a, SyntaxKind::Error) =>
+            {
+                math = Some((o..o + a.len(), stands_alone(&a.full_text())));
+            }
+            _ => return None,
+        }
+        o += a.len();
+    }
+    let (math, alone) = math?;
+    (alone == on_its_own).then_some(DescribedMath { math, alt })
+}
+
+/// Whether Typst gives the maths `$...$` a line of its own.
+fn stands_alone(math: &str) -> bool {
+    math.len() > 2
+        && math[1..].starts_with(char::is_whitespace)
+        && math[..math.len() - 1].ends_with(char::is_whitespace)
+}
+
+/// The maths `$...$` as source, described by `alt` unless that is empty,
+/// with `next` after it.
+fn math_markup(math: &str, alt: &str, next: &str) -> Result<String, EditError> {
+    if math.len() < 2 || !math.starts_with('$') || !math.ends_with('$') {
+        return Err(EditError::WrongKind);
+    }
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    if alt.is_empty() {
+        return Ok(math.to_string());
+    }
+    let block = if stands_alone(math) {
+        "block: true, "
+    } else {
+        ""
+    };
+    // Typst would read a bracket, or a full stop and a letter, straight
+    // after the call as more of it.
+    let mut after = next.chars();
+    let joins = match after.next() {
+        Some('(' | '[') => true,
+        Some('.') => after.next().is_some_and(|c| c.is_alphabetic() || c == '_'),
+        _ => false,
+    };
+    let end = if joins { ";" } else { "" };
+    let alt = string_literal(&alt);
+    Ok(format!("#math.equation({block}alt: {alt}, {math}){end}"))
 }
 
 /// Own an argument, or record it as a chip. For a named argument only the

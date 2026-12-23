@@ -14,6 +14,7 @@ import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { ExportFormat } from '../app/backend.ts';
+import { countFindings } from '../app/findings.ts';
 
 export interface ExportChoice {
   id: string;
@@ -104,7 +105,7 @@ const COMMON = FIRST.map((id) => EXPORT_CHOICES.find((c) => c.id === id)!);
 const REST = EXPORT_CHOICES.filter((c) => !FIRST.includes(c.id));
 
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset }: { open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck }: { /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
@@ -162,6 +163,16 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset }:
           )}
           {!expert && more && REST.map(row)}
         </fieldset>
+        {findings > 0 && onCheck && (
+          <p className="flex flex-wrap items-baseline gap-x-2 rounded-md bg-sunken px-3 py-2 text-sm">
+            <span>
+              {id === 'ua-1' ? 'Quoin may not be able to make this one yet: the' : 'The'} accessibility check found {countFindings(findings)} to put right.
+            </span>
+            <button type="button" onClick={onCheck} className="rounded-sm text-accent underline underline-offset-2">
+              See what they are
+            </button>
+          </p>
+        )}
         {id === 'png' && (
           <label className="flex items-center justify-between gap-4 text-sm font-semibold">
             Resolution

@@ -26,7 +26,7 @@ import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, mathsIn, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
@@ -47,6 +47,7 @@ import type { VersionsState } from '../versions/useVersions.ts';
 import { Outline } from '../layout/Outline.tsx';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
+import { CheckPanel } from '../layout/CheckPanel.tsx';
 import { SlotsPanel } from '../layout/SlotsPanel.tsx';
 import type { SlotActions } from '../layout/SlotsPanel.tsx';
 import type { Layout, PanelId } from '../layout/presets.ts';
@@ -62,7 +63,8 @@ import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
-import type { Diagnostic, PagePoint, Target } from './backend.ts';
+import type { Diagnostic, Finding, PagePoint, Target } from './backend.ts';
+import { countFindings } from './findings.ts';
 
 const NO_SNIPPETS: readonly Snippet[] = [];
 
@@ -127,8 +129,8 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, save, unsaved, pages, frames, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
+  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, say, diskChanges } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -499,6 +501,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const onRefused = useCallback((why: string) => say(why), [say]);
   const send = useCallback((e: Parameters<typeof backend.editorEdit>[1]) => backend.editorEdit(file ?? '', e), [backend, file]);
 
+  /** One view at a time: the writing takes the place of the pages. */
+  const toWriting = useCallback(() => {
+    if (expert && narrow) setNarrowPages(false);
+    else if (!expert && layout.preview !== 'hidden') onTogglePreview?.();
+  }, [expert, narrow, layout.preview, onTogglePreview]);
+
   /** A slot to put the cursor in once the main file is open for writing (issue #31). */
   const slotWanted = useRef<string | null>(null);
   const openSlot = useCallback(
@@ -507,12 +515,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       slotWanted.current = name;
       if (file !== doc.main) void openFile(doc.main);
       if (!visual) choose('visual');
-      // One view at a time: the writing takes the place of the pages.
-      if (expert && narrow) setNarrowPages(false);
-      else if (!expert && layout.preview !== 'hidden') onTogglePreview?.();
+      toWriting();
       setSlotAsked((n) => n + 1);
     },
-    [doc, file, openFile, visual, choose, expert, narrow, layout.preview, onTogglePreview],
+    [doc, file, openFile, visual, choose, toWriting],
   );
   const [, setSlotAsked] = useState(0);
   useEffect(() => {
@@ -520,6 +526,43 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     pane.current.openSlot(slotWanted.current);
     slotWanted.current = null;
   });
+
+  /** What the accessibility check found and the person wants to put right, once its file is open for writing (issue #188). */
+  const [fixing, setFixing] = useState<Finding | null>(null);
+  const fix = useCallback(
+    (f: Finding) => {
+      if (!doc) return;
+      const target = f.kind === 'noTitle' || f.kind === 'noLanguage' ? doc.main : f.file;
+      if (!target) return;
+      // A template takes the title from the words in its slot.
+      if (f.kind === 'noTitle' && doc.files.includes(LOOK_FILE)) return openSlot('title');
+      toWriting();
+      const dialog = ['noTitle', 'noLanguage', 'pictureAlt', 'chartAlt', 'equationAlt'].includes(f.kind);
+      if (!dialog && f.range) return void select(target, f.range[0], f.range[1]);
+      if (file !== target) void openFile(target);
+      if (!visual) choose('visual');
+      setFixing(f);
+    },
+    [doc, file, visual, openFile, choose, select, toWriting, openSlot],
+  );
+  useEffect(() => {
+    const target = fixing?.file ?? doc?.main;
+    if (!fixing || !target || !pane.current || !visual || file !== target || shown?.file !== file || shown.view.source !== text) return;
+    setFixing(null);
+    if (!fixing.range) return setSettingsOpen(true);
+    const [from, to] = fixing.range;
+    const holds = (r: SourceRange) => r.start <= from && to <= r.end;
+    // The dialog gives the focus back to the writing, where the thing is.
+    pane.current.reveal(from);
+    if (fixing.kind === 'equationAlt') {
+      const math = mathsIn(shown.view).find((m) => holds(m.range));
+      if (math) return setMathAt({ range: math.range, source: math.source, alt: math.alt ?? '', describe: true });
+    } else {
+      const picture = build(shown.view).pictures.find((p) => holds(p.call));
+      if (picture) return setAltFor(picture);
+    }
+    say('That one is made by code, so it has no box to fill in. Its words go in the Typst view.', 'neutral');
+  }, [fixing, doc, file, visual, shown, text, say]);
 
   /** What is being dragged out of the writing. */
   const dragged = useRef<{ from: number; to: number } | null>(null);
@@ -758,8 +801,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // them their panels have no place.
   const has = (p: PanelId) => (p !== 'versions' || versions !== undefined) && (p !== 'template' || hasLook);
   const beside = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => has(p) && (!turns || p !== 'preview'));
-  // The template editor changes the pages, so it stays beside them.
-  const beyond = (side: 'start' | 'end') => (hasLook && layout.template === side ? (['template'] as const) : []);
+  // The template editor changes the pages, so it stays beside them, and
+  // the accessibility check is about them.
+  const beyond = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => (p === 'template' && hasLook) || p === 'check');
   const columns: (PanelId | 'source')[] = pagesOnly ? [...beyond('start'), 'preview', ...(expert && versions?.shown ? (['versions'] as const) : []), ...beyond('end')] : [...beside('start'), 'source', ...beside('end')];
   const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
   const showPages = () => (turns ? setNarrowPages(true) : onTogglePreview?.());
@@ -1070,7 +1114,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Notice>
       )}
 
-      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' || c === 'slots' || c === 'template' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
+      <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: columns.map((c) => (c === 'outline' ? 'minmax(10rem,15rem)' : c === 'comments' || c === 'versions' || c === 'slots' || c === 'template' || c === 'check' ? 'minmax(14rem,20rem)' : 'minmax(0,1fr)')).join(' ') }}>
         {columns.map((c, i) => {
           const edge = cx('flex min-h-0 flex-col', i < columns.length - 1 && 'border-r border-divider');
           if (c === 'source')
@@ -1127,6 +1171,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             return (
               <div key={c} data-panel="template" className={cx(edge, 'bg-canvas/40')}>
                 <TemplateEditor expert={expert} onSaveTemplate={onSaveTemplate} />
+              </div>
+            );
+          if (c === 'check')
+            return (
+              <div key={c} data-panel="check" className={cx(edge, 'bg-canvas/40')}>
+                <CheckPanel findings={findings} onFix={fix} onClose={onToggleCheck} />
               </div>
             );
           if (c === 'outline')
@@ -1198,7 +1248,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {visual && shown?.file === file && shown.view.counts && <span>{shown.view.counts.words === 1 ? '1 word' : `${shown.view.counts.words.toLocaleString()} words`}</span>}
           {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
-          {bare.length > 0 && (
+          {findings !== null && findings.length > 0 && layout.check === 'hidden' && onToggleCheck && (
+            <button type="button" onClick={onToggleCheck} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+              Accessibility: {countFindings(findings.length)} to put right
+            </button>
+          )}
+          {bare.length > 0 && (findings === null || findings.length === 0) && (
             <span className="flex items-center gap-2">
               <Icon name="alert" className="text-warning" />
               {bare.length === 1 ? '1 picture has no alt text' : `${bare.length} pictures have no alt text`}

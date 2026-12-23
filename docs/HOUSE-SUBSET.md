@@ -22,7 +22,7 @@ is which. The code that applies it is `crates/quoin-source`.
 - Links, labels (`<name>`) and references (`@name`, with a supplement).
 - Symbols written as `#sym.name` or `#emoji.name`.
 - Maths (`$...$`), edited as a whole in the maths editor, as long as it holds
-  no `#` code.
+  no `#` code. `#math.equation` with only `alt` and `block` is maths too.
 
 **Function calls** written as `#name(...)` or `#name[...]` in markup, where
 the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
@@ -136,7 +136,7 @@ every file in `tests/corpus`.
 | Heading level | Changes the `=` marker only |
 | Block kind | Swaps the marker between paragraph, heading and list item; one-line blocks only |
 | Delete a range | Removes it, if that leaves no new syntax errors. A link or a formatting call goes with the last of its words |
-| Edit an equation | Replaces the whole `$...$`, refused if the new maths does not parse |
+| Edit an equation | Replaces the whole `$...$`, refused if the new maths does not parse. One described in words is `#math.equation(alt: "...", $...$)`, with `block: true` when it has its own line |
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |

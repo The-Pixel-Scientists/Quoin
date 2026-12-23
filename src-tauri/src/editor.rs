@@ -165,15 +165,21 @@ pub enum Edit {
         text: String,
     },
     /// Replaces the maths at exactly `from..to` (a whole `$...$`).
+    /// `alt` is what a screen reader says for it (#188): empty for nothing,
+    /// left out to keep what is there.
     ReplaceMath {
         from: usize,
         to: usize,
         math: String,
+        #[serde(default)]
+        alt: Option<String>,
     },
     /// Adds maths, a whole `$...$`, at `at`.
     InsertMath {
         at: usize,
         math: String,
+        #[serde(default)]
+        alt: String,
     },
     /// Adds a footnote holding `text` at `at`.
     InsertFootnote {
@@ -734,8 +740,13 @@ impl EditorDoc {
                 made => made,
             },
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
-            Edit::ReplaceMath { from, to, math } => d.replace_math(range(*from, *to), math),
-            Edit::InsertMath { at, math } => d.insert_math(*at, math),
+            Edit::ReplaceMath {
+                from,
+                to,
+                math,
+                alt,
+            } => d.replace_math(range(*from, *to), math, alt.as_deref()),
+            Edit::InsertMath { at, math, alt } => d.insert_math(*at, math, alt),
             Edit::InsertReference { at, label, .. } => d.insert_reference(*at, label),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::SetNote { from, to, text } => match d.set_note(range(*from, *to), text) {

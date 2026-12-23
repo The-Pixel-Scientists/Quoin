@@ -32,7 +32,7 @@ export type Arg =
 export type Inline =
   | { type: 'text'; text: string; range: SourceRange; exact: boolean; marks: Mark[] }
   | { type: 'chip'; label: string; range: SourceRange }
-  | { type: 'math'; source: string; block: boolean; range: SourceRange }
+  | { type: 'math'; source: string; block: boolean; range: SourceRange; alt?: string }
   | { type: 'raw'; text: string; lang?: string | null; block: boolean; range: SourceRange }
   | { type: 'ref'; target: string; range: SourceRange }
   | { type: 'label'; name: string; range: SourceRange }
@@ -249,8 +249,8 @@ export type Edit =
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
-  | { op: 'replaceMath'; from: number; to: number; math: string }
-  | { op: 'insertMath'; at: number; math: string }
+  | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
+  | { op: 'insertMath'; at: number; math: string; alt?: string }
   | { op: 'insertReference'; at: number; label: string; file?: string }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'setNote'; from: number; to: number; text: string }
@@ -600,13 +600,13 @@ export function wordsOf(inlines: Inline[]): string {
 
 const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
 
-/** `target` is the label a reference points at or the address of a link, for the dialog that changes it. */
+/** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it. */
 function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string } {
   switch (i.type) {
     case 'chip':
       return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
     case 'math':
-      return { label: i.source, kind: 'math' };
+      return { label: i.source, kind: 'math', ...(i.alt ? { target: i.alt, title: i.alt } : {}) };
     case 'raw':
       return { label: i.text, kind: 'raw' };
     case 'ref': {
@@ -1302,6 +1302,25 @@ export function bibliographyCall(view: EditorView): { call: SourceRange; style: 
     }
   }
   return null;
+}
+
+/** Every equation in a view, those in notes, captions and cells too. */
+export function mathsIn(view: EditorView): (Inline & { type: 'math' })[] {
+  const out: (Inline & { type: 'math' })[] = [];
+  const inArgs = (args: Arg[]) => {
+    for (const a of args) {
+      if (a.type === 'content') walk(a.inlines);
+      else if (a.type === 'call') inArgs(a.args);
+    }
+  };
+  const walk = (inlines: Inline[]) => {
+    for (const i of inlines) {
+      if (i.type === 'math') out.push(i);
+      else if (i.type === 'call') inArgs(i.args ?? []);
+    }
+  };
+  for (const b of view.blocks) walk(b.inlines);
+  return out;
 }
 
 /** Words for spelling (issue #22): letters, with apostrophes inside. */

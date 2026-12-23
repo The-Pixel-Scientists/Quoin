@@ -25,10 +25,12 @@ and page breaks.
 ## PDF/UA-1
 
 PDF/UA-1 is the standard for documents that work with assistive technology.
-Quoin will not make one until the document has:
+The accessibility check finds what is in the way
+([Getting started](getting-started.md#check-that-everyone-can-use-it)). Quoin
+will not make a PDF/UA-1 until the document has:
 
 - a title in its settings
-- alt text on every picture and equation
+- alt text on every picture and chart, and words for every equation
 - headings that start at the first level and do not skip one
 
 If something is missing, the message says what it is. Passing these checks does
