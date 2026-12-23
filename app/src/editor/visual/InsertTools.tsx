@@ -33,6 +33,8 @@ export interface Changing {
   to: number;
   /** A footnote's words, the label a reference points at, or a link's address; null when Typst works the address out. */
   now: string | null;
+  /** The page or other words after a citation. */
+  words?: string;
   /** An address with no words of its own, which goes whole. */
   bare?: boolean;
 }

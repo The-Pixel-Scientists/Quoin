@@ -2,7 +2,7 @@
 //
 // Citations (issue #21): the picker, the style list and how citations read.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CitationDialog } from './CitationDialog.tsx';
 import type { Bibliography } from './CitationDialog.tsx';
 import { bibliographyCall, build } from './model.ts';
-import type { Citation, Edit, EditorView } from './model.ts';
+import type { Citation, Edit, EditorView, Inline } from './model.ts';
 
 const entries: Citation[] = [
   { key: 'ada1843', title: 'Sketch of the Analytical Engine', authors: 'Lovelace et al.', year: 1843, file: 'refs.bib' },
@@ -50,6 +50,43 @@ describe('the citation picker (issue #21)', () => {
     expect(screen.getByText(/broken\.bib is not BibLaTeX/)).toBeTruthy();
     const result = await axe.run(dialog);
     expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('gives the page, and changes or takes it away on its own', async () => {
+    const page = () => screen.getByRole('textbox', { name: /^Page or part/ }) as HTMLInputElement;
+    const { edits, user } = setup();
+    await user.type(page(), ' p. 14 {Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 12, label: 'ada1843', words: 'p. 14' }]));
+    cleanup();
+    const change = { from: 3, to: 19, now: 'turing', words: 'p. 14' };
+    const needs = vi.fn(async () => ({ add: 'refs.bib', holder: null }));
+    const again = setup({ change, needs });
+    expect(page().value).toBe('p. 14');
+    await user.click(screen.getByRole('button', { name: 'Save citation' }));
+    expect(again.onClose).toHaveBeenCalled();
+    expect(again.edits).toEqual([]);
+    await user.clear(page());
+    await user.click(screen.getByRole('button', { name: 'Save citation' }));
+    // The entry is the one it had, so nothing is asked about its file.
+    await waitFor(() => expect(again.edits).toEqual([{ op: 'pointReference', from: 3, to: 19, label: 'turing', words: '' }]));
+    expect(needs).not.toHaveBeenCalled();
+  });
+
+  it('shows the page in the writing, however it is written', () => {
+    const range = { start: 0, end: 1 };
+    const inlines: Inline[] = [
+      { type: 'ref', target: 'turing', words: 'p. 14', range },
+      { type: 'call', name: 'cite', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'value', name: 'supplement', source: '"ch. 3"', range }] },
+      { type: 'call', name: 'ref', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'content', name: 'supplement', range, inlines: [{ type: 'text', text: 'p. 2', range, exact: true, marks: [] }] }] },
+    ];
+    const { doc } = build({ source: 'x', blocks: [{ index: 0, kind: { type: 'paragraph' }, range, depth: 0, inlines }] }, entries);
+    const chips: unknown[] = [];
+    doc.descendants((n) => void (n.type.name === 'chip' && chips.push([n.attrs['label'], n.attrs['words'], n.attrs['kind']])));
+    expect(chips).toEqual([
+      ['Turing 1936, p. 14', 'p. 14', 'cite'],
+      ['Turing 1936, ch. 3', 'ch. 3', 'cite'],
+      ['Turing 1936, p. 2', 'p. 2', 'cite'],
+    ]);
   });
 
   it('changes the style on the bibliography call, as a string', async () => {

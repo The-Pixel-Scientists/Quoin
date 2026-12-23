@@ -14,7 +14,8 @@ use typst_syntax::ast::{self, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::{
-    BlockKind, Document, EditError, Patch, callee_name, escape_text, mark_at_start, string_literal,
+    BlockKind, Document, EditError, Patch, callee_name, escape_text, joins_call, mark_at_start,
+    string_literal,
 };
 
 /// The Typst file that holds the live data functions, at the top of the
@@ -514,13 +515,7 @@ impl Document {
         if !s.is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        // `#f(x)[` and `#f(x).y` would carry the call on.
-        let after = s[at..].chars();
-        let runs_on = match after.clone().next() {
-            Some('[' | '(' | ';') => true,
-            Some('.') => after.clone().nth(1).is_some_and(char::is_alphabetic),
-            _ => false,
-        };
+        let runs_on = joins_call(&s[at..]);
         Ok(Patch {
             range: at..at,
             text: format!("#{call}{}", if runs_on { ";" } else { "" }),

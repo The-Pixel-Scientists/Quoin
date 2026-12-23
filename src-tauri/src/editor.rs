@@ -197,6 +197,10 @@ pub enum Edit {
         from: usize,
         to: usize,
         label: String,
+        /// The page or other words after it; empty for none. Missing, they
+        /// stay as they are.
+        #[serde(default)]
+        words: Option<String>,
         /// As for `InsertReference`.
         #[serde(default)]
         file: Option<String>,
@@ -216,6 +220,9 @@ pub enum Edit {
     InsertReference {
         at: usize,
         label: String,
+        /// What a citation says after the work, such as `p. 14`.
+        #[serde(default)]
+        words: String,
         /// A bibliography file the document has to read for `label` to be
         /// found; it is added to the document's bibliography.
         #[serde(default)]
@@ -799,7 +806,7 @@ impl EditorDoc {
                 alt,
             } => d.replace_math(range(*from, *to), math, alt.as_deref()),
             Edit::InsertMath { at, math, alt } => d.insert_math(*at, math, alt),
-            Edit::InsertReference { at, label, .. } => d.insert_reference(*at, label),
+            Edit::InsertReference { at, label, words, .. } => d.insert_reference(*at, label, words),
             Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
             Edit::SetNote { from, to, text } => match d.set_note(range(*from, *to), text) {
                 Err(PhraseError::Same) => return Ok(self.view(Some(*to))),
@@ -813,8 +820,12 @@ impl EditorDoc {
                 Ok(patch) => Ok(patch),
             },
             Edit::PointReference {
-                from, to, label, ..
-            } => d.point_reference(range(*from, *to), label),
+                from,
+                to,
+                label,
+                words,
+                ..
+            } => d.point_reference(range(*from, *to), label, words.as_deref()),
             Edit::SetLink { from, to, url } => d.set_link(range(*from, *to), url),
             Edit::RemoveLink { from, to } => d.remove_link(range(*from, *to)),
             Edit::AddLabel { block, name } => d.add_label(*block, name),
@@ -1829,6 +1840,7 @@ mod tests {
             Edit::InsertReference {
                 at: 8,
                 label: "ada".into(),
+                words: String::new(),
                 file: Some("zotero.bib".into()),
             },
         );
@@ -1846,6 +1858,7 @@ mod tests {
             .edit(&Edit::InsertReference {
                 at: source.find("shown").unwrap(),
                 label: "ada".into(),
+                words: String::new(),
                 file: Some("zotero.bib".into()),
             })
             .unwrap_err();
@@ -1877,6 +1890,7 @@ mod tests {
                 from,
                 to: from + 2,
                 label: "b".into(),
+                words: None,
                 file: None,
             },
         );
@@ -1920,6 +1934,7 @@ mod tests {
             Edit::InsertReference {
                 at,
                 label: "method".into(),
+                words: String::new(),
                 file: None,
             },
         );
