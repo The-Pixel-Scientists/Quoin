@@ -362,6 +362,20 @@ const DRESS: Record<string, string> = { underline: 'u', strike: 's', highlight: 
 
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
 
+/** What a copy of a chip needs that it does not show (issue #206): where a reference points, and what a footnote says. */
+function copyOf(chip: PMNode): Record<string, string | undefined> {
+  const { kind, target, words, note } = chip.attrs as Record<string, string | null>;
+  if (kind === 'footnote') return { 'data-words': note ?? undefined };
+  return kind === 'ref' || kind === 'cite' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
+}
+
+/** What a chip is in a copy as plain words. */
+export function chipText(chip: PMNode): string {
+  const { kind, label } = chip.attrs as Record<string, string>;
+  if (kind === 'linebreak') return '\n';
+  return ['raw', 'link', 'math', 'ref', 'cite', 'data'].includes(kind!) ? label! : '';
+}
+
 export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
@@ -535,9 +549,8 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null } },
-      // A reference says where it points, so that a copy of it can too (#206).
-      toDOM: (n) => ['span', { ...(['ref', 'cite'].includes(n.attrs['kind'] as string) ? { 'data-target': (n.attrs['target'] as string | null) ?? undefined, 'data-words': (n.attrs['words'] as string | null) ?? undefined } : {}), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null } },
+      toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
   marks: {
@@ -666,7 +679,7 @@ function citationChip(key: string, c: Citation | undefined, words: string | unde
 }
 
 /** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it; `words` are those after a citation. */
-function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string } {
+function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string; note?: string } {
   switch (i.type) {
     case 'chip':
       return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
@@ -710,7 +723,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       if (i.name === 'footnote' && ctx) {
         ctx.footnotes += 1;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
-        return { label: String(ctx.footnotes), kind: 'footnote', title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
+        return { label: String(ctx.footnotes), kind: 'footnote', note: words, title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
       }
       return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call' };
     case 'comment':
@@ -980,9 +993,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
-        const { label, kind, title, target, words } = chipLabel(i, ctx);
+        const { label, kind, title, target, words, note } = chipLabel(i, ctx);
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }

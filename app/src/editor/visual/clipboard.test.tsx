@@ -88,6 +88,22 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect(JSON.stringify(blocks)).not.toMatch(/alt text|leaves alone/i);
   });
 
+  it('from Quoin itself, with what stands in a line as a chip', () => {
+    const chip = (kind: string, shown: string, data = '') => `<span class="q-chip q-chip-${kind}" contenteditable="false" ${data}>${shown}</span>`;
+    const html = `<p class="q-block">Run ${chip('raw', 'x &lt; 1')} ${chip('math', '$x^2$')} at ${chip('link', 'https://a.org')}${chip('linebreak', '↵')}by ${chip('cite', 'Smith, 2020', 'data-target="smith" data-words="p. 3"')}${chip('footnote', '1', 'data-words="A note."')}${chip('label', 'here')}</p>`;
+    expect(readClipboard(html)).toEqual([
+      p('Run ', { text: 'x < 1', marks: ['code'] }, ' ', { math: '$x^2$' }, ' at ', { text: 'https://a.org', link: 'https://a.org' }, { break: true }, 'by ', { reference: 'smith', words: 'p. 3', shown: 'Smith, 2020' }, { footnote: 'A note.' }),
+    ]);
+  });
+
+  it('with what a page writes in its own way', () => {
+    expect(readClipboard('<pre>a<br>b</pre>')).toEqual([{ type: 'code', text: 'a\nb' }]);
+    expect(readClipboard('<p>Ask <span contenteditable="false">@Sam</span> <b>now</b></p>')).toEqual([p('Ask @Sam ', strong('now'))]);
+    for (const start of ['-1', '1.5', 'x', '']) expect(readClipboard(`<ol start="${start}"><li>A</li></ol>`)).toEqual([{ type: 'list', start: 1, items: [[p('A')]] }]);
+    const table = readClipboard('<table><caption>Ports</caption><tr><td colspan="-2">A</td><td rowspan="1.5">B</td></tr></table>');
+    expect(table).toEqual([p('Ports'), { type: 'table', header: 0, rows: [[{ blocks: [p('A')], columns: 1, rows: 1 }, { blocks: [p('B')], columns: 1, rows: 1 }]] }]);
+  });
+
   it('is nothing when it is only plain words, which paste from the plain text', () => {
     expect(readClipboard('<p>One</p><div style="color:red">Two <span style="font-weight:400">more</span></div>')).toBeNull();
     expect(readClipboard('')).toBeNull();

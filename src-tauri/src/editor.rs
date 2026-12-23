@@ -467,6 +467,14 @@ impl Edit {
         )
     }
 
+    /// What is pasted, if it refers to anything by its label or key.
+    pub fn pasted_references(&mut self) -> Option<&mut [crate::clip::Rich]> {
+        match self {
+            Self::PasteRich { blocks, .. } if crate::clip::refers(blocks) => Some(blocks),
+            _ => None,
+        }
+    }
+
     /// Whether the document needs the live data functions after this.
     pub fn uses_data(&self) -> bool {
         matches!(self, Self::InsertData { .. } | Self::ReplaceData { .. })

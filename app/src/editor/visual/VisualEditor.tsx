@@ -18,7 +18,7 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { DRESSINGS, blockAt, build, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -588,6 +588,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         run(replaceSelection(text));
         return true;
       },
+      clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n\n', (leaf) => (leaf.type.name === 'chip' ? chipText(leaf) : '')),
       handlePaste(view, event) {
         const data = event.clipboardData;
         const plain = pastePlain.current;

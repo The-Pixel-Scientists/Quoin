@@ -7,7 +7,13 @@
 
 export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'super' | 'sub' | 'code';
 
-export type RichRun = { text: string; marks?: RichMark[]; link?: string } | { reference: string; words?: string } | { break: true };
+export type RichRun =
+  | { text: string; marks?: RichMark[]; link?: string }
+  /** `shown` is how it read, for a document that does not have what it points at. */
+  | { reference: string; words?: string; shown: string }
+  | { math: string }
+  | { footnote: string }
+  | { break: true };
 
 export type Rich =
   | { type: 'paragraph'; runs: RichRun[] }
@@ -85,6 +91,20 @@ class Reader {
     else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}) });
   }
 
+  /** One of Quoin's own chips, which stand in a line for what is not plain words. */
+  chip(el: HTMLElement, around: Around) {
+    const shown = el.textContent ?? '';
+    const { target, words } = el.dataset;
+    const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
+    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), shown });
+    else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
+    else if (is('link')) this.text(shown, { ...around, link: shown });
+    else if (is('math')) this.runs.push({ math: shown });
+    else if (is('linebreak')) this.runs.push({ break: true });
+    else if (is('footnote') && words) this.runs.push({ footnote: words });
+    else if (is('data')) this.text(shown, around);
+  }
+
   within(node: Node, around: Around) {
     for (const child of node.childNodes) this.read(child, around);
   }
@@ -97,12 +117,9 @@ class Reader {
     const tag = el.tagName.toUpperCase();
     const style = el.getAttribute('style') ?? '';
     if (SKIPPED.has(tag) || el.style?.display === 'none' || /mso-list:\s*ignore/i.test(style)) return;
-    if (el.classList.contains('q-chip')) {
-      const to = el.dataset['target'];
-      if (to) this.runs.push({ reference: to, ...(el.dataset['words'] ? { words: el.dataset['words'] } : {}) });
-      return;
-    }
-    if (el.getAttribute('contenteditable') === 'false') return;
+    if (el.classList.contains('q-chip')) return this.chip(el, around);
+    // What Quoin says about the writing, such as the name of a frame, is not in it.
+    if (el.getAttribute('contenteditable') === 'false' && /(^| )q-/.test(el.className)) return;
     if (tag === 'BR') return void this.runs.push({ break: true });
     if (tag === 'HR') {
       this.flush();
@@ -125,6 +142,7 @@ class Reader {
     }
     if (tag === 'PRE') {
       this.flush();
+      el.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
       const text = (el.textContent ?? '').replace(/^\n|\s+$/g, '');
       if (text) this.blocks.push({ type: 'code', text });
       return;
@@ -148,13 +166,18 @@ class Reader {
         if (/^[UO]L$/.test(child.tagName) && items.length > 0) items.at(-1)!.push(...blocks);
         else if (blocks.length > 0) items.push(blocks);
       }
-      const start = tag === 'OL' ? Number(el.getAttribute('start') ?? 1) || 1 : undefined;
+      const start = tag === 'OL' ? whole(el.getAttribute('start')) : undefined;
       if (items.length > 0) this.blocks.push({ type: 'list', ...(start === undefined ? {} : { start }), items });
       return;
     }
     if (tag === 'TABLE' || el.classList.contains('q-table')) {
       this.flush();
       const table = around.small || el.getAttribute('role') === 'presentation' && tag === 'TABLE' ? null : tableOf(el, inner);
+      const caption = tag === 'TABLE' && table ? el.querySelector(':scope > caption') : null;
+      if (caption) {
+        this.within(caption, inner);
+        this.flush();
+      }
       if (table) this.blocks.push(table);
       else this.within(el, inner);
       return this.flush();
@@ -257,7 +280,7 @@ function tableOf(el: HTMLElement, around: Around): Rich | null {
     const header = c.tagName === 'TH' || c.classList.contains('q-cell-header');
     reader.within(c, { ...around, marks: marksOf(c, around), small: true, heading: header });
     reader.flush();
-    const span = (name: string) => Math.max(1, Number(c.getAttribute(name)) || 1);
+    const span = (name: string) => Math.max(1, whole(c.getAttribute(name)));
     return { blocks: reader.done(), columns: Number(/span (\d+)/.exec(c.style.gridColumn)?.[1]) || span('colspan'), rows: span('rowspan') };
   };
   const rows: { cells: RichCell[]; header: boolean }[] = [];
@@ -286,6 +309,9 @@ function tableOf(el: HTMLElement, around: Around): Rich | null {
   const below = rows.findIndex((r) => !r.header);
   return { type: 'table', header: below < 0 ? 0 : below, rows: rows.map((r) => r.cells) };
 }
+
+/** A whole number from an attribute, and 1 for anything else. */
+const whole = (value: string | null) => (value !== null && /^\d{1,9}$/.test(value.trim()) ? Number(value) : 1);
 
 /** Line ends in HTML are spaces, and so are the fixed ones programs put beside a space or at an end. */
 const spaced = (text: string) => text.replace(/[ \t\r\n\u00a0]*[ \t\r\n][ \t\r\n\u00a0]*|^\u00a0+|\u00a0+$/g, ' ');

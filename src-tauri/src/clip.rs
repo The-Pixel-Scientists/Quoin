@@ -68,6 +68,16 @@ pub enum Run {
         reference: String,
         /// The page or other words after a citation.
         words: Option<String>,
+        /// How it read where it was copied.
+        #[serde(default)]
+        shown: String,
+    },
+    /// An equation as Typst writes it, dollars included.
+    Math {
+        math: String,
+    },
+    Footnote {
+        footnote: String,
     },
     Break {
         #[allow(dead_code)]
@@ -102,34 +112,98 @@ pub fn paste(
     }
 }
 
+/// Turns the references in `blocks` to what this document does not have,
+/// which would stop its pages, into the words they showed.
+pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
+    let runs = |runs: &mut Vec<Run>| {
+        for run in runs {
+            if let Run::Reference {
+                reference, shown, ..
+            } = run
+                && !known(reference)
+            {
+                let text = match shown.is_empty() {
+                    true => format!("@{reference}"),
+                    false => std::mem::take(shown),
+                };
+                *run = Run::Text {
+                    text,
+                    marks: Vec::new(),
+                    link: None,
+                };
+            }
+        }
+    };
+    for block in blocks {
+        match block {
+            Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
+            Rich::List { items, .. } => items.iter_mut().for_each(|i| settle(i, known)),
+            Rich::Quote { blocks } => settle(blocks, known),
+            Rich::Table { rows, .. } => {
+                let cells = rows.iter_mut().flatten();
+                cells.for_each(|c| settle(&mut c.blocks, known));
+            }
+            Rich::Code { .. } | Rich::Rule => {}
+        }
+    }
+}
+
+/// Whether there is a reference in `blocks`.
+pub fn refers(blocks: &[Rich]) -> bool {
+    let runs = |runs: &[Run]| runs.iter().any(|r| matches!(r, Run::Reference { .. }));
+    blocks.iter().any(|b| match b {
+        Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
+        Rich::List { items, .. } => items.iter().any(|i| refers(i)),
+        Rich::Quote { blocks } => refers(blocks),
+        Rich::Table { rows, .. } => rows.iter().flatten().any(|c| refers(&c.blocks)),
+        Rich::Code { .. } | Rich::Rule => false,
+    })
+}
+
+/// The words of a heading or item copied on its own, or of a paragraph: a
+/// program hands over the whole of its element for one word of it.
+fn alone(rich: &[Rich]) -> Option<&[Run]> {
+    match rich {
+        [Rich::Paragraph { runs } | Rich::Heading { runs, .. }] => Some(runs),
+        [Rich::List { items, .. }] => match items.as_slice() {
+            [item] => match item.as_slice() {
+                [Rich::Paragraph { runs }] => Some(runs),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn formatted(doc: &Document, at: usize, rich: &[Rich], text: &str) -> Option<(Patch, usize)> {
     if size(rich) > MOST {
         return None;
     }
-    let blocks = written(rich);
-    match (rich, blocks.as_slice()) {
-        ([Rich::Paragraph { .. }], [Block::Paragraph(runs)]) => {
-            let mut markup = words(runs);
-            // The space at either end of what was copied is part of it.
-            if text.starts_with(' ') {
-                markup.insert(0, ' ');
-            }
-            if text.ends_with(' ') {
-                markup.push(' ');
-            }
-            doc.paste_words(at, &markup).ok()
+    if let Some(runs) = alone(rich)
+        && (matches!(rich, [Rich::Paragraph { .. }]) || doc.among_words(at))
+    {
+        let mut markup = words(&inlines(runs));
+        // The space at either end of what was copied is part of it.
+        if text.starts_with(' ') {
+            markup.insert(0, ' ');
         }
-        (_, []) => None,
-        (_, all) => {
-            if let [Block::List { items, .. }] = all
-                && let Some(items) = flat(items)
-                && let Ok(made) = doc.paste_items(at, &items)
-            {
-                return Some(made);
-            }
-            doc.paste_written(at, &markup(all)).ok()
+        if text.ends_with(' ') {
+            markup.push(' ');
         }
+        return doc.paste_words(at, &markup).ok();
     }
+    let blocks = written(rich);
+    if blocks.is_empty() {
+        return None;
+    }
+    if let [Block::List { items, .. }] = blocks.as_slice()
+        && let Some(items) = flat(items)
+        && let Ok(made) = doc.paste_items(at, &items)
+    {
+        return Some(made);
+    }
+    doc.paste_written(at, &markup(&blocks)).ok()
 }
 
 /// The items of a list with no list or anything else inside them.
@@ -211,6 +285,7 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
         Run::Reference {
             reference,
             words: Some(words),
+            ..
         } => Inline::Cite {
             key: reference.clone(),
             prose: false,
@@ -219,6 +294,18 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
         Run::Reference { reference, .. } => {
             Inline::Reference(reference.clone(), quoin_import::model::Reference::Full)
         }
+        Run::Math { math } if !quoin_source::is_plain_equation(math) => Inline::Text(math.clone()),
+        Run::Math { math } => {
+            let body = &math[1..math.len() - 1];
+            match body.starts_with(char::is_whitespace) && body.ends_with(char::is_whitespace) {
+                true => Inline::DisplayMath(body.to_string()),
+                false => Inline::Math(body.to_string()),
+            }
+        }
+        Run::Footnote { footnote } => Inline::Footnote {
+            name: String::new(),
+            body: vec![Block::Paragraph(vec![Inline::Text(footnote.clone())])],
+        },
         Run::Text { text, marks, link } => {
             let mut marks = marks.clone();
             marks.sort();
@@ -372,6 +459,57 @@ mod tests {
         );
         let link = serde_json::json!({"text": "a", "link": "file:///etc/passwd"});
         assert_eq!(pasted("A |b\n", run(link), "x"), "A a*!*b\n");
+    }
+
+    #[test]
+    fn a_word_of_a_heading_or_item_is_a_word() {
+        let runs = serde_json::json!([{"type": "paragraph", "runs": [{"text": "big", "marks": ["emph"]}]}]);
+        let item = serde_json::json!([{"type": "list", "items": [runs]}]);
+        let heading =
+            serde_json::json!([{"type": "heading", "level": 2, "runs": [{"text": "big"}]}]);
+        assert_eq!(pasted("A |day.\n", item.clone(), "big "), "A _big_ day.\n");
+        assert_eq!(pasted("A |day.\n", heading.clone(), "big "), "A big day.\n");
+        assert_eq!(
+            pasted("= A |day\n", heading.clone(), "big "),
+            "= A big day\n"
+        );
+        // On an empty line it is what it was.
+        assert_eq!(
+            pasted("A.\n\n|\n\nB.\n", heading, "big"),
+            "A.\n\n== big\n\nB.\n"
+        );
+        assert_eq!(
+            pasted("A.\n\n|\n\nB.\n", item, "big"),
+            "A.\n\n- _big_\n\nB.\n"
+        );
+    }
+
+    #[test]
+    fn a_reference_the_document_does_not_have_is_its_words() {
+        let mut blocks: Vec<Rich> = serde_json::from_value(serde_json::json!([
+            {"type": "quote", "blocks": [{"type": "paragraph", "runs": [
+                {"reference": "here", "shown": "Tides"}, {"text": " "},
+                {"reference": "gone", "shown": "Smith, 2020"}, {"text": " "}, {"reference": "old"}]}]}]))
+        .unwrap();
+        assert!(refers(&blocks));
+        settle(&mut blocks, &|name| name == "here");
+        assert_eq!(
+            markup(&written(&blocks)).trim(),
+            "#quote(block: true)[#ref(<here>) Smith, 2020 \\@old]"
+        );
+    }
+
+    #[test]
+    fn an_equation_and_a_footnote_come_across_and_code_in_one_does_not() {
+        let runs = |runs| serde_json::json!([{"type": "paragraph", "runs": runs}]);
+        let good =
+            runs(serde_json::json!([{"math": "$x^2$"}, {"text": " so"}, {"footnote": "#1"}]));
+        assert_eq!(pasted("A |\n", good, "x"), "A $x^2$ so#footnote[\\#1]\n");
+        for forged in ["$#read(\"x\")$", "$x$ #read(\"x\")", "$x", "#read(\"x\")"] {
+            let made = pasted("A |\n", runs(serde_json::json!([{"math": forged}])), "x");
+            let doc = Document::open(made.clone(), Config::default());
+            assert_eq!(doc.plain_text(0..made.len()).trim(), format!("A {forged}"));
+        }
     }
 
     #[test]
