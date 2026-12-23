@@ -11,7 +11,9 @@ use std::ops::Range;
 use typst_syntax::{SyntaxKind, SyntaxNode, ast};
 
 use crate::frames::{millimetres, named, trimmed};
-use crate::{Document, EditError, Patch, callee_name, find_node_at, string_literal};
+use crate::{
+    COLOURS, Document, EditError, HOUSE_VALUES, Patch, callee_name, find_node_at, string_literal,
+};
 
 /// A colour as `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,12 +32,13 @@ impl Colour {
     }
 }
 
-/// A line round a frame.
-#[derive(Debug, Clone, PartialEq)]
+/// A line round a frame. What is left out stays as it is written, or is 1 pt
+/// and black where there was no line.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Border {
-    pub colour: Colour,
+    pub colour: Option<Colour>,
     /// How thick it is, in points.
-    pub width: f64,
+    pub width: Option<f64>,
 }
 
 /// How a frame is drawn. What is left out stays as it is, and `Some(None)`
@@ -90,6 +93,54 @@ pub(crate) fn holds(call: &SyntaxNode) -> Holds {
         }
         _ => Holds::Words,
     }
+}
+
+/// The width and the colour of the line `stroke`, as they are written.
+/// Nothing when it says more, such as dashes, which Quoin would not write
+/// back.
+fn line(stroke: Option<&SyntaxNode>) -> Option<(Option<String>, Option<String>)> {
+    let is_colour = |node: &SyntaxNode| match node.kind() {
+        SyntaxKind::Ident => HOUSE_VALUES.contains(&node.leaf_text().as_str()),
+        SyntaxKind::FuncCall => {
+            let name = node.children().next().and_then(callee_name);
+            name.is_some_and(|n| COLOURS.contains(&n.as_str()))
+        }
+        _ => false,
+    };
+    let Some(stroke) = stroke else {
+        return Some((None, None));
+    };
+    let mut parts = match stroke.kind() {
+        SyntaxKind::None => return Some((None, None)),
+        SyntaxKind::Binary => {
+            if !stroke.children().any(|c| c.kind() == SyntaxKind::Plus) {
+                return None;
+            }
+            stroke
+                .children()
+                .filter(|c| !c.kind().is_trivia() && c.kind() != SyntaxKind::Plus)
+                .collect()
+        }
+        _ => vec![stroke],
+    };
+    let mut take = |wanted: &dyn Fn(&SyntaxNode) -> bool| {
+        let at = parts.iter().position(|p| wanted(p))?;
+        Some(parts.remove(at).full_text().to_string())
+    };
+    let width = take(&|p| p.kind() == SyntaxKind::Numeric);
+    let colour = take(&is_colour);
+    parts.is_empty().then_some((width, colour))
+}
+
+/// Whether the line round the frame `call` can be changed without losing
+/// some of it.
+pub(crate) fn plain_line(call: &SyntaxNode) -> bool {
+    line(named(call, "stroke")).is_some()
+}
+
+/// The same for its corners, which may each have a size.
+pub(crate) fn plain_corners(call: &SyntaxNode) -> bool {
+    named(call, "radius").is_none_or(|r| r.kind() != SyntaxKind::Dict)
 }
 
 /// The content block a call ends with.
@@ -151,15 +202,29 @@ fn picture(call: &SyntaxNode) -> Option<FramePicture> {
 impl Document {
     /// Patch to change how the frame at `call` is drawn.
     pub fn set_look(&self, call: Range<usize>, look: &Look) -> Result<Patch, EditError> {
+        let node = find_node_at(self.src.root(), 0, call.start + 1, SyntaxKind::FuncCall)
+            .ok_or(EditError::WrongKind)?;
+        if look.radius.is_some() && !plain_corners(node) {
+            return Err(EditError::Locked);
+        }
         let mut args: Vec<(&str, String)> = Vec::new();
         if let Some(fill) = &look.fill {
             let fill = fill.as_ref().map(Colour::typst);
             args.push(("fill", fill.unwrap_or("none".into())));
         }
         if let Some(border) = &look.border {
+            let (width, colour) = line(named(node, "stroke")).ok_or(EditError::Locked)?;
             let line = match border {
-                Some(b) if !in_reach(b.width) => return Err(EditError::OutOfBounds),
-                Some(b) => format!("{}pt + {}", trimmed(b.width), b.colour.typst()),
+                Some(b) if !b.width.is_none_or(in_reach) => return Err(EditError::OutOfBounds),
+                Some(b) => {
+                    let width = b.width.map(|w| format!("{}pt", trimmed(w))).or(width);
+                    let colour = b.colour.as_ref().map(Colour::typst).or(colour);
+                    format!(
+                        "{} + {}",
+                        width.as_deref().unwrap_or("1pt"),
+                        colour.as_deref().unwrap_or("black")
+                    )
+                }
                 None => "none".into(),
             };
             args.push(("stroke", line));

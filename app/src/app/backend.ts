@@ -70,6 +70,9 @@ export interface PlacedFrame {
   /** It holds nothing, so a picture can go in. */
   empty?: boolean;
   picture?: FramePicture;
+  /** False when changing its line, or its corners, would lose some of what the source says. */
+  plainLine?: boolean;
+  plainCorners?: boolean;
 }
 
 /** How a frame is drawn (issue #189). Colours are `#rrggbb`, or `other` for one only the source can say. */

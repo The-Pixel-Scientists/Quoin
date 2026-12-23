@@ -40,8 +40,8 @@ fn a_look_is_written_in_the_frames_own_call() {
     let all = Look {
         fill: Some(Some(navy())),
         border: Some(Some(Border {
-            colour: Colour::new("#ff0000").unwrap(),
-            width: 1.5,
+            colour: Colour::new("#ff0000"),
+            width: Some(1.5),
         })),
         radius: Some(3.0 * MM),
         inset: Some(0.0),
@@ -83,8 +83,8 @@ fn a_line_written_by_hand_is_owned_and_replaced() {
         let call = format!("#frame(x: 1mm, stroke: {line})[Words]");
         let thin = Look {
             border: Some(Some(Border {
-                colour: navy(),
-                width: 0.5,
+                colour: Some(navy()),
+                width: Some(0.5),
             })),
             ..Default::default()
         };
@@ -95,6 +95,68 @@ fn a_line_written_by_hand_is_owned_and_replaced() {
     }
     let doc = open("#frame(stroke: 1pt + brand)[x]");
     assert_eq!(doc.locked_texts().last().unwrap(), &"1pt + brand");
+}
+
+#[test]
+fn half_a_line_changes_and_the_other_half_stays() {
+    let set = |line: &str, colour, width| {
+        let border = Some(Some(Border { colour, width }));
+        let look_of = Look {
+            border,
+            ..Default::default()
+        };
+        look(&format!("#frame(stroke: {line})[Words]"), &look_of)
+    };
+    for (line, wide, navy_blue) in [
+        ("2pt + red", "3pt + red", "2pt + rgb(\"#12263a\")"),
+        (
+            "cmyk(0%, 9%, 9%, 0%)",
+            "3pt + cmyk(0%, 9%, 9%, 0%)",
+            "1pt + rgb(\"#12263a\")",
+        ),
+        ("0.5mm", "3pt + black", "0.5mm + rgb(\"#12263a\")"),
+        ("none", "3pt + black", "1pt + rgb(\"#12263a\")"),
+    ] {
+        let now = |line| format!("#frame(stroke: {line})[Words]");
+        assert_eq!(set(line, None, Some(3.0)), now(wide));
+        assert_eq!(set(line, Some(navy()), None), now(navy_blue));
+    }
+}
+
+#[test]
+fn a_line_or_corners_with_more_to_them_are_left_alone() {
+    let thick = Look {
+        border: Some(Some(Border {
+            colour: None,
+            width: Some(3.0),
+        })),
+        ..Default::default()
+    };
+    for line in [
+        "(paint: red, thickness: 2pt, dash: \"dashed\")",
+        "1pt + brand",
+        "brand",
+        "1pt + rgb(\"#fff\").darken(20%)",
+        "1pt + 1pt + red",
+        "stroke(red)",
+    ] {
+        let doc = open(&format!("#frame(x: 1mm, stroke: {line})[x]"));
+        let frame = &doc.frames()[0];
+        assert!(frame.movable && !frame.plain_line, "{line}");
+        let refused = doc.set_look(frame.range.clone(), &thick);
+        assert_eq!(refused, Err(EditError::Locked), "{line}");
+    }
+    let doc = open("#frame(radius: (top: 3mm))[x]");
+    let frame = &doc.frames()[0];
+    assert!(frame.plain_line && !frame.plain_corners);
+    let round = Look {
+        radius: Some(3.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        doc.set_look(frame.range.clone(), &round),
+        Err(EditError::Locked)
+    );
 }
 
 #[test]

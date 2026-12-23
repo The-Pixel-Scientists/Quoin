@@ -179,9 +179,11 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     [pages, frames, grid],
   );
 
-  /** Runs one change in the shell and shows its answer. */
+  const chosenNow = useRef(chosen);
+  chosenNow.current = chosen;
+  /** Runs one change in the shell and shows its answer. The frame it changed stays chosen, unless `of` was and another is by now. */
   const run = useCallback(
-    async (change: () => Promise<EditorView>) => {
+    async (change: () => Promise<EditorView>, of?: number) => {
       if (!file) return;
       setBusy(true);
       try {
@@ -189,7 +191,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
         // the Typst view is showing. Asking again for text it has is free.
         await backend.editorView(file, text);
         const view = await change();
-        follow.current = view.frame?.[0] ?? null;
+        follow.current = of === undefined || chosenNow.current === of ? (view.frame?.[0] ?? null) : null;
         onView(view);
       } catch (e) {
         setMoving(null);
@@ -200,7 +202,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
     },
     [backend, file, text, onView, say],
   );
-  const edit = useCallback((e: Edit) => run(() => backend.editorEdit(file ?? '', e)), [run, backend, file]);
+  const edit = useCallback((e: Edit, of?: number) => run(() => backend.editorEdit(file ?? '', e), of), [run, backend, file]);
 
   const place = useCallback(
     (index: number, box: Box) => {
@@ -213,7 +215,7 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
       setMoving({ index, box });
       // Only what changed is sent, so only that is written.
       const change = Object.fromEntries((['x', 'y', 'width', 'height', 'rotate'] as const).filter((k) => Math.abs(f[k] - box[k]) >= 0.01).map((k) => [k, box[k]]));
-      void edit({ op: 'setFrame', from: f.from, to: f.to, ...change });
+      void edit({ op: 'setFrame', from: f.from, to: f.to, ...change }, index);
     },
     [frames, edit],
   );
@@ -306,8 +308,8 @@ export function useArrange({ backend, textOf, file, text, pages, frames, stale, 
 
   const dress = (look: LookChange) => {
     if (!chosenItem) return;
-    const { from, to } = chosenItem.item.frame;
-    void edit({ op: 'setFrameLook', from, to, ...look });
+    const { index, frame } = chosenItem.item;
+    void edit({ op: 'setFrameLook', from: frame.from, to: frame.to, ...look }, index);
   };
   const fill = (picture: FramePicture) => {
     if (!chosenItem) return;

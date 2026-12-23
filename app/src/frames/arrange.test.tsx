@@ -248,7 +248,7 @@ describe('arranging frames', () => {
   it('colours, lines and shapes the chosen frame, each as one edit', async () => {
     const [a, b] = two();
     const look = { fill: '#dde8f5', border: 'other', borderWidth: 2, radius: 0, inset: toPt(3), ellipse: true };
-    const { user, edits } = await arranging([a!, { ...b!, look }]);
+    const { user, edits } = await arranging([a!, { ...b!, look, plainLine: false }]);
     await user.click(await frame(/^Frame 1/));
     const bar = within(screen.getByRole('group', { name: 'How it is drawn' }));
     const call = { op: 'setFrameLook', from: a!.from, to: a!.to };
@@ -261,11 +261,11 @@ describe('arranging frames', () => {
     await user.type(bar.getByRole('textbox', { name: 'Fill' }), '#12263A{Enter}');
     await said(1, { fill: '#12263a' });
     fireEvent.change(bar.getByLabelText('Pick a colour for the line'), { target: { value: '#ff0000' } });
-    await said(2, { border: { colour: '#ff0000', width: 1 } });
+    await said(2, { border: { colour: '#ff0000' } });
     const width = bar.getByRole('textbox', { name: /Line width/ });
     await user.clear(width);
     await user.type(width, '2{Enter}');
-    await said(3, { border: { colour: '#000000', width: 2 } });
+    await said(3, { border: { width: 2 } });
     const corners = bar.getByRole('textbox', { name: /Round corners/ });
     await user.clear(corners);
     await user.type(corners, '3{Enter}');
@@ -279,11 +279,34 @@ describe('arranging frames', () => {
     expect((bar.getByRole('textbox', { name: /Round corners/ }) as HTMLInputElement).disabled).toBe(true);
     expect((bar.getByRole('textbox', { name: /Line width/ }) as HTMLInputElement).disabled).toBe(true);
     expect((bar.getByRole('textbox', { name: 'Line' }) as HTMLInputElement).placeholder).toBe('Other');
+    expect((bar.getByRole('textbox', { name: 'Line' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/Code sets its line\. Change that in the Typst view\./)).toBeTruthy();
     await user.clear(bar.getByRole('textbox', { name: 'Fill' }));
     await user.tab();
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setFrameLook', from: b!.from, to: b!.to, fill: 'none' }));
     const { violations } = await axe.run(screen.getByRole('toolbar', { name: 'Frames' }), { rules: { 'color-contrast': { enabled: false } } });
     expect(violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('gives what was typed for one frame to it, though another is chosen next', async () => {
+    const [a, b] = two();
+    const { user, edits } = await arranging([a!, b!]);
+    await user.click(await frame(/^Frame 1/));
+    const box = (name: RegExp) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+    // The frames have the same look, and not the same place.
+    await user.type(box(/^Fill/), '#12263a');
+    await user.click(await frame(/^Frame 2/));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setFrameLook', from: a!.from, to: a!.to, fill: '#12263a' }]));
+    expect(box(/^Fill/).value).toBe('');
+    expect(box(/^Across/).value).toBe('50');
+    await user.clear(box(/^Across/));
+    await user.type(box(/^Across/), '55');
+    await user.click(await frame(/^Frame 1/));
+    await waitFor(() => expect(edits).toHaveLength(2));
+    expect(edits[1]).toEqual({ op: 'setFrame', from: b!.from, to: b!.to, x: expect.closeTo(toPt(55), 5) });
+    // The answer about the other frame leaves the new one chosen.
+    await frame(/^Frame 2.*55 mm across/);
+    expect(box(/^Across/).value).toBe('20');
   });
 
   it('puts a picture in an empty frame, and changes one that is there', async () => {

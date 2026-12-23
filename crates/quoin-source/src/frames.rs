@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
-use crate::frame_looks::{Holds, holds};
+use crate::frame_looks::{Holds, holds, plain_corners, plain_line};
 use crate::stories::plain_string;
 use crate::{Document, EditError, Patch, callee_name, find_node_at};
 
@@ -81,6 +81,10 @@ pub struct FrameCall {
     pub link: Option<String>,
     /// What it holds, which decides whether a picture can go in (#189).
     pub holds: Holds,
+    /// False when its line, or its corners, are written in a way that
+    /// changing them would lose some of, such as dashes.
+    pub plain_line: bool,
+    pub plain_corners: bool,
 }
 
 /// A length in points as Typst source, in millimetres to a hundredth.
@@ -198,6 +202,8 @@ impl Document {
                     movable: hash && plain && self.owned_block_for(&range).is_ok(),
                     link: call.and_then(|c| named(c, "link")).and_then(plain_string),
                     holds: call.map_or(Holds::Words, holds),
+                    plain_line: call.is_some_and(plain_line),
+                    plain_corners: call.is_some_and(plain_corners),
                     range,
                 }
             })

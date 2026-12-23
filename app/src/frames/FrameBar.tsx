@@ -4,7 +4,7 @@
 // add a frame, and give the chosen one an exact place, size, turn and
 // layer. All of it works from the keyboard.
 
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
@@ -47,6 +47,8 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts
   const movable = chosen?.frame.movable ?? false;
   const box = movable ? chosen!.box : null;
   const look = movable ? (chosen!.frame.look ?? PLAIN) : null;
+  const lineSet = chosen?.frame.plainLine === false;
+  const cornersSet = chosen?.frame.plainCorners === false;
   const set = (change: Partial<Box>) => chosen && onPlace({ ...chosen.box, ...change });
   return (
     <div role="toolbar" aria-label="Frames" className="flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-divider bg-surface px-4 py-1.5 text-ink">
@@ -65,81 +67,83 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts
             Snap to grid
           </label>
           {/* Always here while arranging, so choosing a frame never moves the page under the pointer. */}
-          <div role="group" aria-label="Chosen frame" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
-            <Measure label="Across" unit="mm" value={box && mmText(box.x)} onSet={(v) => set({ x: toPt(v) })} />
-            <Measure label="Down" unit="mm" value={box && mmText(box.y)} onSet={(v) => set({ y: toPt(v) })} />
-            <Measure label="Width" unit="mm" least={1} value={box && mmText(box.width)} onSet={(v) => set({ width: toPt(v) })} />
-            <Measure label="Height" unit="mm" least={1} value={box && mmText(box.height)} onSet={(v) => set({ height: toPt(v) })} />
-            <Measure label="Turn" unit="°" value={box && String(box.rotate)} onSet={(v) => set({ rotate: tidyAngle(v) })} />
-            <label className="flex items-center gap-1 text-sm">
-              <span className="text-muted">Text runs on into</span>
-              <select
-                value={next ?? ''}
-                disabled={!movable || nexts.length === 0}
-                onChange={(e) => onRunOn(e.target.value === '' ? null : Number(e.target.value))}
-                className="max-w-56 rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50"
-              >
-                <option value="">Nothing</option>
-                {nexts.map((n) => (
-                  <option key={n.index} value={n.index}>
-                    {n.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="flex flex-wrap items-center">
-              <Small onClick={() => onLayer('front')} disabled={!movable || layers.over === 0}>
-                To front
-              </Small>
-              <Small onClick={() => onLayer('forward')} disabled={!movable || layers.over === 0}>
-                Forward
-              </Small>
-              <Small onClick={() => onLayer('backward')} disabled={!movable || layers.under === 0}>
-                Backward
-              </Small>
-              <Small onClick={() => onLayer('back')} disabled={!movable || layers.under === 0}>
-                To back
-              </Small>
-              <Small onClick={onUnlink} disabled={!movable || !chosen?.chain}>
-                Unlink
-              </Small>
-              <Small onClick={onWrite} disabled={!chosen}>
-                Edit words
-              </Small>
-              <Small onClick={onRemove} disabled={!movable}>
-                Delete frame
-              </Small>
-            </span>
-            <span role="group" aria-label="How it is drawn" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
+          <Chosen.Provider value={chosen?.index ?? null}>
+            <div role="group" aria-label="Chosen frame" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
+              <Measure label="Across" unit="mm" value={box && mmText(box.x)} onSet={(v) => set({ x: toPt(v) })} />
+              <Measure label="Down" unit="mm" value={box && mmText(box.y)} onSet={(v) => set({ y: toPt(v) })} />
+              <Measure label="Width" unit="mm" least={1} value={box && mmText(box.width)} onSet={(v) => set({ width: toPt(v) })} />
+              <Measure label="Height" unit="mm" least={1} value={box && mmText(box.height)} onSet={(v) => set({ height: toPt(v) })} />
+              <Measure label="Turn" unit="°" value={box && String(box.rotate)} onSet={(v) => set({ rotate: tidyAngle(v) })} />
               <label className="flex items-center gap-1 text-sm">
-                <span className="text-muted">Shape</span>
-                <select value={look?.ellipse ? 'ellipse' : 'rectangle'} disabled={!look} onChange={(e) => onDress({ ellipse: e.target.value === 'ellipse' })} className="rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50">
-                  <option value="rectangle">Rectangle</option>
-                  <option value="ellipse">Ellipse</option>
+                <span className="text-muted">Text runs on into</span>
+                <select
+                  value={next ?? ''}
+                  disabled={!movable || nexts.length === 0}
+                  onChange={(e) => onRunOn(e.target.value === '' ? null : Number(e.target.value))}
+                  className="max-w-56 rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50"
+                >
+                  <option value="">Nothing</option>
+                  {nexts.map((n) => (
+                    <option key={n.index} value={n.index}>
+                      {n.label}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <ColourBox label="Fill" value={look && (look.fill ?? '')} onSet={(fill) => onDress({ fill: fill ?? 'none' })} />
-              {/* A line with a colour has a width and the other way round, so choosing either draws one. */}
-              <ColourBox label="Line" value={look && (look.border ?? '')} onSet={(colour) => onDress({ border: colour ? { colour, width: look?.borderWidth || 1 } : NO_LINE })} />
-              <Measure label="Line width" unit="pt" least={0} value={look && look.border !== 'other' ? String(Math.round(look.borderWidth * 100) / 100) : null} onSet={(width) => onDress({ border: width > 0 ? { colour: cleanColour(look?.border ?? '') ?? '#000000', width } : NO_LINE })} />
-              <Measure label="Round corners" unit="mm" least={0} value={look && !look.ellipse ? mmText(look.radius) : null} onSet={(v) => onDress({ radius: toPt(v) })} />
-              <Measure label="Space inside" unit="mm" least={0} value={look && mmText(look.inset)} onSet={(v) => onDress({ inset: toPt(v) })} />
-              {onPicture && (
-                <Small onClick={onPicture} disabled={busy || !look || !(chosen!.frame.picture || (chosen!.frame.empty && !chosen!.chain))}>
-                  {chosen?.frame.picture ? 'Change picture' : 'Add picture'}
+              <span className="flex flex-wrap items-center">
+                <Small onClick={() => onLayer('front')} disabled={!movable || layers.over === 0}>
+                  To front
                 </Small>
-              )}
-            </span>
-            <p role="status" className="basis-full text-sm text-muted">
-              {!chosen
-                ? 'Choose a frame, or drag on an empty part of a page to draw one.'
-                : chosen.frame.over
-                  ? 'The text doesn’t fit. Make the frame larger, or run the text on into another frame.'
-                  : movable
-                    ? 'Arrow keys move it 1 mm, with Shift 10 mm, with Alt 0.1 mm.'
-                    : 'Code sets this frame’s place. Change it in the Typst view.'}
-            </p>
-          </div>
+                <Small onClick={() => onLayer('forward')} disabled={!movable || layers.over === 0}>
+                  Forward
+                </Small>
+                <Small onClick={() => onLayer('backward')} disabled={!movable || layers.under === 0}>
+                  Backward
+                </Small>
+                <Small onClick={() => onLayer('back')} disabled={!movable || layers.under === 0}>
+                  To back
+                </Small>
+                <Small onClick={onUnlink} disabled={!movable || !chosen?.chain}>
+                  Unlink
+                </Small>
+                <Small onClick={onWrite} disabled={!chosen}>
+                  Edit words
+                </Small>
+                <Small onClick={onRemove} disabled={!movable}>
+                  Delete frame
+                </Small>
+              </span>
+              <span role="group" aria-label="How it is drawn" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
+                <label className="flex items-center gap-1 text-sm">
+                  <span className="text-muted">Shape</span>
+                  <select value={look?.ellipse ? 'ellipse' : 'rectangle'} disabled={!look} onChange={(e) => onDress({ ellipse: e.target.value === 'ellipse' })} className="rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50">
+                    <option value="rectangle">Rectangle</option>
+                    <option value="ellipse">Ellipse</option>
+                  </select>
+                </label>
+                <ColourBox label="Fill" value={look && (look.fill ?? '')} onSet={(fill) => onDress({ fill: fill ?? 'none' })} />
+                {/* Only the half that changes is sent, and the shell gives a new line the other. */}
+                <ColourBox label="Line" locked={lineSet} value={look && (look.border ?? '')} onSet={(colour) => onDress({ border: colour ? { colour } : { width: 0 } })} />
+                <Measure label="Line width" unit="pt" least={0} locked={lineSet} value={look && String(Math.round(look.borderWidth * 100) / 100)} onSet={(width) => onDress({ border: { width } })} />
+                <Measure label="Round corners" unit="mm" least={0} locked={cornersSet} value={look && !look.ellipse ? mmText(look.radius) : null} onSet={(v) => onDress({ radius: toPt(v) })} />
+                <Measure label="Space inside" unit="mm" least={0} value={look && mmText(look.inset)} onSet={(v) => onDress({ inset: toPt(v) })} />
+                {onPicture && (
+                  <Small onClick={onPicture} disabled={busy || !look || !(chosen!.frame.picture || (chosen!.frame.empty && !chosen!.chain))}>
+                    {chosen?.frame.picture ? 'Change picture' : 'Add picture'}
+                  </Small>
+                )}
+              </span>
+              <p role="status" className="basis-full text-sm text-muted">
+                {!chosen
+                  ? 'Choose a frame, or drag on an empty part of a page to draw one.'
+                  : chosen.frame.over
+                    ? 'The text doesn’t fit. Make the frame larger, or run the text on into another frame.'
+                    : movable
+                      ? `Arrow keys move it 1 mm, with Shift 10 mm, with Alt 0.1 mm.${lineSet || cornersSet ? ` Code sets its ${lineSet ? 'line' : 'corners'}${lineSet && cornersSet ? ' and corners' : ''}. Change that in the Typst view.` : ''}`
+                      : 'Code sets this frame’s place. Change it in the Typst view.'}
+              </p>
+            </div>
+          </Chosen.Provider>
         </>
       )}
     </div>
@@ -148,10 +152,29 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts
 
 /** A frame as it is until something is said about how to draw it. */
 const PLAIN: FrameLook = { borderWidth: 0, radius: 0, inset: 0, ellipse: false };
-const NO_LINE = { colour: '#000000', width: 0 };
+
+/** The frame that the boxes are about, by its place among them all. */
+const Chosen = createContext<number | null>(null);
+
+/**
+ * Something typed for one frame belongs to it, though another is chosen
+ * before the box is left. `use` is what leaving the box does, and `reset`
+ * shows the value of the frame chosen now.
+ */
+function useOwnFrame(use: () => void, reset: () => void) {
+  const frame = useContext(Chosen);
+  const last = useRef({ frame, use });
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { frame, use };
+    if (before.frame === frame) return;
+    before.use();
+    reset();
+  });
+}
 
 /** A colour, picked or typed. An empty box is none. */
-function ColourBox({ label, value: given, onSet }: { label: string; /** `#rrggbb`, empty for none, `other` for one Quoin cannot show, or null when there is nothing to colour. */ value: string | null; onSet: (colour: string | null) => void }) {
+function ColourBox({ label, value: given, locked = false, onSet }: { label: string; /** Only the source can change it. */ locked?: boolean; /** `#rrggbb`, empty for none, `other` for one Quoin cannot show, or null when there is nothing to colour. */ value: string | null; onSet: (colour: string | null) => void }) {
   const value = given === 'other' ? '' : (given ?? '');
   const [typed, setTyped] = useState(value);
   useEffect(() => setTyped(value), [value]);
@@ -179,6 +202,11 @@ function ColourBox({ label, value: given, onSet }: { label: string; /** `#rrggbb
     sent.current = typed;
     onSet(colour);
   };
+  useOwnFrame(use, () => {
+    sent.current = null;
+    setTyped(value);
+  });
+  const off = given === null || locked;
   return (
     <span className="flex items-center gap-1 text-sm">
       <label className="flex items-center gap-1">
@@ -189,7 +217,7 @@ function ColourBox({ label, value: given, onSet }: { label: string; /** `#rrggbb
           placeholder={given === 'other' ? 'Other' : 'None'}
           spellCheck={false}
           autoComplete="off"
-          disabled={given === null}
+          disabled={off}
           title="Six digits or letters a to f, such as #12263a. Empty for none."
           onChange={(e) => setTyped(e.target.value)}
           onBlur={use}
@@ -200,7 +228,7 @@ function ColourBox({ label, value: given, onSet }: { label: string; /** `#rrggbb
           className="w-20 rounded-md border border-divider bg-surface px-1.5 py-1 font-mono disabled:opacity-50"
         />
       </label>
-      <input ref={picker} type="color" aria-label={`Pick a colour for the ${label.toLowerCase()}`} defaultValue="#ffffff" disabled={given === null} className="size-7 cursor-pointer rounded-md border border-edge bg-surface p-0.5 disabled:cursor-not-allowed disabled:opacity-50" />
+      <input ref={picker} type="color" aria-label={`Pick a colour for the ${label.toLowerCase()}`} defaultValue="#ffffff" disabled={off} className="size-7 cursor-pointer rounded-md border border-edge bg-surface p-0.5 disabled:cursor-not-allowed disabled:opacity-50" />
     </span>
   );
 }
@@ -227,7 +255,7 @@ function useSent(value: string, typed: string) {
 }
 
 /** One exact value. It is used on Enter, on leaving the box, or on a step up or down. */
-function Measure({ label, unit, value: given, least, onSet }: { label: string; unit: string; /** Null when there is nothing to measure. */ value: string | null; least?: number; onSet: (value: number) => void }) {
+function Measure({ label, unit, value: given, least, locked = false, onSet }: { label: string; /** Only the source can change it. */ locked?: boolean; unit: string; /** Null when there is nothing to measure. */ value: string | null; least?: number; onSet: (value: number) => void }) {
   const value = given ?? '';
   const [typed, setTyped] = useState(value);
   useEffect(() => setTyped(value), [value]);
@@ -244,6 +272,13 @@ function Measure({ label, unit, value: given, least, onSet }: { label: string; u
     sent.current = text;
     onSet(n);
   };
+  useOwnFrame(
+    () => use(typed),
+    () => {
+      sent.current = null;
+      setTyped(value);
+    },
+  );
   return (
     <label className="flex items-center gap-1 text-sm">
       <span className="text-muted">{label}</span>
@@ -251,7 +286,7 @@ function Measure({ label, unit, value: given, least, onSet }: { label: string; u
         type="text"
         inputMode="decimal"
         value={typed}
-        disabled={given === null}
+        disabled={given === null || locked}
         onChange={(e) => setTyped(e.target.value)}
         onBlur={() => use(typed)}
         onKeyDown={(e) => {

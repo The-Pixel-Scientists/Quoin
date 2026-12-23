@@ -40,7 +40,8 @@ With a frame chosen, the row above the pages sets how it is drawn:
 
 - **Shape** makes it a rectangle or an ellipse.
 - **Fill** and **Line** take a colour such as `#12263a`. Empty the box for none.
-- **Line width** is in points. **Round corners** is in millimetres.
+- **Line width** is in points. **Round corners** is in millimetres. A line that
+  the Typst says more about, such as dashes, is changed in the Typst view.
 - **Space inside** keeps the words off the edge. A frame with a colour or a line
   starts with 3 mm.
 

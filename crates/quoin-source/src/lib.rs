@@ -106,6 +106,9 @@ pub const HOUSE_VALUES: &[&str] = &[
     "btt",
 ];
 
+/// What makes a colour that may be part of a frame's line.
+const COLOURS: &[&str] = &["rgb", "luma", "cmyk"];
+
 /// Symbol and emoji modules whose fields are owned when written in markup,
 /// such as `#sym.arrow`.
 const SYMBOL_MODULES: &[&str] = &["sym", "emoji"];
@@ -2728,7 +2731,7 @@ fn owned_arg(
             Plus | Space | Numeric => true,
             FuncCall => {
                 let colour = c.children().next().and_then(callee_name);
-                matches!(colour.as_deref(), Some("rgb" | "luma" | "cmyk"))
+                colour.is_some_and(|c| COLOURS.contains(&c.as_str()))
                     && owned_arg(c, offset, config, &mut Vec::new())
             }
             Ident => HOUSE_VALUES.contains(&c.leaf_text().as_str()),

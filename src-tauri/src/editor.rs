@@ -332,7 +332,8 @@ pub enum Edit {
         to: usize,
         /// A colour as `#rrggbb`, or `none`.
         fill: Option<String>,
-        /// The line round it, or a width of 0 for none.
+        /// The line round it, or a width of 0 for none. What it leaves out
+        /// stays as it is.
         border: Option<FrameBorder>,
         /// Points, as the inset is.
         radius: Option<f64>,
@@ -386,7 +387,10 @@ pub enum Edit {
 impl Edit {
     /// Whether the document's frames file has to be this version's.
     pub fn uses_frames(&self) -> bool {
-        matches!(self, Self::LinkFrame { .. } | Self::SetFrameLook { .. })
+        matches!(
+            self,
+            Self::LinkFrame { .. } | Self::SetFrameLook { .. } | Self::FillFrame { .. }
+        )
     }
 
     /// Whether the document needs the live data functions after this.
@@ -398,17 +402,17 @@ impl Edit {
 /// A line round a frame.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FrameBorder {
-    colour: String,
+    colour: Option<String>,
     /// In points.
-    width: f64,
+    width: Option<f64>,
 }
 
 #[cfg(test)]
 impl FrameBorder {
     pub fn new(colour: &str, width: f64) -> Self {
         Self {
-            colour: colour.into(),
-            width,
+            colour: Some(colour.into()),
+            width: Some(width),
         }
     }
 }
@@ -933,9 +937,9 @@ impl EditorDoc {
                         None => None,
                     },
                     border: match border {
-                        Some(b) if b.width == 0.0 => Some(None),
+                        Some(b) if b.width == Some(0.0) => Some(None),
                         Some(b) => Some(Some(Border {
-                            colour: colour(&b.colour)?,
+                            colour: b.colour.as_deref().map(colour).transpose()?,
                             width: b.width,
                         })),
                         None => None,

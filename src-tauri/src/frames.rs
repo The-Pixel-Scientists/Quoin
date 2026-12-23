@@ -42,6 +42,10 @@ pub struct PlacedFrame {
     /// The picture that fills it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<FramePicture>,
+    /// False when the bar cannot change its line, or its corners, without
+    /// losing some of what the source says.
+    pub plain_line: bool,
+    pub plain_corners: bool,
 }
 
 /// A picture that fits its frame.
@@ -100,13 +104,20 @@ pub fn placed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Vec<
                 movable: call.movable,
                 empty: call.holds == Holds::Nothing,
                 picture: match &call.holds {
-                    Holds::Picture(p) => Some(FramePicture {
-                        path: p.path.trim_start_matches('/').to_string(),
-                        alt: p.alt.clone(),
-                        crop: p.crop,
-                    }),
+                    // One written by hand may be from the file's own folder.
+                    Holds::Picture(p) => {
+                        compiler
+                            .path_beside(&drawn.file, &p.path)
+                            .map(|path| FramePicture {
+                                path,
+                                alt: p.alt.clone(),
+                                crop: p.crop,
+                            })
+                    }
                     _ => None,
                 },
+                plain_line: call.plain_line,
+                plain_corners: call.plain_corners,
                 drawn,
             })
         })
@@ -797,6 +808,8 @@ mod tests {
             alt: alt.into(),
             crop: false,
         };
+        // Version 2 of the frames file would say it does not fit.
+        assert!(fill("").uses_frames());
         folder.edit(fill(""));
         let filled = folder.draw().remove(0);
         assert!(!filled.empty && !filled.drawn.over);
@@ -812,6 +825,34 @@ mod tests {
         let plain = folder.draw().remove(0);
         assert_eq!((plain.from, plain.to), (from, to));
         assert_eq!(plain.drawn.look, Default::default());
+    }
+
+    #[test]
+    fn a_picture_in_a_chapters_own_folder_is_named_from_the_top() {
+        let mut folder = Folder::new("beside", "#include \"chapters/one.typ\"\n");
+        let chapters = folder.root.join("chapters");
+        std::fs::create_dir_all(&chapters).unwrap();
+        for file in ["quoin-frames.typ", "chapters/quay.svg", "top.svg"] {
+            let text = match file {
+                FRAMES_FILE => FRAMES_TYPST,
+                _ => "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'/>",
+            };
+            std::fs::write(folder.root.join(file), text).unwrap();
+        }
+        let frame = |path| format!("#frame[#image(\"{path}\", width: 100%, height: 100%)]\n\n");
+        let text: String = ["quay.svg", "../top.svg", "/top.svg"].map(frame).concat();
+        std::fs::write(
+            chapters.join("one.typ"),
+            format!("#import \"/quoin-frames.typ\": frame\n\n{text}"),
+        )
+        .unwrap();
+        folder.open.compiler.refresh();
+        let paths: Vec<_> = folder
+            .draw()
+            .into_iter()
+            .map(|f| f.picture.unwrap().path)
+            .collect();
+        assert_eq!(paths, ["chapters/quay.svg", "top.svg", "top.svg"]);
     }
 
     #[test]
