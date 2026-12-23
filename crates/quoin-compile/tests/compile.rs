@@ -157,6 +157,23 @@ fn a_missing_package_is_an_error_not_a_download() {
         "{}",
         compiled.diagnostics[0].message
     );
+    // It says which, for the interface to offer it (#190).
+    assert_eq!(
+        compiled.diagnostics[0].package.as_deref(),
+        Some("@preview/surely-not-installed-quoin:9.9.9")
+    );
+}
+
+#[test]
+fn only_packages_of_typst_universe_can_be_fetched() {
+    let folder = Folder::new(
+        "own-package",
+        &[("main.typ", "#import \"@local/surely-not-here:1.0.0\": *")],
+    );
+    let compiled = open(&folder).compile(&HashSet::new());
+    let error = &compiled.diagnostics[0];
+    assert!(error.message.contains("package not found"));
+    assert_eq!(error.package, None);
 }
 
 #[test]

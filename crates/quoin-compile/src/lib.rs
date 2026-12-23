@@ -38,6 +38,7 @@ use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnosti
 use typst::foundations::{Bytes, Datetime, Dict, Duration, Value};
 use typst::introspection::PagedPosition;
 use typst::layout::{Abs, Frame, FrameItem, Point};
+pub use typst::syntax::package::PackageSpec;
 use typst::syntax::{DiagSpan, FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
@@ -304,6 +305,21 @@ pub struct Diagnostic {
     pub range: Option<(usize, usize)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hints: Vec<String>,
+    /// The package of Typst Universe, such as `@preview/cetz:0.4.0`, that
+    /// is not on this computer (#190).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+}
+
+/// What Typst says when a package is not in its folders, up to the name.
+const NO_PACKAGE: &str = "package not found (searched for ";
+
+/// The package of Typst Universe that `message` says is missing. Packages
+/// of any other namespace are only ever on the computer.
+fn missing_package(message: &str) -> Option<String> {
+    let name = message.strip_prefix(NO_PACKAGE)?.strip_suffix(')')?;
+    let spec: PackageSpec = name.parse().ok()?;
+    (spec.namespace == UNIVERSE).then(|| spec.to_string())
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -667,6 +683,7 @@ impl Compiler {
                         file: None,
                         range: None,
                         hints: Vec::new(),
+                        package: None,
                     }]
                 })
             });
@@ -699,6 +716,7 @@ impl Compiler {
                         file: None,
                         range: None,
                         hints: e.hints().iter().map(|h| h.to_string()).collect(),
+                        package: None,
                     }]
                 })?;
                 let options = typst_pdf::PdfOptions {
@@ -723,6 +741,7 @@ impl Compiler {
                             file: None,
                             range: None,
                             hints: vec![],
+                            package: None,
                         }]
                     })
                 })
@@ -830,6 +849,7 @@ impl Compiler {
             file,
             range,
             hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
+            package: missing_package(&d.message),
         }
     }
 }
@@ -1074,12 +1094,17 @@ impl FileLoader for FolderLoader {
 /// Typst's own package folders on this computer, local packages first:
 /// `<data>/typst/packages` then `<cache>/typst/packages`.
 pub fn package_folders() -> Vec<PathBuf> {
-    [dirs::data_dir(), dirs::cache_dir()]
-        .into_iter()
-        .flatten()
-        .map(|d| d.join("typst").join("packages"))
-        .collect()
+    let own = dirs::data_dir().map(|d| d.join("typst").join("packages"));
+    own.into_iter().chain(fetched_packages()).collect()
 }
+
+/// The folder where Typst keeps the packages it fetched.
+pub fn fetched_packages() -> Option<PathBuf> {
+    dirs::cache_dir().map(|d| d.join("typst").join("packages"))
+}
+
+/// The namespace of the packages on Typst Universe.
+pub const UNIVERSE: &str = "preview";
 
 /// Fonts found on this computer, scanned once per run.
 static SYSTEM_FONTS: LazyLock<Vec<(PathBuf, u32, FontInfo)>> = LazyLock::new(|| {

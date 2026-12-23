@@ -4016,6 +4016,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
+ "flate2",
  "getrandom 0.4.4",
  "keyring",
  "notify",
@@ -4030,6 +4031,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spellbook",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

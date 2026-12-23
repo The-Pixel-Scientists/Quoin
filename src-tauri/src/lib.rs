@@ -13,6 +13,7 @@ pub mod frames;
 pub mod guard;
 pub mod import;
 pub mod menu;
+pub mod packages;
 pub mod presets;
 pub mod publish;
 pub mod samples;
@@ -124,6 +125,8 @@ pub fn run() {
             document::editor_view,
             document::editor_edit,
             frames::put_frame,
+            packages::packages_needed,
+            packages::fetch_packages,
             editor::highlight_typst,
             document::refresh_document,
             document::compile,

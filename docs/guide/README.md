@@ -10,6 +10,7 @@ How to do things in Quoin, one page for each.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so
   they change when it does.
+- [Packages](packages.md): fetch the Typst packages a document needs.
 - [Versions](versions.md): keep copies of a document, see what changed, go back
   to one, and publish them.
 - [Importing](importing.md): bring in a Word, LaTeX or Markdown document.

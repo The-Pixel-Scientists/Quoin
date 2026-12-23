@@ -38,10 +38,13 @@ base64 = "0.22.1"
 dirs = "6"
 getrandom = "0.4"
 tempfile = "3"
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "system-proxy"] }
 # reqwest wants a TLS provider even for plain HTTP; the updater uses this one.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 percent-encoding = "2.3"
+# Packages from Typst Universe; the updater brings both already.
+flate2 = "1.1"
+tar = { version = "0.4", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

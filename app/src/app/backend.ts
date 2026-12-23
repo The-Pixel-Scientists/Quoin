@@ -40,6 +40,8 @@ export interface Diagnostic {
   /** Byte range in that file. */
   range?: [number, number];
   hints?: string[];
+  /** A package of Typst Universe that is not on this computer (issue #190). */
+  package?: string;
 }
 
 /** A frame on a page and its call in the source (issue #34). Lengths are points from the page's top left corner. */
@@ -281,6 +283,11 @@ export interface Backend {
   addBibliography?(): Promise<string | null>;
   /** What a citation of an entry that is in each of `files` needs: a file for the bibliography to read, and the other part of the document that holds it. */
   citationNeeds?(writing: string, files: string[]): Promise<{ add: string | null; holder: string | null }>;
+  /** Packages from Typst Universe (issue #190). `needed` lists those the document asks for that are not here, `first` among them; `fetch` answers all that came. */
+  packages?: {
+    needed(first: string): Promise<string[]>;
+    fetch(names: string[]): Promise<string[]>;
+  };
   /** Live data from files in the document's folder (issue #27). */
   data?: {
     files(): Promise<DataFile[]>;
@@ -395,6 +402,10 @@ export const desktopBackend: Backend = {
   },
   bibliography: () => call('bibliography'),
   addBibliography: () => call('add_file', { kind: 'bibliography' }),
+  packages: {
+    needed: (first) => call('packages_needed', { first }),
+    fetch: (packages) => call('fetch_packages', { packages }),
+  },
   citationNeeds: (writing, files) => call('citation_needs', { writing, files }),
   versions: {
     status: () => call('versions_status'),
