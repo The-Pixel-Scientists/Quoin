@@ -323,7 +323,7 @@ impl Document {
                 let block = node
                     .children()
                     .find(|c| c.kind() == SyntaxKind::ContentBlock);
-                if !words.is_empty() && !block.is_none_or(|b| only_words(&b)) {
+                if !words.is_empty() && !block.is_none_or(|b| only_words(b)) {
                     return Err(EditError::WordsByHand);
                 }
                 let (before, after) = (&s[..reference.start], &s[reference.end..]);
@@ -361,7 +361,7 @@ impl Document {
                     .next()
                     .is_some_and(|n| n.leaf_text() == "supplement")
         });
-        let value = written.as_ref().and_then(|a| a.children().last());
+        let value = written.as_ref().and_then(|a| a.children().next_back());
         if !words.is_empty() && !value.is_none_or(|v| only_words(&v)) {
             return Err(EditError::WordsByHand);
         }
