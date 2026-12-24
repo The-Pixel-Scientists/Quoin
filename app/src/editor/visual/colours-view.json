@@ -1,0 +1,377 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 6,
+            "start": 0
+          },
+          "text": "Words ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 23,
+                    "start": 17
+                  },
+                  "text": "marked",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 24,
+                "start": 16
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "highlight",
+          "range": {
+            "end": 24,
+            "start": 6
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 29,
+            "start": 24
+          },
+          "text": " and ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 41,
+                    "start": 37
+                  },
+                  "text": "gone",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 42,
+                "start": 36
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "strike",
+          "range": {
+            "end": 42,
+            "start": 29
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 44,
+            "start": 42
+          },
+          "text": ", ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 69,
+                    "start": 60
+                  },
+                  "source": "\"#B00020\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "rgb",
+              "name": "fill",
+              "range": {
+                "end": 70,
+                "start": 56
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 76,
+                    "start": 72
+                  },
+                  "text": "red ",
+                  "type": "text"
+                },
+                {
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ],
+                  "range": {
+                    "end": 81,
+                    "start": 77
+                  },
+                  "text": "bold",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 83,
+                "start": 71
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 83,
+            "start": 44
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 85,
+            "start": 83
+          },
+          "text": ", ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "fill",
+              "range": {
+                "end": 101,
+                "start": 97
+              },
+              "source": "navy",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 108,
+                    "start": 103
+                  },
+                  "text": "named",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 109,
+                "start": 102
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 109,
+            "start": 85
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 114,
+            "start": 109
+          },
+          "text": " and ",
+          "type": "text"
+        },
+        {
+          "args": [
+            {
+              "name": "fill",
+              "range": {
+                "end": 132,
+                "start": 126
+              },
+              "type": "chip"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 144,
+                    "start": 134
+                  },
+                  "text": "worked out",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 145,
+                "start": 133
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 145,
+            "start": 114
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 146,
+            "start": 145
+          },
+          "text": ".",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 146,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 148,
+        "start": 146
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "size",
+              "range": {
+                "end": 163,
+                "start": 160
+              },
+              "source": "9pt",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 171,
+                    "start": 165
+                  },
+                  "text": "Small.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 172,
+                "start": 164
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "text",
+          "range": {
+            "end": 172,
+            "start": 148
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 173,
+            "start": 172
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 173,
+        "start": 148
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 2,
+    "characters": 70,
+    "words": 14
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Words #highlight[marked] and #strike[gone], #text(fill: rgb(\"#B00020\"))[red *bold*], #text(fill: navy)[named] and #text(fill: accent)[worked out].\n\n#text(size: 9pt)[Small.]\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

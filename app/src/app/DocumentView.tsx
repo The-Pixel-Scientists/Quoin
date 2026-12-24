@@ -41,6 +41,7 @@ import { DataDialog } from '../editor/visual/DataDialog.tsx';
 import { useZotero } from '../editor/visual/useZotero.ts';
 import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
+import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
@@ -65,7 +66,8 @@ import { ArrangeLayer } from '../frames/ArrangeLayer.tsx';
 import { FrameBar } from '../frames/FrameBar.tsx';
 import { FramePictureDialog } from '../frames/FramePictureDialog.tsx';
 import { useArrange } from '../frames/useArrange.ts';
-import { LOOK_FILE } from '../template/look.ts';
+import { LOOK_FILE, readLook } from '../template/look.ts';
+import type { LookValue } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
@@ -383,6 +385,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** The data file the Data dialog opens on, when one was dropped. */
   const [dataFile, setDataFile] = useState<string | null>(null);
   const [askedAt, setAskedAt] = useState<At | null>(null);
+  /** The colour the selected words have, and those of the template (issue #281). */
+  const [colourNow, setColourNow] = useState<string | null>(null);
+  const [lookColours, setLookColours] = useState<Record<string, LookValue>>({});
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
   const numberedAt = block?.type === 'enum_item' ? place!.index : -1;
   const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt) : null), [shown, numberedAt]);
@@ -412,12 +417,23 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }
         return;
       }
+      if (what === 'colour') {
+        if (sel.to <= sel.from) return say('Select the words to colour first.', 'neutral');
+        setColourNow(sel.place?.colour ?? null);
+        setLookColours({});
+        if (doc?.files.includes(LOOK_FILE))
+          void textOf(LOOK_FILE).then(
+            (toml) => setLookColours(readLook(toml)?.['colours'] ?? {}),
+            () => {},
+          );
+        return setAsking(what);
+      }
       // A reference manager may have written the file a moment ago.
       if (what === 'citation') readBibliography();
       void askRest();
       setAsking(what);
     },
-    [shown, readBibliography, say, text],
+    [shown, readBibliography, say, text, textOf, doc?.files],
   );
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
@@ -1107,6 +1123,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           </span>
         </Button>
       ) },
+    onBar('highlight') && { id: 'highlight', fold: Infinity, node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('highlight') ?? false} onClick={() => pane.current?.toggleMark('highlight')} aria-keyshortcuts="Control+Shift+H Meta+Shift+H" title={tip('Highlight', 'highlight')}>
+          <mark className="px-0.5">Highlight</mark>
+        </Button>
+      ) },
+    onBar('strike') && { id: 'strike', fold: Infinity, node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('strike') ?? false} onClick={() => pane.current?.toggleMark('strike')} aria-keyshortcuts="Control+Shift+X Meta+Shift+X" title={tip('Strikethrough', 'strike')}>
+          <s>Strikethrough</s>
+        </Button>
+      ) },
+    expert && onBar('colour') && { id: 'colour', fold: Infinity, node: (
+        <Button variant="quiet" onClick={() => ask('colour')}>
+          Text colour
+        </Button>
+      ) },
     onBar('quotation') && { id: 'quotation', fold: 10, node: (
         <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={tip('Quotation', 'quotation')}>
           Quotation
@@ -1370,6 +1401,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         addWord={addWord}
         onClose={doneSpelling}
       />
+      <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <CitationDialog
         open={asking === 'citation'}
         at={askedAt?.to ?? null}

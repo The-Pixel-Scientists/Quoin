@@ -240,10 +240,10 @@ fn date(text: &str) -> Option<String> {
     let month = |t: &str| {
         let t = t.trim_end_matches('.').to_lowercase();
         let starts = |m: &&str| t.len() > 2 && m.to_lowercase().starts_with(&t);
-        MONTHS.iter().position(|m| starts(&m)).map(|n| n as u32 + 1)
+        MONTHS.iter().position(starts).map(|n| n as u32 + 1)
     };
     let whole = |y: u32, m: u32, d: u32| {
-        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let leap = y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
         let most = match m {
             2 => 28 + u32::from(leap),
             4 | 6 | 9 | 11 => 30,

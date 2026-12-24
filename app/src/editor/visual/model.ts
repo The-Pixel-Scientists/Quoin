@@ -25,8 +25,8 @@ export interface SourceRange {
 export type Mark = 'strong' | 'emph';
 
 /** What a button does to words: the marks, and the calls that have a button (issue #198). */
-export type Dressing = Mark | 'underline' | 'super' | 'sub';
-export const DRESSINGS: readonly Dressing[] = ['strong', 'emph', 'underline', 'super', 'sub'];
+export type Dressing = Mark | 'underline' | 'super' | 'sub' | 'highlight' | 'strike';
+export const DRESSINGS: readonly Dressing[] = ['strong', 'emph', 'underline', 'super', 'sub', 'highlight', 'strike'];
 
 /** An argument of a call the mapper owns. */
 export type Arg =
@@ -287,6 +287,8 @@ export type Edit =
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
+  /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */
+  | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
   | { op: 'startQuotation'; at: number }
   | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
@@ -647,9 +649,12 @@ export const schema = new Schema({
     },
     // Words Typst underlines, strikes out, raises and so on.
     dress: {
-      attrs: { name: { default: '' } },
+      attrs: { name: { default: '' }, colour: { default: null } },
       excludes: '',
-      toDOM: (m) => [DRESS[m.attrs['name'] as string] ?? 'span', { class: `q-dress-${m.attrs['name'] as string}` }, 0],
+      toDOM: (m) => {
+        const { name, colour } = m.attrs as { name: string; colour: string | null };
+        return [DRESS[name] ?? 'span', { class: `q-dress-${name}`, ...(colour ? { style: `color: ${colour}` } : {}) }, 0];
+      },
     },
   },
 });
@@ -907,10 +912,49 @@ function linkUrl(call: Inline & { type: 'call' }): string | null {
   return to?.type === 'value' ? stringValue(to.source) : null;
 }
 
+/** The colours Typst has names for. */
+const NAMED: Record<string, string> = {
+  black: '#000000',
+  gray: '#aaaaaa',
+  silver: '#dddddd',
+  white: '#ffffff',
+  navy: '#001f3f',
+  blue: '#0074d9',
+  aqua: '#7fdbff',
+  teal: '#39cccc',
+  eastern: '#239dad',
+  purple: '#b10dc9',
+  fuchsia: '#f012be',
+  maroon: '#85144b',
+  red: '#ff4136',
+  orange: '#ff851b',
+  yellow: '#ffdc00',
+  olive: '#3d9970',
+  green: '#2ecc40',
+  lime: '#01ff70',
+};
+
+/** The colour a `fill` gives, as `#rrggbb`; null when Typst works it out. */
+function fillOf(fill: Arg): string | null {
+  if (fill.type === 'value') return NAMED[fill.source] ?? null;
+  if (fill.type !== 'call' || fill.callee !== 'rgb') return null;
+  const given = fill.args.map((a) => (a.type === 'value' ? a.source : ''));
+  const hex = /^"#?([0-9a-f]{6})(?:[0-9a-f]{2})?"$/i.exec(given[0] ?? '');
+  if (hex && given.length === 1) return `#${hex[1]!.toLowerCase()}`;
+  const parts = given.map(Number);
+  return parts.length === 3 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) ? `#${parts.map((n) => n.toString(16).padStart(2, '0')).join('')}` : null;
+}
+
+/** What a call to `text` that only colours its words gives them, or null when it does more. */
+function onlyFill(call: Inline & { type: 'call' }): Arg | null {
+  const named = call.name === 'text' ? (call.args ?? []).filter((a) => a.name !== null) : [];
+  return named.length === 1 && named[0]!.name === 'fill' ? named[0]! : null;
+}
+
 /** The words of a call that only dresses them, such as a link or `#strong[...]`, or null when it has none to show. */
 function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' }) | null {
   const link = call.name === 'link';
-  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS)) return null;
+  if (!link && call.name !== 'strong' && call.name !== 'emph' && !(call.name in DRESS) && !onlyFill(call)) return null;
   const given = positional(call.args ?? []);
   const body = given[link ? 1 : 0];
   return body?.type === 'content' && body.inlines.length > 0 && given.length === (link ? 2 : 1) ? body : null;
@@ -920,7 +964,8 @@ function dressedBody(call: Inline & { type: 'call' }): (Arg & { type: 'content' 
 function dressMark(call: Inline & { type: 'call' }) {
   if (call.name === 'link') return schema.marks['link']!.create({ from: call.range.start, to: call.range.end, url: linkUrl(call) });
   if (call.name === 'strong' || call.name === 'emph') return schema.marks[call.name]!.create();
-  return schema.marks['dress']!.create({ name: call.name });
+  const fill = onlyFill(call);
+  return schema.marks['dress']!.create({ name: call.name, colour: fill && fillOf(fill) });
 }
 
 /** The text of a styled paragraph: the content of its one style call. */

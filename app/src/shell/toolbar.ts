@@ -28,6 +28,9 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'name', title: 'Name it' },
   { id: 'snippet', title: 'Snippet' },
   { id: 'styles', title: 'Styles' },
+  { id: 'highlight', title: 'Highlight' },
+  { id: 'strike', title: 'Strikethrough' },
+  { id: 'colour', title: 'Text colour' },
 ];
 
 const IDS = new Set(INSERT_BUTTONS.map((b) => b.id));

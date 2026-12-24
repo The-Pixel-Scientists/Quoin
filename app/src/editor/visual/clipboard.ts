@@ -3,12 +3,13 @@
 // What was copied from a web page, an email, a word processor or Quoin
 // itself, read into the few kinds of block and mark the writing has (issue
 // #206). Fonts, colours and sizes stay behind: the document has its own.
+// Only a colour given to words in Quoin comes along (issue #281).
 // The shell writes these as Typst (src-tauri/src/clip.rs).
 
-export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'super' | 'sub' | 'code';
+export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' | 'super' | 'sub' | 'code';
 
 export type RichRun =
-  | { text: string; marks?: RichMark[]; link?: string }
+  | { text: string; marks?: RichMark[]; link?: string; colour?: string }
   /** `shown` is how it read, for a document that does not have what it points at. */
   | { reference: string; words?: string; shown: string }
   | { math: string }
@@ -45,17 +46,34 @@ const MOST = 4_000_000;
 
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'HEAD', 'META', 'TITLE', 'LINK', 'NOSCRIPT', 'TEMPLATE', 'BUTTON', 'SVG', 'IFRAME', 'OBJECT', 'SELECT', 'TEXTAREA', 'INPUT']);
 const BLOCKS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'ADDRESS', 'FIGURE', 'FIGCAPTION', 'DL', 'DT', 'DD', 'FORM', 'FIELDSET', 'DETAILS', 'SUMMARY', 'CENTER', 'CAPTION', 'TR', 'TD', 'TH', 'LI']);
-const MARKS: Record<string, RichMark> = { B: 'strong', STRONG: 'strong', I: 'emph', EM: 'emph', CITE: 'emph', DFN: 'emph', VAR: 'emph', U: 'underline', INS: 'underline', S: 'strike', STRIKE: 'strike', DEL: 'strike', SUP: 'super', SUB: 'sub', CODE: 'code', KBD: 'code', SAMP: 'code', TT: 'code' };
+const MARKS: Record<string, RichMark> = { B: 'strong', STRONG: 'strong', I: 'emph', EM: 'emph', CITE: 'emph', DFN: 'emph', VAR: 'emph', U: 'underline', INS: 'underline', S: 'strike', STRIKE: 'strike', DEL: 'strike', MARK: 'highlight', SUP: 'super', SUB: 'sub', CODE: 'code', KBD: 'code', SAMP: 'code', TT: 'code' };
 
 interface Around {
   marks: ReadonlySet<RichMark>;
   link?: string;
+  /** The colour the words were given in Quoin, as `#rrggbb`. */
+  colour?: string;
   /** In a heading, whose words are bold already. */
   heading?: boolean;
   /** The side its paragraphs are set to, where they can keep it. */
   side?: 'center' | 'right' | undefined;
   /** In a cell or an item, where a heading is only bold words and a table only its words. */
   small?: boolean;
+}
+
+/** Whether a word processor highlighted what is in `el`. A pale or grey ground is only how a page looks. */
+function isHighlighted(el: HTMLElement): boolean {
+  if (/mso-highlight/i.test(el.getAttribute('style') ?? '')) return true;
+  const rgb = el.tagName === 'SPAN' && /^rgba?\((\d+), (\d+), (\d+)/.exec(el.style.backgroundColor);
+  if (!rgb) return false;
+  const parts = rgb.slice(1).map(Number);
+  return Math.max(...parts) - Math.min(...parts) >= 90;
+}
+
+/** The colour given in Quoin to what is in `el`. */
+function colourOf(el: HTMLElement): string | undefined {
+  const rgb = el.classList.contains('q-dress-text') && /^rgb\((\d+), (\d+), (\d+)\)$/.exec(el.style.color);
+  return rgb ? `#${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : undefined;
 }
 
 /** The marks on what is in `el`, its own style before its tag. */
@@ -69,6 +87,7 @@ function marksOf(el: HTMLElement, around: Around): ReadonlySet<RichMark> {
   const line = el.style.textDecorationLine || el.style.textDecoration;
   if (/underline/.test(line)) marks.add('underline');
   if (/line-through/.test(line)) marks.add('strike');
+  if (isHighlighted(el)) marks.add('highlight');
   if (verticalAlign === 'super' || verticalAlign === 'sub') marks.add(verticalAlign);
   if (around.heading) marks.delete('strong');
   // Links look underlined where they come from, not here.
@@ -101,12 +120,12 @@ class Reader {
     else this.blocks.push({ type: 'aligned', side, blocks: [block as Rich] });
   }
 
-  text(words: string, { marks, link }: Around) {
+  text(words: string, { marks, link, colour }: Around) {
     if (!words) return;
     const last = this.runs.at(-1);
     const all = [...marks];
-    if (last && 'text' in last && last.link === link && all.length === (last.marks?.length ?? 0) && all.every((m) => last.marks!.includes(m))) last.text += words;
-    else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}) });
+    if (last && 'text' in last && last.link === link && last.colour === colour && all.length === (last.marks?.length ?? 0) && all.every((m) => last.marks!.includes(m))) last.text += words;
+    else this.runs.push({ text: words, ...(all.length > 0 ? { marks: all } : {}), ...(link ? { link } : {}), ...(colour ? { colour } : {}) });
   }
 
   /** One of Quoin's own chips, which stand in a line for what is not plain words. */
@@ -145,6 +164,8 @@ class Reader {
       return;
     }
     const inner: Around = { ...around, marks: marksOf(el, around) };
+    const colour = colourOf(el);
+    if (colour) inner.colour = colour;
     const url = tag === 'A' ? el.getAttribute('href') : el.dataset['url'];
     if (url && /^(https?:\/\/|mailto:)./i.test(url)) inner.link = url;
     const own = (more: Partial<Around> = {}) => {
@@ -403,7 +424,7 @@ function placeNotes(body: HTMLElement) {
 }
 
 /** Whether these are only paragraphs of plain words, which the shell pastes better from the plain text. */
-const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link));
+const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link && !r.colour));
 
 /** `blocks` as paragraphs, lists and tables of plain words, for a paste as plain text. */
 function unmarked(blocks: Rich[]): Rich[] {

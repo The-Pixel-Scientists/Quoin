@@ -120,6 +120,12 @@ pub enum Edit {
         to: usize,
         mark: MarkKind,
     },
+    /// Sets the text in a colour, or back in the document's (#281).
+    Colour {
+        from: usize,
+        to: usize,
+        colour: Option<[u8; 3]>,
+    },
     /// Sets the paragraphs from block `first` to `last` apart as a
     /// quotation, or takes that away (#198). `at` is the cursor.
     SetQuotation {
@@ -720,6 +726,8 @@ pub enum MarkKind {
     Underline,
     Sub,
     Super,
+    Highlight,
+    Strike,
 }
 
 impl From<MarkKind> for Dressing {
@@ -730,6 +738,8 @@ impl From<MarkKind> for Dressing {
             MarkKind::Underline => Dressing::Underline,
             MarkKind::Sub => Dressing::Sub,
             MarkKind::Super => Dressing::Super,
+            MarkKind::Highlight => Dressing::Highlight,
+            MarkKind::Strike => Dressing::Strike,
         }
     }
 }
@@ -1094,6 +1104,7 @@ impl EditorDoc {
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
             Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
             Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
+            Edit::Colour { from, to, colour } => selecting(d.make_marked(range(*from, *to), Dressing::Colour(*colour)), &mut marked),
             Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
             Edit::SetQuotation {
                 first,
@@ -2455,6 +2466,11 @@ mod tests {
         assert_eq!(v.selection, Some([15, 18]));
         let v = edit(&mut doc, Edit::Undo);
         assert_eq!(v.source, "One two three.\n");
+        let colour = r#"{"op": "colour", "from": 4, "to": 7, "colour": [176, 0, 32]}"#;
+        let v = edit(&mut doc, serde_json::from_str(colour).unwrap());
+        assert_eq!(v.source, "One #text(fill: rgb(\"#b00020\"))[two] three.\n");
+        assert_eq!(v.selection, Some([32, 35]));
+        edit(&mut doc, Edit::Undo);
         // The second of two words that are the same.
         let mut twice = EditorDoc::open("*two and two*\n", None);
         let v = edit(&mut twice, Edit::MakeStrong { from: 9, to: 12 });

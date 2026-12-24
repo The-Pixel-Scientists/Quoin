@@ -45,6 +45,10 @@ they will in the finished document.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
+- To highlight words to come back to, press Ctrl+Shift+H, and to strike them through,
+  Ctrl+Shift+X. Both are under **More** too. In Expert, **Text colour** is there as
+  well, with your template's colours first. It says when a colour is hard to read.
+  All three go with the document to a PDF, Word, slides, the web and LaTeX.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
 - **Centre** and **Right** set the paragraph you are in, or all you have selected, in

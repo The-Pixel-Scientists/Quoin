@@ -23,6 +23,7 @@ use typst::syntax::Span;
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
+use crate::colours;
 use crate::docx_contents::{self, Pages};
 use crate::docx_edges;
 use crate::dom::{
@@ -264,6 +265,8 @@ pub(crate) struct RunStyle {
     sub: bool,
     strike: bool,
     underline: bool,
+    highlight: bool,
+    colour: Option<[u8; 6]>,
 }
 
 /// The class of what a page break leaves in the HTML that a Word document is
@@ -542,6 +545,12 @@ impl Writer<'_> {
         }
         if style.strike {
             props.push_str("<w:strike/>");
+        }
+        if let Some(colour) = style.colour {
+            let _ = write!(props, "<w:color w:val=\"{}\"/>", colours::digits(colour));
+        }
+        if style.highlight {
+            props.push_str("<w:highlight w:val=\"yellow\"/>");
         }
         if style.underline {
             props.push_str("<w:u w:val=\"single\"/>");
@@ -844,6 +853,7 @@ impl Writer<'_> {
                     "sub" => s.sub = true,
                     "s" | "del" => s.strike = true,
                     "u" | "ins" => s.underline = true,
+                    "mark" => s.highlight = true,
                     "span" if let Some(mark) = attr(el, remarks::MARK) => {
                         let xml = self.remarks.write(mark);
                         if self.in_note {
@@ -863,6 +873,7 @@ impl Writer<'_> {
                         s.bold |=
                             css.contains("font-weight: bold") || css.contains("font-weight: 700");
                         s.italic |= css.contains("font-style: italic");
+                        s.colour = colours::of(el).or(s.colour);
                     }
                     "br" => {
                         let p = self.paragraph();
