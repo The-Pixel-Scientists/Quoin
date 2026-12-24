@@ -21,7 +21,7 @@
 //   [shortcuts]
 //   math = "Mod+Shift+E"
 //
-//   # What the Export dialog starts on: pdf, ua-1, a-2b, a-3b, a-4, png
+//   # What the Export dialog starts on: pdf, ua-1, a-2b, a-3b, a-4, print, png
 //   # or svg, and for png the pixels per inch (72, 150, 300 or 600).
 //   [export]
 //   format = "a-2b"
