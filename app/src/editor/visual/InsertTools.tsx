@@ -5,7 +5,7 @@
 // writes the Typst. Numbers are never written: Typst counts footnotes,
 // headings and figures when it draws the page, so they follow any change.
 
-import { useEffect, useMemo, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
@@ -244,17 +244,26 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
 function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
   const change = at?.change ?? null;
   const [url, setUrl] = useState('');
-  useEffect(() => setUrl((open && change?.now) || ''), [open, change]);
+  const [words, setWords] = useState('');
+  useEffect(() => {
+    setUrl((open && change?.now) || '');
+    setWords('');
+  }, [open, change]);
   const selected = at !== null && at.to > at.from;
   /** A link to a place in the document, which only Typst can send elsewhere. */
   const inside = change !== null && change.now === null;
   const full = /^(https?:\/\/|mailto:|tel:)/i.test(url.trim()) ? url.trim() : url.includes('@') && !url.includes('/') ? `mailto:${url.trim()}` : `https://${url.trim()}`;
-  const ready = (selected || change !== null) && url.trim() !== '' && !/\s/.test(url.trim());
+  const ready = at !== null && url.trim() !== '' && !/\s/.test(url.trim());
   const go = () => {
     if (!ready || !at) return;
-    if (!change) return void send({ op: 'makeLink', from: at.from, to: at.to, url: full });
+    if (!change) return void send(selected ? { op: 'makeLink', from: at.from, to: at.to, url: full } : { op: 'insertLink', at: at.to, text: words.trim(), url: full });
     if (url.trim() === change.now || full === change.now) onClose();
     else void send({ op: 'setLink', from: change.from, to: change.to, url: full });
+  };
+  const onEnter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    go();
   };
   const remove = () => change && void send({ op: change.bare ? 'deleteRange' : 'removeLink', from: change.from, to: change.to });
   return (
@@ -262,30 +271,24 @@ function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the link' : 'Make a link'}
-      description={change ? (change.bare ? undefined : 'Remove link keeps the words.') : selected ? 'The selected words become a link to this address.' : undefined}
-      actions={change || selected ? <Actions change={change} add="Make link" save="Save link" remove={change?.bare ? 'Remove address' : 'Remove link'} ready={ready} go={go} onRemove={remove} onClose={onClose} /> : <Button onClick={onClose}>Close</Button>}
+      description={change ? (change.bare ? undefined : 'Remove link keeps the words.') : selected ? 'The selected words become a link to this address.' : 'It goes where the cursor was.'}
+      actions={<Actions change={change} add="Make link" save="Save link" remove={change?.bare ? 'Remove address' : 'Remove link'} ready={ready} go={go} onRemove={remove} onClose={onClose} />}
     >
       {inside ? (
         <p className="text-sm">This link goes to a place in the document. Change where it goes in the Typst view.</p>
-      ) : change || selected ? (
-        <label className="flex flex-col gap-1.5 text-sm font-semibold">
-          Web or email address
-          <input
-            data-autofocus
-            type="url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                go();
-              }
-            }}
-            className={field}
-          />
-        </label>
       ) : (
-        <p className="text-sm">Select the words to link first, then ask again.</p>
+        <>
+          {!change && !selected && (
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Words to show
+              <input data-autofocus value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={onEnter} placeholder="The address itself" className={field} />
+            </label>
+          )}
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+            Web or email address
+            <input {...(change || selected ? { 'data-autofocus': true } : {})} type="url" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={onEnter} className={field} />
+          </label>
+        </>
       )}
       <Refused why={refused} />
     </Dialog>

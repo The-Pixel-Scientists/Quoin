@@ -285,6 +285,7 @@ export type Edit =
   | { op: 'deleteFrame'; from: number; to: number }
   | { op: 'linkFrame'; from: number; to: number; into: [number, number]; page: [number, number][] }
   | { op: 'unlinkFrame'; from: number; to: number; rest: boolean }
+  | { op: 'insertLink'; at: number; text: string; url: string }
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }

@@ -12,6 +12,7 @@ use quoin_source::{DATA_FILE, FRAMES_FILE};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
+use crate::chapters::{in_order, texts};
 use crate::document::{Documents, Open, inside, list_files};
 use crate::editor::EditorDoc;
 
@@ -45,7 +46,7 @@ pub(crate) fn is_writing(file: &str) -> bool {
         && ![DATA_FILE, FRAMES_FILE].contains(&file)
 }
 
-/// The matches in every file that has any, the main file first.
+/// The matches in every file that has any, in the order they print.
 pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found> {
     if query.is_empty() {
         return Vec::new();
@@ -56,7 +57,7 @@ pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found>
         .into_iter()
         .filter(|f| is_writing(f))
         .collect();
-    files.sort_by_key(|f| *f != main);
+    in_order(&mut files, &main, &texts(open));
     let unsaved = open.compiler.all_unsaved();
     let declarations = open.declarations();
     let mut left = MOST_LISTED;

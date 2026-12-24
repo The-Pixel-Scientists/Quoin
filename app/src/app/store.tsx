@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { ExportFailed } from './backend.ts';
 import { useSearch } from './useSearch.ts';
 import type { Search } from './useSearch.ts';
-import type { Backend, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame } from './backend.ts';
+import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame } from './backend.ts';
 import type { Edit } from '../editor/visual/model.ts';
 import { useAssistantEdits, useEditIn } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
@@ -47,9 +47,26 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
-/** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
 /** Typst that Quoin puts in a document for its frames and live data, not for writing in. */
 export const OWN_FILE = /^quoin-(data|frames)\.typ$/;
+const NO_CHAPTERS: readonly Chapter[] = [];
+/** What Basic calls each file: the document by its name, and a chapter by its heading, or its file's name where it has none (#173, #212). */
+export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {
+  const plain = (f: string) => f.replace(/\.typ$/, '');
+  const titles = new Map(chapters.map((c) => [c.file, c.title]));
+  return (f) => {
+    if (f === doc.main) return doc.name;
+    const title = titles.get(f);
+    if (!title) return plain(f);
+    return chapters.some((c) => c.file !== f && c.file !== doc.main && c.title === title) ? `${title} (${plain(f)})` : title;
+  };
+}
+/** The files Basic lists: those to write in. */
+export function basicFiles(doc: DocumentInfo, chapters: readonly Chapter[]): string[] {
+  const here = chapters.map((c) => c.file).filter((f) => doc.files.includes(f));
+  return here.length > 0 ? here : doc.files.filter((f) => f.endsWith('.typ') && !OWN_FILE.test(f));
+}
+/** Files the editor can show as text. Anything else (pictures, fonts) is listed but not opened. */
 export const TEXT_FILE = /\.(typ|bib|ya?ml|toml|txt|md|csv|tsv|json|xml|svg)$/i;
 
 interface Store {
@@ -57,6 +74,8 @@ interface Store {
   prefs: Prefs;
   setPrefs: (change: Partial<Prefs>) => void;
   doc: DocumentInfo | null;
+  /** The files a person writes in, in the order they print, read again on going from one to another. None where nothing tells them apart. */
+  chapters: readonly Chapter[];
   loading: boolean;
   /** Another document is about to take this one's place, so nothing can be typed into it. */
   changing: boolean;
@@ -626,9 +645,22 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [save, changedOnDisk],
   );
 
+  const [chapters, setChapters] = useState<readonly Chapter[]>(NO_CHAPTERS);
+  const root = doc?.root;
+  const files = doc?.files;
+  useEffect(() => {
+    let live = true;
+    const read = root === undefined ? undefined : backend.chapters?.();
+    if (!read) setChapters(NO_CHAPTERS);
+    else read.then((all) => live && setChapters(all), () => {});
+    return () => {
+      live = false;
+    };
+  }, [backend, root, files, file, diskChanges]);
+
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -2,7 +2,7 @@
 //! Naming a bibliography file in the document (#21), so that a citation
 //! from a reference manager finds its entry.
 
-use typst_syntax::ast::{self, Expr};
+use typst_syntax::ast::{self, Arg, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::{Document, Patch, string_literal};
@@ -20,6 +20,15 @@ pub enum Listing {
     ByHand,
 }
 
+/// What a file has rules for on every page, as a document's design does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct PageSets {
+    pub header: bool,
+    pub footer: bool,
+    /// It numbers the pages, by a rule or by counting them itself.
+    pub numbers: bool,
+}
+
 /// What one Typst file reads, as far as its text says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reads {
@@ -27,6 +36,10 @@ pub struct Reads {
     pub bibliography: bool,
     /// The files it includes or imports, as written.
     pub modules: Vec<String>,
+    /// Those of them it imports: for what they define, not to print them.
+    pub imports: Vec<String>,
+    /// What it sets for the pages, anywhere in it.
+    pub pages: PageSets,
     /// It includes a file that code chooses, so there are more modules than
     /// these.
     pub computed: bool,
@@ -42,12 +55,22 @@ pub fn reads(source: &str) -> Reads {
             Some(Expr::ModuleInclude(m)) => Some(m.source()),
             Some(Expr::FuncCall(c)) => {
                 out.bibliography |= is_bibliography(c);
+                out.pages.numbers |= counts_pages(c);
+                None
+            }
+            Some(Expr::SetRule(rule)) => {
+                page_sets(rule, &mut out.pages);
                 None
             }
             _ => None,
         };
         match from {
-            Some(Expr::Str(s)) => out.modules.push(s.get().to_string()),
+            Some(Expr::Str(s)) => {
+                out.modules.push(s.get().to_string());
+                if node.kind() == SyntaxKind::ModuleImport {
+                    out.imports.push(s.get().to_string());
+                }
+            }
             // A name is most often a module that was imported before.
             None | Some(Expr::Ident(_) | Expr::FieldAccess(_)) => {}
             Some(_) => out.computed = true,
@@ -60,6 +83,31 @@ pub fn reads(source: &str) -> Reads {
     let mut out = Reads::default();
     walk(&typst_syntax::parse(source), &mut out);
     out
+}
+
+/// Whether this is `counter(page)`.
+fn counts_pages(call: ast::FuncCall) -> bool {
+    let named = |e: Expr, name: &str| matches!(e, Expr::Ident(i) if i.as_str() == name);
+    named(call.callee(), "counter")
+        && matches!(call.args().items().next(), Some(Arg::Pos(e)) if named(e, "page"))
+}
+
+fn page_sets(rule: ast::SetRule, out: &mut PageSets) {
+    if !matches!(rule.target(), Expr::Ident(i) if i.as_str() == "page") {
+        return;
+    }
+    for arg in rule.args().items() {
+        let Arg::Named(named) = arg else { continue };
+        if matches!(named.expr(), Expr::None(_) | Expr::Auto(_)) {
+            continue;
+        }
+        match named.name().as_str() {
+            "header" => out.header = true,
+            "footer" => out.footer = true,
+            "numbering" => out.numbers = true,
+            _ => {}
+        }
+    }
 }
 
 /// Whether `source` has `file`, at the top of the document's folder, in

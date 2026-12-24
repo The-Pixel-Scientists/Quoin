@@ -15,7 +15,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
-import { FindBar } from '../editor/visual/FindBar.tsx';
+import { FindBar, type LastFind } from '../editor/visual/FindBar.tsx';
 import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
@@ -69,8 +69,8 @@ import { keysOf, matches, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
-import { useStore } from './store.tsx';
-import type { Chapter, Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
+import { fileNames, useStore } from './store.tsx';
+import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 import { useRest } from './useRest.ts';
 
@@ -155,7 +155,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
+  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -219,6 +219,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, [doc, file]);
   /** Find and replace, under the Insert bar (#125). */
   const [finding, setFinding] = useState(false);
+  /** What was last looked for, for the next time. */
+  const lastFind = useRef<LastFind>({ query: '', matchCase: false, everywhere: false });
   const findPane = useCallback(() => pane.current, []);
   /** The document settings form (#124). */
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -325,15 +327,6 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
-  /** What each of the document's files is called (#207), read again on coming back from one. */
-  const [titles, setTitles] = useState<readonly Chapter[]>([]);
-  useEffect(() => {
-    let live = true;
-    if (root) backend.chapters?.().then((all) => live && setTitles(all), () => {});
-    return () => {
-      live = false;
-    };
-  }, [backend, root, file, diskChanges]);
   /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
   const [chapterFiles, chapterNames] = useMemo(() => {
     const files = new Map<number, string | null>();
@@ -1003,7 +996,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // its file's name where it has none (#173, #212).
   const first = shown?.file === file ? shown.view.blocks.find((b) => b.kind.type === 'heading') : undefined;
   const heading = first && wordsOf(first.inlines.filter((i) => i.type !== 'label')).trim();
-  const nameOf = (f: string) => (expert ? f : f === doc.main ? doc.name : ((f === file && heading ? heading : titles.find((t) => t.file === f)?.title) || f.replace(/\.typ$/, '')));
+  const named = fileNames(doc, titles);
+  const nameOf = (f: string) => (expert ? f : f === file && f !== doc.main && heading ? heading : named(f));
   const title = nameOf(file);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
@@ -1390,6 +1384,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           onOpen={openFile}
           onClose={() => setFinding(false)}
           say={(t) => say(t, 'success')}
+          last={lastFind}
         />
       )}
       {shown?.file === file && rest && (
@@ -1397,6 +1392,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           open={settingsOpen}
           settings={(rest.main ?? shown.view).settings ?? {}}
           running={(rest.main ?? shown.view).running}
+          design={rest.design ?? null}
           expert={expert}
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}

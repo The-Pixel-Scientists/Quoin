@@ -1188,7 +1188,8 @@ describe('Basic and Expert', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const basic = render(<App backend={fakeBackend(files).backend} />);
     await screen.findByRole('textbox', { name: 'Text of main.typ' });
-    const inBasic = controls();
+    // Basic calls the document by its name.
+    const inBasic = controls().map((c) => (c === 'report' ? 'main.typ' : c));
     basic.unmount();
 
     localStorage.setItem('quoin.mode', 'expert');

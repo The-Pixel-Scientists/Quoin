@@ -255,6 +255,15 @@ export interface Rest {
   bibliography: string | null;
   /** The document's settings, when it is another file that holds them. */
   main: { settings: DocSettings; running: Running } | null;
+  /** The file of its design that sets something for every page. */
+  design?: Design | null;
+}
+
+export interface Design {
+  file: string;
+  header: boolean;
+  footer: boolean;
+  numbers: boolean;
 }
 
 export interface FoundIn {
@@ -302,7 +311,7 @@ export interface Backend {
   addPicture?(): Promise<string | null>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
-  /** The files a person writes in, with the first heading of each (issue #207). */
+  /** The files a person writes in, in the order they print, with the first heading of each (issue #207). */
   chapters?(): Promise<Chapter[]>;
   /** What the document's other files say, for the file at `path` (issue #212). */
   restOfDocument?(path: string): Promise<Rest>;

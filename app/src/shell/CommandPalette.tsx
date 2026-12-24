@@ -10,7 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
-import { OWN_FILE, TEXT_FILE, useStore } from '../app/store.tsx';
+import { TEXT_FILE, basicFiles, fileNames, useStore } from '../app/store.tsx';
 import { Icon, Kbd } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 
@@ -48,7 +48,7 @@ const NONE: readonly string[] = [];
 
 /** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
 export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: { open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
-  const { doc, openFile, prefs } = useStore();
+  const { doc, chapters, openFile, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -78,11 +78,12 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
       { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'theme day', run: () => setSchemeChoice('light') },
       { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
     ];
-    const files: Command[] = (doc?.files ?? [])
-      .filter((f) => TEXT_FILE.test(f) && (expert || !OWN_FILE.test(f)))
-      .map((f) => ({ id: `f-${f}`, group: 'Files', title: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
+    const nameOf = doc && !expert ? fileNames(doc, chapters) : (f: string) => f;
+    const files: Command[] = (!doc ? [] : expert ? doc.files : basicFiles(doc, chapters))
+      .filter((f) => TEXT_FILE.test(f))
+      .map((f) => ({ id: `f-${f}`, group: 'Files', title: nameOf(f), words: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
     return [...actions, ...looks, ...files];
-  }, [actions, doc, openFile, expert]);
+  }, [actions, doc, chapters, openFile, expert]);
 
   const shown = useMemo(() => {
     if (!query.trim()) {
