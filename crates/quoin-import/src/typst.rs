@@ -525,6 +525,28 @@ pub fn content(inlines: &[Inline]) -> String {
     w.out
 }
 
+/// The words of a link without the links in them. One of those is part of
+/// the outer link, such as a picture on the web that is itself a link.
+fn unlinked(inlines: &[Inline]) -> Vec<Inline> {
+    let mut out = Vec::with_capacity(inlines.len());
+    for inline in inlines {
+        match inline {
+            Inline::Link { url, body } if body.is_empty() => out.push(Inline::Text(url.clone())),
+            Inline::Link { body, .. } | Inline::Jump { body, .. } => out.extend(unlinked(body)),
+            Inline::Marked(mark, body) => out.push(Inline::Marked(*mark, unlinked(body))),
+            Inline::Coloured(colour, body) => {
+                out.push(Inline::Coloured(colour.clone(), unlinked(body)));
+            }
+            Inline::Styled { style, body } => out.push(Inline::Styled {
+                style: style.clone(),
+                body: unlinked(body),
+            }),
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
 /// Joins runs of text, moves spaces out of marks, and takes off spaces and
 /// line breaks at either end.
 fn tidy(inlines: &[Inline]) -> Vec<Inline> {
@@ -790,23 +812,16 @@ impl Writer {
                 self.after_call = false;
                 let _ = write!(self.out, "$ {} $", m.trim());
             }
-            // A link in a link is part of the outer one, such as a picture on
-            // the web that is itself a link.
-            Inline::Link { body, .. } | Inline::Jump { body, .. } if self.link => {
-                for (i, inline) in body.iter().enumerate() {
-                    self.inline(inline, if i + 1 == body.len() { next } else { None });
-                }
-            }
             Inline::Link { url, body } => {
-                let body = self.inner_link(&tidy(body));
-                if body.is_empty() || body == self.inner(&[Inline::Text(url.clone())]) {
+                let body = self.inner_link(&tidy(&unlinked(body)));
+                if body.is_empty() || body == self.inner_link(&[Inline::Text(url.clone())]) {
                     self.call(&format!("link({})", string(url)));
                 } else {
                     self.call(&format!("link({})[{body}]", string(url)));
                 }
             }
             Inline::Jump { label, body } => {
-                let body = self.inner_link(&tidy(body));
+                let body = self.inner_link(&tidy(&unlinked(body)));
                 self.call(&format!("link(<{label}>)[{body}]"));
             }
             Inline::Footnote { name, body } => {
@@ -873,7 +888,8 @@ impl Writer {
         if self.out.ends_with("\\ ") {
             rest = rest.trim_start_matches(' ');
         }
-        while let Some((before, url, after)) = find_url(rest) {
+        // In a link an address is only its words.
+        while let Some((before, url, after)) = find_url(rest).filter(|_| !self.link) {
             self.words(before);
             self.call(&format!("link({})", string(url)));
             rest = after;

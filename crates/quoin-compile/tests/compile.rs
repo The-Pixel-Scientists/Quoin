@@ -1108,6 +1108,23 @@ mod export {
     }
 
     #[test]
+    fn a_link_in_a_link_can_still_be_linked_to() {
+        let text = "#link(\"https://a.org\")[See #link(\"https://b.org\")[this]<spot>] and #link(<spot>)[back].\n";
+        let folder = Folder::new("export-link-place", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let page = compiler.export(&ExportFormat::Html).unwrap();
+        let page = String::from_utf8(page[0].clone()).unwrap();
+        assert!(
+            page.contains("See <span id=\"spot\">this</span></a>"),
+            "{page}"
+        );
+        assert!(page.contains("<a href=\"#spot\">back</a>"), "{page}");
+        let word = compiler.export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&word[0], "word/document.xml");
+        assert!(doc.contains("<w:hyperlink w:anchor="), "{doc}");
+    }
+
+    #[test]
     fn a_word_table_keeps_cells_in_their_columns() {
         let text = "#table(columns: 3, table.cell(colspan: 2)[wide], [c], [d], table.cell(rowspan: 2, colspan: 2)[tall], [g], [h])\n";
         let folder = Folder::new("export-docx-spans", &[("main.typ", text)]);

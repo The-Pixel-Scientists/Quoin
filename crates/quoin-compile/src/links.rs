@@ -63,8 +63,19 @@ fn apart(nodes: impl IntoIterator<Item = HtmlNode>, marks: &mut Vec<HtmlNode>) -
             }
             HtmlNode::Element(mut el) => {
                 let children = apart(std::mem::take(&mut el.children), marks);
-                if tag(&el) == "a" {
+                if tag(&el) == "a" && attr(&el, "id").is_none() {
                     out.extend(children);
+                } else if tag(&el) == "a" {
+                    // Links elsewhere may lead to it.
+                    let mut place = HtmlElement::new(typst_html::tag::span);
+                    place.attrs.0 = el
+                        .attrs
+                        .0
+                        .into_iter()
+                        .filter(|(k, _)| *k == names::id)
+                        .collect();
+                    place.children = children.into_iter().collect();
+                    out.push(HtmlNode::Element(place));
                 } else {
                     el.children = children.into_iter().collect();
                     out.push(HtmlNode::Element(el));
