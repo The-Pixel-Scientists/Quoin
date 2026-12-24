@@ -418,6 +418,8 @@ fn an_index_is_made_again_from_the_words_marked_for_it() {
             r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> XE {field} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
         )
     };
+    // Word may hide its marks, as other hidden text is.
+    let hidden = |xml: String| xml.replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>");
     let start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> INDEX \e "," \c "3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
     let end = r#"<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
     let marked = [
@@ -427,7 +429,8 @@ fn an_index_is_made_again_from_the_words_marked_for_it() {
         // Sends the reader elsewhere, so it is on no page.
         mark(r#""quay" \t "See harbour""#),
         t("clock"),
-        mark(r#""clock \: \"old\"" \b"#),
+        hidden(mark(r#""clock \: \"old\"" \b"#)),
+        hidden(field("SEQ Figure", &t("4"))),
         t("."),
     ]
     .concat();
@@ -439,6 +442,7 @@ fn an_index_is_made_again_from_the_words_marked_for_it() {
     .concat();
     let imported = read(&document(&format!("{}{list}", p("Normal", &marked)))).unwrap();
     check(&imported);
+    assert_eq!(imported.notes, ["Hidden text was left out."]);
     assert!(
         imported.main.ends_with(
             "#import \"/quoin-index.typ\": index-mark, index-list\n\n\

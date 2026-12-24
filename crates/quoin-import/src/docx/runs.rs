@@ -19,6 +19,8 @@ pub(super) struct Field {
     pub(super) showing: bool,
     /// How many wraps were open when what it shows began.
     pub(super) wraps: usize,
+    /// Among hidden text, as Word's own marks for an index are.
+    pub(super) hidden: bool,
 }
 
 pub(super) enum Wrap {
@@ -168,6 +170,7 @@ impl Word<'_> {
                         instruction,
                         showing: false,
                         wraps: 0,
+                        hidden: false,
                     });
                     self.field_shows(line);
                     self.runs(n, line, depth + 1);
@@ -247,7 +250,15 @@ impl Word<'_> {
             }
         }
         if look.hidden == Some(true) {
-            self.notes.add(Kind::HiddenText, "");
+            let (fields, rest): (Vec<_>, Vec<_>) = elements(node)
+                .filter(|n| n.tag_name().name() != "rPr")
+                .partition(|n| matches!(n.tag_name().name(), "fldChar" | "instrText"));
+            if !rest.is_empty() {
+                self.notes.add(Kind::HiddenText, "");
+            }
+            for n in fields {
+                self.run_part(n, line, &mut Vec::new(), &look, None, 0);
+            }
             return;
         }
         let mut runs = Vec::new();
@@ -294,6 +305,7 @@ impl Word<'_> {
                         instruction: String::new(),
                         showing: false,
                         wraps: line.open.len(),
+                        hidden: look.hidden == Some(true),
                     }),
                     Some("separate") => self.field_shows(line),
                     Some("end") => self.field_ends(line),
@@ -353,7 +365,8 @@ impl Word<'_> {
         f.wraps = line.open.len();
         let words = instruction(&f.instruction);
         let mut rest = words.iter().skip(1);
-        let wrap = match words.first().map(|w| w.to_ascii_uppercase()).as_deref() {
+        let name = words.first().map(|w| w.to_ascii_uppercase());
+        let wrap = match name.as_deref().filter(|_| !f.hidden) {
             Some("HYPERLINK") => {
                 let mut url = None;
                 let mut anchor = None;
@@ -398,6 +411,9 @@ impl Word<'_> {
         let name = words.first().map(|w| w.to_ascii_uppercase());
         if f.showing {
             line.close_to(f.wraps);
+        }
+        if f.hidden && name.as_deref() != Some("XE") {
+            return;
         }
         match name.as_deref() {
             Some("SEQ") if line.open.is_empty() && line.caption.is_none() => {
