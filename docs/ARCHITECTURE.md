@@ -72,6 +72,11 @@ in any other editor, leave them to be found again; if the words themselves
 go, the thread stays and is shown as detached until someone deletes it.
 The name on each message is the person's own, set in Preferences.
 
+Word files carry them both ways. Going out (`remarks.rs` in `quoin-compile`),
+marks are put in Typst's HTML at the words, which it knows the source of.
+Coming in (`docx/remarks.rs` in `quoin-import`), the file is read twice, once
+with signs where the comments start and end, and the two texts are compared.
+
 ## Assistants
 
 Quoin has no AI in it. Someone who uses an assistant can connect it over the

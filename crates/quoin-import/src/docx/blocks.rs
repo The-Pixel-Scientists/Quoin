@@ -76,6 +76,10 @@ impl Word<'_> {
                         self.pieces(n, out);
                     }
                     "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
+                    name @ ("commentRangeStart" | "commentRangeEnd") => {
+                        let sign = self.sign(n, name == "commentRangeEnd");
+                        self.signs_waiting.push_str(&sign);
+                    }
                     "bookmarkStart" => {
                         self.waiting.extend(attr(n, "name").map(str::to_string));
                     }
@@ -127,7 +131,9 @@ impl Word<'_> {
             bookmarks: std::mem::take(&mut self.waiting),
             ..Default::default()
         };
+        line.sign_start(&std::mem::take(&mut self.signs_waiting));
         self.runs(node, &mut line, 0);
+        line.signs_alone();
         line.close_to(0);
         for f in &mut self.fields {
             f.wraps = 0;

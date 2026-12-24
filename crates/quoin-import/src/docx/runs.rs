@@ -5,7 +5,7 @@
 use roxmltree::Node;
 
 use super::styles::Look;
-use super::{MAX_DEPTH, Word};
+use super::{MAX_DEPTH, Word, remarks};
 use crate::model::{Inline, Mark, Picture, Width, plain};
 use crate::notes::Kind;
 use crate::omml;
@@ -38,6 +38,21 @@ pub(super) struct Line {
     /// they take up.
     pub(super) caption: Option<(String, usize)>,
     pub(super) page_break: bool,
+    /// Starts of comments, waiting for the next words.
+    pub(super) signs: String,
+}
+
+/// The last words of `inline`, inside its marks.
+fn last_words(inline: &mut Inline) -> Option<&mut String> {
+    match inline {
+        Inline::Text(words) | Inline::Code(words) => Some(words),
+        Inline::Marked(_, body)
+        | Inline::Coloured(_, body)
+        | Inline::Styled { body, .. }
+        | Inline::Link { body, .. }
+        | Inline::Jump { body, .. } => body.last_mut().and_then(last_words),
+        _ => None,
+    }
 }
 
 impl Line {
@@ -45,6 +60,36 @@ impl Line {
         match self.open.last_mut() {
             Some((_, body)) => body.push(inline),
             None => self.done.push(inline),
+        }
+    }
+
+    /// The start of a comment's words, which goes in with the next of them
+    /// so that their marks are written as they would be without it.
+    pub(super) fn sign_start(&mut self, sign: &str) {
+        self.signs.push_str(sign);
+    }
+
+    /// The end of a comment's words, which goes in with the last of them.
+    pub(super) fn sign_end(&mut self, sign: &str) {
+        self.signs_alone();
+        if sign.is_empty() {
+            return;
+        }
+        let body = match self.open.last_mut() {
+            Some((_, body)) => body,
+            None => &mut self.done,
+        };
+        match body.last_mut().and_then(last_words) {
+            Some(words) => words.push_str(sign),
+            None => self.push(Inline::Text(sign.into())),
+        }
+    }
+
+    /// Starts with no words after them.
+    pub(super) fn signs_alone(&mut self) {
+        if !self.signs.is_empty() {
+            let signs = std::mem::take(&mut self.signs);
+            self.push(Inline::Text(signs));
         }
     }
 
@@ -83,6 +128,14 @@ pub(super) fn without_link_look(body: Vec<Inline>) -> Vec<Inline> {
 }
 
 impl Word<'_> {
+    /// The sign for one end of the words the comment named by `node` is on.
+    pub(super) fn sign(&self, node: Node, end: bool) -> String {
+        let n = attr(node, "id").and_then(|id| self.signs.get(id));
+        n.and_then(|n| remarks::sign(*n, end))
+            .map(String::from)
+            .unwrap_or_default()
+    }
+
     /// Everything in a paragraph, or in something that wraps runs in one.
     pub(super) fn runs(&mut self, node: Node, line: &mut Line, depth: usize) {
         if depth > MAX_DEPTH {
@@ -125,6 +178,13 @@ impl Word<'_> {
                     self.runs(n, line, depth + 1);
                 }
                 "del" | "moveFrom" => self.notes.add(Kind::TrackedChanges, ""),
+                name @ ("commentRangeStart" | "commentRangeEnd") => {
+                    if name == "commentRangeEnd" {
+                        line.sign_end(&self.sign(n, true));
+                    } else {
+                        line.sign_start(&self.sign(n, false));
+                    }
+                }
                 "bookmarkStart" => {
                     if let Some(name) = attr(n, "name") {
                         line.bookmarks.push(name.to_string());
@@ -208,7 +268,10 @@ impl Word<'_> {
     ) {
         let text = |t: &str| Inline::Text(t.to_string());
         match n.tag_name().name() {
-            "t" => runs.push(text(n.text().unwrap_or_default())),
+            "t" => {
+                let words = std::mem::take(&mut line.signs) + n.text().unwrap_or_default();
+                runs.push(Inline::Text(words));
+            }
             "tab" | "ptab" => runs.push(text(" ")),
             "br" | "cr" => match attr(n, "type") {
                 Some("page") => line.page_break = true,
@@ -258,8 +321,9 @@ impl Word<'_> {
                 }
             }
             "commentReference" => {
-                let id = attr(n, "id").unwrap_or_default();
-                self.notes.add(Kind::Comments, id);
+                flush(line, runs, look, own);
+                let sign = self.sign(n, true);
+                line.sign_end(&sign);
             }
             "drawing" => {
                 flush(line, runs, look, own);

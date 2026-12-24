@@ -11,7 +11,7 @@ use common::{Folder, check};
 use quoin_import::{Imported, import};
 use zip::write::SimpleFileOptions;
 
-const NAMES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#;
+const NAMES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#;
 
 const STYLES: &str = r#"
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:style>
@@ -42,6 +42,8 @@ const RELATIONS: &str = r#"
 <Relationship Id="n" Type="x/numbering" Target="numbering.xml"/>
 <Relationship Id="f" Type="x/footnotes" Target="footnotes.xml"/>
 <Relationship Id="e" Type="x/endnotes" Target="endnotes.xml"/>
+<Relationship Id="c" Type="x/comments" Target="comments.xml"/>
+<Relationship Id="ce" Type="x/commentsExtended" Target="commentsExtended.xml"/>
 <Relationship Id="web" Type="x/hyperlink" Target="https://example.org/a" TargetMode="External"/>
 <Relationship Id="pic" Type="x/image" Target="media/quay.png"/>
 <Relationship Id="emf" Type="x/image" Target="media/old.emf"/>
@@ -68,6 +70,11 @@ fn package(parts: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// A document with `body`, and the styles, lists and pictures above.
 fn document(body: &str) -> Vec<u8> {
+    commented(body, "", "")
+}
+
+/// One with comments too, and what says which answer which.
+fn commented(body: &str, comments: &str, answers: &str) -> Vec<u8> {
     let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
     let main = part("document", &format!("<w:body>{body}</w:body>"));
     let notes = |kind: &str| {
@@ -93,6 +100,11 @@ fn document(body: &str) -> Vec<u8> {
         ("word/numbering.xml", part("numbering", NUMBERING).as_bytes()),
         ("word/footnotes.xml", notes("footnote").as_bytes()),
         ("word/endnotes.xml", notes("endnote").as_bytes()),
+        ("word/comments.xml", part("comments", comments).as_bytes()),
+        (
+            "word/commentsExtended.xml",
+            part("commentsEx", answers).as_bytes(),
+        ),
         ("word/media/quay.png", PNG),
         ("word/media/old.emf", b"\x01\0\0\0 not really"),
         (
@@ -540,7 +552,6 @@ fn what_is_left_out_is_said() {
                     "<w:del><w:r><w:delText> gone</w:delText></w:r></w:del>".into(),
                     r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#.into(),
                     r#"<w:r><w:endnoteReference w:id="1"/></w:r>"#.into(),
-                    r#"<w:r><w:commentReference w:id="1"/></w:r>"#.into(),
                     r#"<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>"#.into(),
                     text_box,
                 ]
@@ -561,7 +572,6 @@ fn what_is_left_out_is_said() {
     let all = notes.join("\n");
     for has in [
         "tracked changes",
-        "comment",
         "Endnotes",
         "box",
         "old.emf",
@@ -574,6 +584,122 @@ fn what_is_left_out_is_said() {
         imported.main.contains("flipped: true") && imported.main.contains("numbering:"),
         "{}",
         imported.main
+    );
+}
+
+/// Comment `id`, whose one paragraph has the number `id` too.
+fn comment(id: u8, who: &str, words: &str) -> String {
+    format!(
+        r#"<w:comment w:id="{id}" w:author="{who}" w:date="2026-12-24T10:0{id}:00Z" w:initials="A"><w:p w14:paraId="{id}"><w:r><w:annotationRef/></w:r>{}</w:p></w:comment>"#,
+        t(words)
+    )
+}
+
+fn from(id: u8) -> String {
+    format!(r#"<w:commentRangeStart w:id="{id}"/>"#)
+}
+
+fn to(id: u8) -> String {
+    format!(
+        r#"<w:commentRangeEnd w:id="{id}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="{id}"/></w:r>"#
+    )
+}
+
+/// The words each comment is on, and what is said, one line for each.
+fn remarks(imported: &Imported) -> Vec<String> {
+    let line = |r: &quoin_import::Remark| {
+        let words = r.at.clone().map_or("nowhere", |at| &imported.main[at]);
+        let said: Vec<String> = r
+            .messages
+            .iter()
+            .map(|m| format!("{}: {}", m.author, m.text))
+            .collect();
+        let settled = if r.resolved { " (settled)" } else { "" };
+        format!("{words} / {}{settled}", said.join(" / "))
+    };
+    imported.comments.iter().map(line).collect()
+}
+
+#[test]
+fn comments_come_in_on_their_words() {
+    let cell = p("Normal", &[from(5), t("Ten"), to(5)].concat());
+    let text = [
+        p("H1", &[from(1), t("The quay"), to(1)].concat()),
+        // Over marks, inside a word and with answers.
+        p(
+            "Normal",
+            &[
+                t("It is "),
+                from(2),
+                from(3),
+                r("<w:b/>", "old"),
+                t(" and "),
+                to(3),
+                r("<w:i/>", "sm"),
+                from(4),
+                r("<w:i/>", "all"),
+                to(4),
+                to(2),
+                t(", so mind the edge."),
+            ]
+            .concat(),
+        ),
+        format!("<w:tbl>{}</w:tbl>", row(&["Boats", &cell])),
+        // Over two paragraphs, and one that holds a place and no words.
+        p("Normal", &[t("Come "), from(6), t("in May.")].concat()),
+        p(
+            "Normal",
+            &[t("Or June"), to(6), t(" at most"), to(7), t(".")].concat(),
+        ),
+        // Starting a line that has to be kept from being a list.
+        p(
+            "Normal",
+            &[from(8), t("- not"), to(8), t(" a list")].concat(),
+        ),
+        p("Caption", &[from(9), t("Figure 1: A boat"), to(9)].concat()),
+        p("Normal", &t("The last words.")),
+    ]
+    .concat();
+    let who: String = (1..=9)
+        .map(|n| comment(n, "Ada", &format!("No. {n}")))
+        .collect();
+    // An answer has its own marks, round the same words.
+    let answers = r#"<w15:commentEx w15:paraId="2" w15:done="1"/><w15:commentEx w15:paraId="3" w15:paraIdParent="2" w15:done="1"/>"#;
+    let plain = read(&document(&text)).unwrap();
+    let imported = read(&commented(&text, &who, answers)).unwrap();
+    check(&imported);
+    assert_eq!(imported.main, plain.main);
+    assert_eq!(imported.notes, plain.notes);
+    assert_eq!(
+        remarks(&imported),
+        [
+            "The quay / Ada: No. 1",
+            "old* and _small / Ada: No. 2 / Ada: No. 3 (settled)",
+            "all / Ada: No. 4",
+            "Ten / Ada: No. 5",
+            "in May.\n\nOr June / Ada: No. 6",
+            "most / Ada: No. 7",
+            "\\- not / Ada: No. 8",
+            "Figure 1: A boat / Ada: No. 9",
+        ]
+    );
+    assert_eq!(imported.comments[0].messages[0].at, "2026-12-24T10:01:00Z");
+}
+
+#[test]
+fn comments_with_no_place_are_said() {
+    let one = [comment(1, "Ada", "Lost"), comment(2, "Ben", "Here")].concat();
+    let text = p("Normal", &[t("A "), from(2), t("quay"), to(2)].concat());
+    let imported = read(&commented(&text, &one, "")).unwrap();
+    assert_eq!(
+        remarks(&imported),
+        ["nowhere / Ada: Lost", "quay / Ben: Here"]
+    );
+    assert_eq!(
+        imported.notes,
+        [
+            "The words one comment was on are not in the document. It is with the others in Comments."
+        ]
     );
 }
 

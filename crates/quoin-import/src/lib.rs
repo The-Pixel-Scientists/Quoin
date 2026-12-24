@@ -20,6 +20,8 @@ pub mod tex_math;
 mod typst;
 mod xml;
 
+pub use docx::{Remark, Said};
+
 use std::path::Path;
 
 /// Blocks as Typst, without a document's settings, for putting into one.
@@ -52,6 +54,8 @@ pub struct Imported {
     /// paragraphs, then those for words.
     pub paragraph_styles: Vec<String>,
     pub character_styles: Vec<String>,
+    /// The comments in it, each on its words in `main`.
+    pub comments: Vec<Remark>,
     /// What did not come across, in sentences for the person.
     pub notes: Vec<String>,
 }
@@ -78,12 +82,22 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let folder = path.parent().unwrap_or(Path::new("."));
     let mut notes = Notes::default();
     let mut pictures = Pictures::default();
+    let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let mut comments = Vec::new();
     let mut doc = match ext.as_str() {
         "md" | "markdown" => markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes),
         "tex" => latex::read(bytes, folder, &mut pictures, &mut notes)?,
-        _ => docx::read(bytes, &mut pictures, &mut notes)?,
+        _ => {
+            let write = |mut doc: model::Doc| {
+                doc.name = doc.name.or_else(|| file_name.clone());
+                numbers::number_lists(&mut doc.blocks);
+                typst::write(&doc)
+            };
+            let doc;
+            (doc, comments) = docx::read(bytes, &mut pictures, &mut notes, write)?;
+            doc
+        }
     };
-    let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     doc.name = doc.name.or(file_name);
     if numbers::number_lists(&mut doc.blocks) {
         notes.add(notes::Kind::ListNumbers, "");
@@ -100,6 +114,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         character_styles: styles(true),
         main: typst::write(&doc),
         files: pictures.files,
+        comments,
         notes: notes.sentences(),
     })
 }

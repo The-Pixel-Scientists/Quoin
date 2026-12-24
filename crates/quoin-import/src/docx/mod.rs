@@ -10,6 +10,7 @@
 
 mod blocks;
 mod package;
+mod remarks;
 mod runs;
 mod styles;
 mod table;
@@ -29,6 +30,7 @@ use crate::pictures::Pictures;
 use crate::xml::{attr, child, elements};
 
 use package::{Package, Relation};
+pub use remarks::{Remark, Said};
 use runs::{Field, is_page_field};
 use styles::{Numbering, Styles, style_name, twips};
 
@@ -39,7 +41,14 @@ const MAX_DEPTH: usize = 12;
 const NOT_WORD: &str =
     "That is not a Word document Quoin can read. Open it in Word and save it as a .docx file.";
 
-pub fn read(bytes: Vec<u8>, pictures: &mut Pictures, notes: &mut Notes) -> Result<Doc, String> {
+/// Reads a Word file, and with `signs` puts them at the ends of the words
+/// that its comments are on.
+fn read_with(
+    bytes: Vec<u8>,
+    pictures: &mut Pictures,
+    notes: &mut Notes,
+    signs: HashMap<String, usize>,
+) -> Result<Doc, String> {
     // Word's old format, and any document with a password.
     if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
         return Err("That document has a password or is in Word's older .doc format. Open it in Word, take off the password, and save it as a .docx file.".into());
@@ -81,6 +90,8 @@ pub fn read(bytes: Vec<u8>, pictures: &mut Pictures, notes: &mut Notes) -> Resul
         boxes: Vec::new(),
         waiting: Vec::new(),
         labels: HashMap::new(),
+        signs,
+        signs_waiting: String::new(),
     };
     for (kind, element) in [("footnotes", "footnote"), ("endnotes", "endnote")] {
         if let Some((text, target)) = other(&mut word.package, kind) {
@@ -120,6 +131,50 @@ pub fn read(bytes: Vec<u8>, pictures: &mut Pictures, notes: &mut Notes) -> Resul
     Ok(doc)
 }
 
+/// Reads a Word file. `write` is how the document is written, for finding
+/// the words its comments are on.
+pub fn read(
+    bytes: Vec<u8>,
+    pictures: &mut Pictures,
+    notes: &mut Notes,
+    write: impl Fn(Doc) -> String,
+) -> Result<(Doc, Vec<Remark>), String> {
+    let mut found = comments(&bytes).unwrap_or_default();
+    let doc = read_with(bytes.clone(), pictures, notes, HashMap::new())?;
+    if !found.remarks.is_empty() {
+        let mut aside = (Pictures::default(), Notes::default());
+        let ids = std::mem::take(&mut found.by_id);
+        let signed = read_with(bytes, &mut aside.0, &mut aside.1, ids)?;
+        remarks::settle(&mut found.remarks, &write(doc.clone()), &write(signed));
+        for (n, _) in found
+            .remarks
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.at.is_none())
+        {
+            notes.add(Kind::Comments, n.to_string());
+        }
+    }
+    Ok((doc, found.remarks))
+}
+
+fn comments(bytes: &[u8]) -> Option<remarks::Found> {
+    let zip = ZipArchive::new(Cursor::new(bytes.to_vec())).ok()?;
+    let mut package = Package { zip };
+    let main = package.relations("").into_values();
+    let main = main
+        .into_iter()
+        .find(|r| r.kind == "officeDocument")?
+        .target;
+    let parts = package.relations(&main);
+    let mut part = |kind: &str| {
+        let target = &parts.values().find(|r| r.kind == kind)?.target;
+        package.part(target)
+    };
+    let extended = part("commentsExtended");
+    Some(remarks::read(&part("comments")?, extended.as_deref()))
+}
+
 struct Word<'a> {
     package: Package,
     pictures: &'a mut Pictures,
@@ -143,6 +198,10 @@ struct Word<'a> {
     boxes: Vec<Block>,
     /// Bookmarks between paragraphs, which go on the next one.
     waiting: Vec<String>,
+    /// Which comment each of Word's ids is of, when they are wanted.
+    signs: HashMap<String, usize>,
+    /// Signs between paragraphs, which go in the next one.
+    signs_waiting: String,
     /// What each bookmark is on, by the label that got.
     labels: HashMap<String, Target>,
 }

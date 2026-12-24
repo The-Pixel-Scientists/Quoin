@@ -41,6 +41,78 @@ fn settings(imported: &Imported) -> String {
     format!("{STARTER_SETTINGS}\n[editor]\n{}", lists.concat())
 }
 
+/// Where the interface keeps comments (app/src/comments/comments.ts), and
+/// how they are written there.
+const COMMENTS_FILE: &str = ".quoin/comments.json";
+
+#[derive(Serialize)]
+struct Comments<'a> {
+    format: u8,
+    threads: Vec<Thread<'a>>,
+}
+
+#[derive(Serialize)]
+struct Thread<'a> {
+    id: String,
+    file: &'static str,
+    quote: &'a str,
+    prefix: String,
+    suffix: String,
+    /// In UTF-16, as the interface counts.
+    near: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    resolved: bool,
+    messages: Vec<Message<'a>>,
+}
+
+#[derive(Serialize)]
+struct Message<'a> {
+    author: &'a str,
+    at: &'a str,
+    text: &'a str,
+}
+
+/// The comments of an import as the interface reads them.
+fn comments(imported: &Imported) -> Option<String> {
+    /// Characters kept either side of the words.
+    const CONTEXT: usize = 32;
+    if imported.comments.is_empty() {
+        return None;
+    }
+    let main = imported.main.as_str();
+    let threads = imported.comments.iter().enumerate().map(|(n, c)| {
+        let at = c.at.clone().unwrap_or(0..0);
+        let (before, after) = match c.at {
+            Some(_) => (&main[..at.start], &main[at.end..]),
+            None => ("", ""),
+        };
+        let back = before.char_indices().rev().take(CONTEXT).last();
+        Thread {
+            id: format!("c-word-{}", n + 1),
+            file: MAIN_FILE,
+            quote: &main[at],
+            prefix: before[back.map_or(0, |(i, _)| i)..].into(),
+            suffix: after.chars().take(CONTEXT).collect(),
+            near: before.encode_utf16().count(),
+            resolved: c.resolved,
+            messages: c
+                .messages
+                .iter()
+                .map(|m| Message {
+                    author: &m.author,
+                    at: &m.at,
+                    text: &m.text,
+                })
+                .collect(),
+        }
+    });
+    let all = Comments {
+        format: 1,
+        threads: threads.collect(),
+    };
+    serde_json::to_string_pretty(&all).ok().map(|t| t + "\n")
+}
+
 /// Writes an import to `folder`, which may exist only if it is empty. When
 /// a file cannot be written, a folder made here is taken away again.
 pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
@@ -51,6 +123,10 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
         for (path, bytes) in &imported.files {
             let path = document::inside(folder, path)?;
             write_atomic(&path, bytes).map_err(crate::words::words)?;
+        }
+        if let Some(text) = comments(imported) {
+            let path = document::inside(folder, COMMENTS_FILE)?;
+            write_atomic(&path, text.as_bytes()).map_err(crate::words::words)?;
         }
         write_atomic(&folder.join(SETTINGS_FILE), settings(imported).as_bytes())
             .map_err(crate::words::words)?;
@@ -155,12 +231,47 @@ mod tests {
             main: "= Hello\n".into(),
             files: vec![("assets/a.svg".into(), b"<svg/>".to_vec())],
             paragraph_styles: vec!["key-message".into()],
+            comments: vec![quoin_import::Remark {
+                at: Some(2..7),
+                resolved: true,
+                messages: vec![quoin_import::Said {
+                    author: "Ada".into(),
+                    at: "2026-12-24T10:00:00Z".into(),
+                    text: "Hi?".into(),
+                }],
+            }],
             ..Default::default()
         };
         let folder = dir.join("report");
         let location = write(&folder, &imported).unwrap();
         assert_eq!(location.main, MAIN_FILE);
         assert!(folder.join("assets/a.svg").is_file());
+        // As the interface writes them, for a file that changes little.
+        assert_eq!(
+            fs::read_to_string(folder.join(COMMENTS_FILE)).unwrap(),
+            r#"{
+  "format": 1,
+  "threads": [
+    {
+      "id": "c-word-1",
+      "file": "main.typ",
+      "quote": "Hello",
+      "prefix": "= ",
+      "suffix": "\n",
+      "near": 2,
+      "resolved": true,
+      "messages": [
+        {
+          "author": "Ada",
+          "at": "2026-12-24T10:00:00Z",
+          "text": "Hi?"
+        }
+      ]
+    }
+  ]
+}
+"#
+        );
         let settings = fs::read_to_string(folder.join(SETTINGS_FILE)).unwrap();
         let styles = crate::editor::EditorDoc::open(&imported.main, [settings.as_str()])
             .view(None)
