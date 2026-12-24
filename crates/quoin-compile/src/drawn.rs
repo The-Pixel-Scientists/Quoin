@@ -12,7 +12,10 @@ use typst::layout::{Abs, Frame, FrameItem, Point, Sides, Size};
 use typst::syntax::Span;
 use typst::visualize::{ExchangeFormat, Image, ImageKind, RasterFormat, RasterImage, SvgImage};
 
-use crate::dom::{data_uri, pixel_size};
+use typst_html::HtmlElement;
+
+use crate::dom::{attr, data_uri, pixel_size};
+use crate::sizes;
 
 /// A picture and the size to show it, in points.
 #[derive(Clone)]
@@ -21,6 +24,20 @@ pub(crate) struct Picture {
     pub bytes: Vec<u8>,
     pub width: f64,
     pub height: f64,
+}
+
+/// How wide the text of a Word page is, in points.
+const TEXT: f64 = 432.0;
+
+/// The picture the element `img` shows, as wide as it was asked to be.
+pub(crate) fn shown(img: &HtmlElement, world: &dyn World) -> Option<Picture> {
+    let mut picture = picture(attr(img, "src")?, world)?;
+    if let Some(wide) = sizes::wide(img) {
+        let width = wide.points(TEXT);
+        picture.height *= width / picture.width;
+        picture.width = width;
+    }
+    Some(picture)
 }
 
 /// Three pixels to the point is 216 to the inch: sharp on a projector.
@@ -34,7 +51,7 @@ const FONT: &str = "Libertinus Serif";
 const EDGE: f64 = 2.0;
 
 /// The picture an `<img>`'s `src` holds, if it is in the document.
-pub(crate) fn picture(src: &str, world: &dyn World) -> Option<Picture> {
+fn picture(src: &str, world: &dyn World) -> Option<Picture> {
     if let Some((ext, bytes)) = data_uri(src) {
         let (w, h) = pixel_size(ext, &bytes)?;
         // 96 pixels to the inch, as browsers have it.

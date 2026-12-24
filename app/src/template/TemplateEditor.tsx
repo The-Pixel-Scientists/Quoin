@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { FontFamily } from '../app/backend.ts';
+import { FontRow } from '../ui/FontRow.tsx';
 import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -166,46 +167,6 @@ function NumberRow({ of, value, onChange }: { of: NumberField; value: number; on
         <span id={`${id}-wrong`} role="alert" className="text-xs text-danger">
           Use a {of.step < 1 ? '' : 'whole '}number from {of.min} to {of.max}.
         </span>
-      )}
-    </div>
-  );
-}
-
-function FontRow({ label, value, fonts, onChange }: { label: string; value: string; fonts: readonly FontFamily[]; onChange: (v: LookValue) => void }) {
-  const id = useId();
-  const chosen = fonts.find((f) => f.name.toLowerCase() === value.toLowerCase());
-  const groups = [
-    ['quoin', 'Come with Quoin'],
-    ['document', 'In this document'],
-    ['computer', 'On this computer'],
-  ] as const;
-  const note = fonts.length === 0 ? null : !chosen ? 'Not on this computer, so another font stands in for it.' : chosen.from === 'computer' ? 'Only on this computer. Put its files in the document’s fonts folder to take it along.' : null;
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm">
-        {label}
-      </label>
-      <select id={id} value={chosen?.name ?? value} onChange={(e) => onChange(e.target.value)} aria-describedby={note ? `${id}-note` : undefined} className={cx(field, 'w-full')}>
-        {!chosen && <option value={value}>{value}</option>}
-        {groups.map(([from, name]) => {
-          const some = fonts.filter((f) => f.from === from);
-          return (
-            some.length > 0 && (
-              <optgroup key={from} label={name}>
-                {some.map((f) => (
-                  <option key={f.name} value={f.name}>
-                    {f.name}
-                  </option>
-                ))}
-              </optgroup>
-            )
-          );
-        })}
-      </select>
-      {note && (
-        <p id={`${id}-note`} className="text-xs text-muted">
-          {note}
-        </p>
       )}
     </div>
   );

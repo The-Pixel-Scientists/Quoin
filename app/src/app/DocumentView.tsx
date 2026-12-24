@@ -22,7 +22,7 @@ import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
-import { AltTextDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
+import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -48,6 +48,7 @@ import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
+import { ReviewedDialog } from '../comments/ReviewedDialog.tsx';
 import { anchor } from '../comments/comments.ts';
 import type { CommentThread } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
@@ -157,8 +158,8 @@ function selectionInWriting(): boolean {
   return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
 }
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles } = useStore();
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
+  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -196,7 +197,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const [thing, setThing] = useState('Other');
   const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
   /** The picture whose alt text is being asked for. */
-  const [altFor, setAltFor] = useState<Picture | null>(null);
+  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' } | null>(null);
+  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' = 'alt') => {
+    // The dialog gives the focus back to the writing: the picture's own buttons are new ones once it has changed.
+    pane.current?.reveal(picture.call.start);
+    setAlt({ picture, at });
+  }, []);
   /** The locked Typst open in the drawer, as source bytes. */
   const [lockedAt, setLockedAt] = useState<SourceRange | null>(null);
   const lockedText = useMemo(() => {
@@ -1404,6 +1410,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
+      <ReviewedDialog
+        path={reviewed}
+        read={readReviewed}
+        editIn={editIn}
+        threads={comments.threads}
+        change={comments.change}
+        onClose={() => {
+          onReviewed?.();
+          requestAnimationFrame(() => pane.current?.focus());
+        }}
+        onDone={(said, more, wrong) => {
+          say(said, wrong ? 'danger' : 'success', wrong);
+          if (more) showPanel?.('comments');
+        }}
+      />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
         known={gitAuthor}
@@ -1472,6 +1493,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           settings={(rest.main ?? shown.view).settings ?? {}}
           running={(rest.main ?? shown.view).running}
           design={rest.design ?? null}
+          families={backend.fontFamilies}
           expert={expert}
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}
@@ -1479,7 +1501,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           apply={applySetting}
         />
       )}
-      <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
+      <ChangePictureDialog picture={altFor?.picture ?? null} at={altFor?.at} apply={async (e) => (pane.current ? pane.current.apply(e, true) : null)} onClose={() => setAlt(null)} />
       <LockedDrawer
         source={lockedText}
         colourise={backend.highlight}

@@ -3,10 +3,11 @@
 //! document folder and opens it. The original file is only read.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use quoin_compile::{Location, MAIN_FILE};
-use quoin_import::Imported;
+use quoin_import::{Imported, Remark};
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, WebviewWindow};
 
@@ -41,6 +42,93 @@ fn settings(imported: &Imported) -> String {
     format!("{STARTER_SETTINGS}\n[editor]\n{}", lists.concat())
 }
 
+/// Where the interface keeps comments (app/src/comments/comments.ts), and
+/// how they are written there.
+const COMMENTS_FILE: &str = ".quoin/comments.json";
+
+#[derive(Serialize)]
+struct Comments<'a> {
+    format: u8,
+    threads: Vec<Thread<'a>>,
+}
+
+#[derive(Serialize)]
+struct Thread<'a> {
+    id: String,
+    #[serde(flatten)]
+    words: Words<'a>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    resolved: bool,
+    messages: Vec<Message<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Message<'a> {
+    pub(crate) author: &'a str,
+    pub(crate) at: &'a str,
+    pub(crate) text: &'a str,
+}
+
+/// The words at `at` of a file, as the interface finds them again.
+#[derive(Debug, Serialize)]
+pub(crate) struct Words<'a> {
+    file: String,
+    quote: &'a str,
+    prefix: String,
+    suffix: String,
+    /// In UTF-16, as the interface counts.
+    near: usize,
+}
+
+impl<'a> Words<'a> {
+    pub(crate) fn at(file: &str, text: &'a str, at: Option<&Range<usize>>) -> Self {
+        /// Characters kept either side of the words.
+        const CONTEXT: usize = 32;
+        let (before, quote, after) = match at {
+            Some(at) => (&text[..at.start], &text[at.clone()], &text[at.end..]),
+            None => ("", "", ""),
+        };
+        let back = before.char_indices().rev().take(CONTEXT).last();
+        Self {
+            file: file.into(),
+            quote,
+            prefix: before[back.map_or(0, |(i, _)| i)..].into(),
+            suffix: after.chars().take(CONTEXT).collect(),
+            near: before.encode_utf16().count(),
+        }
+    }
+}
+
+pub(crate) fn messages(remark: &Remark) -> Vec<Message<'_>> {
+    remark
+        .messages
+        .iter()
+        .map(|m| Message {
+            author: &m.author,
+            at: &m.at,
+            text: &m.text,
+        })
+        .collect()
+}
+
+/// The comments of an import as the interface reads them.
+fn comments(imported: &Imported) -> Option<String> {
+    if imported.comments.is_empty() {
+        return None;
+    }
+    let threads = imported.comments.iter().enumerate().map(|(n, c)| Thread {
+        id: format!("c-word-{}", n + 1),
+        words: Words::at(MAIN_FILE, &imported.main, c.at.as_ref()),
+        resolved: c.resolved,
+        messages: messages(c),
+    });
+    let all = Comments {
+        format: 1,
+        threads: threads.collect(),
+    };
+    serde_json::to_string_pretty(&all).ok().map(|t| t + "\n")
+}
+
 /// Writes an import to `folder`, which may exist only if it is empty. When
 /// a file cannot be written, a folder made here is taken away again.
 pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
@@ -51,6 +139,10 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
         for (path, bytes) in &imported.files {
             let path = document::inside(folder, path)?;
             write_atomic(&path, bytes).map_err(crate::words::words)?;
+        }
+        if let Some(text) = comments(imported) {
+            let path = document::inside(folder, COMMENTS_FILE)?;
+            write_atomic(&path, text.as_bytes()).map_err(crate::words::words)?;
         }
         write_atomic(&folder.join(SETTINGS_FILE), settings(imported).as_bytes())
             .map_err(crate::words::words)?;
@@ -74,6 +166,19 @@ pub async fn pick_import_file<R: Runtime>(window: WebviewWindow<R>) -> Option<Pa
         Start::LastUsed,
         "Import a document",
         |dialog| dialog.add_filter("Documents Quoin can import", quoin_import::EXTENSIONS),
+    )
+    .await
+}
+
+/// Asks which reviewed copy to bring back.
+#[tauri::command]
+pub async fn pick_reviewed_file<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        "Bring back a reviewed Word file",
+        |dialog| dialog.add_filter("Word documents", &["docx", "docm"]),
     )
     .await
 }
@@ -155,12 +260,47 @@ mod tests {
             main: "= Hello\n".into(),
             files: vec![("assets/a.svg".into(), b"<svg/>".to_vec())],
             paragraph_styles: vec!["key-message".into()],
+            comments: vec![quoin_import::Remark {
+                at: Some(2..7),
+                resolved: true,
+                messages: vec![quoin_import::Said {
+                    author: "Ada".into(),
+                    at: "2026-12-24T10:00:00Z".into(),
+                    text: "Hi?".into(),
+                }],
+            }],
             ..Default::default()
         };
         let folder = dir.join("report");
         let location = write(&folder, &imported).unwrap();
         assert_eq!(location.main, MAIN_FILE);
         assert!(folder.join("assets/a.svg").is_file());
+        // As the interface writes them, for a file that changes little.
+        assert_eq!(
+            fs::read_to_string(folder.join(COMMENTS_FILE)).unwrap(),
+            r#"{
+  "format": 1,
+  "threads": [
+    {
+      "id": "c-word-1",
+      "file": "main.typ",
+      "quote": "Hello",
+      "prefix": "= ",
+      "suffix": "\n",
+      "near": 2,
+      "resolved": true,
+      "messages": [
+        {
+          "author": "Ada",
+          "at": "2026-12-24T10:00:00Z",
+          "text": "Hi?"
+        }
+      ]
+    }
+  ]
+}
+"#
+        );
         let settings = fs::read_to_string(folder.join(SETTINGS_FILE)).unwrap();
         let styles = crate::editor::EditorDoc::open(&imported.main, [settings.as_str()])
             .view(None)

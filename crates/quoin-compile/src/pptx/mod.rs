@@ -636,7 +636,7 @@ impl Reader<'_> {
                     "a" => link = attr(el, "href").or(link),
                     "img" => {
                         let alt = attr(el, "alt").unwrap_or("").to_owned();
-                        match attr(el, "src").and_then(|s| drawn::picture(s, self.world)) {
+                        match drawn::shown(el, self.world) {
                             Some(picture) => drawn.push(Piece::Picture(picture, alt, None)),
                             None => say(para, &alt, look, link),
                         }

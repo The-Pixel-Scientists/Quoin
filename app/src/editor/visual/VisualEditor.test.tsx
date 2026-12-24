@@ -328,8 +328,10 @@ describe('the visual editor', () => {
     const button = screen.getByRole('button', { name: 'Add alt text' });
     expect(screen.getByText(/No alt text/)).toBeTruthy();
     fireEvent.click(button);
-    const picture = { call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null };
+    const picture = { call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null, look: { width: null, stands: 'middle', fixed: true } };
     expect(onAlt).toHaveBeenCalledWith(picture);
+    fireEvent.click(screen.getByRole('button', { name: 'Size' }));
+    expect(onAlt).toHaveBeenLastCalledWith(picture, 'size');
   });
 
   it('keeps its place when the focus comes back from a dialog, whatever the browser does', async () => {

@@ -9,7 +9,7 @@ import type { NodeView } from 'prosemirror-view';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
-import type { EditorView } from './model.ts';
+import type { EditorView, Stands } from './model.ts';
 import { build } from './model.ts';
 
 /** A picture to show, or why there is none. */
@@ -88,6 +88,7 @@ export class PictureView implements NodeView {
   private readonly name = document.createElement('span');
   private readonly alt = document.createElement('span');
   private readonly action = document.createElement('button');
+  private readonly size = document.createElement('button');
   private image: HTMLImageElement | null = null;
   private readonly node: PMNode;
   private readonly look: (path: string) => Look | undefined;
@@ -100,16 +101,24 @@ export class PictureView implements NodeView {
     this.shown.className = 'q-picture-shown';
     this.shown.hidden = true;
     this.name.className = 'q-picture-file';
-    this.action.type = 'button';
-    this.action.className = 'q-picture-action';
-    this.action.dataset['action'] = 'alt';
-    this.dom.append(this.shown, this.name, this.alt, this.action);
+    for (const [button, does] of [
+      [this.action, 'alt'],
+      [this.size, 'size'],
+    ] as const) {
+      button.type = 'button';
+      button.className = 'q-picture-action';
+      button.dataset['action'] = does;
+      button.dataset['from'] = String(node.attrs['from']);
+      button.dataset['to'] = String(node.attrs['to']);
+    }
+    this.size.textContent = 'Size';
+    this.dom.append(this.shown, this.name, this.alt, this.action, this.size);
     this.draw();
   }
 
   /** Draws it again, as when its file has been read. */
   draw() {
-    const { path, alt, from, to } = this.node.attrs as { path: string; alt: string | null; from: number; to: number };
+    const { path, alt, width, stands } = this.node.attrs as { path: string; alt: string | null; width: string | null; stands: Stands };
     const look = this.look(path);
     if (look && 'url' in look) {
       if (this.image?.src !== look.url) {
@@ -128,6 +137,11 @@ export class PictureView implements NodeView {
         this.name.hidden = true;
         this.image = image;
       }
+      // As on the pages, where a share is of the width of the text.
+      const sized = width !== null && /^[\d.]+(%|cm|mm|in|pt)$/.test(width);
+      this.image.style.width = sized ? width : '';
+      this.image.style.maxHeight = sized ? 'none' : '';
+      this.shown.dataset['stands'] = stands;
       this.image.alt = alt ?? '';
       this.image.title = path.split('/').pop() ?? path;
     } else {
@@ -147,8 +161,6 @@ export class PictureView implements NodeView {
     } else this.alt.textContent = 'No alt text. Readers who cannot see the picture get nothing.';
     this.alt.className = alt ? 'q-picture-alt' : 'q-picture-alt q-picture-missing';
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
-    this.action.dataset['from'] = String(from);
-    this.action.dataset['to'] = String(to);
   }
 
   ignoreMutation() {

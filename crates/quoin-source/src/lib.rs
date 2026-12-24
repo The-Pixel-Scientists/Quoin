@@ -34,6 +34,7 @@ mod marks;
 mod moves;
 mod notes;
 pub use notes::Note;
+mod pictures;
 mod pieces;
 pub use pieces::{DEEPEST, Listed, NextPage};
 mod across;
@@ -44,12 +45,18 @@ mod redline;
 pub use redline::{Change, Did, Part, Redline, What, redline};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
+mod reviewed;
+pub use reviewed::{
+    Act, Found, LineKind, NOT_HERE, Paragraph, Proposal, Reviewed, Spot, THING, Take, Why, Written,
+    come_home,
+};
 mod running;
 mod settings;
 mod styles;
 pub use across::Across;
 pub use insert::{MOST_CELLS, picture_markup, table_markup};
 pub use marks::Dressing;
+pub use pictures::{PictureLook, Stands};
 pub use reading::PhraseError;
 pub use running::{Running, Side};
 pub use settings::{DocSettings, quote};

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { anchor, readComments, reanchor, selectorFor, writeComments } from './comments.ts';
+import { anchor, readComments, reanchor, remarksOf, selectorFor, writeComments } from './comments.ts';
 import type { CommentThread } from './comments.ts';
 
 const thread = (text: string, quote: string, nth = 0): CommentThread => {
@@ -58,5 +58,19 @@ describe('the comments file (issue #28)', () => {
     expect(got.threads.map((t) => t.id)).toEqual(['y']);
     expect(got.threads[0]!.messages[0]).toEqual({ author: '', text: 'hi', at: '' });
     expect(got.warnings).toEqual(['Skipped a comment that was missing its file, text or messages.']);
+  });
+
+  it('go to a Word file with where their words are, in bytes (issue #278)', async () => {
+    const text = 'Café and quay.';
+    const thread = (file: string, quote: string): CommentThread => ({ id: quote, file, quote, prefix: '', suffix: '', near: 0, messages: [{ author: 'Ada', at: '', text: 'So' }] });
+    const got = await remarksOf([{ ...thread('main.typ', 'quay'), resolved: true }, thread('main.typ', 'gone'), thread('lost.typ', 'quay')], async (file) => {
+      if (file !== 'main.typ') throw new Error('No such file');
+      return text;
+    });
+    expect(got.map((r) => [r.at, r.quote, r.resolved])).toEqual([
+      [[10, 14], 'quay', true],
+      [null, 'gone', false],
+      [null, 'quay', false],
+    ]);
   });
 });

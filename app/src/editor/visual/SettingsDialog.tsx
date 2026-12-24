@@ -10,7 +10,8 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
-import type { Design } from '../../app/backend.ts';
+import type { Design, FontFamily } from '../../app/backend.ts';
+import { FontRow } from '../../ui/FontRow.tsx';
 import type { DocSettings, Edit, Running } from './model.ts';
 
 const PAPERS = [
@@ -59,6 +60,16 @@ const HEADINGS = [
   ['"A.1"', 'A, then A.1, A.2'],
 ] as const;
 
+/**
+ * The space Typst puts between lines, for what word processors call one and a
+ * half and double. Between paragraphs there is as much more as usual.
+ */
+const LINES = [
+  ['1.1em', 'One and a half'],
+  ['1.7em', 'Double'],
+] as const;
+const PARAGRAPHS: Record<string, string> = { '1.1em': '1.65em', '1.7em': '2.25em' };
+
 const PLACES = [
   ['bottom center', 'Bottom, in the middle'],
   ['bottom left', 'Bottom left'],
@@ -83,6 +94,10 @@ interface Form {
   language: string;
   size: string;
   headings: string;
+  font: string;
+  headingFont: string;
+  leading: string;
+  justify: string;
   numbers: string;
   /** Where the number goes: an edge and a side, as in `bottom center`. */
   place: string;
@@ -92,13 +107,13 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
 }
 
 /** The edits that turn `was` into `now`, one argument each. */
-export function settingEdits(was: Form, now: Form): Edit[] {
+export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text' | 'heading', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
@@ -106,6 +121,16 @@ export function settingEdits(was: Form, now: Form): Edit[] {
   if (was.margin !== now.margin) set('page', 'margin', now.margin || null);
   if (was.size !== now.size) set('text', 'size', now.size || null);
   if (was.headings !== now.headings) set('heading', 'numbering', now.headings || null);
+  if (was.font !== now.font) set('text', 'font', str(now.font));
+  if (was.headingFont !== now.headingFont) set('heading text', 'font', str(now.headingFont));
+  if (was.leading !== now.leading) {
+    set('par', 'leading', now.leading || null);
+    // One that somebody chose stays as it is.
+    const own = spacing !== undefined && spacing !== PARAGRAPHS[was.leading];
+    const wanted = PARAGRAPHS[now.leading];
+    if (!own && wanted !== spacing) set('par', 'spacing', wanted ?? null);
+  }
+  if (was.justify !== now.justify) set('par', 'justify', now.justify || null);
   if (was.language !== now.language) {
     const [lang, region] = now.language.split('-');
     const [oldLang, oldRegion] = was.language.split('-');
@@ -137,6 +162,16 @@ function Choice({ label, value, onChange, options, none = null }: { label: strin
         ))}
       </select>
     </label>
+  );
+}
+
+function Font({ byHand, ...row }: { byHand: boolean | undefined; label: string; value: string; fonts: readonly FontFamily[]; none: string; onChange: (v: string) => void }) {
+  if (!byHand) return <FontRow strong {...row} />;
+  return (
+    <p className="flex flex-col gap-1 text-sm">
+      <span className="font-semibold">{row.label}</span>
+      <span className="text-muted">This document chooses it with Typst of its own, so it is changed there.</span>
+    </p>
   );
 }
 
@@ -198,7 +233,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
   );
 }
 
-export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design = null, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design = null, families, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** The fonts there are to choose from. */ families?: (() => Promise<FontFamily[]>) | undefined; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings, running));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -210,6 +245,15 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
     // Only on opening: the form keeps what the person typed meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  const [fonts, setFonts] = useState<FontFamily[]>([]);
+  useEffect(() => {
+    if (!open || templated || !families) return;
+    let live = true;
+    families().then((f) => live && setFonts(f), () => {});
+    return () => {
+      live = false;
+    };
+  }, [open, templated, families]);
   /** What a setting left alone comes to. */
   const usual = (what: string) => (expert ? `Typst’s default (${what})` : `${what} (the usual)`);
   const put = (k: keyof Form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -217,7 +261,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    for (const edit of settingEdits(formOf(settings, running), form)) {
+    for (const edit of settingEdits(formOf(settings, running), form, settings.spacing)) {
       const why = await apply(edit);
       if (why) {
         setRefused(why);
@@ -260,10 +304,19 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
           {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
           {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
           <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
+          {!templated && <Font label="Text font" value={form.font} byHand={settings.fontByHand} fonts={fonts} none={usual('Libertinus Serif')} onChange={put('font')} />}
+          {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
           {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
           {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
+          {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
+          {!templated && (
+            <label className="flex min-h-control items-center gap-2 self-end text-sm font-semibold">
+              <input type="checkbox" checked={form.justify !== ''} onChange={(e) => put('justify')(e.target.checked ? 'true' : '')} />
+              Line up both edges of the text
+            </label>
+          )}
         </div>
-        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
+        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, fonts, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
         {!templated && <EveryPage form={form} put={put} running={running} design={design} expert={expert} />}
       </DialogBody>
       {refused && (

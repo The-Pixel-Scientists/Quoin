@@ -18,20 +18,23 @@ export interface PlacedThread {
 }
 
 export interface Comments {
+  /** Every thread, in any file. */
+  threads: CommentThread[];
   /** The threads in `file`, in the order their text comes; detached ones last. */
   placed: PlacedThread[];
   /** The open threads in the document's other files (#212). */
   elsewhere: CommentThread[];
-  /** Answers whether it was saved. */
-  /** `by` is a name only just given. */
+  /** Answers whether it was saved. `by` is a name only just given. */
   add: (from: number, to: number, text: string, by?: string) => Promise<boolean>;
   reply: (id: string, text: string) => Promise<boolean>;
   setResolved: (id: string, resolved: boolean) => void;
   remove: (id: string) => void;
+  /** Saves the threads as `how` makes them, and answers whether they were saved. */
+  change: (how: (all: CommentThread[]) => CommentThread[]) => Promise<boolean>;
 }
 
 /** What the comments file holds; nothing when there is none yet. */
-const sidecar = async (backend: Backend): Promise<string> => (backend.readIfThere ? ((await backend.readIfThere(COMMENTS_FILE)) ?? '') : backend.read(COMMENTS_FILE).catch(() => ''));
+export const sidecar = async (backend: Backend): Promise<string> => (backend.readIfThere ? ((await backend.readIfThere(COMMENTS_FILE)) ?? '') : backend.read(COMMENTS_FILE).catch(() => ''));
 
 export function useComments({
   backend,
@@ -155,5 +158,5 @@ export function useComments({
 
   const elsewhere = useMemo(() => threads.filter((t) => t.file !== file && !t.resolved).sort((a, b) => a.file.localeCompare(b.file)), [threads, file]);
 
-  return { placed, elsewhere, add, reply, setResolved, remove };
+  return { threads, placed, elsewhere, add, reply, setResolved, remove, change };
 }

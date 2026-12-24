@@ -71,7 +71,7 @@ impl Notes {
                     Kind::HtmlAsText => "Some HTML was read as plain text, so its layout is gone.".into(),
                     Kind::LinkBroken => format!("Links to {names} go to places in the text that Quoin cannot link to, so only their words are kept."),
                     Kind::TrackedChanges => "The document has tracked changes. They are taken as accepted.".into(),
-                    Kind::Comments => format!("{} left out.", if one { "One comment was".to_string() } else { format!("{} comments were", what.len()) }),
+                    Kind::Comments => if one { "The words one comment was on are not in the document. It is with the others in Comments.".into() } else { format!("The words {} comments were on are not in the document. They are with the others in Comments.", what.len()) },
                     Kind::HeadersFooters => format!("Headers and footers were left out: {names}."),
                     Kind::ListNumbers => "Some lists inside other lists counted in different ways at the same level, such as a, b and i, ii. They now all count like the first.".into(),
                     Kind::Endnotes => "Endnotes became footnotes.".into(),

@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use quoin_compile::{
-    Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Target,
+    Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Remark, Target,
 };
 use quoin_source::{Config, Document};
 use serde::Serialize;
@@ -954,13 +954,14 @@ pub fn page_paths(path: &Path, count: usize) -> Vec<PathBuf> {
 
 /// Writes the open document to `path`, a path the person chose, as
 /// `format`. Answers the files written: one for a PDF, one per page for
-/// pictures.
+/// pictures. A Word file takes `remarks` with it as its comments (#278).
 #[tauri::command]
 pub async fn export_document<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     path: PathBuf,
     format: ExportFormat,
+    remarks: Option<Vec<Remark>>,
 ) -> Result<Vec<PathBuf>, ExportError> {
     let failed = |message: String| ExportError {
         message,
@@ -970,18 +971,23 @@ pub async fn export_document<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let files = {
             let mut open = open.lock().map_err(|e| failed(e.to_string()))?;
-            open.compiler
-                .export(&format)
-                .map_err(|diagnostics| ExportError {
-                    message: match format {
-                        ExportFormat::Pdf { standard: Some(_) } => {
-                            "The document does not meet that standard yet, so nothing was written."
-                        }
-                        _ => "The document has errors, so nothing was written.",
+            let made = match (&format, &remarks) {
+                (ExportFormat::Docx, Some(remarks)) => {
+                    let file = open.compiler.export_with_remarks(remarks);
+                    file.map(|file| vec![file])
+                }
+                _ => open.compiler.export(&format),
+            };
+            made.map_err(|diagnostics| ExportError {
+                message: match format {
+                    ExportFormat::Pdf { standard: Some(_) } => {
+                        "The document does not meet that standard yet, so nothing was written."
                     }
-                    .into(),
-                    diagnostics,
-                })?
+                    _ => "The document has errors, so nothing was written.",
+                }
+                .into(),
+                diagnostics,
+            })?
         };
         let paths = page_paths(&path, files.len());
         for (p, bytes) in paths.iter().zip(&files) {

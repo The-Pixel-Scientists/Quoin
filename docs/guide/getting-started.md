@@ -89,6 +89,9 @@ they will in the finished document.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
+- **Size** beside that makes the picture a share of the width of the text, or an
+  exact width. A picture with no caption can also go to the left or right. Word
+  files, web pages and the rest keep the size.
 - To write on after a picture or a table, press Enter in its caption, or click the
   page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or
@@ -104,9 +107,12 @@ Some parts of a document sit in a grey box, such as a table of contents. These
 are written in Typst. Click one to see what it says and change it.
 
 **Settings** at the top changes the whole document: its title, paper, margins,
-language and text size. It also sets the header, the footer and the page
-numbers, which print on every page and go into a Word document. A document made
-from a template has its page numbers under **Template**. **Heading numbers** there
+language, fonts, text size and the space between lines, and whether both edges of
+the text line up. Word and LaTeX files take these with them. A font that is only
+on your computer is marked, because other people will see another in its place.
+**Settings** also sets the header, the footer and the page numbers, which print on
+every page and go into a Word document. A document made from a template has its
+fonts and page numbers under **Template**. **Heading numbers** there
 numbers the headings, and cross-references then show the number. Without it they
 read as the heading's words.
 

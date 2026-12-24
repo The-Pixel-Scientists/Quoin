@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', headings: '', numbers: '', place: 'bottom center', header: '', footer: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '' };
 
   it('changes only what changed, one argument each', () => {
     expect(settingEdits(was, { ...was, title: 'Annual "report"', paper: 'us-letter', size: '12pt' })).toEqual([
@@ -24,6 +24,45 @@ describe('document settings as a form (#124)', () => {
       { op: 'setDocSetting', rule: 'text', name: 'lang', value: '"cy"' },
       { op: 'setDocSetting', rule: 'text', name: 'region', value: null },
     ]);
+  });
+
+  it('sets fonts, line spacing and lined-up edges (#275)', () => {
+    expect(settingEdits(was, { ...was, font: 'Lato', headingFont: 'Georgia', leading: '1.7em', justify: 'true' })).toEqual([
+      { op: 'setDocSetting', rule: 'text', name: 'font', value: '"Lato"' },
+      { op: 'setDocSetting', rule: 'heading text', name: 'font', value: '"Georgia"' },
+      { op: 'setDocSetting', rule: 'par', name: 'leading', value: '1.7em' },
+      { op: 'setDocSetting', rule: 'par', name: 'spacing', value: '2.25em' },
+      { op: 'setDocSetting', rule: 'par', name: 'justify', value: 'true' },
+    ]);
+    const double = { ...was, leading: '1.7em' };
+    expect(settingEdits(double, was, '2.25em')).toEqual([
+      { op: 'setDocSetting', rule: 'par', name: 'leading', value: null },
+      { op: 'setDocSetting', rule: 'par', name: 'spacing', value: null },
+    ]);
+    // A space between paragraphs that somebody chose stays.
+    expect(settingEdits(double, was, '3em')).toEqual([{ op: 'setDocSetting', rule: 'par', name: 'leading', value: null }]);
+  });
+
+  it('offers the fonts there are, and leaves one chosen with Typst alone (#275)', async () => {
+    const families = async () => [
+      { name: 'Lato', from: 'quoin' as const },
+      { name: 'Georgia', from: 'computer' as const },
+    ];
+    const done: unknown[] = [];
+    const apply = async (edit: unknown) => {
+      done.push(edit);
+      return null;
+    };
+    render(createElement(SettingsDialog, { open: true, settings: { font: 'Georgia', headingFontByHand: true, justify: 'true' }, families, onClose: () => {}, apply }));
+    await screen.findByText(/on this computer/i);
+    expect(screen.getByLabelText<HTMLSelectElement>('Text font').value).toBe('Georgia');
+    expect(screen.queryByLabelText('Heading font')).toBeNull();
+    expect(document.body.textContent).toContain('chooses it with Typst of its own');
+    expect(screen.getByLabelText<HTMLInputElement>(/Line up both edges/).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Text font'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save|Apply|Done|Change/ }));
+    await waitFor(() => expect(done).toEqual([{ op: 'setDocSetting', rule: 'text', name: 'font', value: null }]));
+    cleanup();
   });
 
   it('writes Typst strings', () => {
@@ -57,11 +96,11 @@ describe('document settings as a form (#124)', () => {
   it('leaves to a template what the template sets', () => {
     const show = (templated: boolean) => render(createElement(SettingsDialog, { open: true, settings: {}, templated, onClose: () => {}, apply: async () => null }));
     show(false);
-    for (const name of ['Title', 'Author', 'Paper', 'Margins', 'Language', 'Text size', 'Header', 'Footer', 'Page numbers']) expect(screen.getByLabelText(name)).toBeTruthy();
+    for (const name of ['Title', 'Author', 'Paper', 'Margins', 'Language', 'Text font', 'Heading font', 'Text size', 'Space between lines', 'Header', 'Footer', 'Page numbers']) expect(screen.getByLabelText(name)).toBeTruthy();
     cleanup();
     show(true);
     for (const name of ['Author', 'Language']) expect(screen.getByLabelText(name)).toBeTruthy();
-    for (const name of ['Title', 'Paper', 'Margins', 'Text size', 'Header', 'Page numbers']) expect(screen.queryByLabelText(name)).toBeNull();
+    for (const name of ['Title', 'Paper', 'Margins', 'Text font', 'Text size', 'Space between lines', 'Header', 'Page numbers']) expect(screen.queryByLabelText(name)).toBeNull();
   });
 
   it('names the usual in Basic, and Typst only in Expert (#173)', () => {

@@ -26,11 +26,12 @@ These come across:
 - styles the document made for itself, which the visual editor then offers by
   name
 - page size, margins, page numbers, text size and language
+- comments, with their answers, on the words they were on
 
 These do not:
 
 - fonts, columns, headers and footers
-- comments, hidden text and old Windows drawings
+- hidden text and old Windows drawings
 - macros, which Quoin never reads
 
 Tracked changes are taken as accepted. If you need to keep a record of them,

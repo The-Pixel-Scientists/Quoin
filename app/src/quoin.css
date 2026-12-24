@@ -425,6 +425,12 @@
   max-width: 100%;
   max-height: 16em;
 }
+.q-visual .q-picture-shown[data-stands='left'] > img {
+  margin-left: 0;
+}
+.q-visual .q-picture-shown[data-stands='right'] > img {
+  margin-right: 0;
+}
 .q-visual .q-picture-file {
   font-family: ui-monospace, 'Cascadia Mono', Menlo, monospace;
   font-weight: 600;

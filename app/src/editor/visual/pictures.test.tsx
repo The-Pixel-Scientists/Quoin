@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Backend } from '../../app/backend.ts';
-import type { EditorView } from './model.ts';
+import { ChangePictureDialog } from './FigureTools.tsx';
+import { build } from './model.ts';
+import type { EditorView, Picture } from './model.ts';
 import { kindOf, usePictures } from './pictures.ts';
 import type { Looks } from './pictures.ts';
 import sample from './sample-view.json';
@@ -42,6 +44,54 @@ describe('pictures in the writing (issue #169)', () => {
     expect(card().querySelector('img')!.src).toBe('blob:picture-1');
     const from = view.source.indexOf('image(');
     expect(Number(card().querySelector('button')!.dataset['from'])).toBeGreaterThan(from);
+  });
+
+  it('shows the picture at its size, on its side (#276)', () => {
+    const source = '#align(right, image("a.png", width: 25%))\n';
+    const range = (words: string) => ({ start: source.indexOf(words), end: source.indexOf(words) + words.length });
+    const image = {
+      type: 'call',
+      name: null,
+      callee: 'image',
+      range: range('image("a.png", width: 25%)'),
+      args: [
+        { type: 'value', name: null, source: '"a.png"', range: range('"a.png"') },
+        { type: 'value', name: 'width', source: '25%', range: range('width: 25%') },
+      ],
+    };
+    const call = { type: 'call', name: 'align', marks: [], range: range('#align(right, image("a.png", width: 25%))'), args: [{ type: 'value', name: null, source: 'right', range: range('right') }, image] };
+    const shown = { source, blocks: [{ kind: { type: 'paragraph' }, range: { start: 0, end: source.length }, inlines: [call] }] } as unknown as EditorView;
+    render(editor(new Map([['a.png', { url: 'blob:picture-1' }]]), shown));
+    expect(card().querySelector('img')!.style.width).toBe('25%');
+    expect(card().querySelector<HTMLElement>('.q-picture-shown')!.dataset['stands']).toBe('right');
+    expect(build(shown).pictures).toEqual([{ call: image.range, path: 'a.png', alt: null, look: { width: '25%', stands: 'right', fixed: false } }]);
+  });
+
+  it('asks for a size and a side, and sends only what changed (#276)', async () => {
+    const done: unknown[] = [];
+    const apply = async (e: unknown) => {
+      done.push(e);
+      return null;
+    };
+    const picture: Picture = { call: { start: 8, end: 40 }, path: '/a.png', alt: 'A dog', look: { width: '50%', stands: 'middle', fixed: false } };
+    const show = (p: Picture) => render(<ChangePictureDialog picture={p} at="size" apply={apply} onClose={() => {}} />);
+    show(picture);
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(true);
+    const size = screen.getByLabelText<HTMLSelectElement>('Size');
+    expect(size.value).toBe('50%');
+    fireEvent.change(size, { target: { value: 'exact' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Width in centimetres'), { target: { value: '6,5' } });
+    fireEvent.click(screen.getByLabelText('Left'));
+    await act(async () => fireEvent.click(save));
+    expect(done).toEqual([{ op: 'setPicture', from: 8, to: 40, width: '6.5cm', stands: 'left' }]);
+    cleanup();
+    // A width of the person's own is shown, and one with a caption stays in the middle.
+    show({ ...picture, look: { width: '2in', stands: 'middle', fixed: true } });
+    expect(screen.getByLabelText<HTMLSelectElement>('Size').selectedOptions[0]!.textContent).toBe('As it is now (2in)');
+    expect(screen.queryByLabelText('Left')).toBeNull();
+    cleanup();
   });
 
   it('says when the picture is not there, or cannot be drawn', () => {

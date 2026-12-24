@@ -25,9 +25,13 @@ pub mod frames;
 mod laid_out;
 mod latex;
 mod links;
+mod look;
 mod maths;
 mod numbers;
 mod pptx;
+mod remarks;
+pub use remarks::{Remark, Said};
+mod sizes;
 mod stories;
 mod web;
 
@@ -709,20 +713,29 @@ impl Compiler {
 
     /// The formats that take the text and not the pages, each written from
     /// Typst's HTML document. `None` for one drawn page by page.
-    fn export_text(&self, format: &ExportFormat) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
+    fn export_text(
+        &self,
+        format: &ExportFormat,
+        remarks: &[Remark],
+    ) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
         type Writer<'a> =
             &'a dyn Fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, self.last.as_ref());
             let pages = docx_contents::pages(self.last.as_ref());
-            docx::docx(document, world, &running, pages)
+            let look = look::Look::of(world);
+            let mut document = document.clone();
+            remarks::mark(&mut document, world, remarks)?;
+            docx::docx(&document, world, &running, pages, &look, remarks)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
             ExportFormat::Docx => ("Word document", &word),
             ExportFormat::Pptx => ("slides", &pptx::pptx),
             ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
-            ExportFormat::Latex => ("LaTeX", &|document, _| latex::latex(document)),
+            ExportFormat::Latex => ("LaTeX", &|document, world| {
+                latex::latex(document, &look::Look::of(world))
+            }),
             ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
         };
         let world = ExportWorld {
@@ -738,6 +751,7 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                sizes::settle(&mut document);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,
@@ -752,11 +766,17 @@ impl Compiler {
         Some(written)
     }
 
+    /// Writes the document as a Word file with `remarks` as its comments.
+    pub fn export_with_remarks(&mut self, remarks: &[Remark]) -> Result<Vec<u8>, Vec<Diagnostic>> {
+        self.export_text(&ExportFormat::Docx, remarks)
+            .unwrap_or_else(|| Ok(Vec::new()))
+    }
+
     /// Compiles the document and writes it as `format`: one file for a
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let Some(written) = self.export_text(format) {
+        if let Some(written) = self.export_text(format, &[]) {
             return written.map(|file| vec![file]);
         }
         let world = ExportWorld {

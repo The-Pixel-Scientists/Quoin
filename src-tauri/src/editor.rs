@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
     Dressing, EditError, FramePicture, Geometry, Layer, Listed, Listing, Look, NextPage, Note,
-    Patch, PhraseError, Running, Side, Slot, Styles, Target,
+    Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +180,24 @@ pub enum Edit {
         to: usize,
         name: String,
         text: String,
+    },
+    /// Changes how the picture whose `image(...)` is at `from..to` looks.
+    /// What is left out stays as it is (issue #276).
+    SetPicture {
+        from: usize,
+        to: usize,
+        #[serde(default)]
+        alt: Option<String>,
+        /// Such as `50%` or `6cm`. Empty for the picture's own size.
+        #[serde(default)]
+        width: Option<String>,
+        #[serde(default)]
+        stands: Option<StandsName>,
+    },
+    /// Makes the changes someone made to a Word copy, those the person chose
+    /// (issue #278). Each has its place in the text as it is now.
+    TakeChanges {
+        takes: Vec<Take>,
     },
     /// Sets a named argument of the call at `from..to` to a value in the
     /// house subset, such as a table's column widths.
@@ -721,6 +739,25 @@ pub enum SideName {
     Right,
 }
 
+/// Where a picture narrower than the text goes.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StandsName {
+    Left,
+    Middle,
+    Right,
+}
+
+impl From<StandsName> for Stands {
+    fn from(name: StandsName) -> Self {
+        match name {
+            StandsName::Left => Stands::Left,
+            StandsName::Middle => Stands::Middle,
+            StandsName::Right => Stands::Right,
+        }
+    }
+}
+
 impl From<SideName> for Across {
     fn from(side: SideName) -> Self {
         match side {
@@ -1207,6 +1244,26 @@ impl EditorDoc {
                 name,
                 text,
             } => d.set_text_arg(range(*from, *to), name, text),
+            Edit::TakeChanges { takes } => match d.take(takes) {
+                Err(EditError::OutOfBounds) => {
+                    return Err("The document has changed since those were read. Bring the file back again.".into());
+                }
+                made => made,
+            },
+            Edit::SetPicture {
+                from,
+                to,
+                alt,
+                width,
+                stands,
+            } => {
+                let look = PictureLook {
+                    alt: alt.clone(),
+                    width: width.clone(),
+                    stands: stands.map(Into::into),
+                };
+                d.set_picture(range(*from, *to), &look)
+            }
             Edit::SetArg {
                 from,
                 to,

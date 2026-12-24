@@ -74,4 +74,25 @@ describe('the export dialog (issue #23)', () => {
     expect(screen.getByRole('radio', { name: /^PNG pictures/ })).toHaveProperty('checked', true);
     expect((screen.getByRole('combobox', { name: 'Resolution' }) as HTMLSelectElement).value).toBe('600');
   });
+
+  it('sends comments in a Word file only when asked to, each time (issue #278)', async () => {
+    const onChoose = vi.fn();
+    const remark = { file: 'main.typ', at: null, quote: 'One', resolved: false, messages: [{ author: 'Ada', at: '', text: 'Why?' }] };
+    const remarks = async () => [remark, { ...remark, resolved: true }];
+    const { rerender } = render(<ExportDialog open onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
+    const user = userEvent.setup();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /^Word document/ }));
+    const tick = await screen.findByRole<HTMLInputElement>('checkbox', { name: /^With the 2 comments.*settled/ });
+    expect(tick.checked).toBe(false);
+    await user.click(tick);
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose.mock.lastCall![0]).toMatchObject({ id: 'docx', format: { kind: 'docx', comments: true } });
+    rerender(<ExportDialog open={false} onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
+    rerender(<ExportDialog open onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
+    expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose.mock.lastCall![0]).toMatchObject({ format: { kind: 'docx' } });
+    expect(onChoose.mock.lastCall![0].format).not.toHaveProperty('comments');
+  });
 });

@@ -123,7 +123,7 @@ describe('the visual model', () => {
     expect(figure.child(0).attrs).toMatchObject({ path: 'a.png', alt: null });
     expect(figure.child(1).type.name).toBe('caption');
     expect(figure.child(1).textContent).toBe('A small dot');
-    expect(built.pictures).toEqual([{ call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null }]);
+    expect(built.pictures).toEqual([{ call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null, look: { width: null, stands: 'middle', fixed: true } }]);
     // Typing in the caption maps into its brackets.
     const caption = built.blocks.find((b) => b.role === 'caption')!;
     expect(toSource(built, caption.pmFrom)).toBe(at('[A *small') + 1);

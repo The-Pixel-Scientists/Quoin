@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! A picture's alt text, its width, and the side it stands on (issue #276),
+//! as arguments of its `image` and an `align` around it.
+
+use std::ops::Range;
+
+use typst_syntax::{LinkedNode, SyntaxKind};
+
+use crate::{Document, EditError, Patch, callee_name, string_literal};
+
+/// What to change about a picture. What is `None` stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PictureLook {
+    pub alt: Option<String>,
+    /// Such as `50%` of the width of the text, or `6cm`. Empty for the
+    /// picture's own size.
+    pub width: Option<String>,
+    pub stands: Option<Stands>,
+}
+
+/// Where a picture narrower than the text goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    Left,
+    Middle,
+    Right,
+}
+
+impl Stands {
+    fn word(self) -> &'static str {
+        match self {
+            Stands::Left => "left",
+            Stands::Middle => "center",
+            Stands::Right => "right",
+        }
+    }
+}
+
+/// Whether `width` is a share of the text or a length that a page can have.
+fn width_ok(width: &str) -> bool {
+    let within = |unit: &str, most: f64| {
+        width
+            .strip_suffix(unit)
+            .filter(|n| n.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            .and_then(|n| n.parse::<f64>().ok())
+            .is_some_and(|n| n > 0.0 && n <= most)
+    };
+    within("%", 100.0)
+        || within("cm", 100.0)
+        || within("mm", 1000.0)
+        || within("in", 40.0)
+        || within("pt", 2900.0)
+}
+
+/// The call the arguments `args` belong to, when it is `name`.
+fn call_of<'a>(inside: &LinkedNode<'a>, name: &str) -> Option<LinkedNode<'a>> {
+    let args = inside.parent().filter(|p| p.kind() == SyntaxKind::Args)?;
+    let call = args.parent()?;
+    let callee = call.children().next().and_then(|c| callee_name(c.get()))?;
+    (call.kind() == SyntaxKind::FuncCall && callee == name).then(|| call.clone())
+}
+
+/// The arguments of a call, each with its name.
+fn arguments<'a>(call: &LinkedNode<'a>) -> Vec<(Option<String>, LinkedNode<'a>)> {
+    let args = call.children().find(|n| n.kind() == SyntaxKind::Args);
+    let Some(args) = args else {
+        return Vec::new();
+    };
+    let kept = |n: &LinkedNode| {
+        !n.kind().is_trivia()
+            && !matches!(
+                n.kind(),
+                SyntaxKind::LeftParen | SyntaxKind::RightParen | SyntaxKind::Comma
+            )
+    };
+    args.children()
+        .filter(kept)
+        .map(|n| {
+            let name = (n.kind() == SyntaxKind::Named)
+                .then(|| n.children().next().map(|k| k.leaf_text().to_string()))
+                .flatten();
+            (name, n)
+        })
+        .collect()
+}
+
+/// Whether a label follows `call`, which gives it a name.
+fn labelled(call: &LinkedNode) -> bool {
+    let mut next = call.next_sibling();
+    // Only a space may stand between, which `next_sibling` steps over.
+    while let Some(node) = next {
+        if node.kind() != SyntaxKind::Semicolon {
+            return node.kind() == SyntaxKind::Label;
+        }
+        next = node.next_sibling();
+    }
+    false
+}
+
+impl Document {
+    /// Patch to change how the picture whose `image(...)` is at `call` looks.
+    pub fn set_picture(&self, call: Range<usize>, look: &PictureLook) -> Result<Patch, EditError> {
+        self.owned_block_for(&call)?;
+        if look
+            .width
+            .as_ref()
+            .is_some_and(|w| !w.is_empty() && !width_ok(w))
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        let root = LinkedNode::new(self.syntax());
+        let image = find(&root, &call).ok_or(EditError::WrongKind)?;
+        let s = self.source();
+
+        let mut given: Vec<(Option<String>, String)> = Vec::new();
+        for (name, node) in arguments(&image) {
+            let set = match name.as_deref() {
+                // A height set for another width would cut the picture.
+                Some("width" | "height") => look.width.is_some(),
+                Some("alt") => look.alt.is_some(),
+                _ => false,
+            };
+            if !set {
+                given.push((name, s[node.range()].to_string()));
+            }
+        }
+        let mut add = |name: &str, value: String| {
+            // The file comes first, then these in the order they are set.
+            given.push((Some(name.into()), format!("{name}: {value}")));
+        };
+        if let Some(width) = look.width.as_ref().filter(|w| !w.is_empty()) {
+            add("width", width.clone());
+        }
+        if let Some(alt) = &look.alt {
+            add("alt", string_literal(alt));
+        }
+        let given: Vec<String> = given.into_iter().map(|(_, text)| text).collect();
+        let changed = look.width.is_some() || look.alt.is_some();
+        let mut text = if changed {
+            format!("image({})", given.join(", "))
+        } else {
+            s[image.range()].to_string()
+        };
+
+        let mut range = image.range();
+        if let Some(stands) = look.stands {
+            // An `align` with a side and the picture, and nothing more.
+            let aligned = call_of(&image, "align").filter(|align| {
+                let args = arguments(align);
+                args.len() == 2
+                    && args[1].1.range() == image.range()
+                    && ["left", "center", "right", "start", "end"]
+                        .contains(&s[args[0].1.range()].trim())
+            });
+            let held = aligned.unwrap_or_else(|| image.clone());
+            let figure = call_of(&held, "figure");
+            // A figure is only as wide as what is in it and always in the
+            // middle, so a picture that goes to a side comes out of it. One
+            // with a caption or a name needs its figure.
+            if stands != Stands::Middle
+                && let Some(figure) = &figure
+                && (arguments(figure).len() != 1 || labelled(figure))
+            {
+                return Err(EditError::WrongKind);
+            }
+            range = figure.as_ref().unwrap_or(&held).range();
+            text = match (stands, &figure) {
+                (Stands::Middle, Some(_)) => {
+                    range = held.range();
+                    text
+                }
+                // Where one on its own is without being told.
+                (Stands::Left, _) => text,
+                _ => format!("align({}, {text})", stands.word()),
+            };
+        }
+        Ok(Patch { range, text })
+    }
+}
+
+/// The `image` call at `call`, with or without its `#`.
+fn find<'a>(node: &LinkedNode<'a>, call: &Range<usize>) -> Option<LinkedNode<'a>> {
+    let at = node.range();
+    if at.end < call.end || at.start > call.start + 1 {
+        return None;
+    }
+    if node.kind() == SyntaxKind::FuncCall
+        && at.end == call.end
+        && node.children().next()?.leaf_text() == "image"
+    {
+        return Some(node.clone());
+    }
+    node.children().find_map(|c| find(&c, call))
+}

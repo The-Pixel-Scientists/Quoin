@@ -12,6 +12,7 @@ import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
+import type { Reviewed } from '../comments/reviewed.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
 import type { UnsavedBackend } from './unsaved.ts';
 import type { CompareBackend } from '../versions/comparing.ts';
@@ -136,7 +137,16 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx' } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; /** With the document's comments, which the store finds the words of. */ comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+
+/** A comment for a Word file, on the bytes `at` of `file`; null when its words have gone (issue #278). */
+export interface Remark {
+  file: string;
+  at: [number, number] | null;
+  quote: string;
+  resolved: boolean;
+  messages: { author: string; at: string; text: string }[];
+}
 
 /** An export the shell refused, with what Typst said. */
 export class ExportFailed extends Error {
@@ -327,8 +337,10 @@ export interface Backend {
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
-  /** Writes the document as `format` to `path`; answers the files written. */
-  exportDocument(path: string, format: ExportFormat): Promise<string[]>;
+  /** Writes the document as `format` to `path`; answers the files written. A Word file takes `remarks` as its comments. */
+  exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** What a reviewed Word file changes in the open document, and its comments (issue #278). */
+  readReviewed?(path: string): Promise<Reviewed>;
   /** Where a click at a point on a page (in points) leads. */
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
@@ -459,7 +471,8 @@ export const desktopBackend: Backend = {
   write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
-  exportDocument: (path, format) => call('export_document', { path, format }),
+  exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
+  readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
   visual: true,
