@@ -201,8 +201,10 @@ impl Document {
         }))
     }
 
-    /// `markup` as a block, with the start of the words after it. An empty
-    /// paragraph is made where none follow.
+    /// `markup` as a block, with where the writing goes on: at the words it
+    /// was put in front of, or in an empty paragraph made after it. Anywhere
+    /// else the next words typed would join a heading or paragraph that has
+    /// nothing to do with them (#217).
     fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
         let made = |patch: Patch| {
             let s = self.source();
@@ -215,7 +217,11 @@ impl Document {
             (made.only_call(piece).is_some() || made.is_chapter(piece)).then_some(())?;
             Some((patch, made, start, piece))
         };
-        let split = self.split_around(at, markup)?.and_then(made);
+        let split = match self.before_heading(at, markup) {
+            Some(before) => Some(before),
+            None => self.split_around(at, markup)?,
+        };
+        let split = split.and_then(made);
         let (mut patch, made, start, piece) = match split {
             Some(split) => split,
             None => made(self.insert_block(at, markup)?).ok_or(EditError::BreaksSyntax)?,
@@ -231,7 +237,7 @@ impl Document {
         if let Some(b) = made
             .blocks()
             .get(next)
-            .filter(|_| gap.matches('\n').count() <= 2)
+            .filter(|b| gap.matches('\n').count() <= 2 && self.was_ahead(at, &patch, b.range.start))
         {
             let words = &made.source()[b.range.clone()];
             if b.kind == BlockKind::Paragraph && made.only_call(next).is_none() {
@@ -249,6 +255,42 @@ impl Document {
             .text
             .insert_str(room.range.start - patch.range.start, &room.text);
         Ok((patch, caret))
+    }
+
+    /// Patch to put `markup` in front of the heading whose first word is at
+    /// `at`: from there, the heading is what it moves on.
+    fn before_heading(&self, at: usize, markup: &str) -> Option<Patch> {
+        let s = self.source();
+        let heading = self.blocks().iter().find(|b| {
+            matches!(b.kind, BlockKind::Heading { .. })
+                && b.range.start < at
+                && at < b.range.end
+                && s[b.range.start..at].trim_end().chars().all(|c| c == '=')
+        })?;
+        let start = heading.range.start;
+        let above = s[..start].trim_end_matches([' ', '\t', '\r', '\n']).len();
+        let gap = if above == 0 || s[above..start].matches('\n').count() > 1 {
+            ""
+        } else {
+            "\n"
+        };
+        Some(Patch {
+            range: start..start,
+            text: format!("{gap}{markup}\n\n"),
+        })
+    }
+
+    /// Whether the block that starts at `start` once `patch` is made holds
+    /// the words that came after the cursor at `at` in its own block.
+    fn was_ahead(&self, at: usize, patch: &Patch, start: usize) -> bool {
+        let Some(after) = start.checked_sub(patch.range.start + patch.text.len()) else {
+            return true;
+        };
+        let was = patch.range.end + after;
+        self.blocks().iter().any(|b| {
+            let words = self.source()[b.range.clone()].trim_end().len();
+            b.range.start <= at && b.range.start <= was && was < b.range.start + words
+        })
     }
 
     fn set_piece(

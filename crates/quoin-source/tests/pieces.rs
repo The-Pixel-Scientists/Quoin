@@ -30,18 +30,22 @@ fn a_page_break_leaves_the_cursor_on_the_next_page() {
     for (before, after) in [
         ("One |two.\n", "One\n\n#pagebreak()\n\n|two.\n"),
         ("|One.\n", "#pagebreak()\n\n|One.\n"),
-        // Nothing follows, so there is a new paragraph.
+        // Past the last word there is a new paragraph, whatever follows (#217).
         ("One.|\n", "One.\n\n#pagebreak()\n\n|\n"),
-        ("One.|\n\nTwo.\n", "One.\n\n#pagebreak()\n\n|Two.\n"),
-        ("One.|\n\n== Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
-        ("One.|\n\n1. Two\n", "One.\n\n#pagebreak()\n\n1. |Two\n"),
-        ("One.|\n== Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
-        ("= On|e\n\nTwo.\n", "= One\n\n#pagebreak()\n\n|Two.\n"),
+        ("One.|\n\nTwo.\n", "One.\n\n#pagebreak()\n\n|\n\nTwo.\n"),
+        ("One.|\n\n== Two\n", "One.\n\n#pagebreak()\n\n|\n\n== Two\n"),
+        ("One.|\n\n1. Two\n", "One.\n\n#pagebreak()\n\n|\n\n1. Two\n"),
+        ("One.|\n== Two\n", "One.\n\n#pagebreak()\n\n|\n\n== Two\n"),
+        // At its start, the heading is what goes to the next page.
+        ("One.\n\n== |Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
+        ("One.\n== |Two\n", "One.\n\n#pagebreak()\n\n== |Two\n"),
+        ("= |Two\n", "#pagebreak()\n\n= |Two\n"),
+        ("= On|e\n\nTwo.\n", "= One\n\n#pagebreak()\n\n|\n\nTwo.\n"),
         ("- On|e\n- Two\n", "- One\n- Two\n\n#pagebreak()\n\n|\n"),
         ("", "#pagebreak()\n\n|\n"),
         (
             "One.|\r\n\r\nTwo.\r\n",
-            "One.\n\n#pagebreak()\r\n\r\n|Two.\r\n",
+            "One.\n\n#pagebreak()\n\n|\r\n\r\nTwo.\r\n",
         ),
         // Beside and inside marked words, which carry on after it.
         ("*|Note* that.\n", "#pagebreak()\n\n|*Note* that.\n"),
@@ -65,7 +69,7 @@ fn a_page_break_leaves_the_cursor_on_the_next_page() {
         // After a table of contents that ends the file.
         ("#outline()\n|", "#outline()\n\n#pagebreak()\n\n|\n"),
         // On an empty paragraph, which it takes the place of.
-        ("One.\n\n|\nTwo.\n", "One.\n\n#pagebreak()\n\n|Two.\n"),
+        ("One.\n\n|\nTwo.\n", "One.\n\n#pagebreak()\n\n|\n\nTwo.\n"),
     ] {
         let before = if before.is_empty() { "|" } else { before };
         assert_eq!(broken(before), after, "{before:?}");
@@ -172,7 +176,7 @@ fn a_chapter_goes_in_and_comes_out_as_a_block() {
     for (before, after) in [
         ("|", format!("{line}\n\n|\n")),
         ("One.|\n", format!("One.\n\n{line}\n\n|\n")),
-        ("One.|\n\nTwo.\n", format!("One.\n\n{line}\n\n|Two.\n")),
+        ("One.|\n\nTwo.\n", format!("One.\n\n{line}\n\n|\n\nTwo.\n")),
         (
             "*No |te* that.\n",
             format!("*No*\n\n{line}\n\n|*te* that.\n"),
