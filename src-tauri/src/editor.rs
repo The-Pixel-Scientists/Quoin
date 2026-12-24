@@ -375,6 +375,15 @@ pub enum Edit {
         at: usize,
         path: String,
     },
+    /// Moves the blocks `first` to `last` past the one above or below them
+    /// (issue #224). What was selected in them, `from..to`, still is.
+    MoveBlocks {
+        first: usize,
+        last: usize,
+        up: bool,
+        from: usize,
+        to: usize,
+    },
     /// Takes out a contents list, page break or chapter.
     RemovePiece {
         block: usize,
@@ -717,6 +726,9 @@ struct Step {
     changes: Vec<Change>,
     /// Made by a connected assistant, not the person.
     assistant: bool,
+    /// Where the cursor goes with this step, and with the one that takes it
+    /// back, when a block moved.
+    moved: Option<(usize, usize)>,
 }
 
 struct Change {
@@ -845,6 +857,7 @@ impl EditorDoc {
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
         let d = &self.doc;
         let mut set_caret = None;
+        let mut moved = None;
         let mut marked = None;
         let mut frame = None;
         let patch = match edit {
@@ -879,11 +892,15 @@ impl EditorDoc {
                 };
                 to.push(Step {
                     assistant: step.assistant,
+                    moved: step.moved.map(|(now, back)| (back, now)),
                     ..back
                 });
                 // The cursor goes to the change the person made; an import
                 // that came with it is the shorter way from the top.
-                let caret = caret_after(&step.changes);
+                let caret = match step.moved {
+                    Some((now, _)) => Some(now),
+                    None => caret_after(&step.changes),
+                };
                 let mut view = self.view(caret);
                 view.assistant = step.assistant;
                 return Ok(view);
@@ -956,6 +973,31 @@ impl EditorDoc {
                     let words = patch.range.start..patch.range.start + patch.text.len();
                     let to = at.saturating_add_signed(moved);
                     set_caret = Some(to.clamp(words.start, words.end));
+                    patch
+                }),
+            },
+            Edit::MoveBlocks {
+                first,
+                last,
+                up,
+                from,
+                to,
+            } => match d.move_blocks(*first, *last, *up) {
+                Err(EditError::NoNeighbour) => {
+                    let way = if *up { "above" } else { "below" };
+                    return Err(format!("There is nothing {way} it here to move it past."));
+                }
+                Err(EditError::Locked) => {
+                    return Err("The document’s settings stay where they are.".into());
+                }
+                made => made.map(|(patch, by)| {
+                    moved = Some((*from, from.saturating_add_signed(by)));
+                    let [from, to] = [from, to].map(|at| at.saturating_add_signed(by));
+                    if from < to {
+                        marked = Some([from, to]);
+                    } else {
+                        set_caret = Some(from);
+                    }
                     patch
                 }),
             },
@@ -1274,10 +1316,12 @@ impl EditorDoc {
                 | Edit::ListBibliography { .. }
                 | Edit::ReadyReferences { .. }
                 | Edit::MoveToSlot { .. }
+                | Edit::MoveBlocks { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
+        back.moved = moved;
         let mut caret = caret;
         // What the edit needs elsewhere in the file to work.
         let needed = match edit {
@@ -1402,6 +1446,7 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
     Ok(Step {
         changes: back,
         assistant: false,
+        moved: None,
     })
 }
 
@@ -2099,6 +2144,43 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn a_block_that_moves_takes_the_cursor_or_what_is_selected() {
+        let mut doc = EditorDoc::open("#set text(red)\n\n= One\n\nTwo three.\n", None);
+        let run = |doc: &mut EditorDoc, first: usize, up: bool, from: usize, to: usize| {
+            let v = serde_json::json!({
+                "op": "moveBlocks", "first": first, "last": first, "up": up, "from": from, "to": to,
+            });
+            doc.edit(&serde_json::from_value(v).unwrap())
+        };
+        let words = |doc: &EditorDoc, at: &str| doc.doc.source().find(at).unwrap();
+        let block = |doc: &EditorDoc, at: &str| {
+            let at = words(doc, at);
+            let mut all = doc.doc.blocks().iter();
+            all.position(|b| b.range.contains(&at)).unwrap()
+        };
+        let (two, three) = (block(&doc, "Two"), words(&doc, "three"));
+        let v = run(&mut doc, two, true, three, three).unwrap();
+        assert_eq!(v.source, "#set text(red)\n\nTwo three.\n\n= One\n");
+        assert_eq!(v.caret, Some(words(&doc, "three")));
+        let (two, three) = (block(&doc, "Two"), words(&doc, "three"));
+        let no = run(&mut doc, two, true, three, three).unwrap_err();
+        assert_eq!(no, "There is nothing above it here to move it past.");
+        let v = run(&mut doc, two, false, three, three + 5).unwrap();
+        let three = words(&doc, "three");
+        assert_eq!(v.selection, Some([three, three + 5]));
+        // One Undo for each move, and the cursor goes along.
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.source, "#set text(red)\n\nTwo three.\n\n= One\n");
+        assert_eq!(v.caret, Some(words(&doc, "three")));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.caret, Some(words(&doc, "three")));
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.caret, Some(words(&doc, "three")));
+        let set = run(&mut doc, 0, false, 0, 0).unwrap_err();
+        assert_eq!(set, "The document’s settings stay where they are.");
     }
 
     #[test]

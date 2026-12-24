@@ -65,7 +65,7 @@ import { LOOK_FILE } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
-import { keysOf, matches, pageBreakKeys } from '../shell/shortcuts.ts';
+import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -506,13 +506,30 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [doneAdding, changedOnDisk],
   );
+  /** Data files brought in for the dialog that is open. */
+  const addedData = useRef<string[]>([]);
+  const dataFiles = useMemo(
+    () =>
+      backend.data && {
+        ...backend.data,
+        add: async () => {
+          const path = await backend.data!.add();
+          if (path) addedData.current.push(path);
+          return path;
+        },
+      },
+    [backend],
+  );
   const doneAsking = useCallback(() => {
     setAsking(null);
     setDataUse(null);
     setDataFile(null);
+    // One that is drawn in the document stays (#219).
+    addedData.current.forEach(takeBack);
+    addedData.current = [];
     dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
-  }, [dialogClosed]);
+  }, [dialogClosed, takeBack]);
   /** A source offset to put the visual cursor at once its view arrives. */
   const pending = useRef<number | null>(null);
 
@@ -817,7 +834,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               start = pane.current?.source();
               await closed();
             } else if (kind === 'data') {
-              setDataFile(await backend.addDropped!(kind, f));
+              const path = await backend.addDropped!(kind, f);
+              addedData.current.push(path);
+              setDataFile(path);
               const from = here() ?? 0;
               holding.current = true;
               setAskedAt({ from, to: from, block: null });
@@ -1075,6 +1094,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           Chapter
         </Button>
       ) },
+    onBar('move') && { id: 'move', fold: 20, node: (
+        <>
+          {[true, false].map((up) => (
+            <Button key={String(up)} variant="quiet" onClick={() => pane.current?.move(up)} title={`Move the paragraph, picture or chapter ${up ? 'up' : 'down'} (${moveKeys(up).join('+')})`}>
+              {up ? 'Move up' : 'Move down'}
+            </Button>
+          ))}
+        </>
+      ) },
     onBar('footnote') && { id: 'footnote', fold: 6, node: (
         <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F" title={tip('Footnote', 'footnote')}>
           Footnote
@@ -1304,13 +1332,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
       />
-      {backend.data && (
+      {dataFiles && (
         <DataDialog
           open={asking === 'data' || dataUse !== null}
           at={askedAt?.to ?? null}
           use={dataUse}
           start={dataFile}
-          data={backend.data}
+          data={dataFiles}
           apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
           onClose={doneAsking}
         />
@@ -1354,6 +1382,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             // The pages are drawn again with them.
             void changedOnDisk([]);
           }}
+          onSome={() => void changedOnDisk([])}
           onFailed={(why) => say(why, 'danger')}
           onClose={() => setPackageWanted(null)}
         />

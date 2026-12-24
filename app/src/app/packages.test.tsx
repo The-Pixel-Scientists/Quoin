@@ -36,7 +36,7 @@ async function setup(fetch: (names: string[]) => Promise<string[]>) {
   render(<App backend={backend} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Get the package' }));
-  return { packages, user, dialog: await screen.findByRole('dialog', { name: 'Get packages from Typst Universe?' }) };
+  return { packages: { ...packages, compile }, user, dialog: await screen.findByRole('dialog', { name: 'Get packages from Typst Universe?' }) };
 }
 
 it('names every package and fetches none without a yes', async () => {
@@ -66,6 +66,18 @@ it('says why nothing came after the question is closed', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   refuse(new Error('Typst Universe cannot be reached.'));
   expect(await screen.findByText('Typst Universe cannot be reached.')).toBeTruthy();
+});
+
+it('draws the pages with those that came when another did not, and asks for the rest', async () => {
+  const { packages, user, dialog } = await setup(async () => {
+    throw new Error('Typst Universe has no @preview/fletcher:0.5.8.');
+  });
+  packages.needed.mockResolvedValue(['@preview/fletcher:0.5.8']);
+  const drawn = packages.compile.mock.calls.length;
+  await user.click(within(dialog).getByRole('button', { name: 'Get packages' }));
+  await within(dialog).findByRole('alert');
+  await waitFor(() => expect(within(dialog).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['@preview/fletcher:0.5.8']));
+  await waitFor(() => expect(packages.compile.mock.calls.length).toBeGreaterThan(drawn));
 });
 
 it('says why nothing came, and lets the person try again', async () => {

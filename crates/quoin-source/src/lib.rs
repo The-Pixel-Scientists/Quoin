@@ -29,6 +29,7 @@ mod labels;
 pub use labels::Target;
 mod insert;
 mod marks;
+mod moves;
 mod notes;
 pub use notes::Note;
 mod pieces;

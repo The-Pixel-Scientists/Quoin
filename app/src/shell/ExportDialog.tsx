@@ -42,7 +42,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'docx',
     label: 'Word document',
-    about: 'For people who edit in Word. Headings, lists, tables, links, pictures and maths carry over with Word\'s own styles; page layout does not.',
+    about: 'For people who edit in Word. Headings, lists, tables, links, pictures and maths carry over with Word\'s own styles; page layout does not. Word makes pages of its own, so choose Update Table on a contents list there to put its page numbers right.',
     format: { kind: 'docx' },
     ext: 'docx',
   },

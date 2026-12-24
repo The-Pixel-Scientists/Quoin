@@ -77,6 +77,15 @@ fn a_chart_is_a_block_of_its_own_wherever_it_is_asked_for() {
         put("One two.\n\nThree.\n", 3),
         format!("One\n\n{FIGURE}\n\ntwo.\n\nThree.\n")
     );
+    // In the middle of a word it goes after the word.
+    assert_eq!(
+        put("One two.\n\nThree.\n", 2),
+        format!("One\n\n{FIGURE}\n\ntwo.\n\nThree.\n")
+    );
+    assert_eq!(
+        put("I don't know.\n", 4),
+        format!("I don't\n\n{FIGURE}\n\nknow.\n")
+    );
     // Between paragraphs nothing doubles up.
     assert_eq!(
         put("One.\n\nTwo.\n", 4),

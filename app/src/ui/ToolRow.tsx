@@ -102,7 +102,7 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
               More
             </Button>
             {open && (
-              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 grid max-h-[60vh] grid-cols-2 overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg [&>span>button]:w-full [&>span>button]:justify-start">
+              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 grid max-h-[60vh] w-max grid-cols-[auto_auto] overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg [&>span>button]:w-full [&>span>button]:justify-start">
                 {rest.map((t) => (
                   <span key={t.id} className="flex items-center gap-1 whitespace-nowrap">
                     {t.node}

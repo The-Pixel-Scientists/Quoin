@@ -151,6 +151,15 @@ describe('dropping files on a document', () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it('does the same with a data file (issue #219)', async () => {
+    const { back } = await setup();
+    fireEvent.drop(header(), { dataTransfer: carried(file('b.csv')) });
+    await screen.findByRole('combobox', { name: /file/i });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // The shell keeps it when the document draws from it.
+    await waitFor(() => expect(back.mock.calls).toEqual([['data/b.csv']]));
+  });
+
   it('says what it leaves out beside a document', async () => {
     await setup();
     fireEvent.drop(header(), { dataTransfer: carried(file('Letter.docx'), file('Other.docx'), file('a.png')) });

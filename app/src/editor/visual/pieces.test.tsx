@@ -114,6 +114,24 @@ describe('a table of contents and page breaks (issue #199)', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'insertPageBreak', at: at('words') }]));
   });
 
+  it('moves the paragraph the cursor is in, or what is selected, with Alt+Shift and an arrow', async () => {
+    const { box, edits, editor } = open();
+    const block = (words: string) => view.blocks.find((b) => b.range.start <= at(words) && at(words) < b.range.end)!;
+    act(() => editor.reveal(at('words')));
+    fireEvent.keyDown(box, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    const words = { first: block('words').index, last: block('words').index };
+    await waitFor(() => expect(edits).toEqual([{ op: 'moveBlocks', ...words, up: true, from: at('words'), to: at('words') }]));
+    // The arrows alone, or with one of the two keys, only move the cursor.
+    for (const keys of [{}, { altKey: true }, { shiftKey: true }, { ctrlKey: true, shiftKey: true }]) fireEvent.keyDown(box, { key: 'ArrowUp', ...keys });
+    // A contents list, page break or chapter is moved whole.
+    const last = view.source.lastIndexOf('#outline()');
+    const list = view.blocks.find((b) => b.range.start === last)!.index;
+    act(() => editor.reveal(last));
+    act(() => editor.move(true));
+    await waitFor(() => expect(edits).toHaveLength(2));
+    expect(edits[1]).toEqual({ op: 'moveBlocks', first: list, last: list, up: true, from: last, to: last });
+  });
+
   it('takes out a page break with one Backspace, and selects a table of contents first', async () => {
     const { box, edits, editor, onThing } = open();
     act(() => editor.reveal(at('Second')));

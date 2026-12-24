@@ -9,12 +9,14 @@ import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import type { Backend } from './backend.ts';
 
-export function PackagesDialog({ first, packages, onCame, onFailed, onClose }: {
+export function PackagesDialog({ first, packages, onCame, onSome, onFailed, onClose }: {
   /** The package Typst stopped at, or null while there is nothing to ask. */
   first: string | null;
   packages: NonNullable<Backend['packages']>;
   /** What came: the packages asked for, and those they needed. */
   onCame: (names: string[]) => void;
+  /** Some may have come, though not all. */
+  onSome: () => void;
   /** Why they did not come, when the question was closed meanwhile and cannot say it. */
   onFailed: (why: string) => void;
   onClose: () => void;
@@ -45,8 +47,11 @@ export function PackagesDialog({ first, packages, onCame, onFailed, onClose }: {
       if (now === asked.current) onClose();
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      if (now === asked.current) setRefused(why);
-      else onFailed(why);
+      onSome();
+      if (now !== asked.current) return onFailed(why);
+      setRefused(why);
+      const left = first && (await packages.needed(first).catch(() => null));
+      if (left && left.length > 0 && now === asked.current) setNeeded(left);
     } finally {
       if (now === asked.current) setFetching(false);
     }

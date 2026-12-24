@@ -27,6 +27,9 @@ use crate::zotero::made_of;
 /// Where Typst Universe keeps its archives, as the Typst program has it.
 const FROM: &str = "https://packages.typst.org";
 
+const OFFLINE: &str =
+    "Typst Universe cannot be reached. Check that this computer is online, then try again.";
+
 /// Far more than any package on Typst Universe has.
 const MOST_PACKED: usize = 64 * 1024 * 1024;
 const MOST_UNPACKED: u64 = 256 * 1024 * 1024;
@@ -128,6 +131,7 @@ async fn fetch(
     let client = client(from)?;
     let mut next = VecDeque::from(wanted);
     let mut came: Vec<String> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     while let Some(spec) = next.pop_front() {
         // Two packages may ask for each other.
@@ -139,23 +143,37 @@ async fn fetch(
             // half way.
             needs_of(&here).unwrap_or_default()
         } else {
-            let got = if came.len() == MOST_PACKAGES {
-                Err(format!(
+            if came.len() == MOST_PACKAGES {
+                refused.push(format!(
                     "Quoin stopped after {MOST_PACKAGES} packages. Try again to fetch the rest."
-                ))
-            } else {
-                fetch_one(&client, from, &spec, into).await
-            };
-            let needs = got.map_err(|why| match &came[..] {
-                [] => why,
-                came => format!("{why} Already added: {}.", came.join(", ")),
-            })?;
-            came.push(spec.to_string());
-            needs
+                ));
+                break;
+            }
+            match fetch_one(&client, from, &spec, into).await {
+                Ok(needs) => {
+                    came.push(spec.to_string());
+                    needs
+                }
+                // One that will not come keeps none of the others away.
+                Err(why) => {
+                    let offline = why == OFFLINE;
+                    refused.push(why);
+                    if offline {
+                        break;
+                    }
+                    continue;
+                }
+            }
         };
         next.extend(needs.iter().filter_map(|name| universe(name)));
     }
-    Ok(came)
+    if refused.is_empty() {
+        return Ok(came);
+    }
+    if !came.is_empty() {
+        refused.push(format!("Already added: {}.", came.join(", ")));
+    }
+    Err(refused.join(" "))
 }
 
 /// Fetches one package, and answers those it needs.
@@ -181,8 +199,7 @@ async fn download(
     let url = format!("{from}/{UNIVERSE}/{}-{}.tar.gz", spec.name, spec.version);
     let failed = |e: reqwest::Error| {
         if e.is_connect() {
-            "Typst Universe cannot be reached. Check that this computer is online, then try again."
-                .to_string()
+            OFFLINE.to_string()
         } else {
             format!("{spec} did not arrive whole. Try again.")
         }
@@ -506,6 +523,22 @@ mod tests {
         ));
         assert_eq!(again.unwrap(), ["@preview/cut:1.0.0"]);
         fs::remove_dir_all(into.join("preview/cut")).unwrap();
+
+        // One that is not there keeps none of the others away, or theirs.
+        let folder_of = |name: &str| into.join("preview").join(name);
+        for name in ["shapes", "base"] {
+            fs::remove_dir_all(folder_of(name)).unwrap();
+        }
+        let why = tauri::async_runtime::block_on(fetch(
+            &base,
+            vec![spec("none:1.0.0"), spec("shapes:0.2.1")],
+            &into,
+            &folders,
+        ));
+        assert_eq!(
+            why.unwrap_err(),
+            "Typst Universe has no @preview/none:1.0.0. Check its name and version in the Typst view. Already added: @preview/shapes:0.2.1, @preview/base:1.0.0."
+        );
 
         let before = all(folder.path());
         let why = get("none:1.0.0").unwrap_err();

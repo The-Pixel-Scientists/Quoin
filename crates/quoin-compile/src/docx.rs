@@ -23,6 +23,7 @@ use typst::syntax::Span;
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
+use crate::docx_contents::{self, Pages};
 use crate::docx_edges;
 use crate::dom::{
     attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
@@ -38,6 +39,7 @@ pub(crate) fn docx(
     document: &HtmlDocument,
     world: &dyn World,
     running: &Running,
+    pages: Pages,
 ) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
     found.look(document.root(), Place::Text);
@@ -56,6 +58,8 @@ pub(crate) fn docx(
         series: found.series,
         in_note: false,
         in_contents: false,
+        headings: found.headings,
+        pages,
         footnotes: String::new(),
         note_rels: Vec::new(),
         language: attr(document.root(), "lang").map(str::to_owned),
@@ -90,6 +94,8 @@ struct Found<'a> {
     /// The footnotes' marks in the order they count up: a, b, c. Some may
     /// belong to the contents list, which Word's notes leave out.
     series: Vec<String>,
+    /// The headings in the text: how deep each is, and its id.
+    headings: Vec<(usize, Option<&'a str>)>,
 }
 
 impl<'a> Found<'a> {
@@ -115,6 +121,11 @@ impl<'a> Found<'a> {
                     continue;
                 }
                 _ => {}
+            }
+            if place == Place::Text
+                && let Some(level) = docx_contents::level(e)
+            {
+                self.headings.push((level, attr(e, "id")));
             }
             if place == Place::Notes
                 && tag(e) == "li"
@@ -144,7 +155,7 @@ enum Place {
 
 /// The id that `el`, or the first link in it, leads to in this document.
 /// Typst puts a footnote mark's role on the raised text around its link.
-fn leads_to(el: &HtmlElement) -> Option<&str> {
+pub(crate) fn leads_to(el: &HtmlElement) -> Option<&str> {
     if tag(el) == "a" {
         return attr(el, "href")?.strip_prefix('#');
     }
@@ -214,7 +225,7 @@ enum ListKind {
 }
 
 #[derive(Clone, Copy, Default)]
-struct RunStyle {
+pub(crate) struct RunStyle {
     bold: bool,
     italic: bool,
     code: bool,
@@ -241,7 +252,7 @@ pub(crate) fn library() -> Library {
     library
 }
 
-struct Paragraph {
+pub(crate) struct Paragraph {
     style: Option<&'static str>,
     /// List numbering instance and level.
     number: Option<(usize, usize)>,
@@ -249,16 +260,16 @@ struct Paragraph {
     new_page: bool,
     /// Bookmarks at its start.
     marks: String,
-    xml: String,
+    pub(crate) xml: String,
     /// The run properties of the last run, so text in the same style joins it.
-    last: Option<String>,
+    pub(crate) last: Option<String>,
 }
 
-struct Writer<'a> {
+pub(crate) struct Writer<'a> {
     /// The insides of the header and the footer.
     edges: [Option<String>; 2],
     world: &'a dyn World,
-    body: String,
+    pub(crate) body: String,
     paragraph: Option<Paragraph>,
     /// Lists being written: numbering instance of each, innermost last.
     lists: Vec<usize>,
@@ -276,7 +287,9 @@ struct Writer<'a> {
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
     /// The bookmark for each id a link leads to.
-    bookmarks: HashMap<String, String>,
+    pub(crate) bookmarks: HashMap<String, String>,
+    pub(crate) headings: Vec<(usize, Option<&'a str>)>,
+    pub(crate) pages: Pages,
     /// Ids whose bookmark is in the document.
     marked: HashSet<String>,
     /// The next paragraph starts a page.
@@ -324,7 +337,7 @@ impl Writer<'_> {
         }
     }
 
-    fn start_paragraph(&mut self, style: Option<&'static str>) {
+    pub(crate) fn start_paragraph(&mut self, style: Option<&'static str>) {
         self.finish_paragraph();
         let number = match (style, self.lists.last()) {
             (Some("ListParagraph"), Some(&num)) => Some((num, self.lists.len() - 1)),
@@ -340,7 +353,7 @@ impl Writer<'_> {
         });
     }
 
-    fn finish_paragraph(&mut self) {
+    pub(crate) fn finish_paragraph(&mut self) {
         let Some(p) = self.paragraph.take() else {
             return;
         };
@@ -369,7 +382,7 @@ impl Writer<'_> {
     }
 
     /// The paragraph inline content goes into, starting one if needed.
-    fn paragraph(&mut self) -> &mut Paragraph {
+    pub(crate) fn paragraph(&mut self) -> &mut Paragraph {
         if self.paragraph.is_none() {
             let style = self.pending_style;
             self.start_paragraph(style);
@@ -446,7 +459,9 @@ impl Writer<'_> {
         self.bookmark(el);
         let outside = self.in_contents;
         self.in_contents |= attr(el, "role") == Some("doc-toc");
-        self.block_named(el, &name);
+        if attr(el, "role") != Some("doc-toc") || !self.contents(el) {
+            self.block_named(el, &name);
+        }
         self.in_contents = outside;
     }
 
@@ -600,13 +615,13 @@ impl Writer<'_> {
         }
     }
 
-    fn inlines(&mut self, el: &HtmlElement, style: RunStyle) {
+    pub(crate) fn inlines(&mut self, el: &HtmlElement, style: RunStyle) {
         for child in &el.children {
             self.inline(child, style);
         }
     }
 
-    fn inline(&mut self, node: &HtmlNode, style: RunStyle) {
+    pub(crate) fn inline(&mut self, node: &HtmlNode, style: RunStyle) {
         match node {
             HtmlNode::Tag(_) => {
                 if let Some(alt) = figure_alt(node) {
@@ -705,15 +720,20 @@ impl Writer<'_> {
             self.paragraph = outer;
             inner
         };
-        let inner = inner
-            .replace(
-                "<w:r><w:rPr>",
-                "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/>",
-            )
-            .replace(
-                "<w:r><w:t ",
-                "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr><w:t ",
-            );
+        // Word shows the contents as plain words.
+        let plain = self.in_contents;
+        let styled = |inner: String| {
+            inner
+                .replace(
+                    "<w:r><w:rPr>",
+                    "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/>",
+                )
+                .replace(
+                    "<w:r><w:t ",
+                    "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr><w:t ",
+                )
+        };
+        let inner = if plain { inner } else { styled(inner) };
         self.paragraph().last = None;
         if let Some(name) = href.strip_prefix('#').and_then(|a| self.bookmarks.get(a)) {
             let xml = format!("<w:hyperlink w:anchor=\"{name}\">{inner}</w:hyperlink>");
@@ -1172,6 +1192,12 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>{language}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:rPr><w:sz w:val="52"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOCHeading"><w:name w:val="TOC Heading"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="0" w:right="480"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="240" w:right="480"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="480" w:right="480"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC4"><w:name w:val="toc 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="720" w:right="480"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC5"><w:name w:val="toc 5"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="960" w:right="480"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>
