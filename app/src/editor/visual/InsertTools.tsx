@@ -201,9 +201,9 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
       wide
       actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
-      {change && !targets.some((t) => t.name === change.now) && <p className="text-sm">It points at @{change.now} now, which is not named in this file.</p>}
+      {change && !targets.some((t) => t.name === change.now) && <p className="text-sm">It points at @{change.now} now, and nothing in the document has that name.</p>}
       {targets.length === 0 ? (
-        <p className="text-sm text-muted">Nothing in this file has a name yet. Put the cursor in a heading, caption or table and choose Name it, then come back.</p>
+        <p className="text-sm text-muted">Nothing in the document has a name yet. Put the cursor in a heading, caption or table and choose Name it, then come back.</p>
       ) : (
         <>
           <label className="flex flex-col gap-1.5 text-sm font-semibold">

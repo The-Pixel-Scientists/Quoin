@@ -402,7 +402,7 @@ pub(crate) fn from_root(from: &str, written: &str) -> Option<String> {
 }
 
 /// The Typst files that `first` is made of, itself included, each with its
-/// text.
+/// text, in the order they are read.
 pub(crate) fn made_of(
     first: &str,
     text: &impl Fn(&str) -> Option<String>,
@@ -415,15 +415,17 @@ pub(crate) fn made_of(
         }
         let Some(source) = text(&file) else { continue };
         let modules = quoin_source::reads(&source).modules;
-        next.extend(modules.iter().filter_map(|m| from_root(&file, m)));
+        // The first of them is the next to come off the end.
+        next.extend(modules.iter().rev().filter_map(|m| from_root(&file, m)));
         out.push((file, source));
     }
     out
 }
 
 /// Another file of the same document that holds its bibliography, when the
-/// file being written in does not. Files in the folder that the document
-/// does not use say nothing about it.
+/// file being written in does not. With none anywhere, a chapter's goes in
+/// the main file, or it would print in the middle of the document (#212).
+/// Files in the folder that the document does not use say nothing about it.
 pub(crate) fn elsewhere(
     main: &str,
     writing: &str,
@@ -439,7 +441,11 @@ pub(crate) fn elsewhere(
     if parts.iter().any(|(f, s)| f == writing && holds(s)) {
         return None;
     }
-    let (found, _) = parts.iter().find(|(_, s)| holds(s))?;
+    // The first of the parts is the file they are all in.
+    let (found, _) = parts
+        .iter()
+        .find(|(_, s)| holds(s))
+        .or_else(|| parts.first().filter(|(f, _)| f != writing))?;
     Some(Elsewhere {
         // The list of files may be in another part again.
         reads: parts.iter().any(|(_, s)| quoin_source::names_file(s, file)),
@@ -453,8 +459,8 @@ pub struct Needs {
     /// A file with the entry, for the bibliography to read. Nothing when it
     /// reads one already, or when Quoin cannot tell what it reads.
     pub add: Option<String>,
-    /// The part of the document that holds the bibliography, when that is
-    /// not the one being written in.
+    /// The part of the document that holds the bibliography, or is to, when
+    /// that is not the one being written in.
     pub holder: Option<String>,
 }
 
@@ -507,6 +513,7 @@ pub(crate) fn needs(
     Needs {
         add: Some(file.clone()),
         holder: holder
+            .or(parts.first())
             .map(|(part, _)| part.clone())
             .filter(|part| part != writing),
     }
@@ -892,6 +899,17 @@ mod tests {
             ("old.typ", "#bibliography(\"a.bib\")\n"),
         ];
         assert_eq!(look(&old, "main.typ"), None);
+        assert_eq!(look(&old, "old.typ"), None);
+
+        // With none yet, a chapter's goes at the end of the document.
+        let mut none = files;
+        none[2].1 = "The end.\n";
+        let main = Elsewhere {
+            file: "main.typ".into(),
+            reads: false,
+        };
+        assert_eq!(look(&none, "parts/one.typ"), Some(main));
+        assert_eq!(look(&none, "main.typ"), None);
 
         // This file has one, deep in its code.
         let deep = [
@@ -939,6 +957,15 @@ mod tests {
         );
         let own = look(&chapters, "chapters/one.typ", &["new.bib"]);
         assert_eq!(own, add("new.bib"));
+
+        // The first citation in a chapter puts the list in the main file.
+        let mut unread = chapters;
+        unread[1].1 = "Words.\n";
+        assert_eq!(
+            look(&unread, "chapters/one.typ", &["new.bib"]),
+            (Some("new.bib".into()), Some("main.typ".into()))
+        );
+        assert_eq!(look(&unread, "main.typ", &["new.bib"]), add("new.bib"));
 
         // What code reads or includes, Quoin cannot tell.
         for source in [

@@ -40,6 +40,10 @@ interface Props {
   zotero?: Backend['zotero'];
   /** The file being written in. */
   file?: string | null;
+  /** The other file of the document that holds the list of references. */
+  listIn?: string | null;
+  /** Has the list of references in another file read `add`; answers why it could not, or null. */
+  list?: (holder: string, add: string) => Promise<string | null>;
   say?: (text: string) => void;
   /** Sends one edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
@@ -78,7 +82,7 @@ const SHUT = {
   notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
 };
 
-export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, file, say, apply, onClose }: Props) {
+export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, file, listIn = null, list, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   /** The page or other place in the work, as the page prints it. */
@@ -147,7 +151,11 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     // With the bibliography in this file, or nowhere yet, the edit sees to it.
     const why = await apply(cited(key, add && !holder ? { file: add } : {}));
     if (why) return setRefused(why);
-    if (add && holder) say?.(`Add "/${add}" to the bibliography in ${holder}, so that the citation finds its entry.`);
+    if (add && holder) {
+      const unlisted = list ? await list(holder, add) : 'It is not open.';
+      if (unlisted) say?.(`Add "/${add}" to the bibliography in ${holder}, so that the citation finds its entry.`);
+      else if (listIn === null) say?.('The document has a list of references now, at the end of its main file.');
+    }
     onClose();
   };
   const cite = async () => {
@@ -332,7 +340,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
               </select>
             </label>
           ) : (
-            <p className="text-muted">{needs ? 'This file has no list of references yet. Unless another part of the document has one, your first citation adds it at the end, and the citation style can then be chosen here.' : 'This file has no bibliography list. Add one where it should print, such as #bibliography("refs.bib") at the end, in the Typst view; then the citation style can be chosen here.'}</p>
+            <p className="text-muted">{listIn ? `The list of references is in ${listIn}. Open that file and choose Citation there to change the citation style.` : needs ? 'This document has no list of references yet. Your first citation adds one at the end, and the citation style can then be chosen there.' : 'This file has no bibliography list. Add one where it should print, such as #bibliography("refs.bib") at the end, in the Typst view; then the citation style can be chosen here.'}</p>
           )}
           <span role="status" className="text-muted">
             {styleNote}

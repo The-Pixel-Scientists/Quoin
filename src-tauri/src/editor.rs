@@ -268,6 +268,11 @@ pub enum Edit {
         #[serde(default)]
         file: Option<String>,
     },
+    /// Has the document's bibliography read `file`, adding one at the end
+    /// when there is none (#212).
+    ListBibliography {
+        file: String,
+    },
     /// Turns the text at `from..to` into a link to `url`.
     MakeLink {
         from: usize,
@@ -879,6 +884,13 @@ impl EditorDoc {
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
             }
+            Edit::ListBibliography { file } => match d.list_bibliography(file) {
+                Listing::Add(patch) => Ok(patch),
+                Listing::Listed => return Err("The list of references reads that file already.".into()),
+                Listing::ByHand => {
+                    return Err("The bibliography gets its list of files from other Typst.".into());
+                }
+            },
             Edit::SetRunning {
                 numbers,
                 top,
@@ -1232,6 +1244,7 @@ impl EditorDoc {
             Edit::ReplaceLocked { .. }
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
+                | Edit::ListBibliography { .. }
                 | Edit::MoveToSlot { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
@@ -2109,6 +2122,18 @@ mod tests {
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
         assert_eq!(doc.source(), source);
+    }
+
+    #[test]
+    fn a_list_of_references_is_added_once_and_undone() {
+        let list = |file: &str| Edit::ListBibliography { file: file.into() };
+        let mut doc = EditorDoc::open("Words.\n", None);
+        let source = "Words.\n\n#bibliography(\"/refs.bib\")\n";
+        assert_eq!(edit(&mut doc, list("refs.bib")).source, source);
+        assert!(doc.edit(&list("refs.bib")).is_err());
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "Words.\n");
+        let mut by_hand = EditorDoc::open("#bibliography(files)\n", None);
+        assert!(by_hand.edit(&list("refs.bib")).is_err());
     }
 
     #[test]

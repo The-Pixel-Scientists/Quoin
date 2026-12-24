@@ -18,7 +18,7 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { DRESSINGS, NO_CHAPTERS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -26,7 +26,7 @@ import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import type { Looks } from './pictures.ts';
-import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, SourceRange } from './model.ts';
+import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, RefTarget, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -37,6 +37,18 @@ function range(doc: PMNode, a: number, b: number): Selection {
   const to = near(doc, b);
   return from instanceof TextSelection && to instanceof TextSelection ? TextSelection.create(doc, from.head, to.head) : to;
 }
+
+/** Somewhere in the source to come back to; `whole` when it is a block chosen as one thing, such as a chapter. */
+type Spot = { from: number; to: number; whole?: boolean };
+
+/** The place of a selection, or undefined where the source has none for it. */
+function spotIn(built: Built, { from, to }: Selection): Spot | undefined {
+  const whole = built.blocks.find((b) => !b.editable && b.pmFrom === from && b.pmTo === to);
+  return whole ? { from: whole.src.start, to: whole.src.start, whole: true } : toSourceRange(built, from, to);
+}
+
+/** Where the block that begins at `at` stands when it is one thing, not text to write in. */
+const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
 
 export interface VisualEditorHandle {
   /** Sets the kind of the block the cursor is in. */
@@ -146,6 +158,8 @@ interface Props {
   drawings?: ReadonlyMap<string, DataDrawing>;
   /** What each chapter is called, by its file as it is written here (issue #207). */
   chapters?: ReadonlyMap<string, string>;
+  /** What the document's other files name, for cross-references to read as words (#212). */
+  elsewhere?: readonly RefTarget[];
   /** The pictures, by the path each is written with (#169). */
   pictures?: Looks;
   /** The person asked to change a number, table or chart from a data file. */
@@ -309,7 +323,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -318,10 +332,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   looks.current = drawings;
   const names = useRef(chapters);
   names.current = chapters;
+  const others = useRef(elsewhere);
+  others.current = elsewhere;
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
-  const built = useRef<Built>(build(view, citations, drawings, chapters));
+  const built = useRef<Built>(build(view, citations, drawings, chapters, elsewhere));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
@@ -405,10 +421,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
   const show = useCallback(
-    (next: EditorView, keep?: { from: number; to: number }) => {
+    (next: EditorView, keep?: Spot) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next, cites.current, looks.current, names.current);
+      const b = build(next, cites.current, looks.current, names.current, others.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -421,7 +437,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       } else if (next.caret !== undefined) {
         selection = near(b.doc, toPm(b, next.caret));
       } else if (keep) {
-        selection = range(b.doc, toPm(b, keep.from), toPm(b, keep.to));
+        const whole = keep.whole ? wholeAt(b, keep.from) : undefined;
+        selection = whole === undefined ? range(b.doc, toPm(b, keep.from), toPm(b, keep.to)) : near(b.doc, whole);
       }
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
@@ -540,7 +557,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view, cites.current, looks.current, names.current);
+    const b = build(view, cites.current, looks.current, names.current, others.current);
     built.current = b;
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
@@ -960,15 +977,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   // New bibliography entries change how citations read, and new drawings
   // what comes from data files, as new names do chapters; the cursor stays.
-  const drawn = useRef([citations, drawings, chapters]);
+  const drawn = useRef([citations, drawings, chapters, elsewhere]);
   useEffect(() => {
     const v = pm.current;
-    const now = [citations, drawings, chapters];
+    const now = [citations, drawings, chapters, elsewhere];
     if (!v || drawn.current.every((d, i) => d === now[i])) return;
     drawn.current = now;
-    const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
-    show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
-  }, [citations, drawings, chapters, show]);
+    show(shownView.current, spotIn(built.current, v.state.selection));
+  }, [citations, drawings, chapters, elsewhere, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {
@@ -989,8 +1005,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const v = pm.current;
     const was = shownSource.current;
     if (!v || view.source === was) return;
-    const at = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
-    show(view, at ? movedWith(was, view.source, at) : { from: 0, to: 0 });
+    const at = spotIn(built.current, v.state.selection);
+    show(view, at ? { ...movedWith(was, view.source, at), whole: at.whole === true } : { from: 0, to: 0 });
   }, [view, show]);
 
   useImperativeHandle(
@@ -1008,7 +1024,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       reveal: (offset, quiet) => {
         const v = pm.current;
         if (!v) return;
-        const at = toPm(built.current, offset);
+        // A chapter or other fixed block is chosen itself, not what follows it.
+        const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
         v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
         if (!quiet) v.focus();
       },

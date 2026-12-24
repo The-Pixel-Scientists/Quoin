@@ -27,6 +27,7 @@ pub mod unsaved;
 pub mod update;
 pub mod versions;
 pub mod watch;
+pub mod whole;
 mod zotero;
 
 use std::path::Path;
@@ -131,6 +132,7 @@ pub fn run() {
             document::editor_edit,
             search::find_in_files,
             chapters::chapters,
+            whole::rest_of_document,
             frames::put_frame,
             packages::packages_needed,
             packages::fetch_packages,

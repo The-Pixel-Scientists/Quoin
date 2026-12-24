@@ -45,7 +45,9 @@ they will in the finished document.
 - For a long document, **Chapter** adds one as a file of its own. Give it a name,
   then click it in the writing to open it. **Back to** at the top goes back to the
   document. To take a chapter out, put the cursor just after it and press Backspace
-  twice. Its file stays, and **Chapter** can put it in again.
+  twice. Its file stays, and **Chapter** can put it in again. **Settings**,
+  cross-references, citations and the word count take in the whole document,
+  whichever chapter you are in.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a

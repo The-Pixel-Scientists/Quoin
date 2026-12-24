@@ -28,7 +28,7 @@ import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, chapterFile, chaptersIn, fileFrom, mathsIn, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, chapterFile, chaptersIn, fileFrom, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
@@ -38,11 +38,13 @@ import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, RefTarget, SourceRange } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
+import { anchor } from '../comments/comments.ts';
+import type { CommentThread } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
 import { VersionsPanel } from '../versions/VersionsView.tsx';
 import type { VersionsState } from '../versions/useVersions.ts';
@@ -66,8 +68,9 @@ import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
-import type { Chapter, Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
+import type { Chapter, Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
+import { useRest } from './useRest.ts';
 
 const NO_SNIPPETS: readonly Snippet[] = [];
 
@@ -112,7 +115,13 @@ export type TakeFiles = (files: File[], at: number | null) => void;
 
 const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
-const NO_TARGETS: RefTarget[] = [];
+/** How long the writing is: this file's words, and the whole document's where it has more files (#212). */
+function sayWords(here: number, rest: Rest | null, main: boolean): string {
+  const say = (n: number) => (n === 1 ? '1 word' : `${n.toLocaleString()} words`);
+  const all = here + (rest?.words ?? 0);
+  if (!rest?.files || main) return say(all);
+  return `${say(here)}, ${all.toLocaleString()} in the whole document`;
+}
 const NO_CITATIONS: Citation[] = [];
 const NO_WORDS: ReadonlySet<string> = new Set();
 
@@ -136,7 +145,7 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 const NARROW_REM = 56;
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
+  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -281,6 +290,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** What each number, table and chart from a data file looks like now (issue #27). */
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
+  /** What the document's other files say (#212). */
+  const { rest, targets: elsewhere, now: askRest } = useRest(backend, file, root, diagnostics);
+  /** The form reads the settings as it opens, and from a chapter they are in another file. */
+  const openSettings = async () => {
+    if (file !== doc?.main) await askRest();
+    setSettingsOpen(true);
+  };
+  const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** What each of the document's files is called (#207), read again on coming back from one. */
   const [titles, setTitles] = useState<readonly Chapter[]>([]);
   useEffect(() => {
@@ -347,6 +364,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       }
       // A reference manager may have written the file a moment ago.
       if (what === 'citation') readBibliography();
+      void askRest();
       setAsking(what);
     },
     [shown, readBibliography, say, text],
@@ -533,6 +551,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     [file, openFile, visual, shown, textOf],
   );
 
+  /** Goes to the words of a comment in another file. */
+  const openThread = useCallback(
+    async (thread: CommentThread) => {
+      const source = await textOf(thread.file).catch(() => '');
+      const at = anchor(source, thread);
+      const [from, to] = at ? [byteOffset(source, at.from), byteOffset(source, at.to)] : [0, 0];
+      await select(thread.file, from, to);
+    },
+    [select, textOf],
+  );
   /** Opens a chapter with the cursor at its start, or under its heading while that is all there is. */
   const openChapter = useCallback(
     async (target: string) => {
@@ -926,8 +954,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     if (layout.template === 'hidden' && !pagesShown) showPages();
     onToggleTemplate?.();
   };
-  // Basic calls the document by its name, and a chapter by its file's (#173).
-  const nameOf = (f: string) => (expert ? f : f === doc.main ? doc.name : f.replace(/\.typ$/, ''));
+  // Basic calls the document by its name, and a chapter by its heading, or
+  // its file's name where it has none (#173, #212).
+  const first = shown?.file === file ? shown.view.blocks.find((b) => b.kind.type === 'heading') : undefined;
+  const heading = first && wordsOf(first.inlines.filter((i) => i.type !== 'label')).trim();
+  const nameOf = (f: string) => (expert ? f : f === doc.main ? doc.name : ((f === file && heading ? heading : titles.find((t) => t.file === f)?.title) || f.replace(/\.typ$/, '')));
   const title = nameOf(file);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
@@ -1000,7 +1031,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             </select>
           )}
           {writing && shown?.file === file && (
-            <Button onClick={() => setSettingsOpen(true)} title="Title, paper, margins, language and text size">
+            <Button onClick={() => void openSettings()} title="Title, paper, margins, language and text size">
               Settings
             </Button>
           )}
@@ -1216,6 +1247,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         needs={backend.citationNeeds}
         zotero={backend.zotero}
         file={file}
+        listIn={rest?.bibliography ?? null}
+        list={(holder, add) => editIn(holder, { op: 'listBibliography', file: add })}
         say={say}
         apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
         onClose={doneAsking}
@@ -1282,7 +1315,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => setFramePicture(null)}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
-      <InsertDialogs asking={asking} at={askedAt} targets={shown?.view.targets ?? NO_TARGETS} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}
@@ -1296,8 +1329,17 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           say={(t) => say(t, 'success')}
         />
       )}
-      {shown?.file === file && (
-        <SettingsDialog open={settingsOpen} settings={shown.view.settings ?? {}} running={shown.view.running} expert={expert} templated={hasLook} onClose={() => setSettingsOpen(false)} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+      {shown?.file === file && rest && (
+        <SettingsDialog
+          open={settingsOpen}
+          settings={(rest.main ?? shown.view).settings ?? {}}
+          running={(rest.main ?? shown.view).running}
+          expert={expert}
+          templated={hasLook}
+          onClose={() => setSettingsOpen(false)}
+          // From a chapter, they are still the whole document's.
+          apply={(e) => (rest.main ? editIn(doc.main, e) : (pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')))}
+        />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
       <LockedDrawer
@@ -1331,7 +1373,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} chapters={chapters} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} chapters={chapters} elsewhere={elsewhere} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}
@@ -1341,7 +1383,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           if (c === 'comments')
             return (
               <div key={c} data-panel="comments" className={cx(edge, 'bg-canvas/40')}>
-                <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} />
+                <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} nameOf={nameOf} onOpen={(t) => void openThread(t)} />
               </div>
             );
           if (c === 'versions')
@@ -1453,7 +1495,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
-          {visual && shown?.file === file && shown.view.counts && <span>{shown.view.counts.words === 1 ? '1 word' : `${shown.view.counts.words.toLocaleString()} words`}</span>}
+          {visual && shown?.file === file && shown.view.counts && <span>{sayWords(shown.view.counts.words, rest, file === doc.main)}</span>}
           {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
           {findings !== null && findings.length > 0 && layout.check === 'hidden' && onToggleCheck && (

@@ -7,7 +7,7 @@
 
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, Edit, EditorView, SourceRange } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
@@ -245,6 +245,18 @@ export interface Chapter {
   title: string | null;
 }
 
+/** The document around one of its files (issue #212). */
+export interface Rest {
+  /** How many other files it is written in, and the words in them. */
+  files: number;
+  words: number;
+  targets: RefTarget[];
+  /** The other file that holds the list of references. */
+  bibliography: string | null;
+  /** The document's settings, when it is another file that holds them. */
+  main: { settings: DocSettings; running: Running } | null;
+}
+
 export interface FoundIn {
   file: string;
   count: number;
@@ -292,6 +304,8 @@ export interface Backend {
   picture?(file: string, path: string): Promise<ArrayBuffer>;
   /** The files a person writes in, with the first heading of each (issue #207). */
   chapters?(): Promise<Chapter[]>;
+  /** What the document's other files say, for the file at `path` (issue #212). */
+  restOfDocument?(path: string): Promise<Rest>;
   /** Copies a file dropped on the window into the document; answers its path there. */
   addDropped?(kind: 'picture' | 'data' | 'bibliography', file: File): Promise<string>;
   /** The copied picture, where a paste does not bring it to the page; empty when there is none (#206). */
@@ -394,6 +408,7 @@ export const desktopBackend: Backend = {
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),
   chapters: () => call('chapters'),
+  restOfDocument: (path) => call('rest_of_document', { path }),
   findInFiles: (query, matchCase) => call('find_in_files', { query, matchCase }),
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),

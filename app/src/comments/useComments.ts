@@ -20,6 +20,8 @@ export interface PlacedThread {
 export interface Comments {
   /** The threads in `file`, in the order their text comes; detached ones last. */
   placed: PlacedThread[];
+  /** The open threads in the document's other files (#212). */
+  elsewhere: CommentThread[];
   /** Answers whether it was saved. */
   add: (from: number, to: number, text: string) => Promise<boolean>;
   reply: (id: string, text: string) => Promise<boolean>;
@@ -150,5 +152,7 @@ export function useComments({
     return mine.sort((a, b) => (a.at?.from ?? Infinity) - (b.at?.from ?? Infinity));
   }, [threads, file, text]);
 
-  return { placed, add, reply, setResolved, remove };
+  const elsewhere = useMemo(() => threads.filter((t) => t.file !== file && !t.resolved).sort((a, b) => a.file.localeCompare(b.file)), [threads, file]);
+
+  return { placed, elsewhere, add, reply, setResolved, remove };
 }

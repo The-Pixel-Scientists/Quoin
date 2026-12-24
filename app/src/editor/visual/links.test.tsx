@@ -166,7 +166,7 @@ describe('the dialogs that change them', () => {
   it('does not move a reference to another file on its own', () => {
     setup('reference', { from: 5, to: 13, now: 'elsewhere' });
     expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true);
-    expect(screen.getByText('It points at @elsewhere now, which is not named in this file.')).toBeTruthy();
+    expect(screen.getByText('It points at @elsewhere now, and nothing in the document has that name.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save cross-reference' })).toHaveProperty('disabled', true);
   });
 
