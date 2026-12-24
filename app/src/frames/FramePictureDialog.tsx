@@ -34,7 +34,7 @@ export function FramePictureDialog({ picture, had, onChoose, onSave, onClose }: 
       open={picture !== null}
       onOpenChange={(open) => !open && onClose()}
       title={had ? 'Change the picture' : 'Add a picture to the frame'}
-      description={picture ? `The picture is in the document's folder as ${picture.path}.` : undefined}
+      description={picture ? `It goes into the document's folder as ${picture.path}.` : undefined}
       actions={
         <>
           {had && (
