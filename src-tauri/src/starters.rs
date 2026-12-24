@@ -790,9 +790,15 @@ mod tests {
                 .filter(|b| matches!(b.kind, BlockKindView::Locked))
                 .map(|b| s.main[b.range.clone()].to_string())
                 .filter(|t| {
-                    !["#set ", "#show: ", "#import \"template/"]
-                        .iter()
-                        .any(|start| t.starts_with(start))
+                    ![
+                        "#set ",
+                        "#show: ",
+                        "#show link: ",
+                        "#show table: ",
+                        "#import \"template/",
+                    ]
+                    .iter()
+                    .any(|start| t.starts_with(start))
                 })
                 .collect();
             assert!(locked.is_empty(), "{}: {locked:?}", s.id);

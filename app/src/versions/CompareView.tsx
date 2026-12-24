@@ -86,17 +86,21 @@ function Changes({ comparison, current, onShow }: { comparison: Comparison; curr
   );
 }
 
-/** `versions` is newest first, as the list has them. */
-export function CompareView({ from: opened, versions, onClose }: { from: Version; versions: Version[]; onClose: () => void }) {
+const NONE: Version[] = [];
+
+/** `versions` is newest first, as the list has them. With `kept`, the other version of one file is compared with that file (#266). */
+export function CompareView({ onClose, ...what }: { onClose: () => void } & ({ from: Version; versions: Version[]; kept?: undefined } | { kept: { file: string; of: string; name: string }; from?: undefined; versions?: undefined })) {
+  const { kept, versions = NONE } = what;
   const { backend, doc, say } = useStore();
   const api = backend.comparing;
-  const [from, setFrom] = useState(opened.id);
+  const [from, setFrom] = useState(what.from?.id ?? '');
   const [to, setTo] = useState(NOW);
   const [marked, setMarked] = useState(true);
   const [found, setFound] = useState<Comparison | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const pages = useRef<HTMLDivElement>(null);
+  const { file: keptFile, of: keptOf } = kept ?? {};
   const opener = useRef<Element | null>(null);
   useLayoutEffect(() => {
     opener.current = document.activeElement;
@@ -106,7 +110,7 @@ export function CompareView({ from: opened, versions, onClose }: { from: Version
   useEffect(() => {
     let wanted = true;
     setProblem(null);
-    api?.compare(from, to === NOW ? null : to, marked).then(
+    (keptFile !== undefined ? api?.compareKept?.(keptFile, keptOf!, marked) : api?.compare(from, to === NOW ? null : to, marked))?.then(
       (c) => {
         if (!wanted) return;
         setFound(c);
@@ -121,7 +125,7 @@ export function CompareView({ from: opened, versions, onClose }: { from: Version
     return () => {
       wanted = false;
     };
-  }, [api, from, to, marked]);
+  }, [api, from, to, marked, keptFile, keptOf]);
   useEffect(() => () => void api?.close(), [api]);
 
   const at = current === null ? undefined : found?.changes[current]?.at;
@@ -161,28 +165,37 @@ export function CompareView({ from: opened, versions, onClose }: { from: Version
           className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay) sm:inset-4"
         >
           <header className="flex flex-wrap items-end gap-3 border-b border-divider p-3">
-            <Primitive.Title className="self-center pr-2 text-base font-semibold">What changed</Primitive.Title>
-            <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-semibold">
-              From
-              <select className={select} value={from} onChange={(e) => older(e.target.value)}>
-                {versions.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {named(v)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-semibold">
-              To
-              <select className={select} value={to} onChange={(e) => setTo(e.target.value)}>
-                <option value={NOW}>The document now</option>
-                {versions.slice(0, Math.max(place, 0)).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {named(v)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Primitive.Title className="self-center pr-2 text-base font-semibold">{kept ? 'What differs' : 'What changed'}</Primitive.Title>
+            {kept && (
+              <p className="min-w-40 flex-1 self-center text-sm">
+                <ins className="text-info underline">Underlined</ins> is only in yours. <del className="text-danger line-through">Struck through</del> is only in {kept.name}.
+              </p>
+            )}
+            {!kept && (
+              <>
+                <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-semibold">
+                  From
+                  <select className={select} value={from} onChange={(e) => older(e.target.value)}>
+                    {versions.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {named(v)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-semibold">
+                  To
+                  <select className={select} value={to} onChange={(e) => setTo(e.target.value)}>
+                    <option value={NOW}>The document now</option>
+                    {versions.slice(0, Math.max(place, 0)).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {named(v)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
             <label className="flex min-h-control items-center gap-2 text-sm">
               <input type="checkbox" checked={marked} onChange={(e) => setMarked(e.target.checked)} />
               Mark the changes
@@ -200,7 +213,7 @@ export function CompareView({ from: opened, versions, onClose }: { from: Version
                 </p>
               ) : found ? (
                 <>
-                  {!drawn && <p className="px-2.5 pb-2 text-sm">The later version has a mistake in it, so its pages cannot be drawn. The changes are listed here.</p>}
+                  {!drawn && <p className="px-2.5 pb-2 text-sm">{kept ? 'Your version' : 'The later version'} has a mistake in it, so its pages cannot be drawn. The changes are listed here.</p>}
                   <Changes comparison={found} current={current} onShow={setCurrent} />
                 </>
               ) : (

@@ -57,6 +57,14 @@ export function useStopped() {
   return { stopped, ask, answerStopped };
 }
 
+const OTHER = /^(.*) (\(other version(?: \d+)?\))(\.[^./]+)?$/;
+
+/** The file that `file` is another version of, and what its name says of that, such as "(other version 2)". */
+export function otherOf(file: string): { of: string; which: string } | null {
+  const m = OTHER.exec(file);
+  return m && { of: m[1]! + (m[3] ?? ''), which: m[2]! };
+}
+
 /** A name for the other version of `file`, beside it, that nothing in `files` has. */
 export function besideName(file: string, files: readonly string[]): string {
   const dot = file.lastIndexOf('.');

@@ -1,6 +1,8 @@
 #set document(title: "Harbour safety review", author: "A. Writer")
 #set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1")
 #set text(lang: "en", region: "gb", size: 11pt)
+#show link: it => if type(it.dest) == str { underline(it) } else { it }
+#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }
 #show heading: set text(fill: rgb("#365f91"))
 
 #let term(body) = text(style: "italic", fill: rgb("#a02020"), body)

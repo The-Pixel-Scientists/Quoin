@@ -505,7 +505,12 @@ fn take_back(open: &mut Open, path: &str) -> Result<bool, String> {
     if used {
         return Ok(false);
     }
-    fs::remove_file(open.location.root.join(path)).map_err(crate::words::words)?;
+    let gone = open.location.root.join(path);
+    fs::remove_file(&gone).map_err(crate::words::words)?;
+    // Its folder was made for it, if it holds nothing else (#274).
+    if let Some(folder) = gone.parent().filter(|f| *f != open.location.root) {
+        let _ = fs::remove_dir(folder);
+    }
     open.compiler.refresh();
     Ok(true)
 }
@@ -580,7 +585,13 @@ mod tests {
         let new = add(&mut open, "new.png", "new");
         assert!(there(&new));
         assert_eq!(take_back(&mut open, &new), Ok(true));
-        assert!(!there(&new));
+        assert!(!there(&new) && there("assets/mine.png"));
+        // A folder made for it goes with it (#274).
+        let lone = bring(&mut open, |root| {
+            keep_in(root, "data", Path::new("a.csv"), b"a,b")
+        });
+        assert_eq!(take_back(&mut open, &lone.unwrap()), Ok(true));
+        assert!(!there("data") && there("main.typ"));
 
         // One that was there, brought in again or only named, stays.
         assert_eq!(add(&mut open, "mine.png", "mine"), "assets/mine.png");

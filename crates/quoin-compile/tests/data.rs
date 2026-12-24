@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
+use quoin_compile::check::Problem;
 use quoin_compile::data::{self, DATA_FILE, DATA_LIBRARY, DataDrawing};
 use quoin_compile::{Compiler, ExportFormat, Location};
 
@@ -382,6 +383,26 @@ fn the_page_follows_the_file() {
         "{}",
         &main[from..to]
     );
+}
+
+#[test]
+fn a_chart_with_no_alt_text_is_found_and_a_table_is_not_taken_for_one() {
+    // Issue #271: the names along its axes passed for words.
+    for (more, kinds) in [("", 1), (", alt: \"Bars.\"", 0)] {
+        let main = format!(
+            "#set document(title: \"T\")\n#set text(lang: \"en\")\n#import \"/quoin-data.typ\": *\n= Results\n#figure(data-chart(\"/data/survey.csv\", x: \"region\", y: (\"n\", \"share\"), x-title: \"Region\"), caption: [People]{more})\n#figure(data-table(\"/data/survey.csv\"), caption: [All of it])\n"
+        );
+        let folder = Folder::new("alt", &main).with_library();
+        let mut c = folder.compiler();
+        assert!(c.compile(&Default::default()).pages.is_some());
+        let found = c.findings();
+        assert_eq!(found.len(), kinds, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|f| f.problem == Problem::ChartAlt && f.words == "People")
+        );
+    }
 }
 
 #[test]

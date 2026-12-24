@@ -8,13 +8,13 @@ import type { ReactNode } from 'react';
 
 import { besideName } from '../app/notSaved.ts';
 import type { Trouble } from '../app/notSaved.ts';
-import { useStore } from '../app/store.tsx';
+import { fileNames, useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { pickFolder, pickNewFolder } from './desktop.ts';
 
 export function NotSavedAsk() {
-  const { stopped, answerStopped, doc, say } = useStore();
+  const { stopped, answerStopped, doc, chapters, prefs, say } = useStore();
   const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
   const elsewhere = () =>
     void pickNewFolder('Save the document in a new place', `${doc?.name ?? 'Untitled'} copy`).then((path) => path && answerStopped({ do: 'elsewhere', path }), failed);
@@ -29,10 +29,13 @@ export function NotSavedAsk() {
     </Button>
   );
   const file = stopped?.file ?? '';
+  const beside = besideName(file, doc?.files ?? []);
+  // As the list of files will have it.
+  const nameBeside = doc && prefs.mode !== 'expert' ? fileNames({ ...doc, files: [...doc.files, beside] }, chapters)(beside) : beside;
   const words: Record<Trouble, { title: string; description: string; actions: ReactNode }> = {
     changed: {
       title: `${file} was changed outside Quoin`,
-      description: `Another program, another window or a shared folder has saved a different version of it since you opened it. Keep both, and the other version is put beside yours as “${besideName(file, doc?.files ?? [])}”.`,
+      description: `Another program, another window or a shared folder has saved a different version of it since you opened it. Keep both, and the other version is put beside yours as “${nameBeside}”.`,
       actions: (
         <>
           {cancel}

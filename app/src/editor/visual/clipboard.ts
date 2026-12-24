@@ -249,7 +249,11 @@ const isNumber = (marker: string) => /^\(?(\d+|[a-z]{1,5})[.)]/i.test(marker);
  */
 function wordItem(el: HTMLElement, style: string): { level: number; numbered: boolean; left?: number } | null {
   const level = /mso-list:[^;]*level(\d+)/i.exec(style)?.[1];
-  if (level !== undefined) return { level: Number(level) - 1, numbered: isNumber(el.querySelector('[style*="ignore" i]')?.textContent?.trim() ?? '') };
+  if (level !== undefined) {
+    // An entry of a bibliography is in a list that shows no sign: its words are a paragraph.
+    const sign = el.querySelector('[style*="ignore" i]')?.textContent?.trim();
+    return sign ? { level: Number(level) - 1, numbered: isNumber(sign) } : null;
+  }
   if (!/(^| )MsoList/.test(el.className)) return null;
   const marker = MARKER.exec(el.textContent ?? '');
   if (!marker) return null;
@@ -349,16 +353,113 @@ function trimmed(runs: RichRun[]): RichRun[] {
   return out;
 }
 
+/**
+ * How Word (`_ftn1`, `_edn1`), LibreOffice (`sdfootnote1sym`) and Google Docs
+ * (`ftnt1`) point from a number in the text to its note, and back.
+ */
+const TO_NOTE = /#(?:_((?:ftn|edn)\d+)|sd((?:foot|end)note\d+)sym|(ftnt\d+))$/;
+const TO_NUMBER = /#(?:_(ftn|edn)ref(\d+)|sd((?:foot|end)note\d+)anc|(ftnt)_ref(\d+))$/;
+
+/** Puts each note where its number is, as Quoin copies its own, and takes it out of the foot of the page. */
+function placeNotes(body: HTMLElement) {
+  const notes = new Map<string, string>();
+  const holders: Element[] = [];
+  const anchors = [...body.querySelectorAll('a')];
+  // By where it leads, or by its own name: WebKit leaves out links to the same page.
+  const key = (a: Element, leads: RegExp, named: RegExp) => (leads.exec(a.getAttribute('href') ?? '') ?? named.exec(`#${a.getAttribute('name') || a.id}`))?.slice(1).join('');
+  for (const a of anchors) {
+    const back = key(a, TO_NUMBER, TO_NOTE);
+    // Word and LibreOffice put a note of any length in a box of its own.
+    const holder = a.closest('div[id^="ftn"], div[id^="edn"], div[id^="sdfootnote"], div[id^="sdendnote"]') ?? a.closest('p, li, div');
+    if (!back || !holder || notes.has(back)) continue;
+    a.remove();
+    const paragraphs = holder.querySelectorAll('p');
+    notes.set(back, spaced((paragraphs.length > 0 ? [...paragraphs] : [holder]).map((part) => part.textContent ?? '').join(' ')).trim());
+    holders.push(holder);
+  }
+  for (const a of anchors) {
+    const to = key(a, TO_NOTE, TO_NUMBER);
+    const words = to && notes.get(to);
+    if (!words) continue;
+    const chip = body.ownerDocument.createElement('span');
+    chip.className = 'q-chip q-chip-footnote';
+    chip.dataset['words'] = words;
+    // LibreOffice and Google Docs raise the number from outside the link.
+    const raised = a.parentElement;
+    (raised?.tagName === 'SUP' && raised.childNodes.length === 1 ? raised : a).replaceWith(chip);
+  }
+  for (const holder of holders) {
+    // The short line over the first of them.
+    let first = holder;
+    while (!first.previousElementSibling && first.parentElement && first.parentElement !== body) first = first.parentElement;
+    if (first.previousElementSibling?.tagName === 'HR') first.previousElementSibling.remove();
+    holder.remove();
+  }
+}
+
 /** Whether these are only paragraphs of plain words, which the shell pastes better from the plain text. */
 const isPlain = (blocks: Rich[]) => blocks.every((b) => b.type === 'paragraph' && b.runs.every((r) => 'text' in r && !r.marks && !r.link));
 
-/** The formatted blocks in some copied HTML, or null when it has no formatting the writing keeps. */
-export function readClipboard(html: string): Rich[] | null {
-  if (!html || html.length > MOST) return null;
-  const reader = new Reader();
+/** `blocks` as paragraphs, lists and tables of plain words, for a paste as plain text. */
+function unmarked(blocks: Rich[]): Rich[] {
+  const words = (runs: RichRun[]): RichRun[] => {
+    const out: RichRun[] = [];
+    for (const r of runs) {
+      const last = out.at(-1);
+      if (!('text' in r)) out.push(r);
+      else if (last && 'text' in last) last.text += r.text;
+      else out.push({ text: r.text });
+    }
+    return out;
+  };
+  return blocks.flatMap((b): Rich[] => {
+    switch (b.type) {
+      case 'paragraph':
+      case 'heading':
+        return [{ type: 'paragraph', runs: words(b.runs) }];
+      case 'quote':
+      case 'aligned':
+        return unmarked(b.blocks);
+      case 'list':
+        return [{ ...b, items: b.items.map(unmarked) }];
+      case 'table':
+        return [{ ...b, rows: b.rows.map((r) => r.map((c) => ({ ...c, blocks: unmarked(c.blocks) }))) }];
+      case 'code':
+        return [b];
+      case 'rule':
+        return [];
+    }
+  });
+}
+
+/** What was read of some copied HTML. */
+export interface Copied {
+  /** Null when it has no formatting the writing keeps. */
+  blocks: Rich[] | null;
+  /** How many pictures were with the words. They are not in `blocks`. */
+  pictures: number;
+}
+
+/** Whether an `img` is there to be seen, and not to count who opened an email. */
+const isSeen = (img: Element) => !['width', 'height'].some((d) => /^[01](px)?$/.test(img.getAttribute(d) ?? ''));
+
+/** What is in some copied HTML; with `plain`, only how its words are set out. */
+export function readCopied(html: string, plain = false): Copied {
+  if (!html || html.length > MOST) return { blocks: null, pictures: 0 };
   // Parsed in a document of its own: nothing in it runs or is fetched.
-  reader.within(new DOMParser().parseFromString(html, 'text/html').body, { marks: new Set() });
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  const pictures = [...body.querySelectorAll('img')].filter(isSeen).length;
+  // Quoin puts its own words on the clipboard with an empty line between paragraphs.
+  const several = body.querySelectorAll('p').length > 1 && !body.querySelector('.q-block');
+  if (plain && !several && !body.querySelector('li')) return { blocks: null, pictures };
+  placeNotes(body);
+  const reader = new Reader();
+  reader.within(body, { marks: new Set() });
   reader.flush();
   const blocks = reader.done();
-  return isPlain(blocks) ? null : blocks;
+  if (plain) return { blocks: body.querySelector('.q-block') ? null : unmarked(blocks), pictures };
+  return { blocks: isPlain(blocks) && (!several || blocks.length < 2) ? null : blocks, pictures };
 }
+
+/** The formatted blocks in some copied HTML, or null when it has no formatting the writing keeps. */
+export const readClipboard = (html: string): Rich[] | null => readCopied(html).blocks;

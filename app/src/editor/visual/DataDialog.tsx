@@ -523,7 +523,7 @@ export function DataDialog({ open, at, use, start = null, data, apply, onClose }
                     </p>
                   ) : drawing?.svg ? (
                     // Typst's SVG of the person's own data: no script, drawn as is.
-                    <div role="img" aria-label={`${noun === 'chart' ? 'Chart' : 'Table'}: ${drawing.text}`} className="rounded-md border border-divider bg-white p-3 [&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-w-full" dangerouslySetInnerHTML={{ __html: drawing.svg }} />
+                    <div role="img" aria-label={`${noun === 'chart' ? 'Chart' : 'Table'}: ${drawing.text}`} className="rounded-md border border-divider bg-[#fff] p-3 [&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-w-full" dangerouslySetInnerHTML={{ __html: drawing.svg }} />
                   ) : drawing ? (
                     <p className="text-sm">
                       In the text it reads <strong className="text-base">{drawing.text}</strong>

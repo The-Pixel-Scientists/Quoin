@@ -423,6 +423,8 @@ export interface Backend {
   unsaved?: UnsavedBackend;
   /** What changed between two of them (issue #40). */
   comparing?: CompareBackend;
+  /** Deletes the other version of a file that "Keep both" left, and answers the files there are then (#266). */
+  removeKept?(file: string): Promise<string[]>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
@@ -451,6 +453,7 @@ export const desktopBackend: Backend = {
   saveAs: (path, held) => call('save_document_as', { path, held }),
   findAgain: (path, seen) => call('find_again', { path, seen }),
   files: () => call('document_files'),
+  removeKept: (file) => call('remove_kept', { file }),
   read: (file) => call('read_file', { path: file }),
   readIfThere: (file) => call('read_file_if_there', { path: file }),
   write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
@@ -521,6 +524,7 @@ export const desktopBackend: Backend = {
   },
   comparing: {
     compare: (from, to, marked) => call('compare_versions', { from, to, marked }),
+    compareKept: (kept, file, marked) => call('compare_kept', { kept, file, marked }),
     exportPdf: (path) => call('export_comparison', { path }),
     close: () => call('close_comparison'),
   },

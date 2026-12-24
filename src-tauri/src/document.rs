@@ -573,6 +573,33 @@ pub fn document_files<R: Runtime>(
     Ok(list_files(&root))
 }
 
+/// What "Keep both" puts in the name of the other version of a file.
+const OTHER_VERSION: &str = " (other version";
+
+/// Deletes the other version of a file that "Keep both" left beside it
+/// (#266), when the person says so. No other file goes this way.
+#[tauri::command]
+pub fn remove_kept<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    file: String,
+) -> Result<Vec<String>, String> {
+    let open = documents.get(window.label())?;
+    let mut open = open.lock().map_err(|e| e.to_string())?;
+    take_kept_away(&mut open, &file)?;
+    Ok(list_files(&open.location.root))
+}
+
+fn take_kept_away(open: &mut Open, file: &str) -> Result<(), String> {
+    if file == open.location.main || !file.contains(OTHER_VERSION) {
+        return Err(format!("{file} is not another version of a file."));
+    }
+    fs::remove_file(inside(&open.location.root, file)?).map_err(crate::words::words)?;
+    open.editors.remove(file);
+    open.compiler.forget_source(file);
+    Ok(())
+}
+
 /// The largest bibliography file Quoin reads for the citation picker.
 const MAX_BIBLIOGRAPHY_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -1044,6 +1071,21 @@ mod tests {
             "#include \"two.typ\"\n\n#bibliography(\"refs.bib\")\n",
         );
         assert_eq!(known(), HashSet::from(["two".into(), "smith".into()]));
+    }
+
+    #[test]
+    fn only_the_other_version_of_a_file_can_be_removed() {
+        // Issue #266.
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["main.typ", "main (other version 2).typ", "two.typ"] {
+            fs::write(dir.path().join(name), "One").unwrap();
+        }
+        let mut open = Open::for_test(dir.path());
+        for name in ["main.typ", "two.typ", "../a (other version).typ"] {
+            assert!(take_kept_away(&mut open, name).is_err(), "{name}");
+        }
+        take_kept_away(&mut open, "main (other version 2).typ").unwrap();
+        assert_eq!(list_files(dir.path()), ["main.typ", "two.typ"]);
     }
 
     #[test]

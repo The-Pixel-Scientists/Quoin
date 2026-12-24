@@ -13,6 +13,9 @@ use crate::model::{
     Table, Width, plain,
 };
 
+/// The same two lines as in src-tauri/starters/plain/main.typ.
+const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
+
 /// The whole `main.typ`.
 pub fn write(doc: &Doc) -> String {
     let mut out = String::new();
@@ -46,6 +49,9 @@ pub fn write(doc: &Doc) -> String {
         let _ = write!(out, ", size: {}pt", number(size));
     }
     out.push_str(")\n");
+    // Links and the heading rows of tables look like what they are, as in a
+    // new document of Quoin's own.
+    out.push_str(LOOKS);
     if doc.justified {
         out.push_str("#set par(justify: true)\n");
     }

@@ -12,6 +12,7 @@ import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { KeptDifference } from '../shell/KeptVersion.tsx';
 import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
@@ -426,6 +427,26 @@ function Window() {
     return () => window.removeEventListener('keydown', onKey);
   }, [desktop, save, zoomBy, toggle, workspace.shortcuts]);
 
+  // The web view's own menu and keys are a browser's: Refresh would put
+  // unsaved writing at risk, and Back leads nowhere (#274). Its menu stays
+  // where there are words to cut, copy or paste.
+  useEffect(() => {
+    if (!desktop) return;
+    const onMenu = (e: MouseEvent) => {
+      const words = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]') !== null;
+      if (!words && !getSelection()?.toString()) e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (['F5', 'F7'].includes(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'r')) e.preventDefault();
+    };
+    window.addEventListener('contextmenu', onMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('contextmenu', onMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [desktop]);
+
   // On Windows the menus never hear their own keys while the page has the
   // keyboard, so the page passes them on (issue #177). It takes them before
   // anything in the page does, as a menu would: Ctrl+/ would otherwise turn
@@ -593,6 +614,7 @@ function Window() {
       />
       <BringBack />
       <NotSavedAsk />
+      <KeptDifference />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

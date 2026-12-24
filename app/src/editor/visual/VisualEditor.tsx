@@ -21,7 +21,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
-import { readClipboard } from './clipboard.ts';
+import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
@@ -804,7 +804,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           picture(data);
           return true;
         }
-        const blocks = plain ? null : readClipboard(data?.getData('text/html') ?? '');
+        const { blocks, pictures: left } = readCopied(data?.getData('text/html') ?? '', plain);
         // An address on its own is a link, unless it goes into another's words.
         const alone = text.trim();
         const address = plain || blocks || /\s/.test(alone) ? null : addressIn(alone);
@@ -812,7 +812,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           run((bb, state) => replaceSelection(alone)(bb, state).map((e) => (e.op === 'insertText' ? { op: 'insertLink', at: e.at, text: address.url === alone ? '' : alone, url: address.url } : e)));
           return true;
         }
-        if (text || blocks) run(replaceSelection(text, blocks ?? true));
+        if (text || blocks) {
+          void run(replaceSelection(text, blocks ?? true)).then((refused) => {
+            // A web page or Word hands over only where a picture is, not the picture (#270).
+            if (refused === null && left > 0) latest.current.onRefused(`${left === 1 ? 'A picture was' : `${left} pictures were`} left out of what you pasted. Copy ${left === 1 ? 'it' : 'each one'} on its own and paste it here, or choose Picture.`);
+          });
+        }
         // Nothing the page can see. On Linux that may be a picture.
         else void latest.current.pastedPicture?.().then((png) => png.byteLength > 0 && !view.isDestroyed && picture(asDropped([new File([png], 'image.png', { type: 'image/png' })])), latest.current.onRefused);
         return true;
@@ -1276,8 +1281,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!v) return;
         // A chapter or other fixed block is chosen itself, not what follows it.
         const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
-        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
-        if (!quiet) v.focus();
+        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)));
+        if (quiet) {
+          const { node } = v.domAtPos(v.state.selection.from);
+          (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: 'nearest' });
+          return;
+        }
+        // The page goes to the cursor only while it has the keyboard (#273).
+        v.focus();
+        v.dispatch(v.state.tr.scrollIntoView());
       },
       focus: () => pm.current?.focus(),
       composing: () => composing.current !== null,

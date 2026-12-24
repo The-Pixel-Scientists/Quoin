@@ -83,6 +83,9 @@ they will in the finished document.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
   an address. A copied picture, such as a screenshot, goes
   in as a dropped one does.
+- A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
+  among the words are left out, and Quoin says how many: copy each one on its own, or
+  use **Picture**.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
@@ -157,6 +160,10 @@ right, so read that yourself.
 Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
 menu makes a copy of the whole document and opens it. To keep earlier copies to
 go back to, use [versions](versions.md).
+
+If someone else changed the file meanwhile, Quoin asks. **Keep both** puts the other
+version beside yours, listed as "(other version)". Open it to see what differs, and to
+remove it when you have what you want from it.
 
 If Quoin stops before you save, because of a power cut for example, open the
 document again. Quoin offers to bring back what you had written, up to the last

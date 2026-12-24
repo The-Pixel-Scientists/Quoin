@@ -16,7 +16,7 @@ use serde::Serialize;
 use tauri::{Manager, Runtime, WebviewWindow};
 use tempfile::TempDir;
 
-use crate::document::{Documents, write_atomic};
+use crate::document::{Documents, inside, write_atomic};
 use crate::versions::{kept, on_folder};
 
 /// How often to try again without a change that Typst cannot draw.
@@ -289,6 +289,64 @@ fn compare(
     ))
 }
 
+/// Compares the file `kept` beside `file`, the other version of it that
+/// "Keep both" leaves (#266), with `file` as it is now.
+fn compare_beside(
+    location: &Location,
+    unsaved: &[(String, String)],
+    kept: &str,
+    file: &str,
+    marked: bool,
+) -> Result<(Comparison, Held), String> {
+    let now = |path: &str| -> Result<String, String> {
+        match unsaved.iter().find(|(p, _)| p == path) {
+            Some((_, text)) => Ok(text.clone()),
+            None => {
+                std::fs::read_to_string(inside(&location.root, path)?).map_err(crate::words::words)
+            }
+        }
+    };
+    let pairs = [Pair {
+        path: file.to_string(),
+        old: now(kept)?,
+        new: now(file)?,
+        listed: true,
+    }];
+    let mut compiler = Compiler::open(location).map_err(|e| e.to_string())?;
+    for (path, text) in unsaved {
+        compiler.set_source(path, text).map_err(|e| e.to_string())?;
+    }
+    let (pages, changes) = draw(&mut compiler, &pairs, marked)?;
+    Ok((
+        Comparison {
+            pages,
+            changes,
+            files: Vec::new(),
+        },
+        Held {
+            compiler,
+            _folder: None,
+        },
+    ))
+}
+
+/// Compares the other version `kept` of `file` with `file` as it is now.
+#[tauri::command]
+pub async fn compare_kept<R: Runtime>(
+    window: WebviewWindow<R>,
+    kept: String,
+    file: String,
+    marked: bool,
+) -> Result<Comparison, String> {
+    let (location, unsaved) = window.state::<Documents>().as_written(window.label())?;
+    let (comparison, held) = on_folder(&window, move |_| {
+        compare_beside(&location, &unsaved, &kept, &file, marked)
+    })
+    .await?;
+    window.state::<Comparisons>().put(window.label(), held);
+    Ok(comparison)
+}
+
 /// Compares version `from` with version `to`, or with the document as it
 /// is now. With `marked` false the pages are drawn as they were.
 #[tauri::command]
@@ -400,6 +458,27 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn the_other_version_of_a_file_is_compared_with_it() {
+        // Issue #266.
+        let kept = "main (other version).typ";
+        let (_dir, _, _, location) =
+            document(&[("main.typ", "The old tide.\n"), (kept, "The high tide.\n")]);
+        let unsaved = vec![("main.typ".to_string(), "The low tide.\n".to_string())];
+        let (out, _) = compare_beside(&location, &unsaved, kept, "main.typ", true).unwrap();
+        let said = |did| -> Vec<&str> {
+            let parts = out.changes.iter().flat_map(|c| &c.parts);
+            parts
+                .filter(|p| p.did == did)
+                .map(|p| p.text.trim())
+                .collect()
+        };
+        assert_eq!(said(Did::Removed), ["high"]);
+        assert_eq!(said(Did::Added), ["low"]);
+        assert!(out.pages.is_some() && out.changes[0].at.is_some());
+        assert!(compare_beside(&location, &[], "../x.typ", "main.typ", true).is_err());
     }
 
     #[test]

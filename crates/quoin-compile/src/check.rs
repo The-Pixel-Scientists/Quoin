@@ -23,6 +23,7 @@ use typst::visualize::ImageElem;
 use typst::{World, WorldExt};
 use typst_layout::PagedDocument;
 
+use crate::data::DATA_FILE;
 use crate::{Compiler, QuoinWorld, SLOT_LINK, file_name};
 
 /// What is wrong, by the name the interface knows it as.
@@ -144,6 +145,12 @@ fn check(document: &PagedDocument, world: &QuoinWorld) -> Vec<Finding> {
     walk.out
 }
 
+/// Whether what is at `span` comes from the file of Quoin's own that draws
+/// charts. A table it writes is still a table, and looked at as one.
+fn drawn_by_quoin(span: Span) -> bool {
+    span.id().is_some_and(|id| file_name(id) == DATA_FILE)
+}
+
 /// A figure that is open, and what it holds so far.
 struct Figure {
     span: Span,
@@ -245,7 +252,10 @@ impl Walk<'_> {
                 || content.is::<RawElem>()
                 || content.is::<FootnoteElem>()
             {
-                self.in_figure();
+                // The names along the axes of a chart do not say what it shows (#271).
+                if !drawn_by_quoin(content.span()) {
+                    self.in_figure();
+                }
             } else if let Some(heading) = content.to_packed::<HeadingElem>() {
                 let words = heading.body.plain_text();
                 let level = heading.resolve_level(StyleChain::default()).get();

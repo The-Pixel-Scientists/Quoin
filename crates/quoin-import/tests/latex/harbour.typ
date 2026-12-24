@@ -1,6 +1,8 @@
 #set document(title: "Harbour safety review", author: ("Ann Lee", "Bo Reyes"))
 #set page(paper: "a4", margin: (x: 2cm, y: 2cm), numbering: "1")
 #set text(lang: "en", region: "gb", size: 11pt)
+#show link: it => if type(it.dest) == str { underline(it) } else { it }
+#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }
 #set par(justify: true)
 #set heading(numbering: (_, ..n) => numbering("1.1", ..n))
 #show heading.where(level: 1): set heading(numbering: none)

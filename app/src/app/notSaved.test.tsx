@@ -3,14 +3,15 @@
 // A save that meets someone else's change, a folder that has gone or a full
 // disk loses nobody's words.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { KeptNotice } from '../shell/KeptVersion.tsx';
 import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import type { Backend } from './backend.ts';
 import { sampleBackend } from './backend.ts';
-import { NotSaved, besideName } from './notSaved.ts';
-import { StoreProvider, useStore } from './store.tsx';
+import { NotSaved, besideName, otherOf } from './notSaved.ts';
+import { StoreProvider, fileNames, useStore } from './store.tsx';
 
 const pick = vi.hoisted(() => ({ folder: null as string | null }));
 vi.mock('../shell/desktop.ts', async (all) => ({
@@ -56,13 +57,22 @@ async function open(folders: Record<string, Record<string, string>>) {
       at = path;
       return info();
     },
+    removeKept: async (f) => {
+      delete here()[f];
+      return info().files;
+    },
     setSource: async () => {},
     compile: async () => ({ diagnostics: [], millis: 1 }),
   };
   let store!: Store;
   const Probe = () => {
     store = useStore();
-    return <NotSavedAsk />;
+    return (
+      <>
+        <NotSavedAsk />
+        <KeptNotice />
+      </>
+    );
   };
   render(
     <StoreProvider backend={backend}>
@@ -100,7 +110,26 @@ describe('a file changed by someone else', () => {
     expect(folders['/a']).toEqual({ 'main.typ': 'One, mine', 'main (other version).typ': 'One, theirs' });
     expect(store().unsaved).toEqual([]);
     expect(store().doc?.files).toContain('main (other version).typ');
-    expect(says(store())).toContain('The other version is kept as main (other version).typ.');
+    // By the name the list of files has for it.
+    expect(says(store())).toContain('The other version is kept as a (other version).');
+  });
+
+  it('is told from the person’s own by name, and can be removed', async () => {
+    // Issue #266.
+    const files = ['main.typ', 'main (other version).typ', 'two.typ', 'two (other version 2).typ'];
+    const nameOf = fileNames({ root: '/a', main: 'main.typ', name: 'Minutes', files }, files.map((file) => ({ file, title: 'The same heading' })));
+    expect(files.map(nameOf)).toEqual(['Minutes', 'Minutes (other version)', 'The same heading', 'The same heading (other version 2)']);
+    expect([otherOf('two.typ'), otherOf('a/b (other version).bib')]).toEqual([null, { of: 'a/b.bib', which: '(other version)' }]);
+
+    const { folders, store } = await open({ '/a': { 'main.typ': 'Mine', 'main (other version).typ': 'Theirs' } });
+    await act(async () => void (await store().openFile('main (other version).typ')));
+    await press('Remove it');
+    const asked = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(asked).getByRole('button', { name: 'Remove it' })));
+    await waitFor(() => expect(store().file).toBe('main.typ'));
+    expect(folders['/a']).toEqual({ 'main.typ': 'Mine' });
+    expect(says(store())).toContain('Removed a (other version).');
+    expect(screen.queryByText(/This is the other version/)).toBeNull();
   });
 
   it('is asked about even when Quoin had noticed the change', async () => {

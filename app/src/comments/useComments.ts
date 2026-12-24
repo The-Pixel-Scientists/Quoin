@@ -23,7 +23,8 @@ export interface Comments {
   /** The open threads in the document's other files (#212). */
   elsewhere: CommentThread[];
   /** Answers whether it was saved. */
-  add: (from: number, to: number, text: string) => Promise<boolean>;
+  /** `by` is a name only just given. */
+  add: (from: number, to: number, text: string, by?: string) => Promise<boolean>;
   reply: (id: string, text: string) => Promise<boolean>;
   setResolved: (id: string, resolved: boolean) => void;
   remove: (id: string) => void;
@@ -116,14 +117,14 @@ export function useComments({
     [backend, setThreads],
   );
 
-  const message = useCallback((body: string) => ({ author: author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
+  const message = useCallback((body: string, by = '') => ({ author: by || author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
 
   const add = useCallback(
-    async (from: number, to: number, body: string) => {
+    async (from: number, to: number, body: string, by?: string) => {
       const t = latest.current;
       if (!body.trim() || to <= from || !t.file) return false;
       const at = t.file;
-      return change((all) => [...all, { id: newThreadId(), file: at, ...selectorFor(t.text, from, to), messages: [message(body)] }]);
+      return change((all) => [...all, { id: newThreadId(), file: at, ...selectorFor(t.text, from, to), messages: [message(body, by)] }]);
     },
     [change, message],
   );

@@ -303,7 +303,14 @@ describe('comments', () => {
     const answers = [false, true];
     const added: string[] = [];
     let closed = 0;
-    render(<AddComment quote="One" onAdd={async (text) => (added.push(text), answers.shift()!)} onClose={() => (closed += 1)} />);
+    const names: string[] = [];
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <AddComment quote="One" known={null} onAdd={async (text, by) => (added.push(text), names.push(by), answers.shift()!)} onClose={() => (closed += 1)} />
+      </StoreProvider>,
+    );
+    // Asked for once, where neither Preferences nor the versions have one (#274).
+    fireEvent.change(screen.getByRole('textbox', { name: /Your name/ }), { target: { value: ' Ada ' } });
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
     fireEvent.change(box, { target: { value: 'Long and careful' } });
     const add = async () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add comment' })));
@@ -311,5 +318,7 @@ describe('comments', () => {
     expect([closed, box.value]).toEqual([0, 'Long and careful']);
     await add();
     expect([closed, added]).toEqual([1, ['Long and careful', 'Long and careful']]);
+    expect(names).toEqual(['Ada', 'Ada']);
+    expect(screen.queryByRole('textbox', { name: /Your name/ })).toBeNull();
   });
 });

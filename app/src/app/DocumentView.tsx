@@ -12,6 +12,7 @@ import type { RefObject } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
+import { KeptNotice } from '../shell/KeptVersion.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
@@ -167,8 +168,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const expert = prefs.mode === 'expert';
 
   // Comments on this file, kept beside the document (issue #28).
+  // Signed as the versions are, so that nobody is "Someone" in one and not the other (#274).
+  const [gitAuthor, setGitAuthor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!doc?.root || prefs.author.trim()) return;
+    let live = true;
+    backend.versions?.status().then((s) => live && setGitAuthor(s.gitAuthor), () => {});
+    return () => {
+      live = false;
+    };
+  }, [backend, doc?.root, prefs.author]);
   const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
-  const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author, warn: warnComments });
+  const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author.trim() || (gitAuthor ?? ''), warn: warnComments });
   const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
   /** Whether the preset shows this Insert bar button; all show when it names none. */
   const onBar = (id: string) => !toolbar || toolbar.includes(id);
@@ -604,6 +615,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [file, openFile, visual, shown, textOf],
   );
+
+  // The button for the other way of writing leaves the keyboard in it, with
+  // the cursor where it was (#273).
+  const turning = useRef<number | null>(null);
+  const turnTo = (next: EditorMode) => {
+    turning.current = caretWas.current?.file === file ? caretWas.current.offset : 0;
+    if (next === mode) return landed();
+    choose(next);
+  };
+  const landed = useCallback(() => {
+    const at = turning.current;
+    turning.current = null;
+    if (at !== null && file) void select(file, at, at);
+  }, [file, select]);
+  useEffect(landed, [visual, landed]);
 
   /** Goes to the words of a comment in another file. */
   const openThread = useCallback(
@@ -1224,7 +1250,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                     key={m}
                     type="button"
                     aria-pressed={mode === m}
-                    onClick={() => choose(m)}
+                    onClick={() => turnTo(m)}
                     className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
                   >
                     {m === 'visual' ? 'Visual' : 'Typst'}
@@ -1380,8 +1406,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
-        onAdd={async (body) => {
-          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body))) return false;
+        known={gitAuthor}
+        onAdd={async (body, by) => {
+          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body, by))) return false;
           showPanel?.('comments');
           return true;
         }}
@@ -1460,6 +1487,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => setLockedAt(null)}
       />
 
+      <KeptNotice />
       {backend.kind === 'sample' && (
         <Notice tone="info" title="This is a sample" className="mx-7 mt-3">
           In a browser there is no compiler, so the page stays as it was recorded. Open Quoin on your computer to see every change drawn at once.

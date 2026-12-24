@@ -14,10 +14,14 @@ const PNG: &[u8] = &[
     0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
+/// How links and heading rows look, which every import says.
+const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
+
 fn body(main: &str) -> &str {
-    main.split_once("region: \"gb\")\n\n")
-        .expect("the settings")
-        .1
+    let (_, rest) = main
+        .split_once("#show table: ")
+        .expect("how links and tables look");
+    rest.split_once("\n\n").expect("the settings").1
 }
 
 #[track_caller]
@@ -139,7 +143,7 @@ fn front_matter_gives_one_title() {
     folder.write("a.md", b"---\ntitle: My report\nauthor: [Ann, Bo]\ndate: May 2027\nlang: en-US\n---\n\n# One\n\n## Two\n");
     let got = quoin_import::import(&folder.path("a.md")).unwrap();
     assert_eq!(
-        got.main,
+        got.main.replace(LOOKS, ""),
         "#set document(title: \"My report\", author: (\"Ann\", \"Bo\"))\n#set page(paper: \"a4\", numbering: \"1\")\n#set text(lang: \"en\", region: \"us\")\n\n= My report\n\nAnn, Bo, May 2027\n\n== One\n\n=== Two\n"
     );
     check(&got);
