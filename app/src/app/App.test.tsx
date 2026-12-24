@@ -777,6 +777,28 @@ describe('exports (issue #23)', () => {
     expect(await screen.findByText('Exported 3 pictures, Notes-1.png to Notes-3.png.')).toBeTruthy();
   });
 
+  it('puts the comments in a PDF or a Word file only when asked', async () => {
+    const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+    const read = backend.read;
+    const thread = { id: 'c-1', file: 'main.typ', quote: 'Hello', prefix: '', suffix: '', near: 0, messages: [{ author: 'Ann', at: '2026-12-21T19:00:00.000Z', text: 'To whom?' }] };
+    backend.read = async (f) => (f === '.quoin/comments.json' ? JSON.stringify({ format: 1, threads: [thread] }) : read(f));
+    const made = vi.fn(async (path: string) => [path]);
+    backend.exportDocument = made;
+    let store!: ReturnType<typeof useStore>;
+    render(
+      <StoreProvider backend={backend}>
+        <Probe onReady={(s) => (store = s)} />
+      </StoreProvider>,
+    );
+    await waitFor(() => expect(store).toBeTruthy());
+    for (const kind of ['pdf', 'docx'] as const) {
+      await act(async () => store.exportAs('/out/a', { kind, comments: true }));
+      expect(made).toHaveBeenLastCalledWith('/out/a', { kind }, [expect.objectContaining({ file: 'main.typ', quote: 'Hello', messages: thread.messages })]);
+      await act(async () => store.exportAs('/out/a', { kind }));
+      expect(made).toHaveBeenLastCalledWith('/out/a', { kind });
+    }
+  });
+
   it('says what a standard needs when Typst refuses it', async () => {
     await exportWith(async () => {
       throw new ExportFailed('The document does not meet that standard yet, so nothing was written.', [{ severity: 'error', message: 'PDF/UA-1 error: missing document title', hints: ['set the title of the document'] }]);

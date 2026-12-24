@@ -7,7 +7,8 @@ use hayro_syntax::Pdf;
 use hayro_syntax::object::{Array, Dict, Name, Number, String as Text};
 use quoin_compile::{Compiler, ExportFormat, Location, Remark, Said};
 
-const WORDS: &str = "#set page(width: 300pt, height: 200pt, margin: 40pt, header: context { let h = query(heading); if h.len() > 0 { h.last().body } })\n#outline()\n#pagebreak()\n\n= The old harbour\n\nThe quay was built in 1820,#footnote[See the deeds.] and *mended* twice.\n\n#lorem(12) Then a remark goes over the end of a page, #lorem(60) as it is long.\n\n#link(\"https://example.org\")[A link], and #rotate(90deg)[turned].\n";
+// With no date, two exports a second apart are the same.
+const WORDS: &str = "#set document(date: none)\n#set page(width: 300pt, height: 200pt, margin: 40pt, header: context { let h = query(heading); if h.len() > 0 { h.last().body } })\n#outline()\n#pagebreak()\n\n= The old harbour\n\nThe quay was built in 1820,#footnote[See the deeds.] and *mended* twice.\n\n#lorem(12) Then a remark goes over the end of a page, #lorem(60) as it is long.\n\n#link(\"https://example.org\")[A link], and #rotate(90deg)[turned].\n";
 
 fn folder(text: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
@@ -262,6 +263,50 @@ fn a_page_with_a_trimmed_edge_has_them_in_the_right_place() {
     for (a, b) in plain.iter().zip(&bled) {
         assert!((b - a - 10.0).abs() < 0.1, "{plain:?} {bled:?}");
     }
+}
+
+#[test]
+fn a_letter_from_another_font_is_not_part_of_every_comment() {
+    // The text font has no such letter, so it is drawn on its own.
+    let text = "#set page(width: 300pt, height: 200pt, margin: 40pt)\nTurn the valve 𝔄 then wait.";
+    let folder = folder(text);
+    let remarks = [
+        on(text, "valve", "valve", vec![said("Ada", "Which?")]),
+        on(text, "𝔄", "𝔄", vec![said("Ada", "Letter")]),
+        on(text, "valve", "then", vec![said("Ada", "All")]),
+    ];
+    let quads: Vec<usize> = shown(&pdf(folder.path(), &remarks))
+        .iter()
+        .map(|s| s.quads)
+        .collect();
+    assert_eq!(quads, [1, 1, 3]);
+}
+
+#[test]
+fn a_comment_goes_on_after_its_heading_is_repeated_at_the_top_of_a_page() {
+    let text = "#set page(width: 300pt, height: 200pt, margin: 40pt, header: context query(heading).last().body)\n= The harbour\n\n#lorem(20)\n\nIt was built#footnote[Twice, in fact.] in stages.\n\n#lorem(40)\n\nThe last words are here.\n";
+    let folder = folder(text);
+    let remark = on(
+        text,
+        "The harbour",
+        "words are",
+        vec![said("Ada", "All of it")],
+    );
+    let all = shown(&pdf(folder.path(), &[remark]));
+    let pages: Vec<usize> = all.iter().map(|s| s.page).collect();
+    assert_eq!(pages, [0, 1], "{all:?}");
+    // The heading is highlighted where it is written, and the note at the foot.
+    assert!(all[0].rect[3] < 165.0 && all[0].rect[1] < 60.0, "{all:?}");
+}
+
+#[test]
+fn a_comment_over_two_headings_is_in_the_writing_and_not_in_the_contents() {
+    let text = "#set page(width: 300pt, height: 200pt, margin: 40pt)\n#outline()\n#pagebreak()\n= Harbour\n\nIt was built.\n\n= Quay\n\nSo was this.\n";
+    let folder = folder(text);
+    let remark = on(text, "Harbour", "So was", vec![said("Ada", "All")]);
+    let all = shown(&pdf(folder.path(), &[remark]));
+    let places: Vec<(usize, usize)> = all.iter().map(|s| (s.page, s.quads)).collect();
+    assert_eq!(places, [(1, 4)]);
 }
 
 #[test]

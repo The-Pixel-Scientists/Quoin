@@ -58,6 +58,12 @@ impl Search<'_> {
             .clone()
     }
 
+    /// Whether the source of `id` has `letters` at `from`.
+    fn reads(&self, id: FileId, from: usize, letters: &str) -> bool {
+        let source = self.world.source(id).ok();
+        source.is_some_and(|s| s.text().get(from..).is_some_and(|t| t.starts_with(letters)))
+    }
+
     /// The comments on the source `at` in `id`.
     fn on(&mut self, id: FileId, at: &Range<usize>) -> Vec<usize> {
         let name = self.names.entry(id).or_insert_with(|| file_name(id));
@@ -111,10 +117,14 @@ impl Search<'_> {
                         let (span, into) = glyph.span;
                         let mut here = Vec::new();
                         if let Some((id, whole)) = self.written(span) {
-                            // What Typst worked out, such as a number, is from all of its source.
                             let origin = (whole.start, usize::from(into));
                             let from = origin.0 + origin.1;
-                            let at = if text.glyphs.len() > 1 && from < whole.end {
+                            // What Typst worked out, such as a number, is from all of its
+                            // source. A letter on its own can be that, or one the source
+                            // has and another font draws.
+                            let as_written = text.glyphs.len() > 1
+                                || self.reads(id, from, &text.text[glyph.range()]);
+                            let at = if as_written && from < whole.end {
                                 from..from + 1
                             } else {
                                 whole
@@ -172,21 +182,21 @@ fn places(document: &PagedDocument, world: &dyn World, remarks: &[Remark]) -> Ve
     }
     let mut out = Vec::new();
     for (pieces, remark) in search.found.into_iter().zip(remarks) {
-        // Each time the words are drawn. One ends where a letter comes again.
+        // Each time the words are drawn. A letter that comes again is of another
+        // time, and what follows goes on with the time that has the words just
+        // before it: a heading repeated at the top of a page ends nothing.
         let mut times: Vec<Vec<Piece>> = Vec::new();
-        let mut end = (0, 0);
         for piece in pieces {
             let again = |p: &Piece| p.first <= piece.last && piece.first <= p.last;
-            let last = piece.last;
-            match times.last_mut() {
-                Some(time) if piece.first > end || !time.iter().any(again) => {
-                    end = end.max(last);
-                    time.push(piece);
-                }
-                _ => {
-                    end = last;
-                    times.push(vec![piece]);
-                }
+            let mut open: Vec<&mut Vec<Piece>> =
+                times.iter_mut().filter(|t| !t.iter().any(again)).collect();
+            // Of two that have the same words before it, the later one.
+            let before =
+                |t: &Vec<Piece>| t.iter().map(|p| p.last).filter(|l| *l < piece.first).max();
+            open.sort_by_key(|t| before(t));
+            match open.pop() {
+                Some(time) => time.push(piece),
+                None => times.push(vec![piece]),
             }
         }
         // Words that start in the middle of the comment, as after a note
