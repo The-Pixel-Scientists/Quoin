@@ -58,7 +58,13 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
   const [everywhere, setEverywhere] = useState(last?.current.everywhere ?? false);
   const [found, setFound] = useState<FoundIn[]>([]);
   /** The match gone to last. */
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [spot, showSpot] = useState<Spot | null>(null);
+  /** The same, known at once: a key can be pressed before the bar is drawn again. */
+  const gone = useRef<Spot | null>(null);
+  const setSpot = useCallback((to: Spot | null) => {
+    gone.current = to;
+    showSpot(to);
+  }, []);
   const input = useRef<HTMLInputElement>(null);
   const all = everywhere && search !== undefined;
 
@@ -74,7 +80,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
       const sel = ed?.selection();
       setSpot(sel ? { file, from: sel.from } : null);
     },
-    [editor, file, query, matchCase],
+    [editor, file, query, matchCase, setSpot],
   );
 
   useEffect(() => {
@@ -125,7 +131,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
       ed?.reveal(to.from, true);
       setSpot(to);
     },
-    [editor, goFrom],
+    [editor, goFrom, setSpot],
   );
   const goTo = async (to: Spot) => {
     if (to.file === file && ready) {
@@ -148,9 +154,10 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
     // The editor draws the file in this same turn, after this bar.
     const frame = requestAnimationFrame(() => {
       const to = wanted.current;
-      wanted.current = null;
-      if (to?.file === file) land(to);
-      else if (query) go('cursor');
+      if (to?.file === file) {
+        wanted.current = null;
+        land(to);
+      } else if (query) go('cursor');
     });
     return () => cancelAnimationFrame(frame);
   }, [ready, file, land, go, query]);
@@ -165,12 +172,13 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
     if (!all) return go(at.index + by);
     if (listed.length === 0) return;
     // Enter pressed again while a file is being opened goes on from there.
-    const now = indexOf(wanted.current ?? spot);
+    const here = gone.current;
+    const now = indexOf(wanted.current ?? here);
     let next = now + by;
     if (now < 0) {
       // From wherever the cursor is: on in this file, or into the one after.
       const order = found.findIndex((f) => f.file === file);
-      const cursor = spot?.file === file ? spot.from : 0;
+      const cursor = here?.file === file ? here.from : 0;
       const after = order < 0 ? 0 : listed.findIndex((m) => found.findIndex((f) => f.file === m.file) > order || (m.file === file && m.from >= cursor));
       next = by > 0 ? after : (after < 0 ? listed.length : after) - 1;
     }

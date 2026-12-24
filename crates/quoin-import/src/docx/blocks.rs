@@ -7,7 +7,7 @@ use roxmltree::Node;
 use super::runs::Line;
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Word};
-use crate::model::{Align, Block, Inline, Mark, plain};
+use crate::model::{Align, Block, Form, Inline, Mark, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
@@ -21,8 +21,8 @@ pub(super) enum Piece {
         level: usize,
         /// How far in it stands, in centimetres.
         indent: f64,
-        /// The item's number, or `None` for a bullet.
-        number: Option<u64>,
+        /// The item's number and how it shows, or `None` for a bullet.
+        number: Option<(u64, Form)>,
         blocks: Vec<Block>,
     },
     /// Set in under the list item before it.
@@ -308,10 +308,10 @@ impl Word<'_> {
     }
 
     /// The next number in a list, or `None` for a bullet.
-    pub(super) fn count(&mut self, id: &str, level: usize) -> Option<u64> {
+    pub(super) fn count(&mut self, id: &str, level: usize) -> Option<(u64, Form)> {
         let level = level.min(8);
         let levels = self.numbering.lists.get(id);
-        let start = levels.and_then(|l| l.get(level)).copied().flatten();
+        let start = levels.and_then(|l| l.get(level)).cloned().flatten();
         let counts = self
             .counts
             .entry(id.to_string())
@@ -322,9 +322,10 @@ impl Word<'_> {
             counts[level] = None;
             return None;
         }
-        let next = counts[level].map_or(start.unwrap_or(1), |n| n.saturating_add(1));
+        let (start, form) = start.unwrap_or((1, Form::default()));
+        let next = counts[level].map_or(start, |n| n.saturating_add(1));
         counts[level] = Some(next);
-        Some(next)
+        Some((next, form))
     }
 
     /// Pieces into blocks: neighbours become lists, code, quotes and
@@ -567,12 +568,13 @@ pub(super) fn depth_of(
     above.len() - 1
 }
 
-pub(super) type Items = std::iter::Peekable<std::vec::IntoIter<(usize, Option<u64>, Vec<Block>)>>;
+type Item = (usize, Option<(u64, Form)>, Vec<Block>);
+pub(super) type Items = std::iter::Peekable<std::vec::IntoIter<Item>>;
 
 /// The list the next item starts. Deeper items after it nest in it; it
-/// ends at a shallower one, or one of the other kind.
+/// ends at a shallower one, or one of another kind.
 pub(super) fn list(items: &mut Items, depth: usize) -> Block {
-    let (level, start) = items.peek().map_or((0, None), |(l, n, _)| (*l, *n));
+    let (level, first) = items.peek().map_or((0, None), |(l, n, _)| (*l, n.clone()));
     let mut out: Vec<Vec<Block>> = Vec::new();
     let mut last = None;
     while let Some((l, n, _)) = items.peek() {
@@ -584,23 +586,26 @@ pub(super) fn list(items: &mut Items, depth: usize) -> Block {
             }
             continue;
         }
-        let same = n.is_some() == start.is_some();
+        let same = n.as_ref().map(|n| &n.1) == first.as_ref().map(|n| &n.1);
+        let n = n.as_ref().map(|n| n.0);
         // A number that does not follow on starts another list.
-        let follows = match (last, *n) {
+        let follows = match (last, n) {
             (Some(Some(before)), Some(now)) => now == before + 1,
             _ => true,
         };
         if *l < level || !same || !follows {
             break;
         }
-        let Some((_, n, blocks)) = items.next() else {
+        let Some((_, _, blocks)) = items.next() else {
             break;
         };
         last = Some(n);
         out.push(blocks);
     }
+    let (start, form) = first.unzip();
     Block::List {
         start,
+        form: form.unwrap_or_default(),
         loose: false,
         items: out,
     }

@@ -522,16 +522,16 @@ impl Book<'_> {
             );
         }
         let mut look = LOOK.to_owned();
-        if self.maths {
-            // Typst's rules for laying out maths, which it puts in the head.
-            // Reading apps and checkers may not know the "any case" flag,
-            // and Typst always writes these values in small letters.
-            let styles = child(root, "head").into_iter().flat_map(|h| &h.children);
-            for style in styles {
-                if let HtmlNode::Element(style) = style
-                    && tag(style) == "style"
-                {
-                    look.push_str(&text_of(style).replace("\" i]", "\"]"));
+        // Typst's rules for laying out maths, which it puts in the head, and
+        // Quoin's for lists. Reading apps and checkers may not know the "any
+        // case" flag, and Typst always writes these values in small letters.
+        for style in child(root, "head").into_iter().flat_map(|h| &h.children) {
+            if let HtmlNode::Element(style) = style
+                && tag(style) == "style"
+            {
+                let css = text_of(style);
+                if self.maths || crate::numbers::is_ours(&css) {
+                    look.push_str(&css.replace("\" i]", "\"]"));
                 }
             }
         }

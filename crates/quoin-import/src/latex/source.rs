@@ -4,6 +4,8 @@
 
 use std::path::{Component, Path};
 
+use crate::model::Form;
+
 /// Files that include each other deeper than this include themselves.
 const MAX_INCLUDES: usize = 12;
 /// The most text the files may add up to.
@@ -476,9 +478,60 @@ pub fn settings(text: &str) -> Vec<(String, String)> {
     .collect()
 }
 
+/// How a list counts, from a label such as `(\alph*)`.
+pub fn label_form(label: &str) -> Option<Form> {
+    const COUNTERS: [(&str, char); 5] = [
+        (r"\arabic*", '1'),
+        (r"\alph*", 'a'),
+        (r"\Alph*", 'A'),
+        (r"\roman*", 'i'),
+        (r"\Roman*", 'I'),
+    ];
+    let (before, kind, after) = COUNTERS.iter().find_map(|(name, kind)| {
+        let (before, after) = label.split_once(name)?;
+        Some((before, *kind, after))
+    })?;
+    // `\textbf{(\alph*)}` is its brackets and letter, in bold.
+    let words = |text: &str| {
+        let mut out = String::new();
+        let mut command = false;
+        for c in text.chars() {
+            command = c == '\\' || (command && c.is_ascii_alphabetic());
+            if !command && !matches!(c, '{' | '}') {
+                out.push(c);
+            }
+        }
+        out
+    };
+    Some(Form::new(kind, &words(before), &words(after)))
+}
+
+/// The same from the short way to say it, such as `(a)` or `i.`.
+pub fn short_label(text: &str) -> Option<Form> {
+    let signs = ['1', 'a', 'A', 'i', 'I'];
+    let at = text.find(|c: char| c.is_alphanumeric())?;
+    let kind = text[at..].chars().next().filter(|c| signs.contains(c))?;
+    let after = &text[at + 1..];
+    (!after.contains(char::is_alphanumeric)).then(|| Form::new(kind, &text[..at], after))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_say_how_a_list_counts() {
+        let form = |k, b, a| Some(Form::new(k, b, a));
+        assert_eq!(label_form(r"(\alph*)"), form('a', "(", ")"));
+        assert_eq!(label_form(r"\textbf{\Roman*.}"), form('I', "", "."));
+        assert_eq!(label_form(r"\itshape\arabic*)"), form('1', "", ")"));
+        assert_eq!(label_form(r"\textbullet"), None);
+        assert_eq!(short_label("(i)"), form('i', "(", ")"));
+        assert_eq!(short_label("a)"), form('a', "", ")"));
+        assert_eq!(short_label("nosep"), None);
+        assert_eq!(short_label("noitemsep"), None);
+        assert_eq!(short_label("itemsep"), None);
+    }
 
     #[test]
     fn comments_go_and_verbatim_text_stays() {

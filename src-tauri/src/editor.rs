@@ -11,9 +11,9 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing,
-    EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError,
-    Running, Side, Slot, Styles, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
+    Dressing, EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch,
+    PhraseError, Running, Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -126,6 +126,15 @@ pub enum Edit {
         first: usize,
         last: usize,
         on: bool,
+        at: usize,
+    },
+    /// How the numbered list block `block` is in counts, such as `(a)`
+    /// (#257). `at` is the cursor.
+    SetCounting {
+        block: usize,
+        sign: char,
+        before: String,
+        after: String,
         at: usize,
     },
     /// Starts a quotation on an empty line.
@@ -634,6 +643,10 @@ pub struct View {
     /// Every footnote with its words, for changing them (#186).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
+    /// How numbered lists count where the file starts, in Typst's pattern,
+    /// where other files say (#257).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counting: Option<String>,
     /// The template's slots and what the file puts in them (#30).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Slot>,
@@ -815,6 +828,11 @@ impl EditorDoc {
         self.doc.source()
     }
 
+    /// Says how lists count where the file starts.
+    pub(crate) fn starts_counting(&mut self, counting: Counting) {
+        self.doc.starts_counting(counting);
+    }
+
     pub fn document(&self) -> &Document {
         &self.doc
     }
@@ -827,6 +845,9 @@ impl EditorDoc {
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             notes: self.doc.notes(),
+            counting: Some(self.doc.counting_start())
+                .filter(|c| **c != Counting::default())
+                .map(|c| c.pattern().to_owned()),
             slots: self.doc.slots(),
             caret,
             assistant: false,
@@ -1034,6 +1055,16 @@ impl EditorDoc {
                     patch
                 }),
             },
+            Edit::SetCounting {
+                block,
+                sign,
+                before,
+                after,
+                at,
+            } => d.set_counting(*block, *sign, before, after).map(|(patch, moved)| {
+                set_caret = Some(at.saturating_add_signed(moved));
+                patch
+            }),
             Edit::MoveBlocks {
                 first,
                 last,
@@ -1627,6 +1658,9 @@ pub(crate) fn describe(e: EditError) -> String {
             "That word is partly formatted. Correct it by hand, letter by letter.".into()
         }
         EditError::WrongKind => "That cannot be done to this part of the document.".into(),
+        EditError::CountingElsewhere => {
+            "Another file, such as the template, sets how the lists here count, in Typst of its own. Change it there.".into()
+        }
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()
@@ -2274,6 +2308,24 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn a_list_counts_in_letters_with_the_cursor_where_it_was() {
+        let text = "+ one\n+ two\n\nWords.\n\n+ three\n";
+        let mut doc = EditorDoc::open(text, None);
+        let letters = serde_json::json!({"op": "setCounting", "block": 2, "sign": "a", "before": "(", "after": ")", "at": 10});
+        let v = edit(&mut doc, serde_json::from_value(letters).unwrap());
+        assert_eq!(
+            v.source,
+            "#set enum(numbering: \"(a)\")\n\n+ one\n+ two\n\n#set enum(numbering: \"1.\")\n\nWords.\n\n+ three\n"
+        );
+        assert!(
+            v.source[v.caret.unwrap()..].starts_with("o\n\n#set"),
+            "{:?}",
+            v.caret
+        );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, text);
     }
 
     #[test]

@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::names::style;
 use super::source::Input;
-use super::{Block, Doc, Inline, Kind, Notes, Pictures, Reader, all_runs, each_runs, label_name};
+use super::{
+    Block, Doc, Form, Inline, Kind, Notes, Pictures, Reader, all_runs, each_runs, label_name,
+};
 
 const FILE: &str = "references.bib";
 
@@ -203,6 +205,7 @@ impl Reader<'_> {
         )]));
         self.block(Block::List {
             start: Some(1),
+            form: Form::default(),
             loose: false,
             items,
         });

@@ -26,6 +26,7 @@ mod laid_out;
 mod latex;
 mod links;
 mod maths;
+mod numbers;
 mod pptx;
 mod stories;
 mod web;
@@ -736,6 +737,7 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
             .and_then(|mut document| {
                 links::sound(&mut document);
+                numbers::settle(&mut document);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,
@@ -1060,6 +1062,7 @@ fn html_library() -> Library {
         .with_features([Feature::Html].into_iter().collect())
         .build();
     laid_out::keep_words(&mut library);
+    numbers::keep_patterns(&mut library);
     library
 }
 

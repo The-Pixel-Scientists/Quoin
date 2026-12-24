@@ -32,6 +32,7 @@ use crate::dom::{
 use crate::drawn::{self, Picture};
 use crate::laid_out;
 use crate::maths;
+use crate::numbers::Form;
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way, and `running` is what goes along
@@ -69,6 +70,7 @@ pub(crate) fn docx(
         paragraph: None,
         lists: Vec::new(),
         nums: Vec::new(),
+        forms: Vec::new(),
         counters: Vec::new(),
         rels: Vec::new(),
         media: Vec::new(),
@@ -236,6 +238,8 @@ enum ListKind {
 struct Num {
     /// Which abstract numbering it follows.
     kind: ListKind,
+    /// Which of the forms the document has for lists of its own, if any.
+    form: Option<usize>,
     level: usize,
     start: i64,
 }
@@ -293,6 +297,9 @@ pub(crate) struct Writer<'a> {
     lists: Vec<usize>,
     /// Numbering instances, whose ids count from 1.
     nums: Vec<Num>,
+    /// The ways of counting other than 1, 2, 3 with a full stop, each at the
+    /// level it is used.
+    forms: Vec<(usize, Form)>,
     /// The numbers of each open list's items.
     counters: Vec<Counter>,
     /// Relationships beyond the fixed ones: (id, kind, target, external).
@@ -534,9 +541,22 @@ impl Writer<'_> {
                 } else {
                     ListKind::Bullet
                 };
+                let level = self.lists.len().min(8);
+                let form = Some((level, Form::of(el)));
+                let form = form.filter(|(_, form)| {
+                    matches!(kind, ListKind::Number) && *form != Form::default()
+                });
+                let form = form.map(|form| {
+                    let known = self.forms.iter().position(|f| *f == form);
+                    known.unwrap_or_else(|| {
+                        self.forms.push(form);
+                        self.forms.len() - 1
+                    })
+                });
                 self.nums.push(Num {
                     kind,
-                    level: self.lists.len().min(8),
+                    form,
+                    level,
                     start: 1,
                 });
                 self.lists.push(self.nums.len());
@@ -1187,9 +1207,12 @@ impl Writer<'_> {
             STYLES.replace("{language}", &language).as_bytes(),
         )?;
 
-        let mut numbering = numbering_head();
-        for (i, Num { kind, level, start }) in self.nums.iter().enumerate() {
-            let abstract_id = *kind as usize;
+        let mut numbering = numbering_head(&self.forms);
+        for (i, num) in self.nums.iter().enumerate() {
+            let Num { level, start, .. } = num;
+            let abstract_id = num
+                .form
+                .map_or(num.kind as usize, |form| KINDS.len() + form);
             let _ = write!(
                 numbering,
                 "<w:num w:numId=\"{}\"><w:abstractNumId w:val=\"{abstract_id}\"/><w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>",
@@ -1289,27 +1312,48 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>
 </w:styles>"#;
 
-/// Bullets, numbers and plain indents, nine levels each.
-fn numbering_head() -> String {
+const KINDS: [ListKind; 3] = [ListKind::Bullet, ListKind::Number, ListKind::Plain];
+
+/// Bullets, numbers and plain indents, nine levels each, then numbers again
+/// for each of `forms`, which holds at its own level.
+fn numbering_head(forms: &[(usize, Form)]) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
     );
     const BULLETS: [&str; 3] = ["\u{2022}", "\u{25e6}", "\u{25aa}"];
-    for kind in [ListKind::Bullet, ListKind::Number, ListKind::Plain] {
+    let own = forms.iter().map(|form| (ListKind::Number, Some(form)));
+    for (id, (kind, own)) in KINDS.map(|k| (k, None)).into_iter().chain(own).enumerate() {
         let _ = write!(
             out,
             "<w:abstractNum w:abstractNumId=\"{}\"><w:multiLevelType w:val=\"hybridMultilevel\"/>",
-            kind as usize
+            id
         );
         for level in 0..9 {
             let (format, text, indent) = match kind {
                 ListKind::Bullet => ("bullet", BULLETS[level % 3].to_owned(), "w:hanging=\"360\""),
-                ListKind::Number => (
-                    // As the pages have it, at every level.
-                    "decimal",
-                    format!("%{}.", level + 1),
-                    "w:hanging=\"360\"",
-                ),
+                // As the pages have it, at every level.
+                ListKind::Number => {
+                    let form = own.filter(|(at, _)| *at == level);
+                    let form = form.map_or_else(Form::default, |(_, form)| form.clone());
+                    let format = match form.kind {
+                        'a' => "lowerLetter",
+                        'A' => "upperLetter",
+                        'i' => "lowerRoman",
+                        'I' => "upperRoman",
+                        _ => "decimal",
+                    };
+                    let around = |text: &str| escape(&text.replace('%', ""));
+                    (
+                        format,
+                        format!(
+                            "{}%{}{}",
+                            around(&form.before),
+                            level + 1,
+                            around(&form.after)
+                        ),
+                        "w:hanging=\"360\"",
+                    )
+                }
                 ListKind::Plain => ("none", String::new(), "w:firstLine=\"0\""),
             };
             // No number, so no tab after one either.

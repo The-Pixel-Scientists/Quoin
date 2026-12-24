@@ -219,6 +219,8 @@ export interface EditorView {
   notes?: Note[];
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
+  /** How numbered lists count where the file starts, where the template or the main file says (issue #257). */
+  counting?: string;
   caret?: number;
   /** True when undo or redo has just stepped over a connected assistant's change (issue #50). */
   assistant?: boolean;
@@ -264,6 +266,7 @@ export type Edit =
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
   | { op: 'startQuotation'; at: number }
+  | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
   | { op: 'setSide'; first: number; last: number; side: 'center' | 'right' | null; /** Where the cursor is. */ at: number }
   | { op: 'startSide'; at: number; side: 'center' | 'right' }
   | { op: 'setQuotationSource'; block: number; words: string }
@@ -422,7 +425,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       attrs: { ...blockAttrs, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
-      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': n.attrs['number'] === null ? undefined : `${String(n.attrs['number'])}.`, 'data-depth': String(n.attrs['depth']), style: `margin-left: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
+      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': (n.attrs['number'] as string | null) ?? undefined, 'data-depth': String(n.attrs['depth']), style: `margin-left: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
     },
     fixed: {
       group: 'block',
@@ -958,9 +961,43 @@ const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
 export const NO_TARGETS: readonly RefTarget[] = [];
 
-/** The number of each numbered item, by its block, as Typst counts them on the pages (issue #246). */
-function itemNumbers(view: EditorView, source: Uint8Array): Map<number, number> {
-  const out = new Map<number, number>();
+const NUMERALS: readonly (readonly [number, string])[] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+
+/** A number as Typst counts with `sign`: letters, Roman numerals or figures. */
+function counted(sign: string, n: number): string {
+  // Nobody can read longer numerals, and Typst's own signs go beyond these.
+  if (!/^[aAiI]$/.test(sign) || n < 1 || n > 9999) return String(n);
+  let out = '';
+  if (sign.toLowerCase() === 'a') {
+    for (let left = n; left > 0; left = Math.floor((left - 1) / 26)) out = String.fromCharCode(97 + ((left - 1) % 26)) + out;
+  } else {
+    let left = n;
+    for (const [worth, letters] of NUMERALS) for (; left >= worth; left -= worth) out += letters;
+  }
+  return sign === sign.toUpperCase() ? out.toUpperCase() : out;
+}
+
+/** A number in a list `level` numbered lists deep, in Typst's `pattern`, such as `(1.a)`. */
+export function inPattern(pattern: string, level: number, n: number): string {
+  const signs = [...pattern.matchAll(/[1aAiI]/g)];
+  const first = signs[0];
+  const last = signs.at(-1);
+  if (!first || !last) return `${String(n)}.`;
+  // What stands around the number goes for every level, and the last sign
+  // for every level below it.
+  return pattern.slice(0, first.index) + counted((signs[level] ?? last)[0], n) + pattern.slice(last.index + 1);
+}
+
+/** The pattern a `#set enum(numbering: "...")` gives the lists after it. One worked out by code shows as plain numbers. */
+function patternSet(text: string): string | null {
+  const set = /^#set\s+enum\([^"]*?\bnumbering:\s*(?:"((?:[^"\\]|\\.)*)")?/.exec(text);
+  return set ? (set[1]?.replace(/\\(.)/g, '$1') ?? '1.') : null;
+}
+
+/** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257): what it shows, and what a first item would. */
+function itemNumbers(view: EditorView, source: Uint8Array): Map<number, { shown: string; form: string }> {
+  const out = new Map<number, { shown: string; form: string }>();
+  let pattern = view.counting ?? '1.';
   /** The last number of the list open at each depth, or null where it has none. */
   let open: (number | null)[] = [];
   for (const { index, kind, depth, range } of view.blocks) {
@@ -968,6 +1005,7 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, number> 
     if (kind.type === 'break' || kind.type === 'comment') continue;
     if (kind.type !== 'enum_item' && kind.type !== 'list_item' && kind.type !== 'term_item') {
       open = [];
+      if (kind.type === 'locked') pattern = patternSet(new TextDecoder().decode(source.subarray(range.start, range.end))) ?? pattern;
       continue;
     }
     open.length = Math.min(open.length, depth + 1);
@@ -975,11 +1013,17 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, number> 
     if (kind.type === 'enum_item') {
       const written = /^\s*(\d+)\./.exec(new TextDecoder().decode(source.subarray(range.start, range.start + 24)));
       number = written ? Number(written[1]) : (open[depth] ?? 0) + 1;
-      out.set(index, number);
+      const level = open.slice(0, depth).filter((n) => n !== null).length;
+      out.set(index, { shown: inPattern(pattern, level, number), form: inPattern(pattern, level, 1) });
     }
     open[depth] = number;
   }
   return out;
+}
+
+/** How the numbered list that block `index` is in counts, such as `(a)`, or null when it is in none. */
+export function countingOf(view: EditorView, index: number): string | null {
+  return itemNumbers(view, encoder.encode(view.source)).get(index)?.form ?? null;
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
@@ -1230,7 +1274,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const styled = b.style ? paragraphBody(b) : null;
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index) ?? null } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,

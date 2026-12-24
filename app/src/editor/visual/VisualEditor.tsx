@@ -73,6 +73,8 @@ export interface VisualEditorHandle {
   toggleMark: (mark: Dressing) => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
+  /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
+  setCounting: (form: string) => void;
   /** Sets the paragraphs of the selection in the middle or on the right, or back. */
   toggleSide: (side: 'center' | 'right') => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
@@ -602,6 +604,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return [];
         }
         return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, at }];
+      }),
+    [run],
+  );
+
+  const setCounting = useCallback(
+    (form: string) =>
+      void run((bb, state) => {
+        const block = blockAt(bb, state.selection.head);
+        const sign = /[1aAiI]/.exec(form);
+        if (block?.kind.type !== 'enum_item' || !sign) return [];
+        const at = toSource(bb, state.selection.head) ?? block.src.start;
+        return [{ op: 'setCounting', block: block.index, sign: sign[0], before: form.slice(0, sign.index), after: form.slice(sign.index + 1), at }];
       }),
     [run],
   );
@@ -1257,6 +1271,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       toggleQuotation: () => {
         toggleQuotation();
+        pm.current?.focus();
+      },
+      setCounting: (form) => {
+        setCounting(form);
         pm.current?.focus();
       },
       toggleSide: (side) => {

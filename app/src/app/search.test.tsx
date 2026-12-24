@@ -5,7 +5,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FindBar, type LastFind } from '../editor/visual/FindBar.tsx';
 import type { VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
@@ -195,6 +195,32 @@ describe('the find bar in every file', () => {
     await user.click(within(list).getByRole('button', { name: 'The port.' }));
     await status('3 of 4 in 3 files');
     expect(within(list).getByRole('button', { name: 'The port.' }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('counts Enter from the match it has just gone to in another file, drawn or not', async () => {
+    const user = userEvent.setup();
+    render(<Bar s={shell(files)} />);
+    await user.click(screen.getByRole('checkbox', { name: 'Every file' }));
+    const input = screen.getByRole('textbox', { name: 'Find' });
+    await user.type(input, 'port');
+    await status('1 of 4 in 3 files');
+    await user.keyboard('{Enter}{Enter}');
+    await status('3 of 4 in 3 files');
+    const frames: FrameRequestCallback[] = [];
+    const later = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((f) => frames.push(f));
+    try {
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(frames).toHaveLength(1));
+      expect(screen.getByRole('status').textContent).toBe('two.typ');
+    } finally {
+      later.mockRestore();
+    }
+    // The bar goes to the match, and the key comes before it is drawn again.
+    act(() => {
+      frames[0]!(0);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await status('1 of 4 in 3 files');
   });
 
   it('replaces one at a time and goes on past the new words, even when the old ones are in them', async () => {

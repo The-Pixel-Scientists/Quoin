@@ -26,9 +26,10 @@ import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
+import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, chapterFile, chaptersIn, fileFrom, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
 import type { Tool } from '../ui/ToolRow.tsx';
@@ -356,6 +357,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const [dataFile, setDataFile] = useState<string | null>(null);
   const [askedAt, setAskedAt] = useState<At | null>(null);
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
+  const numberedAt = block?.type === 'enum_item' ? place!.index : -1;
+  const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt) : null), [shown, numberedAt]);
   const ask = useCallback(
     (what: Asking) => {
       const sel = pane.current?.selection();
@@ -1162,6 +1165,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           Snippet
         </Button>
       ) },
+    counting !== null && { id: 'counting', node: <ListTools form={counting} choose={(form) => pane.current?.setCounting(form)} /> },
     onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', fold: 8, node: (
         <>
           <span aria-hidden className="mx-1 h-5 w-px bg-divider" />

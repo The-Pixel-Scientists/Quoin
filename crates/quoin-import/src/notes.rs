@@ -29,6 +29,7 @@ pub enum Kind {
     BibliographyEntries,
     TheoremNumbers,
     EquationNumbers,
+    ListNumbers,
 }
 
 #[derive(Debug, Default)]
@@ -72,6 +73,7 @@ impl Notes {
                     Kind::TrackedChanges => "The document has tracked changes. They are taken as accepted.".into(),
                     Kind::Comments => format!("{} left out.", if one { "One comment was".to_string() } else { format!("{} comments were", what.len()) }),
                     Kind::HeadersFooters => format!("Headers and footers were left out: {names}."),
+                    Kind::ListNumbers => "Some lists inside other lists counted in different ways at the same level, such as a, b and i, ii. They now all count like the first.".into(),
                     Kind::Endnotes => "Endnotes became footnotes.".into(),
                     Kind::HiddenText => "Hidden text was left out.".into(),
                     Kind::Drawings => format!("Quoin cannot read drawings made in another program, so {names} {} left out. Save each as a picture and add it.", if one { "was" } else { "were" }),

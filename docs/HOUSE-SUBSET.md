@@ -135,6 +135,7 @@ every file in `tests/corpus`.
 | Underline, superscript, subscript | `#underline[...]`, `#super[...]`, `#sub[...]` |
 | Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |
 | Paragraphs in the middle or on the right | `#align(center)[...]` or `#align(right)[...]` around whole paragraphs. Taken away again, they are plain paragraphs |
+| How a numbered list counts | `#set enum(numbering: "a.i.")` as a block before the list, with a sign for each level (`1`, `a`, `A`, `i` or `I`). What held before is set again after it when anything follows, since a table or another file may have lists too. Refused when the template or the main file sets it in Typst that cannot be repeated here. A rule that sets more than this stays, with another after it |
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |

@@ -1286,6 +1286,7 @@ pub fn editor_view<R: Runtime>(
     inside(&open.location.root, &path)?;
     let declarations = open.declarations();
     let declared = || declarations.iter().map(String::as_str);
+    let counting = crate::chapters::counting(&open, &path);
     let doc = open
         .editors
         .entry(path)
@@ -1295,6 +1296,7 @@ pub fn editor_view<R: Runtime>(
             }
         })
         .or_insert_with(|| EditorDoc::open(&text, declared()));
+    doc.starts_counting(counting);
     Ok(doc.view(None))
 }
 
@@ -1319,6 +1321,12 @@ pub fn editor_edit<R: Runtime>(
     }
     if let Edit::AddChapter { at, chapter, new } = &edit {
         return crate::chapters::add(open, &path, *at, chapter, *new);
+    }
+    if matches!(edit, Edit::SetCounting { .. }) {
+        let counting = crate::chapters::counting(open, &path);
+        if let Some(doc) = open.editors.get_mut(&path) {
+            doc.starts_counting(counting);
+        }
     }
     let uses_data = edit.uses_data();
     make_edit(open, &path, uses_data, |doc| match edit {
