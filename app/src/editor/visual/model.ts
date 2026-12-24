@@ -250,7 +250,8 @@ export type Edit =
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
-  | { op: 'deleteRange'; from: number; to: number }
+  /** With `then`, the next edit takes its place, and one Undo takes back both. */
+  | { op: 'deleteRange'; from: number; to: number; then?: boolean }
   | { op: 'splitBlock'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */
   | { op: 'startAfter'; block: number }
@@ -1056,7 +1057,8 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         pos += 1;
         continue;
       }
-      const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
+      const title = /^#title\(\s*\)$/.test(text.trim()) && view.settings?.title;
+      const label = title ? `Title: ${title}` : describeLocked(text) ?? (first ? chipLabel(first).label : '');
       // Settings, rules, names and what brings in the template (#31) or live
       // data print nothing of their own, so Basic hides them (#124, #215).
       const setting = /^#(set|show|import|let)(?![\w-])/.test(text.trim());

@@ -471,7 +471,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // Deleting all of a link's words takes the link too, so what
           // replaces them goes where the shell left the cursor.
           const last = edits[n - 1];
-          const edit = last?.op === 'deleteRange' && 'at' in each && each.at === last.from ? { ...each, at: answer?.caret ?? each.at } : each;
+          let edit = last?.op === 'deleteRange' && 'at' in each && each.at === last.from ? { ...each, at: answer?.caret ?? each.at } : each;
+          if (edit.op === 'deleteRange' && n < edits.length - 1) edit = { ...edit, then: true };
           try {
             answer = await latest.current.send(edit);
           } catch (e) {

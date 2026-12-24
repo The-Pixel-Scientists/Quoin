@@ -77,6 +77,10 @@ pub enum Edit {
     DeleteRange {
         from: usize,
         to: usize,
+        /// The next edit puts something in its place. Undo takes back both
+        /// at once (issue #227).
+        #[serde(default)]
+        then: bool,
     },
     SplitBlock {
         at: usize,
@@ -664,6 +668,8 @@ pub struct EditorDoc {
     /// The run of typing or deleting that the last undo step holds, while
     /// the next letter may still join it.
     run: Option<Run>,
+    /// The next edit is one step with the last.
+    joining: bool,
 }
 
 /// Letters typed or deleted one after another, which undo as one (#170).
@@ -688,7 +694,7 @@ impl Run {
             Edit::InsertText { text, .. } | Edit::InsertMarked { text, .. } => {
                 (true, caret?, text.as_str())
             }
-            Edit::DeleteRange { from, to } => (false, *from, source.get(*from..*to)?),
+            Edit::DeleteRange { from, to, .. } => (false, *from, source.get(*from..*to)?),
             _ => return None,
         };
         // Deleting a selection is a step of its own.
@@ -708,7 +714,7 @@ impl Run {
         let here = match edit {
             Edit::InsertText { at, .. } => *at == self.at,
             // Backspace takes what is before the last one, Delete what is after.
-            Edit::DeleteRange { from, to } => *to == self.at || *from == self.at,
+            Edit::DeleteRange { from, to, .. } => *to == self.at || *from == self.at,
             _ => false,
         };
         let pause = if self.word && next.word {
@@ -754,6 +760,7 @@ impl EditorDoc {
             undo: Vec::new(),
             redo: Vec::new(),
             run: None,
+            joining: false,
         }
     }
 
@@ -819,9 +826,10 @@ impl EditorDoc {
     }
 
     /// Keeps the step that undoes `edit`, in the step before it when both
-    /// are part of one run.
-    fn keep_run(&mut self, mut step: Step, edit: &Edit, next: Option<Run>) {
-        let joins = matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
+    /// are part of one run, or `joining` says so.
+    fn keep_run(&mut self, mut step: Step, edit: &Edit, next: Option<Run>, joining: bool) {
+        let joins =
+            joining || matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
         match self.undo.last_mut() {
             Some(before) if joins => {
                 // One change for the whole run, however long it gets: each is
@@ -847,6 +855,7 @@ impl EditorDoc {
             _ => self.keep(step),
         }
         self.run = next;
+        self.joining = matches!(edit, Edit::DeleteRange { then: true, .. });
     }
 
     /// Applies an edit. On error nothing changes.
@@ -855,6 +864,7 @@ impl EditorDoc {
     }
 
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
+        let joining = std::mem::take(&mut self.joining);
         let d = &self.doc;
         let mut set_caret = None;
         let mut moved = None;
@@ -949,7 +959,7 @@ impl EditorDoc {
                 text,
                 match_case,
             } => d.replace_all(query, text, *match_case),
-            Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
+            Edit::DeleteRange { from, to, .. } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
@@ -1366,7 +1376,7 @@ impl EditorDoc {
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
-        self.keep_run(back, edit, run);
+        self.keep_run(back, edit, run, joining);
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -1930,7 +1940,11 @@ mod tests {
         // Backspace three times, then a letter in their place.
         for from in [6, 5, 4] {
             now += quick;
-            let e = Edit::DeleteRange { from, to: from + 1 };
+            let e = Edit::DeleteRange {
+                from,
+                to: from + 1,
+                then: false,
+            };
             doc.edit_at(&e, now).unwrap();
         }
         type_out(&mut doc, 4, "x", &mut now, quick);
@@ -2144,6 +2158,42 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn what_takes_the_place_of_a_selection_undoes_with_it() {
+        let text = "One two three.\n\nFour.\n";
+        let nexts = [
+            serde_json::json!({"op": "insertText", "at": 4, "text": "x"}),
+            serde_json::json!({"op": "splitBlock", "at": 4}),
+            serde_json::json!({"op": "insertPageBreak", "at": 4}),
+        ];
+        for next in nexts {
+            let mut doc = EditorDoc::open(text, None);
+            let gone = serde_json::json!({"op": "deleteRange", "from": 4, "to": 13, "then": true});
+            edit(&mut doc, serde_json::from_value(gone).unwrap());
+            let v = edit(&mut doc, serde_json::from_value(next).unwrap());
+            let made = v.source;
+            assert_eq!(edit(&mut doc, Edit::Undo).source, text);
+            assert_eq!(edit(&mut doc, Edit::Redo).source, made);
+            assert_eq!(edit(&mut doc, Edit::Undo).source, text);
+        }
+        // One that is refused leaves the next edit a step of its own.
+        let mut doc = EditorDoc::open(text, None);
+        let gone = Edit::DeleteRange {
+            from: 4,
+            to: 13,
+            then: true,
+        };
+        edit(&mut doc, gone);
+        let no = serde_json::json!({"op": "moveBlocks", "first": 0, "last": 0, "up": true, "from": 4, "to": 4});
+        doc.edit(&serde_json::from_value(no).unwrap()).unwrap_err();
+        let add = |at, text: &str| Edit::InsertText {
+            at,
+            text: text.into(),
+        };
+        edit(&mut doc, add(0, "A"));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One .\n\nFour.\n");
     }
 
     #[test]

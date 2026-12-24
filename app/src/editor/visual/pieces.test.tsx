@@ -93,7 +93,7 @@ describe('a table of contents and page breaks (issue #199)', () => {
     const plain = open();
     act(() => void plain.editor.find('words', true, 0));
     fireEvent.keyDown(plain.box, { key: 'Enter', ctrlKey: true });
-    await waitFor(() => expect(plain.edits[0]).toEqual({ op: 'deleteRange', from: at('words'), to: at('words') + 5 }));
+    await waitFor(() => expect(plain.edits[0]).toEqual({ op: 'deleteRange', from: at('words'), to: at('words') + 5, then: true }));
   });
 
   it('opens one with Enter once it is selected', async () => {

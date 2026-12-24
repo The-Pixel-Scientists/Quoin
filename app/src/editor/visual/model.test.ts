@@ -219,6 +219,14 @@ describe('naming locked blocks in plain words', () => {
     expect(describeLocked('#pagebreak()')).toBe('Page break');
     expect(describeLocked('#mystery(1)')).toBeUndefined();
   });
+
+  it('shows the title a document prints, not only that it has one (issue #227)', () => {
+    const source = '#title()';
+    const block = { index: 0, kind: { type: 'paragraph' }, range: { start: 0, end: 8 }, content: { start: 0, end: 8 }, editable: false, inlines: [{ type: 'call', range: { start: 0, end: 8 }, name: 'title', args: [] }] };
+    const shown = (settings: unknown) => build({ source, blocks: [block], settings } as unknown as EditorView).doc.firstChild?.attrs['label'] as string;
+    expect(shown({ title: 'Harbours of the north' })).toBe('Title: Harbours of the north');
+    expect(shown({ title: '' })).toBe('title');
+  });
 });
 
 it('marks what prints nothing, for Basic to hide (#124, #215)', () => {
