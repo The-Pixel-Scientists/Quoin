@@ -321,10 +321,9 @@ pub enum Edit {
         from: usize,
         to: usize,
         url: String,
-        /// An address just typed: the cursor is past it and stays on its
-        /// words (issue #242).
-        #[serde(default)]
-        typed: bool,
+        /// Where the cursor is, past an address just typed. It stays on
+        /// its words, after Undo too (issue #242).
+        typed: Option<usize>,
     },
     /// Names block `block`, so that cross-references can point at it.
     AddLabel {
@@ -1103,7 +1102,20 @@ impl EditorDoc {
             } => d.replace_math(range(*from, *to), math, alt.as_deref()),
             Edit::InsertMath { at, math, alt } => d.insert_math(*at, math, alt),
             Edit::InsertReference { at, label, words, .. } => d.insert_reference(*at, label, words),
-            Edit::MakeLink { from, to, url, .. } => d.make_link(range(*from, *to), url),
+            Edit::MakeLink {
+                from,
+                to,
+                url,
+                typed,
+            } => {
+                let made = d.make_link(range(*from, *to), url);
+                if let (Ok(patch), Some(at)) = (&made, typed) {
+                    let after = (at + patch.text.len()).saturating_sub(patch.range.len());
+                    moved = Some((*at, after));
+                    set_caret = Some(after);
+                }
+                made
+            }
             Edit::SetNote { from, to, text } => match d.set_note(range(*from, *to), text) {
                 Err(PhraseError::Same) => return Ok(self.view(Some(*to))),
                 Err(PhraseError::Edit(e)) => Err(e),
@@ -1361,7 +1373,6 @@ impl EditorDoc {
             Edit::SplitBlock { .. } if patch.text.ends_with("\n\n\n") => {
                 Some(patch.range.start + patch.text.len() - 1)
             }
-            Edit::MakeLink { typed: true, .. } => None,
             Edit::ReplaceText { .. } | Edit::SplitBlock { .. } | Edit::MakeLink { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).len())
             }
@@ -2538,7 +2549,7 @@ mod tests {
                 from: at,
                 to: at + 3,
                 url: "https://example.org".into(),
-                typed: false,
+                typed: None,
             },
         );
         assert!(
@@ -2565,12 +2576,16 @@ mod tests {
                 from,
                 to: from + was.source[from..].find(' ').unwrap(),
                 url: "https://a.org/b".into(),
-                typed: true,
+                typed: was.caret,
             },
         );
         assert!(v.source.contains(" #link(\"https://a.org/b\") "));
-        assert_eq!(v.caret, None);
-        assert_eq!(edit(&mut doc, Edit::Undo).source, was.source);
+        assert_eq!(v.caret, Some(v.source.len() - 1));
+        let back = edit(&mut doc, Edit::Undo);
+        assert_eq!(back.source, was.source);
+        assert_eq!(back.caret, was.caret);
+        assert_eq!(edit(&mut doc, Edit::Redo).caret, v.caret);
+        edit(&mut doc, Edit::Undo);
         edit(&mut doc, Edit::Undo);
 
         let taken = doc.edit(&Edit::AddLabel {

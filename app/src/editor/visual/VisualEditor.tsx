@@ -535,7 +535,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const written = () => new TextDecoder().decode(new TextEncoder().encode(shownSource.current).subarray(r.from, r.to));
       const was = written();
       // Only while it is still there: other edits may have gone before this one.
-      void run(() => (written() === was ? [{ op: 'makeLink', from: r.from, to: r.to, url: address.url, typed: true }] : []), true);
+      void run((now, state) => {
+        const typed = toSource(now, state.selection.head);
+        return written() === was && typed !== undefined && typed >= r.to ? [{ op: 'makeLink', ...r, url: address.url, typed }] : [];
+      }, true);
     },
     [run],
   );

@@ -252,7 +252,7 @@ describe('addresses in plain words (issue #242)', () => {
     const one = open('See https://a.org.');
     one.type(' ');
     await waitFor(() => expect(one.edits).toHaveLength(2));
-    expect(one.edits[1]).toEqual({ op: 'makeLink', from: 4, to: 17, url: 'https://a.org', typed: true });
+    expect(one.edits[1]).toEqual({ op: 'makeLink', from: 4, to: 17, url: 'https://a.org', typed: 19 });
     // The space after it is no longer new.
     one.type('x');
     one.type(' ');
@@ -264,7 +264,7 @@ describe('addresses in plain words (issue #242)', () => {
     const two = open('Ask jo@a.org');
     fireEvent.keyDown(two.box, { key: 'Enter' });
     await waitFor(() => expect(two.edits).toHaveLength(2));
-    expect(two.edits).toEqual([{ op: 'splitBlock', at: 12 }, { op: 'makeLink', from: 4, to: 12, url: 'mailto:jo@a.org', typed: true }]);
+    expect(two.edits).toEqual([{ op: 'splitBlock', at: 12 }, { op: 'makeLink', from: 4, to: 12, url: 'mailto:jo@a.org', typed: 12 }]);
   });
 
   it('links one that is pasted alone', async () => {

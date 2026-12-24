@@ -304,7 +304,7 @@ export type Edit =
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
   | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' }
-  | { op: 'makeLink'; from: number; to: number; url: string; typed?: true }
+  | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
   | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' }
   | { op: 'setLink'; from: number; to: number; url: string }
