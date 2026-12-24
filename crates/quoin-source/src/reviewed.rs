@@ -17,6 +17,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use similar::{Algorithm, DiffOp, capture_diff_slices};
+use typst_syntax::SyntaxKind;
 
 use crate::reading::{Cell, cells};
 use crate::{
@@ -135,6 +136,9 @@ pub enum Why {
     Changed,
     /// It would touch something other than words, or part of a structure.
     Structure,
+    /// The document makes the words itself, such as a figure from its data
+    /// or the number of a table.
+    Made,
 }
 
 /// A change to the source, for [`Document::take`].
@@ -465,6 +469,13 @@ struct Pair<'a> {
 
 impl<'a> Pair<'a> {
     fn new(old: &'a [char], new: &'a [char]) -> Self {
+        // The end of the line in the source, which Word does not have, would
+        // pass for a space between two words.
+        let end = new.iter().rposition(|c| !c.is_whitespace());
+        let new = match old.last().is_some_and(|c| c.is_whitespace()) {
+            true => new,
+            false => &new[..end.map_or(0, |e| e + 1)],
+        };
         let (old_tokens, new_tokens) = (tokens(old), tokens(new));
         let mut same = vec![None; old_tokens.len()];
         let ops = capture_diff_slices(
@@ -499,6 +510,24 @@ impl<'a> Pair<'a> {
         let first = self.old_tokens.partition_point(|t| t.end <= at.start);
         let last = self.old_tokens.partition_point(|t| t.start < at.end);
         first..last.max(first)
+    }
+
+    /// The tokens that `at` takes in, and those either side of them for as
+    /// far as they are not the same.
+    fn differs(&self, at: &Range<usize>) -> Range<usize> {
+        let mut at = self.covering(at);
+        while at.start > 0 && self.same[at.start - 1].is_none() {
+            at.start -= 1;
+        }
+        while at.end < self.same.len() && self.same[at.end].is_none() {
+            at.end += 1;
+        }
+        at
+    }
+
+    /// What the document has where `edit` would go.
+    fn instead(&self, edit: &Edit) -> Option<Range<usize>> {
+        self.between(&self.differs(&edit.at))
     }
 
     /// The document's words between Word's tokens `at`.
@@ -548,8 +577,61 @@ impl<'a> Pair<'a> {
         Some(Stands::Here(into(edit.at.start)..into(edit.at.end)))
     }
 
+    /// Where `text` starts among the document's words at `within`, and how
+    /// many of its characters come before that. The first and the last of
+    /// them, as many as `loose` says, may be missing where the document has
+    /// something else for them, such as a reference that Word shows as
+    /// "Equation 1", or the number of a heading when it is `named`.
+    fn find(
+        &self,
+        within: &Range<usize>,
+        text: &[char],
+        loose: (usize, usize),
+        named: bool,
+    ) -> Option<(usize, usize)> {
+        if self.reads(within.clone(), text) {
+            return Some((within.start, 0));
+        }
+        // What stands for the missing ones is there, or right beside there.
+        let word = |c: &&char| !c.is_whitespace();
+        let made_before = |to: usize| {
+            self.new[within.start..to].contains(&THING)
+                || self.new[..to].iter().rfind(word) == Some(&THING)
+                || named && to == 0
+        };
+        let made_after = |from: usize| {
+            self.new[from..within.end].contains(&THING)
+                || self.new[from..].iter().find(word) == Some(&THING)
+        };
+        for (before, after) in [(loose.0, 0), (0, loose.1), loose] {
+            let words = &text[before..text.len() - after];
+            if before + after == 0 || !words.iter().any(|c| c.is_alphanumeric()) {
+                continue;
+            }
+            let Some(room) = within.len().checked_sub(words.len()) else {
+                continue;
+            };
+            let found = (within.start..=within.start + room).rev().find(|start| {
+                let end = start + words.len();
+                let fits_before = match before {
+                    0 => *start == within.start,
+                    _ => made_before(*start),
+                };
+                let fits_after = match after {
+                    0 => end == within.end,
+                    _ => made_after(end),
+                };
+                fits_before && fits_after && self.reads(*start..end, words)
+            });
+            if let Some(start) = found {
+                return Some((start, before));
+            }
+        }
+        None
+    }
+
     /// Where each of `edits` stands.
-    fn stand(&self, edits: &[Edit]) -> Vec<Stands> {
+    fn stand(&self, edits: &[Edit], named: bool) -> Vec<Stands> {
         /// More changes than this together are not told apart.
         const MOST: usize = 10;
         let mut out = vec![Stands::Not; edits.len()];
@@ -559,14 +641,7 @@ impl<'a> Pair<'a> {
                 out[i] = stands;
                 continue;
             }
-            // As far either way as the words are not the same.
-            let mut at = self.covering(&e.at);
-            while at.start > 0 && self.same[at.start - 1].is_none() {
-                at.start -= 1;
-            }
-            while at.end < self.same.len() && self.same[at.end].is_none() {
-                at.end += 1;
-            }
+            let at = self.differs(&e.at);
             match hard.last_mut() {
                 Some((last, which)) if at.start < last.end && which.end == i => {
                     last.end = last.end.max(at.end);
@@ -584,6 +659,10 @@ impl<'a> Pair<'a> {
                 .get(at.start)
                 .map_or(self.old.len(), |t| t.start);
             let to = at.end.checked_sub(1).map_or(0, |t| self.old_tokens[t].end);
+            let loose = (
+                edits[which.start].at.start.saturating_sub(from),
+                to.saturating_sub(edits[which.end - 1].at.end),
+            );
             // Which of them the document has already.
             for taken in 0..1_u32 << which.len() {
                 let has = |i: usize| taken >> (i - which.start) & 1 == 1;
@@ -593,19 +672,25 @@ impl<'a> Pair<'a> {
                 for i in which.clone() {
                     let e = &edits[i];
                     text.extend(&self.old[done..e.at.start]);
-                    let start = place.start + text.len();
+                    let start = text.len();
                     if has(i) {
                         text.extend(e.added.chars());
                         stands.push(Stands::Taken);
                     } else {
                         text.extend(&self.old[e.at.clone()]);
-                        stands.push(Stands::Here(start..place.start + text.len()));
+                        stands.push(Stands::Here(start..text.len()));
                     }
                     done = e.at.end;
                 }
                 text.extend(&self.old[done..to.max(done)]);
-                if self.reads(place.clone(), &text) {
-                    out[which.clone()].clone_from_slice(&stands);
+                if let Some((start, before)) = self.find(&place, &text, loose, named) {
+                    let there = |i: usize| start + i - before;
+                    for (out, stands) in out[which.clone()].iter_mut().zip(stands) {
+                        *out = match stands {
+                            Stands::Here(at) => Stands::Here(there(at.start)..there(at.end)),
+                            stands => stands,
+                        };
+                    }
                     break;
                 }
             }
@@ -688,7 +773,13 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
             }
             let mut all = Vec::new();
             stretches(&b.inlines, &mut all);
-            let whole = is_whole(&b);
+            // Word has what a term means in a paragraph of its own.
+            if let (Some(means), Some(first)) = (d.meaning(b.index), all.first_mut()) {
+                let at = first.partition_point(|c| c.range.start < means);
+                let rest = first.split_off(at);
+                all.insert(1, rest);
+            }
+            let whole = is_whole(&b) && b.kind != BlockKindView::TermItem;
             places.extend(all.into_iter().enumerate().map(|(n, cells)| Stretch {
                 doc,
                 block: b.index,
@@ -795,9 +886,21 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
 /// The whole of the word that `at` is in.
 fn word_at(source: &str, at: &Range<usize>) -> Range<usize> {
     let gap = |c: char| !c.is_alphanumeric();
-    let before = source[..at.start].trim_end_matches(|c| !gap(c)).len();
-    let after = source[at.end..].find(gap).unwrap_or(source.len() - at.end);
-    before..at.end + after
+    let round = |at: Range<usize>| {
+        let before = source[..at.start].trim_end_matches(|c| !gap(c)).len();
+        let after = source[at.end..].find(gap).unwrap_or(source.len() - at.end);
+        before..at.end + after
+    };
+    if !source[at.clone()].trim().is_empty() {
+        return round(at.clone());
+    }
+    // Beside a space it is the word after that, without the space, or the
+    // one before it where a mark such as a star comes next.
+    let next = round(at.end..at.end);
+    match next.is_empty() {
+        true => round(at.start..at.start),
+        false => next,
+    }
 }
 
 /// A paragraph added or taken out without a word of who did it. It may as
@@ -860,7 +963,9 @@ fn offer(
     let edits = edits(p);
     let new = place.map(Stretch::text).unwrap_or_default();
     let pair = Pair::new(&old, &new);
-    let stands = pair.stand(&edits);
+    // Word shows a name or a number first, which the document works out.
+    let named = p.caption || matches!(p.kinds.first(), Some(LineKind::Heading(_)));
+    let stands = pair.stand(&edits, named);
     let text = |at: Range<usize>| -> String { old[at].iter().collect() };
     let show = |e: &Edit| Proposal {
         by: e.by.clone(),
@@ -905,7 +1010,13 @@ fn offer(
         };
         match stands {
             Stands::Taken => had += 1,
-            Stands::Not => offer(show(e), Err(Why::Changed)),
+            Stands::Not => {
+                let made = pair.instead(e).is_some_and(|at| {
+                    let words = !text(e.at.clone()).contains(THING);
+                    words && place.cells[at].iter().any(|c| c.ch == THING)
+                });
+                offer(show(e), Err(if made { Why::Made } else { Why::Changed }));
+            }
             Stands::Here(at) => {
                 let take = taking(files[place.doc].1, place, p, e, at);
                 offer(show(e), take);
@@ -1039,6 +1150,23 @@ fn taking(
 }
 
 impl Document {
+    /// Where what a term means starts, when `block` is a term.
+    fn meaning(&self, block: usize) -> Option<usize> {
+        let block = &self.blocks()[block];
+        if block.kind != BlockKind::TermItem {
+            return None;
+        }
+        let mut at = block.range.start;
+        let item = crate::find_node_at(self.src.root(), 0, at, SyntaxKind::TermItem)?;
+        for part in item.children() {
+            at += part.len();
+            if part.kind() == SyntaxKind::Colon {
+                return Some(at);
+            }
+        }
+        None
+    }
+
     /// One patch that makes all of `takes`, each with its place in the
     /// source as it is now.
     pub fn take(&self, takes: &[Take]) -> Result<Patch, EditError> {

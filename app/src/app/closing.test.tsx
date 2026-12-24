@@ -9,6 +9,7 @@ import type * as Desktop from '../shell/desktop.ts';
 import { App } from './App.tsx';
 import type { Backend } from './backend.ts';
 import { sampleBackend } from './backend.ts';
+import { COMMENTS_FILE } from '../comments/comments.ts';
 import { NotSaved } from './notSaved.ts';
 
 type ShellEvents = Parameters<typeof Desktop.listenToShell>[0];
@@ -33,7 +34,7 @@ beforeEach(() => {
 });
 
 /** A document with a change that is not saved, whose versions follow every save. */
-async function changed(bySelf: boolean, trouble?: NotSaved) {
+async function changed(bySelf: boolean, trouble?: NotSaved, comments: string | null = null) {
   localStorage.setItem('quoin.saveByItself', bySelf ? 'on' : 'off');
   const sample = sampleBackend();
   const versions: Partial<NonNullable<Backend['versions']>> = {
@@ -50,10 +51,14 @@ async function changed(bySelf: boolean, trouble?: NotSaved) {
     kind: 'desktop',
     open: async (path) => ({ root: path, main: 'main.typ', name: 'report', files: ['main.typ'] }),
     read: async () => 'Saved',
-    readIfThere: async () => null,
-    write: async () => {
+    readIfThere: async () => {
+      // Slow once the document is being saved, when nothing may overtake it.
+      if (shell.did.length > 0) await new Promise((done) => setTimeout(done, 20));
+      return comments;
+    },
+    write: async (file) => {
       if (trouble) throw trouble;
-      shell.did.push('write');
+      shell.did.push(file === COMMENTS_FILE ? 'comments' : 'write');
     },
     setSource: async () => {},
     compile: async () => ({ diagnostics: [], millis: 1 }),
@@ -72,6 +77,13 @@ it('saves, keeps the version, and only then closes', async () => {
   await ask(false);
   await waitFor(() => expect(shell.did).toEqual(['write', 'version', 'close']));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps the place of a comment whose words have changed before it closes', async () => {
+  const thread = { id: 'c-1', file: 'main.typ', quote: 'Saved', prefix: '', suffix: '', near: 0, messages: [{ author: 'Ann', at: '', text: 'Is it?' }] };
+  await changed(true, undefined, JSON.stringify({ format: 1, threads: [thread] }));
+  await ask(false);
+  await waitFor(() => expect(shell.did).toEqual(['write', 'comments', 'version', 'close']));
 });
 
 it('asks when it could not save, and stays open', async () => {

@@ -16,11 +16,12 @@ use typst::layout::{
     Abs, AlignElem, ColumnsElem, GridChild, GridElem, GridItem, HAlignment, LayoutElem, MoveElem,
     PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
 };
+use typst::model::TableCell;
 use typst::syntax::Span;
 use typst::visualize::{CircleElem, EllipseElem, RectElem, SquareElem};
-use typst_html::{HtmlElem, HtmlElement};
+use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
-use crate::dom::attr;
+use crate::dom::{attr, tag};
 
 const CENTRED: &str = "text-align: center";
 const RIGHT: &str = "text-align: right";
@@ -28,7 +29,7 @@ const LEFT: &str = "text-align: left";
 
 /// Adds a rule for each of them to `library`.
 pub(crate) fn keep_words(library: &mut Library) {
-    let elements: [Element; 15] = [
+    let elements: [Element; 16] = [
         LayoutElem::ELEM,
         AlignElem::ELEM,
         PadElem::ELEM,
@@ -44,6 +45,7 @@ pub(crate) fn keep_words(library: &mut Library) {
         SquareElem::ELEM,
         CircleElem::ELEM,
         EllipseElem::ELEM,
+        TableCell::ELEM,
     ];
     for element in elements {
         library.styles.push(Recipe::new(
@@ -97,6 +99,38 @@ static WORDS: NativeFuncData = NativeFuncData {
     returns: LazyLock::new(&|| CastInfo::Any),
 };
 
+fn style(side: HAlignment) -> Option<&'static str> {
+    Some(match side {
+        HAlignment::Center => CENTRED,
+        HAlignment::Right | HAlignment::End => RIGHT,
+        HAlignment::Left | HAlignment::Start => LEFT,
+    })
+}
+
+/// Gives a table's cells the side that the one block in them is on, and
+/// takes the block away: it would make a paragraph of a word or a number.
+pub(crate) fn settle(document: &mut HtmlDocument) {
+    cells(document.root_mut());
+}
+
+fn cells(el: &mut HtmlElement) {
+    if matches!(&*tag(el), "td" | "th")
+        && let [HtmlNode::Element(only)] = &el.children[..]
+        && tag(only) == "div"
+        && let Some(style) = attr(only, "style").filter(|_| side(only).is_some())
+    {
+        let style = style.to_owned();
+        let held = only.children.clone();
+        el.attrs.push(typst_html::attr::style, style);
+        el.children = held;
+    }
+    for node in el.children.make_mut() {
+        if let HtmlNode::Element(child) = node {
+            cells(child);
+        }
+    }
+}
+
 fn block(body: Content) -> HtmlElem {
     HtmlElem::new(typst_html::tag::div).with_body(Some(body))
 }
@@ -130,16 +164,20 @@ fn held_by(it: &Content) -> Option<Content> {
         });
         return Some(row(parts.collect()));
     }
+    // A cell knows its side by now, whether it is the cell's own, its
+    // column's or the table's. [`settle`] moves it from the block to the cell.
+    if let Some(cell) = it.to_packed::<TableCell>() {
+        let align = cell.align.get(StyleChain::default());
+        let style = align.custom().and_then(|a| style(a.x()?))?;
+        let held = block(cell.body.clone()).with_attr(typst_html::attr::style, style);
+        return Some(held.pack());
+    }
     let Ok(Value::Content(body)) = it.get_by_name("body") else {
         return None;
     };
-    let style = it.to_packed::<AlignElem>().and_then(|align| {
-        match align.alignment.get(StyleChain::default()).x()? {
-            HAlignment::Center => Some(CENTRED),
-            HAlignment::Right | HAlignment::End => Some(RIGHT),
-            HAlignment::Left | HAlignment::Start => Some(LEFT),
-        }
-    });
+    let style = it
+        .to_packed::<AlignElem>()
+        .and_then(|align| style(align.alignment.get(StyleChain::default()).x()?));
     let made = block(body);
     Some(match style {
         Some(style) => made.with_attr(typst_html::attr::style, style).pack(),

@@ -12,7 +12,7 @@ import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import type { Edit } from '../editor/visual/model.ts';
 import { DialogBody } from '../ui/DialogBody.tsx';
 import type { CommentThread } from './comments.ts';
-import { WHY, asComments, byHand, inWords, joinComments } from './reviewed.ts';
+import { WHY, asComments, byHand, inWords, isWhole, joinComments, plain } from './reviewed.ts';
 import type { Reviewed, ReviewedChange } from './reviewed.ts';
 
 const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -22,12 +22,15 @@ const day = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 };
 
+/** The words beside a change, without a sign for each picture among them. */
+const aside = (s: string) => s.replace(/\ufffc/g, '…');
+
 function Words({ change: c }: { change: ReviewedChange }) {
   if (c.joins) return <>{inWords(c)}</>;
   const lines = (s: string) => s.replace(/\n/g, ' ¶ ');
   return (
     <>
-      {c.before && <>{c.before.length >= 40 && '…'}{c.before}</>}
+      {c.before && <>{c.before.length >= 40 && '…'}{aside(c.before)}</>}
       {c.removed && (
         <del className="text-danger line-through">
           <span className="sr-only"> removed: </span>
@@ -42,7 +45,7 @@ function Words({ change: c }: { change: ReviewedChange }) {
           <span className="sr-only">, </span>
         </ins>
       )}
-      {c.after && <>{c.after}{c.after.length >= 40 && '…'}</>}
+      {c.after && <>{aside(c.after)}{c.after.length >= 40 && '…'}</>}
     </>
   );
 }
@@ -211,11 +214,11 @@ export function ReviewedDialog({ path, read, editIn, threads, change, onClose, o
             )}
             {others.length > 0 && (
               <details className="text-sm">
-                <summary className="cursor-pointer font-semibold">{some(others.length, 'whole paragraph', 'whole paragraphs')} in only one of the two</summary>
+                <summary className="cursor-pointer font-semibold">{some(others.length, 'other difference', 'other differences')}, which cannot be ticked</summary>
                 <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 [overflow-wrap:anywhere]">
                   {others.map(({ change: c, n }) => (
                     <li key={n}>
-                      {c.added ? 'Only in the Word file' : 'Only in the document'}: “{c.added || c.removed}”
+                      {isWhole(c) ? <>{c.added ? 'Only in the Word file' : 'Only in the document'}: “{plain(c.added || c.removed)}”</> : <>{inWords(c)} <span className="text-muted">{c.why && WHY[c.why]}</span></>}
                     </li>
                   ))}
                 </ul>

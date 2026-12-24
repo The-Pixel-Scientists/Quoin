@@ -172,7 +172,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followWrites, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -194,6 +194,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, [backend, doc?.root, prefs.author]);
   const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
   const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author.trim() || (gitAuthor ?? ''), warn: warnComments });
+  const { keepPlaces } = comments;
+  useEffect(() => {
+    followWrites(keepPlaces);
+    return () => followWrites(null);
+  }, [followWrites, keepPlaces]);
   const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
   /** Whether the preset shows this Insert bar button; all show when it names none. */
   const onBar = (id: string) => !toolbar || toolbar.includes(id);
@@ -227,6 +232,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
+  // A dialog that took the place of another gives the keyboard back to no one,
+  // a moment after it closes, so this comes after that.
+  const focusWriting = useCallback(() => requestAnimationFrame(() => setTimeout(() => pane.current?.focus())), []);
   /**
    * Too narrow for the writing and the pages side by side (#132): Expert
    * then shows one at a time, as Basic always does. Measured in rem, so
@@ -280,8 +288,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const [mathAt, setMathAt] = useState<MathTarget | null>(null);
   const doneMath = useCallback(() => {
     setMathAt(null);
-    requestAnimationFrame(() => pane.current?.focus());
-  }, []);
+    focusWriting();
+  }, [focusWriting]);
   /** Words to underline, and the one being asked about (issue #22). */
   const [misspelt, setMisspelt] = useState<ReadonlySet<string>>(NO_WORDS);
   const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
@@ -318,16 +326,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   const doneSpelling = useCallback(() => {
     setSpellingAt(null);
-    requestAnimationFrame(() => pane.current?.focus());
-  }, []);
+    focusWriting();
+  }, [focusWriting]);
   /** What the grammar check found, and the one being asked about (issue #288). */
   const grammar = useGrammar({ backend, prefs, on: visual, page: shown?.view ?? null, root: doc?.root, paragraphs: () => pane.current?.paragraphs() ?? [], say });
   const [grammarAt, setGrammarAt] = useState<GrammarAsked | null>(null);
   const ignoreGrammar = useCallback((asked: GrammarAsked) => grammar.ignore(asked.paragraph, asked.finding), [grammar.ignore]);
   const doneGrammar = useCallback(() => {
     setGrammarAt(null);
-    requestAnimationFrame(() => pane.current?.focus());
-  }, []);
+    focusWriting();
+  }, [focusWriting]);
   /** The document's bibliography entries (issue #21), read again when a file changes outside Quoin. */
   const [bibliography, setBibliography] = useState<Bibliography | null>(null);
   const root = doc?.root;
@@ -566,8 +574,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     setPieceAt(null);
     setChapterAt(null);
     dialogClosed();
-    requestAnimationFrame(() => pane.current?.focus());
-  }, [dialogClosed]);
+    focusWriting();
+  }, [dialogClosed, focusWriting]);
   /** One of these is being put in: a second press of the same button is not a second one. */
   const sendingAdd = useRef(false);
   const sendAdd = useCallback(
@@ -605,8 +613,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     addedData.current.forEach(takeBack);
     addedData.current = [];
     dialogClosed();
-    requestAnimationFrame(() => pane.current?.focus());
-  }, [dialogClosed, takeBack]);
+    focusWriting();
+  }, [dialogClosed, takeBack, focusWriting]);
   /** A source offset to put the visual cursor at once its view arrives. */
   const pending = useRef<number | null>(null);
 
@@ -1278,7 +1286,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             selection={() => pane.current?.selection() ?? null}
             apply={(e) => {
               void pane.current?.apply(e);
-              requestAnimationFrame(() => pane.current?.focus());
+              focusWriting();
             }}
           />
         </>
@@ -1333,7 +1341,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                 onChange={(e) => {
                   const k = KINDS.find((x) => x.id === e.target.value);
                   if (k) pane.current?.setKind(k.kind);
-                  requestAnimationFrame(() => pane.current?.focus());
+                  focusWriting();
                 }}
                 className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60 @max-3xl:w-28"
               >
@@ -1498,7 +1506,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             }}
             onClose={() => {
               setFigures(null);
-              requestAnimationFrame(() => pane.current?.focus());
+              focusWriting();
             }}
           />
         </>
@@ -1512,7 +1520,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
         onClose={() => {
           setChoosingSnippet(false);
-          requestAnimationFrame(() => pane.current?.focus());
+          focusWriting();
         }}
       />
       <ReviewedDialog
@@ -1523,7 +1531,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         change={comments.change}
         onClose={() => {
           onReviewed?.();
-          requestAnimationFrame(() => pane.current?.focus());
+          focusWriting();
         }}
         onDone={(said, more, wrong) => {
           say(said, wrong ? 'danger' : 'success', wrong);
@@ -1540,7 +1548,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
         onClose={() => {
           setCommentOn(null);
-          requestAnimationFrame(() => pane.current?.focus());
+          focusWriting();
         }}
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}

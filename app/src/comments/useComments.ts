@@ -8,13 +8,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../app/backend.ts';
-import { COMMENTS_FILE, anchor, newThreadId, readComments, reanchor, selectorFor, writeComments } from './comments.ts';
-import type { CommentThread } from './comments.ts';
+import { COMMENTS_FILE, anchor, changeBetween, newThreadId, readComments, reanchor, selectorFor, writeComments } from './comments.ts';
+import type { CommentThread, Selector } from './comments.ts';
 
 /** A thread in the file being edited, with where its text is now (UTF-16), or null when that text has gone. */
 export interface PlacedThread {
   thread: CommentThread;
   at: { from: number; to: number } | null;
+  /** The words it is on now, or those it was on. */
+  words: string;
 }
 
 export interface Comments {
@@ -31,6 +33,8 @@ export interface Comments {
   remove: (id: string) => void;
   /** Saves the threads as `how` makes them, and answers whether they were saved. */
   change: (how: (all: CommentThread[]) => CommentThread[]) => Promise<boolean>;
+  /** Saves where the threads stand whose words have changed. It is part of saving the document, or closing it would lose them. */
+  keepPlaces: () => Promise<void>;
 }
 
 /** What the comments file holds; nothing when there is none yet. */
@@ -87,13 +91,52 @@ export function useComments({
     };
   }, [backend, root, diskChanges, setThreads]);
 
+  /**
+   * Where the threads stand that a change in the writing has moved or
+   * altered since the comments were last written. Each is followed through
+   * every change, so that its place is not lost when its words are changed
+   * and then those around them.
+   */
+  const moved = useRef(new Map<string, { to: Selector; altered: boolean }>());
+  useEffect(() => moved.current.clear(), [root]);
+  const follow = useCallback((all: CommentThread[]) => {
+    const now = latest.current;
+    return all.map((t) => {
+      const to = moved.current.get(t.id)?.to;
+      // Not when those changes were not kept.
+      return to && (t.file !== now.file || anchor(now.text, to)) ? { ...t, ...to } : t;
+    });
+  }, []);
+  const last = useRef({ file, text });
+  useEffect(() => {
+    const was = last.current;
+    last.current = { file, text };
+    if (!file || was.file !== file || was.text === text) return;
+    const through = changeBetween(was.text, text);
+    let altered = false;
+    for (const t of current.current) {
+      if (t.file !== file) continue;
+      const before = anchor(was.text, { ...t, ...moved.current.get(t.id)?.to });
+      const words = before ? was.text.slice(before.from, before.to) : '';
+      // Until the sentence ends, more of the new words may be on their way.
+      const at = before && through(before, words !== t.quote && !/[.!?]$/.test(words));
+      if (!at) continue;
+      const to = { ...selectorFor(text, at.from, at.to), quote: t.quote };
+      if (to.prefix === t.prefix && to.suffix === t.suffix && text.startsWith(t.quote, at.from)) continue;
+      const isAltered = text.slice(at.from, at.to) !== t.quote;
+      moved.current.set(t.id, { to, altered: isAltered });
+      altered ||= isAltered;
+    }
+    if (altered) setThreads(follow(current.current));
+  }, [file, text, follow, setThreads]);
+
   /** One change at a time, each made to what the file holds then. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const change = useCallback(
     (how: (all: CommentThread[]) => CommentThread[]): Promise<boolean> => {
       const t = latest.current;
       let before = current.current;
-      const made = (all: CommentThread[]) => (t.file ? reanchor(how(all), t.file, t.text) : how(all));
+      const made = (all: CommentThread[]) => (t.file ? reanchor(how(follow(all)), t.file, t.text) : how(follow(all)));
       setThreads(made(current.current));
       const saved = queue.current.then(async () => {
         // The file is hidden, so nothing says when a synced folder or a git
@@ -107,6 +150,7 @@ export function useComments({
         const next = made(got.threads);
         setThreads(next);
         await backend.write(COMMENTS_FILE, writeComments(next));
+        moved.current.clear();
         return true;
       }).catch((e: unknown) => {
         // Shown as the file has them, so that nothing looks saved that is not.
@@ -117,8 +161,12 @@ export function useComments({
       queue.current = saved;
       return saved;
     },
-    [backend, setThreads],
+    [backend, follow, setThreads],
   );
+
+  const keepPlaces = useCallback(async () => {
+    if ([...moved.current.values()].some((m) => m.altered)) await change((all) => all);
+  }, [change]);
 
   const message = useCallback((body: string, by = '') => ({ author: by || author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
 
@@ -152,11 +200,14 @@ export function useComments({
   const remove = useCallback((id: string) => change((all) => all.filter((t) => t.id !== id)), [change]);
 
   const placed = useMemo(() => {
-    const mine = threads.filter((t) => t.file === file).map((thread) => ({ thread, at: anchor(text, thread) }));
+    const mine = threads.filter((t) => t.file === file).map((thread) => {
+      const at = anchor(text, thread);
+      return { thread, at, words: at ? text.slice(at.from, at.to) : thread.quote };
+    });
     return mine.sort((a, b) => (a.at?.from ?? Infinity) - (b.at?.from ?? Infinity));
   }, [threads, file, text]);
 
   const elsewhere = useMemo(() => threads.filter((t) => t.file !== file && !t.resolved).sort((a, b) => a.file.localeCompare(b.file)), [threads, file]);
 
-  return { threads, placed, elsewhere, add, reply, setResolved, remove, change };
+  return { threads, placed, elsewhere, add, reply, setResolved, remove, change, keepPlaces };
 }

@@ -147,6 +147,8 @@ interface Store {
   owed: boolean;
   /** Sets what follows a save, which is a version for those who asked for one of each (issue #29). */
   followSaves: (then: (() => Promise<void>) | null) => void;
+  /** Has `then` run as part of each write of the document, by hand or not. It must not throw. */
+  followWrites: (then: (() => Promise<void>) | null) => void;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** The document's comments, as a Word file takes them (#278). */
   remarks: () => Promise<Remark[]>;
@@ -525,6 +527,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const follow = useRef<(() => Promise<void>) | null>(null);
+  const beside = useRef<(() => Promise<void>) | null>(null);
+  const followWrites = useCallback((then: (() => Promise<void>) | null) => void (beside.current = then), []);
   const followSaves = useCallback((then: (() => Promise<void>) | null) => {
     follow.current = then;
   }, []);
@@ -559,6 +563,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       queue.current = writing.catch(() => undefined);
       await writing;
     }
+    if (written.size > 0) await beside.current?.();
     return [...written];
   }, [backend]);
 
@@ -854,8 +859,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

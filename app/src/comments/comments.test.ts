@@ -29,6 +29,21 @@ describe('anchoring comments (issue #28)', () => {
     expect(anchor(plain, t)).toEqual({ from: 10, to: 14 });
   });
 
+  it('stays where its words were when only they were changed', () => {
+    const was = 'What we found\n\nOf the crews who answered, what we asked is on the last page.\n';
+    const now = (source: string, t: CommentThread) => {
+      const at = anchor(source, t);
+      return at && source.slice(at.from, at.to);
+    };
+    expect(now(was.replace('found', 'learnt'), thread(was, 'What we found'))).toBe('What we learnt');
+    // Not on the same word somewhere else.
+    const t = thread(was, 'we', 2);
+    expect(now(was.replace('what we asked', 'what they asked'), t)).toBe('they');
+    // Nor on whatever comes next, once its words are taken out.
+    expect(now(was.replace('Of the crews who answered', ''), thread(was, 'Of the crews who answered'))).toBeNull();
+    expect(now(was.replace('answered, ', 'answered.\n\nThe rest: '), thread(was, 'answered, '))).toBeNull();
+  });
+
   it('is detached when its words have gone', () => {
     expect(anchor('Something else entirely.', thread(text, 'cat sat'))).toBeNull();
     expect(anchor(text, { ...thread(text, 'cat'), quote: '' })).toBeNull();

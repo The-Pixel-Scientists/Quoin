@@ -8,7 +8,7 @@
 import { newThreadId } from './comments.ts';
 import type { CommentMessage, CommentThread, Selector } from './comments.ts';
 
-export type Why = 'noParagraph' | 'changed' | 'structure';
+export type Why = 'noParagraph' | 'changed' | 'structure' | 'made';
 
 export interface ReviewedChange {
   /** Empty when Word did not keep track of it. */
@@ -45,7 +45,8 @@ export interface Reviewed {
   compared: boolean;
 }
 
-const plain = (s: string) => s.replace(/\s+/g, ' ').trim();
+/** Words as they read, with a name for what stands in them and is not words. */
+export const plain = (s: string) => s.replace(/\ufffc/g, '[picture, equation or note]').replace(/\s+/g, ' ').trim();
 const same = (a: CommentMessage, b: CommentMessage) => plain(a.text) === plain(b.text) && (a.author.trim() || 'Someone') === (b.author.trim() || 'Someone');
 
 export interface Joined {
@@ -108,7 +109,11 @@ export const WHY: Record<Why, string> = {
   noParagraph: 'No paragraph here reads like the one it is in.',
   changed: 'The words there have changed since the copy was made.',
   structure: 'It is more than a change of words.',
+  made: 'The document works those words out itself, such as a figure from its data or the number of a table.',
 };
+
+/** Whether a change is a paragraph that only one of the two has. */
+export const isWhole = (c: ReviewedChange) => c.why === 'noParagraph' && c.by === '' && c.before === '' && c.after === '';
 
 /** Changes someone tracked that Quoin cannot make. */
 export const byHand = (r: Reviewed) => r.changes.filter((c) => c.change.by !== '' && c.change.why !== null);

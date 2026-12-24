@@ -38,6 +38,11 @@ fn name(value: Option<String>) -> Option<String> {
     })
 }
 
+/// The beginnings of the names of Word's styles that stay ragged where the
+/// rest is justified. LibreOffice squeezes the words of a contents line to
+/// fit, and lines of code would be pulled apart.
+const ONE_LINE: [&str; 5] = ["TableGrid", "TOC", "CodeBlock", "Header", "Footer"];
+
 impl Look {
     pub(crate) fn of(world: &dyn World) -> Self {
         let source = world.source(world.main());
@@ -93,7 +98,11 @@ impl Look {
                 if self.justify {
                     line = line.replace("<w:outlineLvl", "<w:jc w:val=\"left\"/><w:outlineLvl");
                 }
-            } else if self.justify && line.contains("w:styleId=\"TableGrid\"") {
+            } else if self.justify
+                && ONE_LINE
+                    .iter()
+                    .any(|s| line.contains(&format!("w:styleId=\"{s}")))
+            {
                 line = line.replacen("</w:pPr>", "<w:jc w:val=\"left\"/></w:pPr>", 1);
             }
             out.push_str(&line);

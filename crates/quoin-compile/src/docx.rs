@@ -28,7 +28,7 @@ use crate::docx_contents::{self, Pages};
 use crate::docx_edges;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
-    tag, text_of, words_of,
+    lay_cells, span, tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::laid_out;
@@ -1108,52 +1108,32 @@ impl Writer<'_> {
     fn table(&mut self, el: &HtmlElement) {
         let mut rows: Vec<Vec<(bool, &HtmlElement)>> = Vec::new();
         collect_rows(el, &mut rows);
-        let span = |cell: &HtmlElement, name| {
-            attr(cell, name)
-                .and_then(|n| n.parse::<usize>().ok())
-                .unwrap_or(1)
-                .clamp(1, 200)
-        };
-        let columns = {
-            // How far each row reaches, cells from above included.
-            let mut reach: Vec<usize> = Vec::new();
-            let mut most = 0;
-            for row in &rows {
-                let mut cells = row.iter();
-                let mut at = 0;
-                loop {
-                    if reach.get(at).is_some_and(|down| *down > 0) {
-                        reach[at] -= 1;
-                        at += 1;
-                        continue;
-                    }
-                    let Some((_, cell)) = cells.next() else {
-                        break;
-                    };
-                    let across = span(cell, "colspan");
-                    reach.resize(reach.len().max(at + across), 0);
-                    reach[at..at + across].fill(span(cell, "rowspan") - 1);
-                    at += across;
-                }
-                for down in reach.iter_mut().skip(at) {
-                    *down = down.saturating_sub(1);
-                }
-                most = most.max(reach.len());
-            }
-            most
-        };
+        let (columns, placed) = lay_cells(&rows);
+        // How much room the words of each column want, in letters.
+        let mut wants = vec![LEAST; columns];
+        for cell in placed.iter().flatten().filter(|c| c.across == 1) {
+            wants[cell.at] = wants[cell.at].max(letters(&words_of(cell.cell)));
+        }
         if columns == 0 {
             return;
         }
         let mut reach = vec![Reach::default(); columns];
-        self.body.push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid>");
-        // Word fits the columns to their words. The widths are for programs
-        // that pass over a table whose columns have none.
-        for _ in 0..columns {
+        self.body.push_str(
+            "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/>",
+        );
+        // In the middle of the page with its caption, as it is drawn.
+        if self.pending_style == Some("Figure") {
+            self.body.push_str("<w:jc w:val=\"center\"/>");
+        }
+        self.body.push_str("</w:tblPr><w:tblGrid>");
+        // Word fits the columns to their words. The widths are for the other
+        // programs, which keep to them.
+        let all: usize = wants.iter().sum();
+        for want in &wants {
             let _ = write!(
                 self.body,
                 "<w:gridCol w:w=\"{}\"/>",
-                self.text_width() / columns
+                self.text_width() * want / all
             );
         }
         self.body.push_str("</w:tblGrid>");
@@ -1202,6 +1182,8 @@ impl Writer<'_> {
                     self.body.push_str("</w:tcPr>");
                 }
                 let lists = std::mem::take(&mut self.lists);
+                let side = self.side;
+                self.side = laid_out::side(cell).or(side);
                 self.bookmark(cell);
                 let start = self.body.len();
                 if has_blocks(cell) {
@@ -1222,6 +1204,7 @@ impl Writer<'_> {
                     self.body.push_str("<w:p/>");
                 }
                 self.lists = lists;
+                self.side = side;
                 self.body.push_str("</w:tc>");
             }
             self.body.push_str("</w:tr>");
@@ -1437,6 +1420,19 @@ const REL_COMMENTS: &str = r#"<Relationship Id="rComments" Type="http://schemas.
 const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w14 w15""#;
 
 const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+/// The least room a table's column has, in letters.
+const LEAST: usize = 4;
+
+/// The room a cell's words want: all of a short cell on one line, and the
+/// longest word of any, with the space on either side.
+fn letters(words: &str) -> usize {
+    const SHORT: usize = 24;
+    let count = |s: &str| s.chars().count();
+    let longest = words.split_whitespace().map(count).max().unwrap_or(0);
+    // A web address would leave the other columns nothing.
+    longest.min(2 * SHORT).max(count(words.trim()).min(SHORT)) + 2
+}
+
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
 
 /// The line above a page's footnotes, and above one carried over. Word
@@ -1444,10 +1440,11 @@ const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordproce
 const FOOTNOTE_LINES: &str = r#"<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#;
 
 /// Word opens a document with no `compatibilityMode` in Compatibility
-/// Mode. 15 is every Word since 2013.
+/// Mode. 15 is every Word since 2013. A line that ends where the writer
+/// broke it is not pulled out to the margin in a justified paragraph.
 const SETTINGS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>"#;
-const SETTINGS_TAIL: &str = r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="differentiateMultirowTableHeaders" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat></w:settings>"#;
+const SETTINGS_TAIL: &str = r#"<w:compat><w:doNotExpandShiftReturn/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="differentiateMultirowTableHeaders" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat></w:settings>"#;
 
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -1467,7 +1464,7 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:styleId="Heading5"><w:name w:val="heading 5"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="4"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/><w:contextualSpacing/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListContinue"><w:name w:val="List Continue"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120"/></w:pPr><w:rPr><w:i/><w:sz w:val="20"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120"/><w:jc w:val="center"/></w:pPr><w:rPr><w:i/><w:sz w:val="20"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Figure"><w:name w:val="Figure"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:jc w:val="center"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="720" w:right="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { PagePoint } from '../app/backend.ts';
@@ -50,4 +50,22 @@ it('goes to the caret, and leaves someone who has scrolled away alone (issue #21
   // several, which is the one in the writing.
   rerender(drawn([{ page: 5, x: 60, y: 50 }, { page: 0, x: 60, y: 50 }]));
   near(5, 50);
+});
+
+it('draws only the pages near the view, on sheets of the same size', () => {
+  const watched = new Map<Element, (near: boolean) => void>();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly tell: (seen: { isIntersecting: boolean }[]) => void) {}
+    observe(el: Element) { watched.set(el, (near) => this.tell([{ isIntersecting: near }])); }
+    disconnect() {}
+  });
+  const { container } = render(<PagePreview pages={PAGES.map((p) => ({ ...p, svg: '<svg></svg>' }))} zoom={1} stale={false} />);
+  const sheets = [...container.querySelectorAll<HTMLElement>('.quoin-page')];
+  const drawn = () => sheets.map((s) => s.querySelector('svg') !== null);
+  expect(drawn()).toEqual([false, false, false, false, false, false]);
+  act(() => [0, 1].forEach((i) => watched.get(sheets[i]!)!(true)));
+  expect(drawn()).toEqual([true, true, false, false, false, false]);
+  act(() => watched.get(sheets[0]!)!(false));
+  expect(drawn()).toEqual([false, true, false, false, false, false]);
+  expect(new Set(sheets.map((s) => s.style.height))).toEqual(new Set([`${600 * PX}px`]));
 });

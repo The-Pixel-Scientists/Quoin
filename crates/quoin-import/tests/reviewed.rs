@@ -136,6 +136,7 @@ fn line(p: &Proposal) -> String {
         (_, Some(Why::NoParagraph)) => " no paragraph",
         (_, Some(Why::Changed)) => " changed since",
         (_, Some(Why::Structure)) => " structure",
+        (_, Some(Why::Made)) => " made",
         _ => "",
     };
     format!("{}: -{}- +{}+{what}", p.by, p.removed, p.added)
@@ -215,6 +216,51 @@ fn tracked_words_can_be_taken() {
     let again = back(&new, &theirs);
     assert_eq!(lines(&again), [""; 0]);
     assert_eq!(again.had, 6);
+}
+
+#[test]
+fn what_a_term_means_can_be_taken() {
+    let text = "/ Bar: the bank of sand at the mouth of a harbour.\n/ Limit: the wind above which a boat stays in.\n";
+    let new = round(text, |xml| {
+        let xml = swap(&xml, "the bank", &(gone("the bank") + &added("a bank")));
+        swap(&xml, "Limit", &(gone("Limit") + &added("The limit")))
+    });
+    let want = text.replace("the bank", "a bank");
+    assert_eq!(new, want.replace("Limit", "The limit"));
+}
+
+#[test]
+fn what_the_document_makes_itself_is_not_said_to_have_changed() {
+    let found = home(MAIN, |xml| {
+        let at = xml.find("The end is").unwrap();
+        let (before, after) = xml.split_at(at);
+        before.to_owned() + &swap(after, "Table 1", &(gone("Table 1") + &added("Table 2")))
+    });
+    assert_eq!(lines(&found), ["Ada: -Table 1- +Table 2+ made"]);
+}
+
+#[test]
+fn a_change_beside_what_the_document_makes_comes_home_once() {
+    let text = "#set heading(numbering: \"1.\")\n\n#outline()\n\n= The quay\n\n#figure(table(columns: 1, [Boats]), caption: [Four of the boats]) <left>\n\nIn @left the wind sets the pace, as @left says.\n";
+    let theirs = with(&sent(text, &[]), "word/document.xml", |xml| {
+        // The heading, and not its line in the contents.
+        let at = xml.find("Heading1").unwrap();
+        let (contents, rest) = xml.split_at(at);
+        // Another program may write the number of the page as plain words.
+        let contents = contents.replace(">The quay<", ">The quay 7<");
+        let rest = swap(rest, "The quay", &(gone("The quay") + &added("The jetty")));
+        let rest = swap(&rest, "Four", &(gone("Four") + &added("Five")));
+        let rest = swap(&rest, "sets", &(gone("sets") + &added("made")));
+        contents + &swap(&rest, "says", &(gone("says") + &added("said")))
+    });
+    let found = back(text, &theirs);
+    let new = taken(text, &found);
+    let want = text.replace("The quay", "The jetty");
+    let want = want.replace("Four of", "Five of").replace("sets", "made");
+    assert_eq!(new, want.replace("says", "said"));
+    let again = back(&new, &theirs);
+    assert_eq!(lines(&again), [""; 0]);
+    assert_eq!(again.had, 4);
 }
 
 #[test]
@@ -390,6 +436,37 @@ fn a_comment_may_end_after_the_last_paragraph() {
     let found = come_home(&[("main.typ".into(), &document(text))], &read, &read);
     let place = found.comments[0].clone().unwrap().1;
     assert_eq!(&text[place], "last words.");
+}
+
+#[test]
+fn a_comment_at_a_point_is_on_the_word_beside_it() {
+    let text = "One two *bold* three (four).\n";
+    for (point, word) in [("bold", "two"), ("three", "three"), ("four", "(four")] {
+        let at = text.find(point).unwrap();
+        let remark = Remark {
+            file: "main.typ".into(),
+            at: Some((at, at + point.len())),
+            quote: point.into(),
+            resolved: false,
+            messages: vec![Said {
+                author: "Ben".into(),
+                at: String::new(),
+                text: "Here.".into(),
+            }],
+        };
+        // Word puts both marks in one place when nothing was selected.
+        let file = with(&sent(text, &[remark]), "word/document.xml", |xml| {
+            let past = |at: usize| at + xml[at..].find("/>").unwrap() + 2;
+            let start = past(xml.find("<w:commentRangeStart").unwrap());
+            let end = xml.find("<w:commentRangeEnd").unwrap();
+            let (words, mark) = (&xml[start..end], &xml[end..past(end)]);
+            format!("{}{mark}{words}{}", &xml[..start], &xml[past(end)..])
+        });
+        let read = returned(file).unwrap().text;
+        let found = come_home(&[("main.typ".into(), &document(text))], &read, &read);
+        let place = found.comments[0].clone().unwrap().1;
+        assert_eq!(&text[place], word, "before {point}");
+    }
 }
 
 #[test]

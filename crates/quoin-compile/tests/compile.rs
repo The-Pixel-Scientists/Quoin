@@ -914,6 +914,91 @@ mod export {
     }
 
     #[test]
+    fn a_justified_word_document_does_not_pull_short_lines_apart() {
+        let text = "#set par(justify: true)\n\n#outline()\n\n= One\n\nQuay House \\ Port Ellis\n";
+        let folder = Folder::new("docx-justified", &[("main.typ", text)]);
+        let file = open(&folder).export(&ExportFormat::Docx).unwrap().remove(0);
+        let styles = docx_part(&file, "word/styles.xml");
+        for name in ["TOC1", "TOC5", "CodeBlock", "Footer", "TableGrid"] {
+            let id = format!("w:styleId=\"{name}\"");
+            let style = styles.lines().find(|l| l.contains(&id)).unwrap();
+            assert!(style.contains("<w:jc w:val=\"left\"/></w:pPr>"), "{style}");
+        }
+        let settings = docx_part(&file, "word/settings.xml");
+        assert!(settings.contains("<w:doNotExpandShiftReturn/>"));
+    }
+
+    #[test]
+    fn a_tables_cells_keep_the_side_they_are_on() {
+        let text = "#figure(table(columns: 3, align: (left, right, auto), table.header([Port], [*Boats*], [Rule]), [Ellis], [42], [None], [Garrow], [9], table.cell(align: center)[By word of mouth]), caption: [Ports])\n\n#table(columns: 1, [Plain])\n";
+        let folder = Folder::new("sides-of-cells", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        let of = |words: &str| {
+            let at = word.find(&format!(">{words}<")).unwrap();
+            let cell = word[..at].rfind("<w:tc>").unwrap();
+            word[cell..at]
+                .split_once("<w:jc w:val=\"")
+                .map(|(_, s)| s.split_once('"').unwrap().0)
+        };
+        assert_eq!(of("Boats"), Some("right"), "{word}");
+        assert_eq!(of("42"), Some("right"), "{word}");
+        assert_eq!(of("Garrow"), Some("left"), "{word}");
+        assert_eq!(of("By word of mouth"), Some("center"), "{word}");
+        assert_eq!(of("None"), None, "{word}");
+        // Programs that keep to the widths have more room for longer words.
+        let widths: Vec<usize> = word
+            .split("<w:gridCol w:w=\"")
+            .skip(1)
+            .map(|s| s.split_once('"').unwrap().0.parse().unwrap())
+            .collect();
+        assert!(widths[2] > 2 * widths[1], "{widths:?}");
+        // A heading of the table is still in bold.
+        let port = word.find(">Port<").unwrap();
+        assert!(word[port - 60..port].contains("<w:b/>"), "{word}");
+        // In the middle with its caption, when it is a figure.
+        let tables: Vec<_> = word.split("<w:tbl>").skip(1).collect();
+        let settings = |t: &str| t.split_once("</w:tblPr>").unwrap().0.contains("w:jc");
+        assert!(settings(tables[0]) && !settings(tables[1]), "{word}");
+
+        let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
+        assert!(
+            web.contains("<td style=\"text-align: right\">42</td>"),
+            "{web}"
+        );
+        assert!(web.contains("<td>None</td>"), "{web}");
+        let latex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        assert!(
+            latex.contains("{X>{\\raggedleft\\arraybackslash}XX}"),
+            "{latex}"
+        );
+    }
+
+    #[test]
+    fn latex_keeps_the_columns_of_a_table_with_merged_cells() {
+        let text = "#table(columns: 3, table.header(table.cell(rowspan: 2)[Port], table.cell(colspan: 2)[Boats], [Sail], [Motor]), [Ellis], [3], [42], table.cell(rowspan: 2, colspan: 2, align: center)[Shut], [9], [8])\n";
+        let folder = Folder::new("latex-merged", &[("main.typ", text)]);
+        let file = open(&folder)
+            .export(&ExportFormat::Latex)
+            .unwrap()
+            .remove(0);
+        let tex = docx_part(&file, "main.tex");
+        let rows: Vec<_> = tex.lines().filter(|l| l.ends_with(" \\\\")).collect();
+        assert_eq!(
+            rows,
+            [
+                "\\textbf{Port} & \\multicolumn{2}{p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{\\textbf{Boats}} \\\\",
+                " & \\textbf{Sail} & \\textbf{Motor} \\\\",
+                "Ellis & 3 & 42 \\\\",
+                "\\multicolumn{2}{>{\\centering\\arraybackslash}p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{Shut} & 9 \\\\",
+                " &  & 8 \\\\",
+            ],
+            "{tex}"
+        );
+    }
+
+    #[test]
     fn a_word_document_starts_pages_where_the_document_does() {
         let text =
             "One.\n\n#pagebreak()\n\n== Two\n\nThree.\n\n#pagebreak(to: \"odd\")\n#outline()\n";
