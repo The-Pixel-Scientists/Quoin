@@ -68,6 +68,14 @@ export interface TallyPlace {
   to: number;
 }
 
+/** A figure on the page by what it shows, to find it again after more writing. */
+export interface TallyFigure {
+  from: string;
+  id: string;
+  at: string[];
+  nth: number;
+}
+
 /** A figure on the page that reads differently in Tally now. */
 export interface TallyChange {
   kind: 'number' | 'table' | 'chart';
@@ -80,6 +88,9 @@ export interface TallyChange {
   /** The words on each side of a number in the text. */
   around: [string, string];
   place: TallyPlace;
+  figure: TallyFigure;
+  /** The document's copy had lost it, and Tally has it again. */
+  back: boolean;
 }
 
 export interface TallyNewer {
@@ -116,6 +127,8 @@ export interface TallyBackend {
   /** Copies an analysis into the document, and answers its charts' pictures by name. */
   take(file: string, id: string): Promise<Record<string, string>>;
   news(): Promise<TallyNews[]>;
+  /** Where a figure is in the writing now; null once it is taken out. */
+  where(figure: TallyFigure): Promise<TallyPlace | null>;
   /** Takes newer figures, all of these or none, as they were shown in the news with each `stamp`. */
   accept(chosen: { file: string; ids: string[]; stamp: string }[]): Promise<void>;
   /** Goes back to the figures from before the last ones taken. */

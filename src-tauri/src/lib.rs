@@ -133,6 +133,7 @@ pub fn run() {
             tally::tally_result,
             tally::tally_take,
             tally::tally_news,
+            tally::tally_where,
             tally::tally_accept,
             tally::tally_put_back,
             files::add_dropped_file,

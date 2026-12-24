@@ -35,7 +35,9 @@ has changed yet.
 2. Untick an analysis to leave it as it is.
 3. Choose **Use the newer figures**.
 4. Quoin lists the places that changed. Choose **Go there** and read each one
-   again: if 48% has become 52%, "fewer than half" is wrong now.
+   again: if 48% has become 52%, "fewer than half" is wrong now. The list stays
+   under **Places to read again**, at the foot of the window, until you choose
+   **Done**.
 
 **Put the old figures back**, in the same list, undoes it.
 
@@ -47,7 +49,8 @@ does not run anything in Tally.
 If an analysis no longer has something your document shows, such as a region that
 dropped out of the data, Quoin says which and leaves that analysis unticked. If
 you use it all the same, the page stops there with a message that names the
-missing figure. It never shows a wrong or empty number in its place.
+missing figure. It never shows a wrong or empty number in its place. If the
+figure comes back in Tally, Quoin offers it again.
 
 If the analysis has been deleted in Tally, the document keeps the figures it
 has.

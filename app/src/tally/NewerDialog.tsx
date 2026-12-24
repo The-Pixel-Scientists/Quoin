@@ -3,7 +3,8 @@
 // The newer figures Tally has for the document (issue #286): each analysis
 // that says something else now, with every number on the page before and
 // after. The writer takes them or leaves them. Then the places that changed
-// are listed, because the words around a number may no longer be true.
+// are listed, because the words around a number may no longer be true. That
+// list is kept while they go from one to the next.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -21,15 +22,17 @@ const lacks = (r: TallyNewer) => r.changes.some((c) => c.after === null);
 
 /** What becomes of one figure, in a line. */
 function Line({ change: c }: { change: TallyChange }) {
-  if (c.kind === 'chart') return <>The chart {c.name}: {c.after === null ? <strong>not in Tally any more</strong> : 'drawn again'}</>;
-  if (c.kind === 'table') return <>The table {c.name}: {c.after === null ? <strong>not in Tally any more</strong> : c.cells === null ? 'has other rows or columns' : `${some(c.cells, 'cell', 'cells')} changed`}</>;
+  if (c.kind === 'chart') return <>The chart {c.name}: {c.after === null ? <strong>not in Tally any more</strong> : c.back ? 'in Tally again' : 'drawn again'}</>;
+  if (c.kind === 'table') return <>The table {c.name}: {c.back ? 'in Tally again' : c.after === null ? <strong>not in Tally any more</strong> : c.cells === null ? 'has other rows or columns' : `${some(c.cells, 'cell', 'cells')} changed`}</>;
   return (
     <>
       <span className="text-muted">{c.around[0]}</span>
-      <del className="text-danger line-through">
-        <span className="sr-only"> was </span>
-        {c.before}
-      </del>{' '}
+      {!c.back && (
+        <del className="text-danger line-through">
+          <span className="sr-only"> was </span>
+          {c.before}
+        </del>
+      )}{' '}
       <ins className="font-semibold text-info no-underline">
         <span className="sr-only"> now </span>
         {c.after ?? 'not in Tally any more'}
@@ -42,21 +45,23 @@ function Line({ change: c }: { change: TallyChange }) {
 
 interface Props {
   open: boolean;
+  /** The changes made, once they are and until the writer has read them. */
+  done: TallyChange[] | null;
+  onDone: (changes: TallyChange[] | null) => void;
   tally: TallyBackend;
   /** Reads what Tally has, now. */
   check: () => Promise<TallyNews[]>;
   /** Goes to a place in the writing. */
   onGo: (place: TallyPlace) => void;
+  /** Closes the window. The changes made are kept. */
   onClose: () => void;
 }
 
-export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
+export function NewerDialog({ open, tally, check, done, onDone, onGo, onClose }: Props) {
   const [news, setNews] = useState<TallyNews[] | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [wrong, setWrong] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The changes made, once they are. */
-  const [done, setDone] = useState<TallyChange[] | null>(null);
   const live = useRef(false);
 
   const read = async () => {
@@ -77,9 +82,8 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
     if (!open) return;
     setNews(null);
     setWrong(null);
-    setDone(null);
     setBusy(false);
-    void read();
+    if (!done) void read();
     return () => {
       live.current = false;
     };
@@ -94,7 +98,7 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
     try {
       const taken = news.map((n) => ({ n, results: n.results.filter((r) => ticked.has(key(n, r))) })).filter(({ results }) => results.length > 0);
       await tally.accept(taken.map(({ n, results }) => ({ file: n.file, ids: results.map((r) => r.id), stamp: n.stamp })));
-      setDone(taken.flatMap(({ results }) => results.flatMap((r) => r.changes)));
+      onDone(taken.flatMap(({ results }) => results.flatMap((r) => r.changes)));
       void check().catch(() => {});
     } catch (e) {
       setWrong(said(e));
@@ -114,11 +118,27 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
     }
   };
 
+  const finish = () => {
+    onDone(null);
+    onClose();
+  };
+
+  const go = async (c: TallyChange) => {
+    setWrong(null);
+    try {
+      const place = await tally.where(c.figure);
+      if (place) onGo(place);
+      else setWrong(`${c.name} is not in the writing any more.`);
+    } catch (e) {
+      setWrong(said(e));
+    }
+  };
+
   const putBack = async () => {
     try {
       await tally.putBack();
       void check().catch(() => {});
-      onClose();
+      finish();
     } catch (e) {
       setWrong(said(e));
     }
@@ -128,13 +148,15 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
   const same = (news ?? []).flatMap((n) => n.results.filter((r) => r.after && r.changes.length === 0));
   const gone = (news ?? []).flatMap((n) => n.results.filter((r) => !r.after));
   const away = (news ?? []).filter((n) => !n.found || n.problem);
-  const picked = changing.some(({ n, r }) => ticked.has(key(n, r)));
+  // One that reads the same may still have a new table or chart to take.
+  const newer = changing.length > 0 || same.length > 0;
+  const picked = (news ?? []).some((n) => n.results.some((r) => ticked.has(key(n, r))));
   const several = new Set(changing.map(({ n }) => n.file)).size > 1;
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && (done?.length === 0 ? finish() : onClose())}
       title={done ? 'The newer figures are in' : 'Newer figures from Tally'}
       description={done ? (done.length > 0 ? 'Read these places again. The words around a figure may need to change with it.' : 'Nothing on the page reads differently.') : 'Nothing changes until you say so.'}
       wide
@@ -142,11 +164,11 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
         done ? (
           <>
             <Button onClick={() => void putBack()}>Put the old figures back</Button>
-            <Button variant="primary" onClick={onClose}>
+            <Button variant="primary" onClick={finish}>
               Done
             </Button>
           </>
-        ) : changing.length > 0 ? (
+        ) : newer ? (
           <>
             <Button data-autofocus onClick={onClose}>
               Not now
@@ -168,7 +190,7 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <Line change={c} />
                 </span>
-                <Button aria-label={`Go to ${c.name}`} onClick={() => onGo(c.place)}>
+                <Button aria-label={`Go to ${c.name}`} onClick={() => void go(c)}>
                   Go there
                 </Button>
               </li>
@@ -210,8 +232,8 @@ export function NewerDialog({ open, tally, check, onGo, onClose }: Props) {
                 </ul>
               </section>
             ))}
-            {changing.length === 0 && away.length === 0 && <p>{news.length === 0 ? 'This document has no figures from Tally.' : 'The figures in this document are the newest Tally has saved.'}</p>}
-            {same.length > 0 && <p className="text-muted">Run again with the same figures: {same.map((r) => r.title).join(', ')}.</p>}
+            {!newer && away.length === 0 && <p>{news.length === 0 ? 'This document has no figures from Tally.' : 'The figures in this document are the newest Tally has saved.'}</p>}
+            {same.length > 0 && <p className="text-muted">Run again, and nothing on the page reads differently: {same.map((r) => r.title).join(', ')}. The newer run may have tables or charts to add.</p>}
             {gone.length > 0 && <p>Not in the Report any more: {gone.map((r) => r.title).join(', ')}. The document keeps the figures it has.</p>}
             {away.map((n) => (
               <p key={n.file} className="flex flex-wrap items-center gap-x-3 gap-y-1">

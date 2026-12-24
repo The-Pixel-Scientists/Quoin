@@ -2,6 +2,8 @@
 //
 // Taking figures from Tally, and the newer ones it has (issue #286).
 
+import { useState } from 'react';
+
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -11,7 +13,7 @@ import type { Backend } from '../app/backend.ts';
 import type { DataUse, Edit } from '../editor/visual/model.ts';
 import { NewerDialog } from './NewerDialog.tsx';
 import { TallyDialog } from './TallyDialog.tsx';
-import type { TallyBackend, TallyListed, TallyNewer, TallyNews, TallyProject, TallyResult } from './tally.ts';
+import type { TallyBackend, TallyChange, TallyListed, TallyNewer, TallyNews, TallyProject, TallyResult } from './tally.ts';
 import { useTally } from './useTally.ts';
 
 const file = 'tally/clinic.json';
@@ -36,6 +38,7 @@ function backend(over: Partial<TallyBackend> = {}): TallyBackend {
     result: vi.fn(async (_file, id) => ({ ...result, id })),
     take: vi.fn(async () => ({ Sex: 'tally/clinic-a1-sex.svg' })),
     news: vi.fn(async () => []),
+    where: vi.fn(async () => ({ file: 'main.typ', from: 55, to: 75 })),
     accept: vi.fn(async () => {}),
     putBack: vi.fn(async () => {}),
     ...over,
@@ -126,7 +129,7 @@ describe('taking figures from Tally', () => {
   });
 });
 
-const change = { kind: 'number' as const, name: 'Women: Per cent', before: '62%', after: '65%' as string | null, cells: null, around: ['Of the patients, ', ' were women.'] as [string, string], place: { file: 'main.typ', from: 40, to: 60 } };
+const change = { kind: 'number' as const, name: 'Women: Per cent', before: '62%', after: '65%' as string | null, cells: null, around: ['Of the patients, ', ' were women.'] as [string, string], place: { file: 'main.typ', from: 40, to: 60 }, figure: { from: file, id: 'a1', at: ['tables'], nth: 0 }, back: false };
 const newer: TallyNewer = { id: 'a1', title: 'Frequencies', before: listed.made, after: { at: '2026-12-25T09:00:00Z', how: 'weighted by wt2' }, data: true, choices: false, outOfDate: null, changes: [change, { ...change, kind: 'table', name: 'Q1. Sex', cells: 1, around: ['', ''] }] };
 const news = (...results: TallyNewer[]): TallyNews[] => [{ file, name: 'Clinic survey', found: true, problem: null, stamp: 's1', results }];
 
@@ -135,7 +138,21 @@ function review(found: TallyNews[], over: Partial<TallyBackend> = {}) {
   const check = vi.fn(async () => found);
   const onGo = vi.fn();
   const onClose = vi.fn();
-  render(<NewerDialog open tally={tally} check={check} onGo={onGo} onClose={onClose} />);
+  // As the page has it: the window closes, and the changes stay until they are read.
+  function Page() {
+    const [open, setOpen] = useState(true);
+    const [done, setDone] = useState<TallyChange[] | null>(null);
+    const close = () => setOpen(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Again
+        </button>
+        <NewerDialog open={open} done={done} onDone={setDone} tally={tally} check={check} onGo={(at) => (onGo(at), close())} onClose={() => (onClose(), close())} />
+      </>
+    );
+  }
+  render(<Page />);
   return { tally, check, onGo, onClose, user: userEvent.setup() };
 }
 
@@ -147,7 +164,7 @@ describe('newer figures', () => {
     expect(section.textContent).toContain('Of the patients,  was 62%  now 65% were women.');
     expect(section.textContent).toContain('The data has changed. Before, it had “weighted by wt”. Now it has “weighted by wt2”.');
     expect(section.textContent).toContain('The table Q1. Sex: 1 cell changed');
-    expect(screen.getByText('Run again with the same figures: Means.')).toBeTruthy();
+    expect(screen.getByText(/^Run again, and nothing on the page reads differently: Means\./)).toBeTruthy();
     const { violations } = await axe.run(screen.getByRole('dialog'));
     expect(violations.map((v) => v.id)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Use the newer figures' }));
@@ -155,9 +172,30 @@ describe('newer figures', () => {
     expect(tally.accept).toHaveBeenCalledWith([{ file, ids: ['a1', 'b2'], stamp: 's1' }]);
     expect(await screen.findByText('The newer figures are in')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Go to Women: Per cent' }));
-    expect(onGo).toHaveBeenCalledWith(change.place);
+    // It may have moved since.
+    expect(tally.where).toHaveBeenCalledWith(change.figure);
+    await waitFor(() => expect(onGo).toHaveBeenCalledWith({ file: 'main.typ', from: 55, to: 75 }));
+    // The list is there for the next one.
+    await user.click(screen.getByRole('button', { name: 'Again' }));
+    expect(screen.getByRole('button', { name: 'Go to Q1. Sex' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Put the old figures back' }));
     expect(tally.putBack).toHaveBeenCalled();
+  });
+
+  it('takes a newer run that reads the same on the page, for what it adds', async () => {
+    const { tally, user } = review(news({ ...newer, changes: [] }));
+    await user.click(await screen.findByRole('button', { name: 'Use the newer figures' }));
+    expect(tally.accept).toHaveBeenCalledWith([{ file, ids: ['a1'], stamp: 's1' }]);
+    expect(await screen.findByText('Nothing on the page reads differently.')).toBeTruthy();
+  });
+
+  it('says when a figure is back, and when one has left the writing', async () => {
+    const { onGo, user } = review(news({ ...newer, changes: [{ ...change, before: '', back: true }] }), { where: async () => null });
+    expect((await screen.findByRole('region', { name: 'Frequencies' })).textContent).not.toContain('was');
+    await user.click(screen.getByRole('button', { name: 'Use the newer figures' }));
+    await user.click(await screen.findByRole('button', { name: 'Go to Women: Per cent' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Women: Per cent is not in the writing any more.');
+    expect(onGo).not.toHaveBeenCalled();
   });
 
   it('leaves an analysis that lost a figure unticked, and changes nothing for Not now', async () => {

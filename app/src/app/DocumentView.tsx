@@ -42,6 +42,7 @@ import { useZotero } from '../editor/visual/useZotero.ts';
 import { NewerDialog } from '../tally/NewerDialog.tsx';
 import { TallyDialog } from '../tally/TallyDialog.tsx';
 import { hasNewer, tallyUse } from '../tally/tally.ts';
+import type { TallyChange } from '../tally/tally.ts';
 import { useTally } from '../tally/useTally.ts';
 import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
@@ -325,11 +326,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     if (root) readBibliography();
   }, [root, diskChanges, readBibliography]);
   useZotero(backend, root);
-  /** The newer figures Tally has are being looked at (issue #286). */
-  const [newer, setNewer] = useState(false);
-  const { news, check: checkTally } = useTally(backend, root, () => say(NEWER_FIGURES, 'neutral', false, { label: 'See them', run: () => setNewer(true) }));
+  /** What is being looked at (issue #286): the newer figures Tally has, or the places the last ones changed. */
+  const [figures, setFigures] = useState<'newer' | 'changed' | null>(null);
+  /** What the last ones taken changed, until the writer has read it all. */
+  const [figuresIn, setFiguresIn] = useState<TallyChange[] | null>(null);
+  useEffect(() => setFiguresIn(null), [root]);
+  const { news, check: checkTally } = useTally(backend, root, () => say(NEWER_FIGURES, 'neutral', false, { label: 'See them', run: () => setFigures('newer') }));
   // Once they are being looked at, the message has nothing left to say.
-  const newerToast = newer ? toasts.find((t) => t.text === NEWER_FIGURES)?.id : undefined;
+  const newerToast = figures === 'newer' ? toasts.find((t) => t.text === NEWER_FIGURES)?.id : undefined;
   useEffect(() => {
     if (newerToast !== undefined) dismiss(newerToast);
   }, [newerToast, dismiss]);
@@ -736,7 +740,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null || newer;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null || figures !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1423,20 +1427,25 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             apply={applyHere}
             onNewer={() => {
               doneAsking();
-              setNewer(true);
+              setFigures('newer');
             }}
             onClose={doneAsking}
           />
           <NewerDialog
-            open={newer}
+            open={figures !== null}
+            done={figures === 'newer' ? null : figuresIn}
+            onDone={(changes) => {
+              setFiguresIn(changes);
+              if (changes) setFigures('changed');
+            }}
             tally={backend.tally}
             check={checkTally}
             onGo={(at) => {
-              setNewer(false);
+              setFigures(null);
               void select(at.file, at.from, at.to);
             }}
             onClose={() => {
-              setNewer(false);
+              setFigures(null);
               requestAnimationFrame(() => pane.current?.focus());
             }}
           />
@@ -1709,8 +1718,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               Accessibility: {countFindings(findings.length)} to put right
             </button>
           )}
+          {figuresIn !== null && figuresIn.length > 0 && (
+            <button type="button" onClick={() => setFigures('changed')} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+              Places to read again: {figuresIn.length}
+            </button>
+          )}
           {hasNewer(news) && (
-            <button type="button" onClick={() => setNewer(true)} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+            <button type="button" onClick={() => setFigures('newer')} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
               Newer figures from Tally
             </button>
           )}

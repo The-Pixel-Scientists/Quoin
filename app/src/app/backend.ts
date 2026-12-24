@@ -597,6 +597,7 @@ export const desktopBackend: Backend = {
     take: (file, id) => call('tally_take', { file, id }),
     news: () => call('tally_news'),
     accept: (chosen) => call('tally_accept', { chosen }),
+    where: (figure) => call('tally_where', { figure }),
     putBack: () => call('tally_put_back'),
   },
   zotero: {

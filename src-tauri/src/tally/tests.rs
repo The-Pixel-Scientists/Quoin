@@ -105,7 +105,7 @@ impl Desk {
     }
 
     fn news(&self, open: &mut Open) -> News {
-        news(&self.tally, open).remove(0)
+        news(&self.tally, &self.root(), &uses(open)).remove(0)
     }
 }
 
@@ -212,7 +212,21 @@ fn newer_figures_wait_to_be_taken_and_can_go_back() {
     assert_eq!(desk.news(&mut open).results, []);
 
     desk.tally.before.lock().unwrap().insert(desk.root(), done);
+    // While a file is not as Quoin left it, nothing goes back.
+    let (picture, aside) = (
+        desk.root().join("tally/clinic-survey-2026-a1b2c3-sex.svg"),
+        desk.root().join("aside.svg"),
+    );
+    let held = |desk: &Desk| desk.tally.before.lock().unwrap().contains_key(&desk.root());
+    fs::rename(&picture, &aside).unwrap();
+    fs::create_dir(&picture).unwrap();
+    assert!(put_back(&desk.tally, &desk.root()).is_err());
+    // Then it can be tried again.
+    assert!(held(&desk));
+    fs::remove_dir(&picture).unwrap();
+    fs::rename(&aside, &picture).unwrap();
     put_back(&desk.tally, &desk.root()).unwrap();
+    assert!(!held(&desk));
     assert!(read(FILE).contains("62%"));
     assert!(read("tally/clinic-survey-2026-a1b2c3-sex.svg").contains("width=\"10\""));
     assert!(put_back(&desk.tally, &desk.root()).is_err());
@@ -263,6 +277,28 @@ fn a_figure_tally_has_no_more_is_said_and_never_guessed() {
         "{said:?}"
     );
 
+    // When Tally has it again, that is news as well.
+    desk.save(&figures("2026-12-26T09:00:00Z", "66%", "30"));
+    let news = desk.news(&mut open);
+    let back: Vec<_> = news.results[0]
+        .changes
+        .iter()
+        .map(|c| (c.kind, c.name.as_str(), c.back, c.after.as_deref()))
+        .collect();
+    assert_eq!(
+        back[0],
+        (Kind::Number, "Women: Per cent", true, Some("66%"))
+    );
+    assert_eq!((back[1].0, back[1].2), (Kind::Table, false));
+    assert_eq!(
+        (back[2].0, back[2].1, back[2].2),
+        (Kind::Chart, "Sex", true)
+    );
+    desk.accept(&news.stamp).unwrap();
+    open.compiler.refresh();
+    let said = open.compiler.compile(&Default::default()).diagnostics;
+    assert!(said.is_empty(), "{said:?}");
+
     // One taken out of the Report altogether leaves the document's own.
     now["results"].as_object_mut().unwrap().remove(ID);
     desk.save(&now);
@@ -281,6 +317,21 @@ fn an_analysis_run_again_with_the_same_answer_changes_nothing_on_the_page() {
         news.results[0].after.as_ref().unwrap().at,
         "2026-12-25T09:00:00Z"
     );
+}
+
+#[test]
+fn a_figure_is_found_again_after_more_writing() {
+    let desk = Desk::new();
+    let mut open = desk.with_figures();
+    desk.save(&figures("2026-12-25T09:00:00Z", "65%", "20"));
+    let change = desk.news(&mut open).results[0].changes[0].clone();
+    let was = fs::read_to_string(desk.root().join("main.typ")).unwrap();
+    let words = "A new first paragraph.\n\n";
+    let head = was.find("Of the").unwrap();
+    desk.write(&format!("{}{words}{}", &was[..head], &was[head..]));
+    let now = uses(&mut Open::for_test(&desk.root()));
+    let found = now.iter().find(|u| u.figure == change.figure).unwrap();
+    assert_eq!(found.place.from, change.place.from + words.len());
 }
 
 #[test]

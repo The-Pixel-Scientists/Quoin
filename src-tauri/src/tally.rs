@@ -21,7 +21,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use quoin_source::DataItem;
 use serde::{Deserialize, Serialize};
@@ -342,6 +342,8 @@ pub struct Tally {
     chosen: Mutex<BTreeMap<String, PathBuf>>,
     /// What the newest acceptance in each document wrote over.
     before: Mutex<HashMap<PathBuf, Written>>,
+    /// Held while a document's figures are read and written again.
+    writing: Mutex<()>,
 }
 
 fn places_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -365,6 +367,11 @@ impl Tally {
             places: Mutex::new(places),
             ..Self::default()
         }
+    }
+
+    /// Waits until nothing else is writing figures.
+    fn one_at_a_time(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Where the project behind `file` is, when it is still there.
@@ -881,14 +888,23 @@ fn shown(tally: &Tally, root: &Path, file: &str, id: &str) -> Result<Shown, Stri
 
 // Newer figures ------------------------------------------------------------
 
-/// One figure of Tally's in the document.
-#[derive(Debug, Clone, PartialEq)]
-struct Use {
-    /// The document's file of figures.
+/// A figure on the page by what it shows, to find it again after more
+/// writing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Figure {
+    /// The document's file of figures, or of the picture.
     from: String,
     id: String,
     /// The way to it in the result.
     at: Vec<String>,
+    /// How many of the same come before it.
+    nth: usize,
+}
+
+/// One figure of Tally's in the document.
+#[derive(Debug, Clone, PartialEq)]
+struct Use {
+    figure: Figure,
     place: Place,
     around: (String, String),
 }
@@ -924,6 +940,9 @@ pub struct Change {
     /// The words on each side of a number in the text.
     pub around: (String, String),
     pub place: Place,
+    pub figure: Figure,
+    /// The document's copy had lost it, and Tally has it again.
+    pub back: bool,
 }
 
 /// An analysis the document has and Tally has run again, or lost.
@@ -988,9 +1007,12 @@ fn uses(open: &mut Open) -> Vec<Use> {
                 let around = doc.in_context(std::slice::from_ref(&used.range)).pop();
                 let (before, _, after) = around.unwrap_or_default();
                 found.push(Use {
-                    from,
-                    id: id.clone(),
-                    at: at.to_vec(),
+                    figure: Figure {
+                        from,
+                        id: id.clone(),
+                        at: at.to_vec(),
+                        nth: 0,
+                    },
                     place: place(&used.range),
                     around: crate::search::nearest(&before, &after),
                 });
@@ -1003,9 +1025,10 @@ fn uses(open: &mut Open) -> Vec<Use> {
             };
             if path.starts_with("tally/") {
                 found.push(Use {
-                    from: path,
-                    id: String::new(),
-                    at: Vec::new(),
+                    figure: Figure {
+                        from: path,
+                        ..Figure::default()
+                    },
                     place: place(&used.range),
                     around: Default::default(),
                 });
@@ -1013,6 +1036,12 @@ fn uses(open: &mut Open) -> Vec<Use> {
         }
         found.sort_by_key(|u| u.place.from);
         out.extend(found);
+    }
+    let mut seen: HashMap<Figure, usize> = HashMap::new();
+    for used in &mut out {
+        let nth = seen.entry(used.figure.clone()).or_default();
+        used.figure.nth = *nth;
+        *nth += 1;
     }
     out
 }
@@ -1032,8 +1061,8 @@ fn said(value: &Value) -> String {
 /// Which chart of `result` a use of it shows, by name.
 fn chart_at<'a>(result: &'a Value, used: &Use) -> Option<&'a String> {
     charts(result)
-        .find(|(name, chart)| match used.at.as_slice() {
-            [] => picture_of(chart).as_ref() == Some(&used.from),
+        .find(|(name, chart)| match used.figure.at.as_slice() {
+            [] => picture_of(chart).as_ref() == Some(&used.figure.from),
             [charts, title, last] => charts == "charts" && last == "description" && title == *name,
             _ => false,
         })
@@ -1051,7 +1080,10 @@ fn change(root: &Path, used: &Use, old: &Value, new: &Value) -> Option<Change> {
         cells: None,
         around: used.around.clone(),
         place: used.place.clone(),
+        figure: used.figure.clone(),
+        back: false,
     };
+    let at = used.figure.at.as_slice();
     if let Some(name) = chart_at(old, used) {
         let before = &old["charts"][name];
         let after = new.get("charts").and_then(|c| c.get(name));
@@ -1070,8 +1102,29 @@ fn change(root: &Path, used: &Use, old: &Value, new: &Value) -> Option<Change> {
             )
         });
     }
-    let before = walk(old, &used.at)?;
-    let after = walk(new, &used.at);
+    let name = match at {
+        [tables, _, cells, row, column] if tables == "tables" && cells == "cells" => {
+            format!("{row}: {column}")
+        }
+        [tables, title, print] if tables == "tables" && print == "print" => title.clone(),
+        [charts, title, _] if charts == "charts" => title.clone(),
+        [.., last] => last.clone(),
+        [] => return None,
+    };
+    let after = walk(new, at);
+    let Some(before) = walk(old, at) else {
+        // The writer took figures without it, and it is there again.
+        let kind = match after? {
+            Value::Array(_) => Kind::Table,
+            _ if at[0] == "charts" => Kind::Chart,
+            _ => Kind::Number,
+        };
+        let now = after.filter(|_| kind != Kind::Table).map(said);
+        return Some(Change {
+            back: true,
+            ..one(kind, name, String::new(), now.or(Some(String::new())))
+        });
+    };
     if after == Some(before) {
         return None;
     }
@@ -1081,8 +1134,7 @@ fn change(root: &Path, used: &Use, old: &Value, new: &Value) -> Option<Change> {
             .collect()
     };
     if let Some(cells) = rows(before) {
-        let title = used.at.get(1).cloned().unwrap_or_default();
-        let mut out = one(Kind::Table, title, String::new(), after.map(said));
+        let mut out = one(Kind::Table, name, String::new(), after.map(said));
         out.after = after.map(|_| String::new());
         out.cells = after.and_then(rows).and_then(|new| {
             let shape = |t: &[Vec<String>]| t.iter().map(Vec::len).collect::<Vec<_>>();
@@ -1094,13 +1146,6 @@ fn change(root: &Path, used: &Use, old: &Value, new: &Value) -> Option<Change> {
         });
         return Some(out);
     }
-    let name = match used.at.as_slice() {
-        [tables, _, cells, row, column] if tables == "tables" && cells == "cells" => {
-            format!("{row}: {column}")
-        }
-        [.., last] => last.clone(),
-        [] => String::new(),
-    };
     Some(one(Kind::Number, name, said(before), after.map(said)))
 }
 
@@ -1115,9 +1160,9 @@ fn newer(root: &Path, own: &Figures, new: &Figures, uses: &[Use]) -> Vec<Newer> 
     own.results
         .iter()
         .filter_map(|(id, old)| {
-            let mine = uses
-                .iter()
-                .filter(|u| u.id == *id || u.id.is_empty() && chart_at(old, u).is_some());
+            let mine = uses.iter().filter(|u| {
+                u.figure.id == *id || u.figure.id.is_empty() && chart_at(old, u).is_some()
+            });
             let Some(now) = new.results.get(id) else {
                 // One nothing on the page is from is no loss.
                 mine.clone().next()?;
@@ -1161,21 +1206,16 @@ fn newer(root: &Path, own: &Figures, new: &Figures, uses: &[Use]) -> Vec<Newer> 
         .collect()
 }
 
-fn news(tally: &Tally, open: &mut Open) -> Vec<News> {
-    let root = open.location.root.clone();
-    let files = own_files(&root);
-    if files.is_empty() {
-        return Vec::new();
-    }
-    let uses = uses(open);
-    files
+/// What each project has now for a document that uses `uses`.
+fn news(tally: &Tally, root: &Path, uses: &[Use]) -> Vec<News> {
+    own_files(root)
         .into_iter()
         .map(|file| {
             let mut out = News {
                 file: file.clone(),
                 ..News::default()
             };
-            let own = match read_own(&root, &file) {
+            let own = match read_own(root, &file) {
                 Ok(own) => own,
                 Err(e) => {
                     out.problem = Some(e);
@@ -1183,13 +1223,13 @@ fn news(tally: &Tally, open: &mut Open) -> Vec<News> {
                 }
             };
             out.name = own.name.clone();
-            let Some(path) = tally.find(&root, &file) else {
+            let Some(path) = tally.find(root, &file) else {
                 return out;
             };
             out.found = true;
             match read_project(&path) {
                 Ok(new) => {
-                    out.results = newer(&root, &own, &new, &uses);
+                    out.results = newer(root, &own, &new, uses);
                     out.stamp = new.stamp;
                 }
                 Err(e) => out.problem = Some(e),
@@ -1229,25 +1269,66 @@ fn accept(tally: &Tally, root: &Path, chosen: &[Accepted]) -> Result<Written, St
 /// changed those files since.
 fn put_back(tally: &Tally, root: &Path) -> Result<(), String> {
     let mut all = tally.before.lock().map_err(|e| e.to_string())?;
-    let last = all.remove(root).ok_or("There is nothing to put back.")?;
+    let last = all.get(root).ok_or("There is nothing to put back.")?;
     let same = |(file, bytes): &(String, Option<Vec<u8>>)| fs::read(root.join(file)).ok() == *bytes;
     if !last.now.iter().all(same) {
         return Err("The figures have changed again since, so they stay as they are.".into());
     }
-    write_files(root, last.before).map(|_| ())
+    write_files(root, last.before.clone())?;
+    // Kept until now, so that a full disk is no end to it.
+    all.remove(root);
+    Ok(())
 }
 
-/// Runs `job` for the window's document, off the window's own thread.
-async fn with_open<R: Runtime, T: Send + 'static>(
+/// What a command works with.
+struct Desk<'a> {
+    tally: &'a Tally,
+    open: &'a Mutex<Open>,
+    /// The document's folder.
+    root: &'a Path,
+    /// Where this computer remembers the projects.
+    places: Option<PathBuf>,
+}
+
+impl Desk<'_> {
+    fn uses(&self) -> Result<Vec<Use>, String> {
+        // A document with none need not be gone through.
+        if own_files(self.root).is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(uses(&mut *self.open.lock().map_err(|e| e.to_string())?))
+    }
+
+    /// The page reads the figures again.
+    fn refresh(&self) -> Result<(), String> {
+        let mut open = self.open.lock().map_err(|e| e.to_string())?;
+        open.compiler.refresh();
+        Ok(())
+    }
+}
+
+/// Runs `job` for the window's document, off the window's own thread. It
+/// holds the document only for as long as it reads the writing: typing waits
+/// for that, and a project may be large or on a slow drive.
+async fn at_desk<R: Runtime, T: Send + 'static>(
     window: &WebviewWindow<R>,
-    job: impl FnOnce(&Tally, &mut Open, Option<PathBuf>) -> Result<T, String> + Send + 'static,
+    job: impl FnOnce(&Desk) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let open = window.state::<Documents>().get(window.label())?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let places = places_file(&app);
-        let mut open = open.lock().map_err(|e| e.to_string())?;
-        job(&app.state::<Tally>(), &mut open, places)
+        let root = open
+            .lock()
+            .map_err(|e| e.to_string())?
+            .location
+            .root
+            .clone();
+        job(&Desk {
+            tally: &app.state::<Tally>(),
+            open: &open,
+            root: &root,
+            places: places_file(&app),
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1256,10 +1337,7 @@ async fn with_open<R: Runtime, T: Send + 'static>(
 /// The projects this document has figures from, and any chosen since.
 #[tauri::command]
 pub async fn tally_projects<R: Runtime>(window: WebviewWindow<R>) -> Result<Vec<Project>, String> {
-    with_open(&window, |tally, open, _| {
-        Ok(projects(tally, &open.location.root))
-    })
-    .await
+    at_desk(&window, |desk| Ok(projects(desk.tally, desk.root))).await
 }
 
 /// Asks for a Tally project. `file` is for one that has moved: the figures
@@ -1280,9 +1358,9 @@ pub async fn tally_choose<R: Runtime>(
     let Some(path) = picked else {
         return Ok(None);
     };
-    with_open(&window, move |tally, open, places| {
-        let root = open.location.root.clone();
-        choose(tally, &root, &path, file.as_deref(), places.as_deref()).map(Some)
+    at_desk(&window, move |desk| {
+        let places = desk.places.as_deref();
+        choose(desk.tally, desk.root, &path, file.as_deref(), places).map(Some)
     })
     .await
 }
@@ -1327,8 +1405,8 @@ pub async fn tally_result<R: Runtime>(
     file: String,
     id: String,
 ) -> Result<Shown, String> {
-    with_open(&window, move |tally, open, _| {
-        shown(tally, &open.location.root, &file, &id)
+    at_desk(&window, move |desk| {
+        shown(desk.tally, desk.root, &file, &id)
     })
     .await
 }
@@ -1341,9 +1419,10 @@ pub async fn tally_take<R: Runtime>(
     file: String,
     id: String,
 ) -> Result<BTreeMap<String, String>, String> {
-    with_open(&window, move |tally, open, places| {
-        let pictures = bring(tally, &open.location.root, &file, &id, places.as_deref())?;
-        open.compiler.refresh();
+    at_desk(&window, move |desk| {
+        let _one = desk.tally.one_at_a_time();
+        let pictures = bring(desk.tally, desk.root, &file, &id, desk.places.as_deref())?;
+        desk.refresh()?;
         Ok(pictures)
     })
     .await
@@ -1378,7 +1457,25 @@ fn bring(
 /// What Tally has that is newer than the figures in the document.
 #[tauri::command]
 pub async fn tally_news<R: Runtime>(window: WebviewWindow<R>) -> Result<Vec<News>, String> {
-    with_open(&window, |tally, open, _| Ok(news(tally, open))).await
+    at_desk(&window, |desk| {
+        let uses = desk.uses()?;
+        Ok(news(desk.tally, desk.root, &uses))
+    })
+    .await
+}
+
+/// Where a figure is in the writing now; nothing once it is taken out.
+#[tauri::command]
+pub async fn tally_where<R: Runtime>(
+    window: WebviewWindow<R>,
+    figure: Figure,
+) -> Result<Option<Place>, String> {
+    at_desk(&window, move |desk| {
+        let uses = desk.uses()?;
+        let found = uses.into_iter().find(|u| u.figure == figure);
+        Ok(found.map(|u| u.place))
+    })
+    .await
 }
 
 /// Takes newer figures into the document.
@@ -1387,21 +1484,21 @@ pub async fn tally_accept<R: Runtime>(
     window: WebviewWindow<R>,
     chosen: Vec<Accepted>,
 ) -> Result<(), String> {
-    with_open(&window, move |tally, open, places| {
-        let root = open.location.root.clone();
-        let done = accept(tally, &root, &chosen)?;
+    at_desk(&window, move |desk| {
+        let Desk { tally, root, .. } = *desk;
+        let _one = tally.one_at_a_time();
+        let done = accept(tally, root, &chosen)?;
         for Accepted { file, .. } in &chosen {
-            if let Some(path) = tally.find(&root, file) {
-                tally.remember(&root, file, &path, places.as_deref());
+            if let Some(path) = tally.find(root, file) {
+                tally.remember(root, file, &path, desk.places.as_deref());
             }
         }
         tally
             .before
             .lock()
             .map_err(|e| e.to_string())?
-            .insert(root, done);
-        open.compiler.refresh();
-        Ok(())
+            .insert(root.to_path_buf(), done);
+        desk.refresh()
     })
     .await
 }
@@ -1409,10 +1506,10 @@ pub async fn tally_accept<R: Runtime>(
 /// Goes back to the figures from before the last ones taken.
 #[tauri::command]
 pub async fn tally_put_back<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
-    with_open(&window, |tally, open, _| {
-        put_back(tally, &open.location.root)?;
-        open.compiler.refresh();
-        Ok(())
+    at_desk(&window, |desk| {
+        let _one = desk.tally.one_at_a_time();
+        put_back(desk.tally, desk.root)?;
+        desk.refresh()
     })
     .await
 }
