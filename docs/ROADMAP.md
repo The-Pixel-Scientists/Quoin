@@ -7,7 +7,7 @@ every planned piece of work is an
 each phase. This page is the summary. These are plans, and dates can move.
 When one does, the milestone changes first and this page follows.
 
-Last updated 22 December 2026.
+Last updated 24 December 2026.
 
 ## In one minute
 
@@ -36,6 +36,27 @@ not moved, and nothing has been released yet.
 The dates leave room for what does not speed up with the code: a beta of
 about eight weeks, booking and fixing after the independent accessibility and
 security tests, and identity checks for the signing certificates.
+
+## Before the beta
+
+No planned feature is waiting to be built. What is left is mostly not code:
+
+- Trying the app by hand on Windows and on a Mac. It is tried by hand on Linux
+  as it is built, and the automatic tests run on all three.
+- Installers and updates from a tagged release, and whether they are signed
+  ([#35](https://github.com/The-Pixel-Scientists/Quoin/issues/35)).
+- The search for the name Quoin among trademarks and domains
+  ([#3](https://github.com/The-Pixel-Scientists/Quoin/issues/3)), and who the
+  copyright line names
+  ([#1](https://github.com/The-Pixel-Scientists/Quoin/issues/1)).
+- The rule that keeps changes out of the main branch until the checks pass
+  ([#2](https://github.com/The-Pixel-Scientists/Quoin/issues/2)).
+
+Before v1.0 come the independent audits of accessibility
+([#36](https://github.com/The-Pixel-Scientists/Quoin/issues/36)) and security
+([#37](https://github.com/The-Pixel-Scientists/Quoin/issues/37)). Some notices
+about older parts of Typst wait for its next release
+([#68](https://github.com/The-Pixel-Scientists/Quoin/issues/68)).
 
 ## After v1.0
 
