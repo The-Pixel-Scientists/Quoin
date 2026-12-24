@@ -96,7 +96,12 @@ impl Deck {
             Kind::Bullet { level } => {
                 let _ = write!(props, " lvl=\"{level}\"");
             }
-            Kind::Number { level, value, list } => {
+            Kind::Number {
+                level,
+                value,
+                list,
+                form,
+            } => {
                 let _ = write!(props, " lvl=\"{level}\"");
                 // Every item says where the list starts on this slide.
                 let start = *first.entry(list).or_insert(value);
@@ -105,10 +110,9 @@ impl Deck {
                 } else {
                     String::new()
                 };
-                let style = ["arabicPeriod", "alphaLcPeriod", "romanLcPeriod"][level % 3];
                 let _ = write!(
                     inside,
-                    "<a:buFont typeface=\"+mj-lt\"/><a:buAutoNum type=\"{style}\"{start}/>"
+                    "<a:buFont typeface=\"+mj-lt\"/><a:buAutoNum type=\"{form}\"{start}/>"
                 );
             }
             Kind::Under { level } => {

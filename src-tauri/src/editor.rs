@@ -128,6 +128,15 @@ pub enum Edit {
         on: bool,
         at: usize,
     },
+    /// How the numbered list block `block` is in counts, such as `(a)`
+    /// (#257). `at` is the cursor.
+    SetCounting {
+        block: usize,
+        sign: char,
+        before: String,
+        after: String,
+        at: usize,
+    },
     /// Starts a quotation on an empty line.
     StartQuotation {
         at: usize,
@@ -1034,6 +1043,16 @@ impl EditorDoc {
                     patch
                 }),
             },
+            Edit::SetCounting {
+                block,
+                sign,
+                before,
+                after,
+                at,
+            } => d.set_counting(*block, *sign, before, after).map(|(patch, moved)| {
+                set_caret = Some(at.saturating_add_signed(moved));
+                patch
+            }),
             Edit::MoveBlocks {
                 first,
                 last,
@@ -2274,6 +2293,24 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn a_list_counts_in_letters_with_the_cursor_where_it_was() {
+        let text = "+ one\n+ two\n\nWords.\n\n+ three\n";
+        let mut doc = EditorDoc::open(text, None);
+        let letters = serde_json::json!({"op": "setCounting", "block": 2, "sign": "a", "before": "(", "after": ")", "at": 10});
+        let v = edit(&mut doc, serde_json::from_value(letters).unwrap());
+        assert_eq!(
+            v.source,
+            "#set enum(numbering: \"(a)\")\n\n+ one\n+ two\n\n#set enum(numbering: \"1.\")\n\nWords.\n\n+ three\n"
+        );
+        assert!(
+            v.source[v.caret.unwrap()..].starts_with("o\n\n#set"),
+            "{:?}",
+            v.caret
+        );
+        assert_eq!(edit(&mut doc, Edit::Undo).source, text);
     }
 
     #[test]

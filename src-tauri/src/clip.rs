@@ -4,7 +4,7 @@
 //! here they are written as Typst by the same code that writes an import,
 //! and the source mapper puts that where the cursor is.
 
-use quoin_import::model::{Align, Block, Cell, Inline, Mark, Table};
+use quoin_import::model::{Align, Block, Cell, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
 use quoin_source::{Document, EditError, Patch};
 use serde::Deserialize;
@@ -245,6 +245,7 @@ fn written(blocks: &[Rich]) -> Vec<Block> {
         },
         Rich::List { start, items } => Block::List {
             start: *start,
+            form: Form::default(),
             loose: false,
             items: items.iter().map(|i| written(i)).collect(),
         },

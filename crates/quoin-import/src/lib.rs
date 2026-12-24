@@ -13,6 +13,7 @@ mod latex;
 mod markdown;
 pub mod model;
 mod notes;
+mod numbers;
 mod omml;
 mod pictures;
 pub mod tex_math;
@@ -84,6 +85,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     };
     let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     doc.name = doc.name.or(file_name);
+    numbers::number_lists(&mut doc.blocks);
     let styles = |character: bool| {
         doc.styles
             .iter()

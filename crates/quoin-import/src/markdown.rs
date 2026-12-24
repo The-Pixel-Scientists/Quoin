@@ -13,7 +13,7 @@ use pulldown_cmark::{
 
 use crate::html::{Piece, pieces};
 use crate::model::{
-    Align, Block, Cell, Doc, Inline, Mark, Picture, Table, each_run, each_runs, plain,
+    Align, Block, Cell, Doc, Form, Inline, Mark, Picture, Table, each_run, each_runs, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
@@ -228,6 +228,7 @@ impl<'a> Reader<'a> {
                 }
                 out.push(Block::List {
                     start,
+                    form: Form::default(),
                     loose,
                     items,
                 });

@@ -23,6 +23,7 @@ use crate::dom::{
     tag,
 };
 use crate::drawn;
+use crate::numbers::Form;
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
@@ -227,6 +228,33 @@ impl<'a> Writer<'a> {
                 self.numbered += usize::from(env == "enumerate");
                 let mut counter = Counter::of(el);
                 let _ = writeln!(self.out, "\\begin{{{env}}}");
+                // LaTeX's own go 1. (a) i. A. down its four levels.
+                let levels = [
+                    ("i", "1", "."),
+                    ("ii", "(a", ")"),
+                    ("iii", "i", "."),
+                    ("iv", "A", "."),
+                ];
+                if env == "enumerate"
+                    && let Some((level, own, after)) = levels.get(self.numbered.wrapping_sub(1))
+                {
+                    let form = Form::of(el);
+                    if format!("{}{}", form.before, form.kind) != *own || form.after != *after {
+                        let command = match form.kind {
+                            'a' => "alph",
+                            'A' => "Alph",
+                            'i' => "roman",
+                            'I' => "Roman",
+                            _ => "arabic",
+                        };
+                        let _ = writeln!(
+                            self.out,
+                            "\\renewcommand{{\\labelenum{level}}}{{{}\\{command}{{enum{level}}}{}}}",
+                            escape(&form.before),
+                            escape(&form.after),
+                        );
+                    }
+                }
                 for child in &el.children {
                     if let HtmlNode::Element(li) = child {
                         // LaTeX has four levels.

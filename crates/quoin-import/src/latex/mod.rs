@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Inline, Mark, Numbered, PageSize, Picture, Reference,
+    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Numbered, PageSize, Picture, Reference,
     Table, Width, each_label, each_run, each_runs, plain,
 };
 use crate::notes::{Kind, Notes};
@@ -29,7 +29,7 @@ use crate::tex_math;
 
 use cite::Works;
 use names::{ACCENTS, BEFORE_REFERENCE, COLOURS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup};
-use source::{END, Files, Input, settings, split};
+use source::{END, Files, Input, label_form, settings, short_label, split};
 
 /// Groups in groups, nested deeper than this, are left out, so a file made
 /// to nest without end cannot exhaust the stack.
@@ -69,6 +69,7 @@ pub fn read(
         words: Default::default(),
         scopes: vec![Scope::default()],
         depth: 0,
+        numbers: Vec::new(),
         targets: Vec::new(),
         labels: HashMap::new(),
         anchor: None,
@@ -158,6 +159,8 @@ struct Reader<'a> {
     words: (String, Scope),
     scopes: Vec<Scope>,
     depth: usize,
+    /// The number of the item being read in each numbered list, outermost first.
+    numbers: Vec<String>,
     /// Blocks carry their place in this as their label until the end.
     targets: Vec<Target>,
     labels: HashMap<String, usize>,
@@ -1601,6 +1604,19 @@ impl Reader<'_> {
             return;
         }
         let numbered = whole.ends_with("enumerate") || whole.ends_with("enum");
+        let level = self.numbers.len();
+        let own_form = options.iter().find_map(|(key, value)| match key.as_str() {
+            "label" | "label*" => label_form(value),
+            _ if value.is_empty() => short_label(key),
+            _ => None,
+        });
+        // LaTeX's own go 1. (a) i. A.
+        let form = own_form.clone().unwrap_or_else(|| match level {
+            0 => Form::default(),
+            1 => Form::new('a', "(", ")"),
+            2 => Form::new('i', "", "."),
+            _ => Form::new('A', "", "."),
+        });
         let has = |key: &str| options.iter().find(|(k, _)| k == key);
         let mut next = 1;
         if let Some((_, start)) = has("start") {
@@ -1619,9 +1635,23 @@ impl Reader<'_> {
         let start = next;
         let mut out = Vec::new();
         for (own, text) in items {
-            self.target(Target::Written(next.to_string()));
+            if numbered {
+                let bare = form.count(next);
+                let called = match (&own_form, self.numbers.as_slice()) {
+                    (Some(form), _) => form.show(next),
+                    (None, [one, two, rest @ ..]) => {
+                        format!("{one}({two}){}{bare}", rest.concat())
+                    }
+                    (None, above) => above.concat() + &bare,
+                };
+                self.target(Target::Written(called));
+                self.numbers.push(bare);
+            } else {
+                self.target(Target::Written(next.to_string()));
+            }
             next = next.saturating_add(1);
             let mut blocks = self.blocks(&text);
+            self.numbers.truncate(level);
             if let Some(own) = own.filter(|o| !o.trim().is_empty()) {
                 let mut mark = self.runs(&own);
                 mark.push(Inline::Text(" ".into()));
@@ -1642,6 +1672,7 @@ impl Reader<'_> {
         if !out.is_empty() {
             self.block(Block::List {
                 start: numbered.then_some(start),
+                form,
                 loose: false,
                 items: out,
             });

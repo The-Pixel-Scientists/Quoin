@@ -30,7 +30,9 @@ const STYLES: &str = r#"
 const NUMBERING: &str = r#"
 <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
 <w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="(%2)"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
 <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+<w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num>
 <w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>
 <w:num w:numId="3"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num>
 "#;
@@ -297,6 +299,28 @@ fn lists_nest_and_go_on() {
     assert_eq!(
         text,
         "+ one\n  - dot\n+ two\n\n  More on it.\n\nBetween.\n\n3. three\n+ four\n+ five\n\nLast.\n\n- a\n  - b\n- c"
+    );
+}
+
+#[test]
+fn lists_keep_their_letters() {
+    let (text, _) = body(
+        &[
+            item(1, 0, "one"),
+            p("Normal", &t("Between.")),
+            item(4, 0, "first"),
+            item(4, 1, "inner"),
+            item(4, 0, "second"),
+            p("Normal", &t("Between.")),
+            item(4, 0, "third"),
+            item(1, 0, "two"),
+            item(1, 1, "letter"),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "+ one\n\nBetween.\n\n#set enum(numbering: \"(a.I)\")\n\n+ first\n  + inner\n+ second\n\nBetween.\n\n3. third\n\n#set enum(numbering: \"1.a.\")\n\n2. two\n  + letter"
     );
 }
 

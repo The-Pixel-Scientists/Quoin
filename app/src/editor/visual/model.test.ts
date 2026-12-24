@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, chipText, columnCount, describeLocked, reach, schema, stringValue, toPm, toSource, toSourceRange } from './model.ts';
+import { blockAt, build, chipText, columnCount, describeLocked, inPattern, reach, schema, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -38,9 +38,26 @@ describe('the visual model', () => {
       return { index, depth, range, inlines: [], kind: { type: text.startsWith('-') ? 'list_item' : text === 'Words' ? 'paragraph' : 'enum_item' } };
     });
     const { doc } = build({ source: lines.map(([t]) => t).join('\n'), blocks } as unknown as EditorView);
-    const numbers: (number | null | undefined)[] = [];
-    doc.forEach((n) => numbers.push(n.attrs['number'] as number | null | undefined));
-    expect(numbers).toEqual([1, 2, 1, null, 2, 3, 1, null, 1, 7, 8, undefined, 1]);
+    const numbers: (string | null | undefined)[] = [];
+    doc.forEach((n) => numbers.push(n.attrs['number'] as string | null | undefined));
+    expect(numbers).toEqual(['1.', '2.', '1.', null, '2.', '3.', '1.', null, '1.', '7.', '8.', undefined, '1.']);
+  });
+
+  it('shows letters and numerals where the document asks for them (issue #257)', () => {
+    const lines: [string, number][] = [['#set enum(full: false, numbering: "(1.a)")', 0], ['+ One', 0], ['+ In', 1], ['+ Deep', 2], ['+ Two', 0], ['#set enum(numbering: "I)")', 0], ['- Dot', 0], ['4. Four', 1], ['#set text(size: 11pt)', 0], ['+ Last', 0]];
+    let start = 0;
+    const blocks = lines.map(([text, depth], index) => {
+      const range = { start, end: start + text.length };
+      start += text.length + 1;
+      return { index, depth, range, inlines: [], kind: { type: text.startsWith('-') ? 'list_item' : text.startsWith('#') ? 'locked' : 'enum_item' } };
+    });
+    const { doc } = build({ source: lines.map(([t]) => t).join('\n'), blocks } as unknown as EditorView);
+    const numbers: string[] = [];
+    doc.forEach((n) => n.attrs['number'] && numbers.push(n.attrs['number'] as string));
+    expect(numbers).toEqual(['(1)', '(a)', '(a)', '(2)', 'IV)', 'I)']);
+    expect([1, 26, 27, 703].map((n) => inPattern('a', 0, n))).toEqual(['a', 'z', 'aa', 'aaa']);
+    expect([1, 4, 1994].map((n) => inPattern('1.i.', 1, n))).toEqual(['i.', 'iv.', 'mcmxciv.']);
+    expect(inPattern('①', 0, 3)).toBe('3.');
   });
 
   it('keeps marks on text and shows what it does not own as chips', () => {

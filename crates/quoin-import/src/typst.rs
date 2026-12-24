@@ -188,6 +188,7 @@ pub fn blocks(all: &[Block]) -> String {
                 start: Some(start),
                 loose,
                 items,
+                ..
             } => list(
                 Some((*start, numbered_before || *start != 1)),
                 *loose,
@@ -197,12 +198,16 @@ pub fn blocks(all: &[Block]) -> String {
                 start: None,
                 loose,
                 items,
+                ..
             } => list(None, *loose, items),
             other => block(other),
         };
         if !part.is_empty() {
             parts.push(part);
-            numbered_before = matches!(b, Block::List { start: Some(_), .. });
+            // Two lists with only this between them are still neighbours.
+            if !matches!(b, Block::Numbers(_)) {
+                numbered_before = matches!(b, Block::List { start: Some(_), .. });
+            }
         }
     }
     parts.join("\n\n")
@@ -235,6 +240,9 @@ fn block(b: &Block) -> String {
         }
         // Lists are written by `blocks`, which knows what came before.
         Block::List { .. } => String::new(),
+        Block::Numbers(pattern) => {
+            format!("#set enum(numbering: {})", string(pattern))
+        }
         Block::Terms(items) => {
             let items: Vec<String> = items
                 .iter()

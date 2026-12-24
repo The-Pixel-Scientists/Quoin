@@ -28,6 +28,7 @@ use crate::dom::{
 };
 use crate::drawn::{self, Picture};
 use crate::maths;
+use crate::numbers::Form;
 use layout::{CODE_ACROSS, lay_out};
 use write::Deck;
 
@@ -102,11 +103,30 @@ enum Kind {
         level: usize,
         value: usize,
         list: usize,
+        /// PowerPoint's name for how it counts.
+        form: &'static str,
     },
     /// More of a list item, or an item with no mark.
     Under {
         level: usize,
     },
+}
+
+/// PowerPoint has these ways of counting and no others.
+fn counting(form: &Form) -> &'static str {
+    let brackets = match (form.before.trim(), form.after.trim()) {
+        ("(", ")") => 0,
+        (_, ")") => 1,
+        _ => 2,
+    };
+    let all = match form.kind {
+        'a' => ["alphaLcParenBoth", "alphaLcParenR", "alphaLcPeriod"],
+        'A' => ["alphaUcParenBoth", "alphaUcParenR", "alphaUcPeriod"],
+        'i' => ["romanLcParenBoth", "romanLcParenR", "romanLcPeriod"],
+        'I' => ["romanUcParenBoth", "romanUcParenR", "romanUcPeriod"],
+        _ => ["arabicParenBoth", "arabicParenR", "arabicPeriod"],
+    };
+    all[brackets]
 }
 
 impl Kind {
@@ -390,6 +410,7 @@ impl Reader<'_> {
         let plain = attr(el, "style").is_some_and(|s| s.contains("list-style-type: none"));
         self.count += 1;
         let list = self.count;
+        let form = counting(&Form::of(el));
         let mut value = attr(el, "start").and_then(|s| s.parse().ok()).unwrap_or(1);
         for child in &el.children {
             let HtmlNode::Element(item) = child else {
@@ -421,6 +442,7 @@ impl Reader<'_> {
                         level,
                         value: value - 1,
                         list,
+                        form,
                     }
                 }
                 _ => Kind::Bullet { level },

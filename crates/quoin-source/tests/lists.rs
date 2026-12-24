@@ -133,3 +133,64 @@ fn an_item_of_two_paragraphs_moves_whole() {
     doc.apply(&patch).unwrap();
     assert_eq!(doc.source(), "- One\n  - Two\n\n    more\n- Three\n");
 }
+
+/// Has the list with the item `at` count with `form`, such as `(a)`.
+fn count(doc: &mut Document, at: &str, form: &str) {
+    let block = index_of(doc, at);
+    let sign = form.find(|c: char| c.is_alphanumeric()).unwrap();
+    let (before, rest) = form.split_at(sign);
+    let mut rest = rest.chars();
+    let sign = rest.next().unwrap();
+    let was = doc.blocks()[block].range.start;
+    let made = doc.set_counting(block, sign, before, rest.as_str());
+    let (patch, moved) = made.unwrap();
+    apply(doc, patch);
+    // The words the cursor is in are where the answer says.
+    assert!(doc.source()[was.saturating_add_signed(moved)..].starts_with(at));
+}
+
+#[test]
+fn a_list_counts_its_own_way_and_those_after_it_as_before() {
+    let src = "Words\n+ one\n  + in\n    + deep\n+ two\n\nMore\n\n+ three\n";
+    let mut doc = open(src);
+    count(&mut doc, "+ one", "(a)");
+    let lettered = "Words\n\n#set enum(numbering: \"(a.1)\")\n\n+ one\n  + in\n    + deep\n+ two\n\n#set enum(numbering: \"1.\")\n\nMore\n\n+ three\n";
+    assert_eq!(doc.source(), lettered);
+    count(&mut doc, "+ in", "i.");
+    let both = lettered.replace("(a.1)", "a.i.1.");
+    assert_eq!(doc.source(), both);
+    // The last list on the page needs nothing after it.
+    count(&mut doc, "+ three", "I.");
+    let all = both.replace("+ three", "#set enum(numbering: \"I.\")\n\n+ three");
+    assert_eq!(doc.source(), all);
+    // Back again, with nothing left over.
+    count(&mut doc, "+ three", "1.");
+    assert_eq!(doc.source(), both);
+    count(&mut doc, "+ in", "1.");
+    count(&mut doc, "+ one", "1.");
+    assert_eq!(doc.source(), src.replace("Words\n", "Words\n\n"));
+}
+
+#[test]
+fn a_list_that_counts_its_own_way_minds_what_is_around_it() {
+    // Bullets do not count as a level, and an indented list stays in line.
+    let mut doc = open("  - dot\n    + one\n  - dot\n");
+    count(&mut doc, "+ one", "A)");
+    assert_eq!(
+        doc.source(),
+        "#set enum(numbering: \"A)\")\n\n  - dot\n    + one\n  - dot\n"
+    );
+    // A rule that says more than this is left alone.
+    let more = "#set enum(numbering: \"a)\", indent: 1em)\n\n+ one\n";
+    let mut doc = open(more);
+    count(&mut doc, "+ one", "1.");
+    assert_eq!(
+        doc.source(),
+        more.replace("+ one", "#set enum(numbering: \"1.\")\n\n+ one")
+    );
+    let doc = open("- dot\n\n+ one\n");
+    let refused = |block, sign, after| doc.set_counting(block, sign, "", after).err();
+    assert_eq!(refused(0, 'a', "."), Some(EditError::WrongKind));
+    assert_eq!(refused(2, 'x', "."), Some(EditError::WrongKind));
+    assert_eq!(refused(2, 'a', "\""), Some(EditError::WrongKind));
+}

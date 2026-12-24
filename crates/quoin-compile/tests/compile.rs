@@ -1072,6 +1072,70 @@ mod export {
     }
 
     #[test]
+    fn lists_keep_their_letters_in_every_export() {
+        // The second list is in a list with bullets, which has no number of
+        // its own, and the last one says nothing.
+        let text = "#set enum(numbering: \"(1.a.i)\")\n+ One\n  + Two\n    + Three\n\n#set enum(numbering: \"A.\")\n- Dot\n  + Four\n\n#set enum(numbering: \"1.\")\n+ Five\n  + Six\n";
+        let folder = Folder::new("export-letters", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+
+        let page = compiler.export(&ExportFormat::Html).unwrap().remove(0);
+        let page = String::from_utf8(page).unwrap();
+        assert!(!page.contains("data-list"), "{page}");
+        for part in [
+            "<ol data-before=\"(\" data-after=\")\" style=\"list-style-type: quoin-list-1\">",
+            "<ol type=\"a\" data-before=\"(\" data-after=\")\" style=\"list-style-type: quoin-list-2\">",
+            "<ol type=\"i\"",
+            "<ol type=\"A\">",
+            "@counter-style quoin-list-3{system:extends lower-roman;prefix:\"\\28 \";suffix:\"\\29 \\20 \"}",
+        ] {
+            assert!(page.contains(part), "{part} is not in {page}");
+        }
+        assert_eq!(page.matches("<ol>").count(), 2, "{page}");
+
+        let book = compiler.export(&ExportFormat::Epub).unwrap();
+        assert!(docx_part(&book[0], "book/book.css").contains("@counter-style quoin-list-2"));
+
+        let word = compiler.export(&ExportFormat::Docx).unwrap();
+        let numbering = docx_part(&word[0], "word/numbering.xml");
+        for (format, shown) in [
+            ("decimal", "(%1)"),
+            ("lowerLetter", "(%2)"),
+            ("lowerRoman", "(%3)"),
+            ("upperLetter", "%2."),
+            ("decimal", "%1."),
+        ] {
+            let part = format!("<w:numFmt w:val=\"{format}\"/><w:lvlText w:val=\"{shown}\"/>");
+            assert!(numbering.contains(&part), "{part} is not in {numbering}");
+        }
+
+        let latex = compiler.export(&ExportFormat::Latex).unwrap();
+        let tex = docx_part(&latex[0], "main.tex");
+        for part in [
+            "\\renewcommand{\\labelenumi}{(\\arabic{enumi})}\n\\item One",
+            "\\begin{enumerate}\n\\item Two",
+            "\\renewcommand{\\labelenumiii}{(\\roman{enumiii})}\n\\item Three",
+            "\\renewcommand{\\labelenumi}{\\Alph{enumi}.}\n\\item Four",
+            "\\renewcommand{\\labelenumii}{\\arabic{enumii}.}\n\\item Six",
+        ] {
+            assert!(tex.contains(part), "{part} is not in {tex}");
+        }
+        assert_eq!(tex.matches("{\\labelenumi}").count(), 2, "{tex}");
+
+        let slides = compiler.export(&ExportFormat::Pptx).unwrap();
+        let slide = docx_part(&slides[0], "ppt/slides/slide1.xml");
+        for form in [
+            "arabicParenBoth",
+            "alphaLcParenBoth",
+            "romanLcParenBoth",
+            "alphaUcPeriod",
+            "arabicPeriod",
+        ] {
+            assert!(slide.contains(form), "{form} is not in {slide}");
+        }
+    }
+
+    #[test]
     fn a_word_document_counts_its_footnotes_the_way_the_document_does() {
         // On a web page Typst counts the heading's note in the contents list
         // too, so the first mark in the text is a \u{201c}b\u{201d}.

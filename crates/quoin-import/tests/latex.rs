@@ -68,6 +68,24 @@ fn macros_unfold() {
 }
 
 #[test]
+fn lists_count_as_latex_counts_them() {
+    let inner = r"\begin{enumerate}\item two\label{two}\begin{enumerate}\item three\label{three}\end{enumerate}\end{enumerate}";
+    let (text, _) = body(
+        r"\usepackage{enumitem}",
+        &format!(
+            r"\begin{{enumerate}}\item one {inner}\end{{enumerate}}
+See \ref{{two}}, \ref{{three}} and \ref{{four}}.
+\begin{{enumerate}}[label=(\roman*), nosep]\item\label{{four}} four\end{{enumerate}}
+\begin{{enumerate}}[a)]\item five\end{{enumerate}}"
+        ),
+    );
+    assert_eq!(
+        text,
+        "#set enum(numbering: \"1.a.i.\")\n\n+ one\n  + two\n    + three\n\nSee 1a, 1(a)i and (i).\n\n#set enum(numbering: \"(i)\")\n\n+ four\n\n#set enum(numbering: \"a)\")\n\n1. five"
+    );
+}
+
+#[test]
 fn endless_macros_stop() {
     for setup in [
         "\\newcommand{\\a}{\\a}",

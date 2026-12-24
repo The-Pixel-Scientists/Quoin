@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use roxmltree::{Document, Node};
 
-use crate::model::{Align, Mark};
+use crate::model::{Align, Form, Mark};
 use crate::typst::number;
 use crate::xml::{attr, child, elements, is_on};
 
@@ -444,10 +444,13 @@ pub(super) fn outline_level(paragraph: Node) -> Option<u8> {
     (level < 9).then(|| (level + 1).min(6))
 }
 
+type Level = Option<(u64, Form)>;
+
 #[derive(Debug, Default)]
 pub(super) struct Numbering {
-    /// Each list's levels: the first number, or `None` for bullets.
-    pub(super) lists: HashMap<String, Vec<Option<u64>>>,
+    /// Each list's levels: the first number and how the numbers show, or
+    /// `None` for bullets.
+    pub(super) lists: HashMap<String, Vec<Level>>,
     /// How far in each list's levels stand, in centimetres.
     pub(super) indents: HashMap<String, Vec<f64>>,
 }
@@ -457,7 +460,7 @@ impl Numbering {
         let Ok(tree) = Document::parse(text) else {
             return Self::default();
         };
-        let level = |n: Node| -> (usize, Option<u64>) {
+        let level = |n: Node| -> (usize, Level) {
             let at = attr(n, "ilvl").and_then(|l| l.parse().ok()).unwrap_or(0);
             let format = child(n, "numFmt").and_then(|f| attr(f, "val"));
             let start = child(n, "start")
@@ -465,17 +468,35 @@ impl Numbering {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(1);
             let numbered = !matches!(format, Some("bullet" | "none"));
-            (at, numbered.then_some(start))
+            let kind = match format {
+                Some("lowerLetter") => 'a',
+                Some("upperLetter") => 'A',
+                Some("lowerRoman") => 'i',
+                Some("upperRoman") => 'I',
+                _ => '1',
+            };
+            // Such as `(%2)`, or `%1.%2.` with the numbers of the levels above.
+            let text = child(n, "lvlText").and_then(|t| attr(t, "val"));
+            let form = match text.and_then(|t| Some((t.split_once('%')?.0, t.rsplit_once('%')?.1)))
+            {
+                Some((before, after)) => Form::new(
+                    kind,
+                    before,
+                    after.trim_start_matches(|c: char| c.is_ascii_digit()),
+                ),
+                None => Form::new(kind, "", "."),
+            };
+            (at, numbered.then_some((start, form)))
         };
-        let set = |levels: &mut Vec<Option<u64>>, at: usize, value| {
+        let set = |levels: &mut Vec<Level>, at: usize, value| {
             if at < 9 {
                 if levels.len() <= at {
-                    levels.resize(at + 1, Some(1));
+                    levels.resize(at + 1, Some((1, Form::default())));
                 }
                 levels[at] = value;
             }
         };
-        let mut kinds: HashMap<&str, Vec<Option<u64>>> = HashMap::new();
+        let mut kinds: HashMap<&str, Vec<Level>> = HashMap::new();
         let mut kind_indents: HashMap<&str, Vec<f64>> = HashMap::new();
         let mut out = Self::default();
         for n in elements(tree.root_element()) {
@@ -507,7 +528,8 @@ impl Numbering {
                             .and_then(|s| s.parse().ok())
                             && !matches!(levels.get(at), Some(None))
                         {
-                            set(&mut levels, at, Some(start));
+                            let form = levels.get(at).cloned().flatten().unwrap_or_default().1;
+                            set(&mut levels, at, Some((start, form)));
                         }
                     }
                     if let Some(id) = attr(n, "numId") {

@@ -2,6 +2,8 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
+pub use crate::numbers::Form;
+
 /// A document read from another format.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Doc {
@@ -99,6 +101,8 @@ pub enum Block {
     List {
         /// The first number of a numbered list, or `None` for bullets.
         start: Option<u64>,
+        /// How a numbered list shows its numbers.
+        form: Form,
         /// Set with space between the items.
         loose: bool,
         items: Vec<Vec<Block>>,
@@ -131,6 +135,8 @@ pub enum Block {
         body: Vec<Inline>,
     },
     Aligned(Align, Vec<Block>),
+    /// Numbered lists from here on show their numbers in this Typst pattern.
+    Numbers(String),
     Rule,
     PageBreak,
     /// The table of contents.
@@ -334,6 +340,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Code { .. }
             | Block::Math { .. }
             | Block::Bibliography { .. }
+            | Block::Numbers(_)
             | Block::Rule
             | Block::PageBreak
             | Block::Outline => {}
