@@ -186,6 +186,8 @@ export interface DocSettings {
   lang?: string;
   region?: string;
   size?: string;
+  /** How headings are numbered, as Typst: `"1.1"`. */
+  headings?: string;
 }
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
@@ -242,9 +244,11 @@ export type Edit =
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
+  /** Has the document ready for references to such things in its other files (#215). */
+  | { op: 'readyReferences'; kind: 'heading' | 'equation' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
@@ -293,10 +297,10 @@ export type Edit =
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' }
   | { op: 'makeLink'; from: number; to: number; url: string }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
   | { op: 'addLabel'; block: number; name: string }
@@ -1051,9 +1055,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         continue;
       }
       const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
-      // The settings the Document settings form covers (#124), and the lines
-      // that bring in the template (#31) and live data; Basic hides them.
-      const setting = /^#(set (document|page|text)\(|import "(template\/lib|\/quoin-data)\.typ"|show:\s*[\w-]+\s*$)/.test(text.trim());
+      // Settings, rules, names and what brings in the template (#31) or live
+      // data print nothing of their own, so Basic hides them (#124, #215).
+      const setting = /^#(set|show|import|let)(?![\w-])/.test(text.trim());
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;

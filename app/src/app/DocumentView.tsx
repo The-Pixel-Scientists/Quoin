@@ -144,6 +144,12 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
+/** Whether the browser's own selection is in the writing, whatever has the keyboard. */
+function selectionInWriting(): boolean {
+  const at = document.getSelection()?.anchorNode;
+  return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
+}
+
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -296,6 +302,23 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const openSettings = async () => {
     if (file !== doc?.main) await askRest();
     setSettingsOpen(true);
+  };
+  /** Sends an edit to the writing on screen. */
+  const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
+  /** The same, with what Typst needs to print a reference to a heading or an equation that has no number (#215). */
+  const applyReference = async (e: Edit) => {
+    const to = e.op === 'insertReference' || e.op === 'pointReference' ? targets.find((t) => t.name === e.label)?.kind : undefined;
+    if (to !== 'heading' && to !== 'equation') return applyHere(e);
+    if (!rest?.main || !doc) return applyHere({ ...e, ready: to } as Edit);
+    return (await editIn(doc.main, { op: 'readyReferences', kind: to })) ?? applyHere(e);
+  };
+  /** Changes a setting of the whole document, which another file may hold. */
+  const applySetting = async (e: Edit) => {
+    const send = (x: Edit) => (rest?.main && doc ? editIn(doc.main, x) : applyHere(x));
+    const why = await send(e);
+    // References to headings that lose their numbers go on as words.
+    const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
+    return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** What each of the document's files is called (#207), read again on coming back from one. */
@@ -612,6 +635,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   useEffect(() => {
     if (caretWas.current?.file === file) caretAt(caretWas.current.offset);
   }, [pages, file, caretAt]);
+  // A file just opened, such as a chapter, has no cursor in it yet: the pages
+  // go to its first words (#213).
+  const opened = shown?.file === file ? shown.view : null;
+  useEffect(() => {
+    if (!opened || caretWas.current?.file === file) return;
+    const words = opened.blocks.flatMap((b) => b.inlines).find((i) => i.type === 'text');
+    if (words) caretAt(words.range.start);
+  }, [opened, file, caretAt]);
   const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
 
   const onView = useCallback(
@@ -901,7 +932,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
   // Someone who pressed it out of habit and types on finds the words go
-  // where they were going, not nowhere (#172).
+  // where they were going, not nowhere (#172). So does someone who types with
+  // a button pressed last: left to itself, WebKit on Linux puts the letter
+  // where it last drew the cursor, which may be another paragraph (#213).
   const tabbedOut = useRef(false);
   const toldOfTab = useRef(false);
   const onTabOut = useCallback(
@@ -915,7 +948,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!tabbedOut.current || !pane.current || e.defaultPrevented || e.isComposing) return;
+      const pressed = document.activeElement?.matches('button') && selectionInWriting();
+      if (!(tabbedOut.current || pressed) || !pane.current || e.defaultPrevented || e.isComposing) return;
       // A space presses a button or turns a page, so it is not typing here.
       if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
       const on = e.target instanceof Element ? e.target : null;
@@ -1315,7 +1349,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => setFramePicture(null)}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}
@@ -1338,7 +1372,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}
           // From a chapter, they are still the whole document's.
-          apply={(e) => (rest.main ? editIn(doc.main, e) : (pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')))}
+          apply={applySetting}
         />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />

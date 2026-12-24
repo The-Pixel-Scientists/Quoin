@@ -221,6 +221,16 @@ describe('naming locked blocks in plain words', () => {
   });
 });
 
+it('marks what prints nothing, for Basic to hide (#124, #215)', () => {
+  const setting = (source: string) => {
+    const range = { start: 0, end: source.length };
+    const only = { source, blocks: [{ index: 0, kind: { type: 'locked' }, range, inlines: [] }] } as unknown as EditorView;
+    return build(only).doc.firstChild!.attrs['setting'];
+  };
+  for (const source of ['#set heading(numbering: "1.1")', '#show ref: it => it', '#show: report.with(a: 1)', '#import "look.typ": *', '#let x = 1']) expect(setting(source), source).toBe(true);
+  for (const source of ['#letter()', '#settle(1)', '#show-note[Words]', '#mystery[Words]']) expect(setting(source), source).toBe(false);
+});
+
 describe('selections that start or end on locked Typst (#114)', () => {
   it('take in whole text blocks up to it', () => {
     const built = build(view);

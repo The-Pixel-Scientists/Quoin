@@ -342,6 +342,51 @@ fn the_cursor_is_found_to_the_letter() {
     assert_eq!(points(main.find("ne\n").unwrap()).len(), 2);
 }
 
+/// Issue #213: a list of contents and a running header repeat a heading, and
+/// the pages must go to the heading itself.
+#[test]
+fn a_heading_is_found_where_it_is_written_first() {
+    let main = concat!(
+        "#set page(width: 10cm, height: 10cm, margin: 2cm, header: context {\n",
+        "  let before = query(heading).filter(h => h.location().page() <= here().page())\n",
+        "  if before.len() > 0 { before.last().body }\n",
+        "})\n",
+        "#outline()\n",
+        "#pagebreak()\n",
+        "= First\n",
+        "== Inner\n",
+        "Words of the first.\n",
+        "#pagebreak()\n",
+        "More.\n",
+        "#pagebreak()\n",
+        "= Second\n",
+        "Words of the second.\n",
+    );
+    let folder = Folder::new("heading-first", &[("main.typ", main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let points = |piece: &str| compiler.jump_from_cursor("main.typ", main.find(piece).unwrap());
+    for (heading, words, page) in [
+        ("First", "Words of the first", 1),
+        ("Inner", "Words of the first", 1),
+        ("Second", "Words of the second", 3),
+    ] {
+        let found = points(heading);
+        assert!(found.len() > 1, "{heading}: {found:?}");
+        let next = points(words)[0];
+        assert_eq!(
+            (found[0].page, next.page),
+            (page, page),
+            "{heading}: {found:?}"
+        );
+        // Not the header, which is above two centimetres.
+        assert!(
+            found[0].y > 57.0 && found[0].y < next.y,
+            "{heading}: {found:?}"
+        );
+    }
+}
+
 /// Issue #13: a click on a figure's picture, its caption or a table cell
 /// leads to the source that drew it.
 #[test]
@@ -547,7 +592,7 @@ mod export {
         let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
         let folder = Folder::new("export-html", &[("main.typ", text), ("dot.svg", dot)]);
         let mut compiler = open(&folder);
-        let pages = compiler.export(&ExportFormat::Html).unwrap();
+        let pages = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
         assert_eq!(pages.len(), 1);
         let html = std::str::from_utf8(&pages[0]).unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
@@ -1145,4 +1190,50 @@ fn a_picture_is_found_as_typst_finds_it_and_never_outside_the_folder() {
     for path in ["../secret.svg", "/../secret.svg", "gone.svg", "assets", ""] {
         assert_eq!(got("main.typ", path), None, "{path}");
     }
+}
+
+/// The last heading of a document as it is typed, with no words after it.
+#[test]
+fn a_last_heading_is_found_after_the_words_before_it() {
+    let page = "#set page(width: 10cm, height: 10cm)\n#outline()\n#pagebreak()\n";
+    for (before, page_of) in [("Words before it.\n#pagebreak()\n", 2), ("", 1)] {
+        let main = format!("{page}{before}= Last");
+        let folder = Folder::new("last-heading", &[("main.typ", &main)]);
+        let mut compiler = open(&folder);
+        compiler.compile(&HashSet::new());
+        let found = compiler.jump_from_cursor("main.typ", main.len());
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].page, page_of, "{found:?}");
+    }
+}
+
+/// Issue #215: Typst stops at a reference to a heading or an equation that
+/// has no number, so the document gets a rule for them.
+#[test]
+fn references_to_things_without_numbers_are_drawn() {
+    let written = "= Tides _and_ winds <tides>\n\nSee @tides and @sum.\n\n$ 1 + 1 $ <sum>\n";
+    let mut doc = quoin_source::Document::open(written, quoin_source::Config::default());
+    for kind in ["heading", "equation"] {
+        let patch = doc.ready_references(kind).unwrap();
+        doc.apply_locked(&patch).unwrap();
+    }
+    let folder = Folder::new("plain-references", &[("main.typ", written)]);
+    let mut compiler = open(&folder);
+    assert!(compiler.compile(&HashSet::new()).pages.is_none());
+    compiler.set_source("main.typ", doc.source()).unwrap();
+    let out = compiler.compile(&HashSet::new());
+    assert!(out.pages.is_some(), "{:?}", out.diagnostics);
+    // The cursor after one is where the words before it end (#213).
+    let at = doc.source().find("@tides").unwrap() + "@tides".len();
+    assert_eq!(compiler.jump_from_cursor("main.typ", at - 3), []);
+    let near = compiler.jump_near_cursor("main.typ", at - 3);
+    let see = compiler.jump_from_cursor("main.typ", at - "See @tides".len());
+    assert_eq!((near.len(), see.len()), (1, 1));
+    assert!(near[0].y == see[0].y && near[0].x > see[0].x, "{near:?}");
+    let html = compiler
+        .export(&quoin_compile::ExportFormat::Html)
+        .unwrap()
+        .remove(0);
+    let html = String::from_utf8(html).unwrap();
+    assert!(html.contains("winds</a> and"), "{html}");
 }

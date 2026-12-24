@@ -50,6 +50,13 @@ const NUMBERS = [
   ['"i"', 'i, ii, iii'],
 ] as const;
 
+/** Ways to number headings. */
+const HEADINGS = [
+  ['"1.1"', '1, then 1.1, 1.2'],
+  ['"1."', '1., then 1.1., 1.2.'],
+  ['"A.1"', 'A, then A.1, A.2'],
+] as const;
+
 const PLACES = [
   ['bottom center', 'Bottom, in the middle'],
   ['bottom left', 'Bottom left'],
@@ -73,6 +80,7 @@ interface Form {
   margin: string;
   language: string;
   size: string;
+  headings: string;
   numbers: string;
   /** Where the number goes: an edge and a side, as in `bottom center`. */
   place: string;
@@ -82,19 +90,20 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
 }
 
 /** The edits that turn `was` into `now`, one argument each. */
 export function settingEdits(was: Form, now: Form): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
   if (was.paper !== now.paper) set('page', 'paper', str(now.paper));
   if (was.margin !== now.margin) set('page', 'margin', now.margin || null);
   if (was.size !== now.size) set('text', 'size', now.size || null);
+  if (was.headings !== now.headings) set('heading', 'numbering', now.headings || null);
   if (was.language !== now.language) {
     const [lang, region] = now.language.split('-');
     const [oldLang, oldRegion] = was.language.split('-');
@@ -250,6 +259,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, expert 
           {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
           <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
           {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
+          {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
         </div>
         <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
         {!templated && <EveryPage form={form} put={put} running={running} expert={expert} />}

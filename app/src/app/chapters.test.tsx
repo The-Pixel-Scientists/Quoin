@@ -225,7 +225,27 @@ describe('from inside a chapter (issue #212)', () => {
     await user.click(screen.getByRole('button', { name: 'Cross-reference' }));
     expect(await screen.findByRole('radio', { name: /Tides/ })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
-    await waitFor(() => expect(edits).toMatchObject([['chapters/one.typ', { op: 'insertReference', label: 'tides' }]]));
+    // The rule a reference to a heading without a number needs goes where it reaches every chapter (#215).
+    await waitFor(() => expect(edits).toMatchObject([['main.typ', { op: 'readyReferences', kind: 'heading' }], ['chapters/one.typ', { op: 'insertReference', label: 'tides' }]]));
+    expect(edits[1]![1]).not.toHaveProperty('ready');
+  });
+
+  it('numbers the headings, and keeps references readable without the numbers (issue #215)', async () => {
+    let headings: string | undefined;
+    const { edits, user } = await inChapter((backend) => {
+      backend.restOfDocument = async (f) => (f === 'main.typ' ? { ...REST, words: 5, main: null } : { ...REST, main: { ...REST.main!, settings: headings ? { headings } : {} } });
+    });
+    const choose = async (value: string) => {
+      await user.click(screen.getByRole('button', { name: 'Settings' }));
+      await user.selectOptions(await screen.findByRole('combobox', { name: 'Heading numbers' }), value);
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await choose('"1.1"');
+    headings = '"1.1"';
+    await choose('');
+    const set = (value: string | null) => ['main.typ', { op: 'setDocSetting', rule: 'heading', name: 'numbering', value }];
+    expect(edits).toEqual([set('"1.1"'), set(null), ['main.typ', { op: 'readyReferences', kind: 'heading' }]]);
   });
 
   it('puts the list of references in the main file', async () => {
