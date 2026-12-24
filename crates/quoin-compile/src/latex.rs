@@ -19,7 +19,8 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::docx::leads_to;
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size, tag,
+    Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size,
+    tag,
 };
 use crate::drawn;
 
@@ -224,14 +225,14 @@ impl<'a> Writer<'a> {
                 };
                 self.paragraph_break();
                 self.numbered += usize::from(env == "enumerate");
+                let mut counter = Counter::of(el);
                 let _ = writeln!(self.out, "\\begin{{{env}}}");
                 for child in &el.children {
                     if let HtmlNode::Element(li) = child {
-                        // An item that says its number. LaTeX has four levels.
-                        let says = attr(li, "value").and_then(|v| v.parse::<i64>().ok());
+                        // LaTeX has four levels.
                         let level = ["i", "ii", "iii", "iv"].get(self.numbered.wrapping_sub(1));
                         if env == "enumerate"
-                            && let (Some(number), Some(level)) = (says, level)
+                            && let (Some(number), Some(level)) = (counter.count(li), level)
                         {
                             let _ =
                                 write!(self.out, "\\setcounter{{enum{level}}}{{{}}}", number - 1);

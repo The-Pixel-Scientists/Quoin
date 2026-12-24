@@ -984,7 +984,7 @@ mod export {
 
     #[test]
     fn lists_keep_their_numbers_in_word_and_latex() {
-        let text = "+ One\n  - Why\n    + In\n+ Two\n  - Why\n    + Again\n\nWords\n\n3. Three\n+ Four\n7. Seven\n";
+        let text = "+ One\n  - Why\n    + In\n+ Two\n  - Why\n    + Again\n\nWords\n\n3. Three\n+ Four\n7. Seven\n  3. Inner\n\nWords\n\n#enum(start: 5)[Five][Six]\n\nWords\n\n#enum(reversed: true)[Last][First]\n\nWords\n\n9999999999. Order\n";
         let folder = Folder::new("export-numbers", &[("main.typ", text)]);
         let mut compiler = open(&folder);
         let word = compiler.export(&ExportFormat::Docx).unwrap();
@@ -1021,6 +1021,16 @@ mod export {
         assert_eq!(start("Three").2, "3");
         assert_eq!(start("Three").1, start("Four").1);
         assert_eq!(start("Seven").2, "7");
+        assert_eq!(start("Inner").2, "3");
+        assert_eq!(start("Five").2, "5");
+        assert_eq!(start("Five").1, start("Six").1);
+        assert_eq!(
+            (start("Last").2, start("First").2),
+            ("2".into(), "1".into())
+        );
+        // More than Word can count to.
+        assert_eq!(start("Order").2, "1");
+        assert!(!numbering.contains("lowerLetter") && !numbering.contains("lowerRoman"));
 
         let latex = compiler.export(&ExportFormat::Latex).unwrap();
         let tex = docx_part(&latex[0], "main.tex");
@@ -1028,7 +1038,15 @@ mod export {
             tex.contains("\\setcounter{enumi}{2}\\item Three\n\\item Four"),
             "{tex}"
         );
-        assert!(tex.contains("\\setcounter{enumi}{6}\\item Seven"), "{tex}");
+        for part in [
+            "\\setcounter{enumi}{6}\\item",
+            "\\setcounter{enumii}{2}\\item Inner",
+            "\\setcounter{enumi}{4}\\item Five\n\\item Six",
+            "\\setcounter{enumi}{1}\\item Last\n\\setcounter{enumi}{0}\\item First",
+            "\\begin{enumerate}\n\\item Order",
+        ] {
+            assert!(tex.contains(part), "{part} is not in {tex}");
+        }
     }
 
     #[test]

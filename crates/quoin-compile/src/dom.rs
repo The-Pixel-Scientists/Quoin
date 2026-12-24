@@ -258,3 +258,48 @@ pub(crate) fn figure_alt(node: &HtmlNode) -> Option<String> {
     let alt = figure.alt.get_cloned(StyleChain::default())?;
     Some(alt.to_string())
 }
+
+/// The most a number in Word or LaTeX can be.
+const MOST: i64 = i32::MAX as i64;
+
+/// Counts the items of a numbered list as a browser does.
+pub(crate) struct Counter {
+    /// The next item's number.
+    next: i64,
+    /// The one it would have where numbers only go up from 1.
+    plain: i64,
+    step: i64,
+}
+
+impl Counter {
+    pub(crate) fn of(list: &HtmlElement) -> Self {
+        let start = number(list, "start");
+        let items = || {
+            list.children
+                .iter()
+                .filter(|c| matches!(c, HtmlNode::Element(e) if tag(e) == "li"))
+        };
+        let reversed = attr(list, "reversed").is_some();
+        Self {
+            next: start.unwrap_or_else(|| if reversed { items().count() as i64 } else { 1 }),
+            plain: 1,
+            step: if reversed { -1 } else { 1 },
+        }
+    }
+
+    /// Counts `item`, and says its number where that is not the one after
+    /// the last.
+    pub(crate) fn count(&mut self, item: &HtmlElement) -> Option<i64> {
+        let here = number(item, "value").unwrap_or(self.next).clamp(0, MOST);
+        let jumps = here != self.plain;
+        self.plain = here + 1;
+        self.next = here + self.step;
+        jumps.then_some(here)
+    }
+}
+
+/// A list's or an item's number, unless it is more than a file can hold.
+fn number(el: &HtmlElement, name: &str) -> Option<i64> {
+    let number = attr(el, name)?.parse().ok()?;
+    (0..=MOST).contains(&number).then_some(number)
+}

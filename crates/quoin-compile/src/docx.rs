@@ -26,8 +26,8 @@ use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 use crate::docx_contents::{self, Pages};
 use crate::docx_edges;
 use crate::dom::{
-    attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
-    text_of, words_of,
+    Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
+    tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::laid_out;
@@ -69,7 +69,7 @@ pub(crate) fn docx(
         paragraph: None,
         lists: Vec::new(),
         nums: Vec::new(),
-        next: Vec::new(),
+        counters: Vec::new(),
         rels: Vec::new(),
         media: Vec::new(),
         title: None,
@@ -234,7 +234,7 @@ struct Num {
     /// Which abstract numbering it follows.
     kind: ListKind,
     level: usize,
-    start: u64,
+    start: i64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -290,8 +290,8 @@ pub(crate) struct Writer<'a> {
     lists: Vec<usize>,
     /// Numbering instances, whose ids count from 1.
     nums: Vec<Num>,
-    /// The number the next item of each open list would have.
-    next: Vec<u64>,
+    /// The numbers of each open list's items.
+    counters: Vec<Counter>,
     /// Relationships beyond the fixed ones: (id, kind, target, external).
     rels: Vec<Rel>,
     media: Vec<(String, Vec<u8>)>,
@@ -537,14 +537,14 @@ impl Writer<'_> {
                     start: 1,
                 });
                 self.lists.push(self.nums.len());
-                self.next.push(1);
+                self.counters.push(Counter::of(el));
                 self.children(el);
-                self.next.pop();
+                self.counters.pop();
                 self.lists.pop();
                 self.finish_paragraph();
             }
             "li" => {
-                self.count(attr(el, "value").and_then(|v| v.parse().ok()));
+                self.count(el);
                 self.start_paragraph(Some("ListParagraph"));
                 // An item's first paragraph carries its number; later ones continue it.
                 let mut first = true;
@@ -614,20 +614,19 @@ impl Writer<'_> {
         }
     }
 
-    /// Counts an item. One that says its number, other than the next one,
-    /// starts Word's numbers again from there.
-    fn count(&mut self, says: Option<u64>) {
-        let (Some(list), Some(next)) = (self.lists.last_mut(), self.next.last_mut()) else {
+    /// Counts an item. One that is not the next one starts Word's numbers
+    /// again from there.
+    fn count(&mut self, item: &HtmlElement) {
+        let (Some(list), Some(counter)) = (self.lists.last_mut(), self.counters.last_mut()) else {
             return;
         };
-        if let Some(number) = says.filter(|n| n != next) {
-            let mut num = self.nums[*list - 1];
-            num.start = number;
-            self.nums.push(num);
+        if let Some(start) = counter.count(item) {
+            self.nums.push(Num {
+                start,
+                ..self.nums[*list - 1]
+            });
             *list = self.nums.len();
-            *next = number;
         }
-        *next = next.saturating_add(1);
     }
 
     /// A list item's content. Typst wraps an item with several blocks in a
