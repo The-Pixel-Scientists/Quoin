@@ -75,13 +75,23 @@ describe('the export dialog (issue #23)', () => {
     expect((screen.getByRole('combobox', { name: 'Resolution' }) as HTMLSelectElement).value).toBe('600');
   });
 
-  it('sends comments in a Word file only when asked to, each time (issue #278)', async () => {
+  it('sends comments in a Word file or a PDF only when asked to, each time (issues #278 and #287)', async () => {
     const onChoose = vi.fn();
     const remark = { file: 'main.typ', at: null, quote: 'One', resolved: false, messages: [{ author: 'Ada', at: '', text: 'Why?' }] };
     const remarks = async () => [remark, { ...remark, resolved: true }];
     const { rerender } = render(<ExportDialog open onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('checkbox', { name: /^With the 2 comments/ }));
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose.mock.lastCall![0]).toMatchObject({ id: 'pdf', format: { kind: 'pdf', comments: true } });
+    // One made to a standard never has them.
+    await user.click(screen.getByRole('radio', { name: /^PDF\/A-2b/ }));
     expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect(onChoose.mock.lastCall![0].format).toEqual({ kind: 'pdf', standard: 'a-2b' });
+    rerender(<ExportDialog open={false} onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
+    localStorage.clear();
+    rerender(<ExportDialog open onClose={() => {}} onChoose={onChoose} remarks={remarks} />);
     await user.click(screen.getByRole('radio', { name: /^Word document/ }));
     const tick = await screen.findByRole<HTMLInputElement>('checkbox', { name: /^With the 2 comments.*settled/ });
     expect(tick.checked).toBe(false);

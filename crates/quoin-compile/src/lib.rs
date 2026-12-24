@@ -29,6 +29,7 @@ mod links;
 mod look;
 mod maths;
 mod numbers;
+mod pdf_comments;
 mod pptx;
 mod remarks;
 pub use remarks::{Remark, Said};
@@ -852,7 +853,17 @@ impl Compiler {
     /// PDF, one per page for pictures. A PDF standard Typst cannot meet
     /// comes back as diagnostics that say why.
     pub fn export(&mut self, format: &ExportFormat) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        if let Some(written) = self.export_text(format, &[]) {
+        self.export_remarked(format, &[])
+    }
+
+    /// Like [`Compiler::export`], with `remarks` as the comments of a Word
+    /// file or an ordinary PDF. Other formats have none.
+    pub fn export_remarked(
+        &mut self,
+        format: &ExportFormat,
+        remarks: &[Remark],
+    ) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        if let Some(written) = self.export_text(format, remarks) {
             return written.map(|file| vec![file]);
         }
         let world = ExportWorld {
@@ -886,9 +897,24 @@ impl Compiler {
                     timestamp: now_utc().map(typst_pdf::Timestamp::new_utc),
                     ..Default::default()
                 };
-                typst_pdf::pdf(&document, &options)
+                let file = typst_pdf::pdf(&document, &options)
+                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+                if standard.is_some() || remarks.is_empty() {
+                    return Ok(vec![file]);
+                }
+                let aside = |r: &Remark| stories::cursor(&document, &self.world, &r.file, r.at?.0);
+                pdf_comments::add(file, &document, &world, remarks, &aside)
                     .map(|bytes| vec![bytes])
-                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+                    .map_err(|e| {
+                        vec![Diagnostic {
+                            severity: Level::Error,
+                            message: format!("The PDF was made, but {e}"),
+                            file: None,
+                            range: None,
+                            hints: Vec::new(),
+                            package: None,
+                        }]
+                    })
             }
             ExportFormat::Png { ppi } => document
                 .pages()

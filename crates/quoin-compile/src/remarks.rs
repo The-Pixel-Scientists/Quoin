@@ -369,7 +369,7 @@ impl<'a> Remarks<'a> {
 }
 
 /// `2026-12-24T10:02:33.123Z` as Word has it, without the parts of a second.
-fn date(at: &str) -> Option<String> {
+pub(crate) fn date(at: &str) -> Option<String> {
     let whole = at.get(..19)?;
     let shape = |(i, c): (usize, char)| match i {
         4 | 7 => c == '-',

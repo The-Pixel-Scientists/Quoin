@@ -137,7 +137,7 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; /** With the document's comments, which the store finds the words of. */ comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** A comment for a Word file, on the bytes `at` of `file`; null when its words have gone (issue #278). */
 export interface Remark {
@@ -388,7 +388,7 @@ export interface Backend {
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
-  /** Writes the document as `format` to `path`; answers the files written. A Word file takes `remarks` as its comments. */
+  /** Writes the document as `format` to `path`; answers the files written. A Word file and a PDF take `remarks` as their comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
   /** Sending the document as one file (issue #279). */
   parcel?: { contents(): Promise<ParcelContents>; send(path: string, chosen: ParcelWith): Promise<void> };

@@ -698,7 +698,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (path: string, format: ExportFormat) => {
       try {
         await queue.current;
-        const written = await (format.kind === 'docx' && format.comments ? backend.exportDocument(path, { kind: 'docx' }, await remarks()) : backend.exportDocument(path, format));
+        const written = await ((format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
         const name = (p: string) => p.split(/[\\/]/).pop();
         say(written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success');
       } catch (e) {
