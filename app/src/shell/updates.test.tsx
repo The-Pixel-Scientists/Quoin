@@ -68,6 +68,9 @@ describe('updates (issue #35)', () => {
     expect(s.link.install).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Install and restart' }));
     expect(s.link.install).toHaveBeenCalledOnce();
+    // It answered, so Quoin did not restart: there was writing to save.
+    await waitFor(() => expect(dialog().textContent).toContain('You get the new version the next time you open it.'));
+    expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull();
   });
 
   it('stays open and says why when it could not install', async () => {

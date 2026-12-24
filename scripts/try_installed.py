@@ -66,16 +66,14 @@ class Connection:
     """Quoin's assistant connection, as an assistant's app would use it."""
 
     def __init__(self, app: Path):
-        self.process = subprocess.Popen(
-            [str(app), "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8"
-        )
+        self.process = subprocess.Popen([str(app), "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.last = 0
         hello = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "try", "version": "1"}}
         self.version = self.ask("initialize", hello)["serverInfo"]["version"]
         self.send({"method": "notifications/initialized"})
 
     def send(self, message: dict) -> None:
-        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
         self.process.stdin.flush()
 
     def ask(self, method: str, params: dict, wait: float = 60) -> dict:
@@ -150,7 +148,7 @@ def use(app: Path, running: subprocess.Popen, wait: float) -> None:
         print("The window took a new paragraph")
 
         checked = connection.tool("check_document")["structuredContent"]
-        if checked.get("pages") != 1 or checked.get("errors"):
+        if checked.get("pages") != 1 or checked.get("problems"):
             raise Failed(f"expected one page with no errors, not {checked}")
         content = connection.tool("read_pdf")["content"]
         blobs = [part["resource"]["blob"] for part in content if "blob" in part.get("resource", {})]

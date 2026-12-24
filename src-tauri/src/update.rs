@@ -27,6 +27,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use crate::guard::Guard;
+
 /// Where the signed manifest lives. `latest` follows the newest release
 /// that is not a draft or pre-release.
 pub const ENDPOINT: &str =
@@ -307,8 +309,8 @@ pub fn set_update_checks<R: Runtime>(
 
 /// Whether the person may check or install by hand. Switching off the check
 /// at launch leaves them this; a policy does not.
-fn by_hand<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    match app.state::<Updates>().decided() {
+fn by_hand(decided: Decided) -> Result<(), String> {
+    match decided {
         Decided::On | Decided::User => Ok(()),
         Decided::Policy => Err("Your organisation manages updates to Quoin.".into()),
         Decided::Unavailable => Err("This build of Quoin cannot update itself.".into()),
@@ -321,29 +323,34 @@ fn by_hand<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 pub async fn check_for_updates<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Option<UpdateInfo>, String> {
-    by_hand(&app)?;
+    by_hand(app.state::<Updates>().decided())?;
     check(&app).await
 }
 
 /// Refuses while any window has writing that is not saved, since installing
 /// closes them all.
-fn all_saved<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    match app.try_state::<crate::guard::Guard>() {
-        Some(guard) if !guard.held(None).is_empty() => {
-            Err("Some of your writing is not saved yet. Save it in every window, then install the update.".into())
-        }
-        _ => Ok(()),
+fn all_saved(guard: &Guard) -> Result<(), String> {
+    if guard.held(None).is_empty() {
+        return Ok(());
     }
+    Err(
+        "Some of your writing is not saved yet. Save it in every window, then install the update."
+            .into(),
+    )
 }
 
-/// Downloads, verifies and installs the update, then restarts Quoin.
+/// Downloads, verifies and installs the update, then restarts Quoin. An
+/// answer without an error means that the new version is in but Quoin did not
+/// restart, because someone went back to writing in another window. It opens
+/// the next time.
 #[tauri::command]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    by_hand(&app)?;
+    by_hand(app.state::<Updates>().decided())?;
     if !installs() {
         return Err("This copy of Quoin is updated by your system’s package manager.".into());
     }
-    all_saved(&app)?;
+    let guard = app.state::<Guard>();
+    all_saved(&guard)?;
     let update = async { updater(&app)?.check().await }
         .await
         .map_err(|e| words(&e))?
@@ -354,8 +361,13 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String>
         .await
         .map_err(|e| words(&e))?;
     // A download takes a while, and someone may have gone back to writing.
-    all_saved(&app)?;
+    all_saved(&guard)?;
+    // Windows closes Quoin here. Elsewhere it runs on, on a Mac for as long
+    // as it takes to type a password.
     update.install(file).map_err(|e| words(&e))?;
+    if all_saved(&guard).is_err() {
+        return Ok(());
+    }
     app.restart()
 }
 
@@ -403,6 +415,25 @@ mod tests {
         fs::write(&file, b"nonsense").unwrap();
         assert!(!linux_policy_disables(&file));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_check_by_hand_is_the_persons_to_make_unless_a_policy_says() {
+        assert!(by_hand(Decided::On).is_ok());
+        assert!(by_hand(Decided::User).is_ok());
+        assert!(by_hand(Decided::Policy).is_err());
+        assert!(by_hand(Decided::Unavailable).is_err());
+    }
+
+    #[test]
+    fn an_update_waits_for_every_window_to_be_saved() {
+        let guard = Guard::default();
+        assert!(all_saved(&guard).is_ok());
+        guard.set("main", false);
+        guard.set("main-2", true);
+        assert!(all_saved(&guard).unwrap_err().contains("not saved"));
+        guard.set("main-2", false);
+        assert!(all_saved(&guard).is_ok());
     }
 
     #[test]

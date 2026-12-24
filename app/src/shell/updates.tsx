@@ -48,7 +48,7 @@ function Updating({ onClose }: { onClose: () => void }) {
   const link = useStore().backend.updates;
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [found, setFound] = useState<Found>('looking');
-  const [installing, setInstalling] = useState(false);
+  const [installing, setInstalling] = useState<'no' | 'now' | 'in'>('no');
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,17 +70,19 @@ function Updating({ onClose }: { onClose: () => void }) {
 
   const install = async () => {
     setProblem(null);
-    setInstalling(true);
+    setInstalling('now');
     try {
-      // Quoin restarts here, so this comes back only when it did not work.
+      // Quoin restarts here, unless someone went back to writing in another window.
       await link!.install();
+      setInstalling('in');
     } catch (e) {
       setProblem(said(e));
-      setInstalling(false);
+      setInstalling('no');
     }
   };
 
   const version = typeof found === 'object' && 'version' in found ? found.version : null;
+  const busy = installing === 'now';
   const asked = status?.decided === 'policy' || status?.decided === 'unavailable';
   const here = status && `You have Quoin ${status.currentVersion}.`;
   const words = !status && found === 'looking' ? 'Looking for a newer version…'
@@ -94,16 +96,16 @@ function Updating({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onOpenChange={(open) => !open && !installing && onClose()}
+      onOpenChange={(open) => !open && !busy && onClose()}
       title={version ? `Quoin ${version.version} is out` : 'Updates'}
       actions={
-        version && status?.installs && !asked ? (
+        version && status?.installs && !asked && installing !== 'in' ? (
           <>
-            <Button onClick={() => !installing && onClose()} aria-disabled={installing || undefined}>
+            <Button onClick={() => !busy && onClose()} aria-disabled={busy || undefined}>
               Not now
             </Button>
-            <Button variant="primary" data-autofocus onClick={() => !installing && void install()} aria-disabled={installing || undefined}>
-              {installing ? 'Installing…' : 'Install and restart'}
+            <Button variant="primary" data-autofocus onClick={() => !busy && void install()} aria-disabled={busy || undefined}>
+              {busy ? 'Installing…' : 'Install and restart'}
             </Button>
           </>
         ) : (
@@ -114,7 +116,7 @@ function Updating({ onClose }: { onClose: () => void }) {
       }
     >
       <p role="status" className="text-body">
-        {installing ? 'Downloading the new version. Quoin opens again by itself when it is in.' : words}
+        {busy ? 'Downloading the new version. Quoin opens again by itself when it is in.' : installing === 'in' ? 'The new version is in. Some of your writing is not saved yet, so Quoin stayed open. You get the new version the next time you open it.' : words}
       </p>
       {problem && (
         <p role="alert" className="text-sm text-danger">

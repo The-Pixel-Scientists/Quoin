@@ -37,15 +37,13 @@ jobs:
     name: Check the tag is the app's version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: write # to push the tag when run by hand
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: ${{ github.event_name == 'workflow_dispatch' }}
-      - name: Compare the tag with the version, or make the tag
+          persist-credentials: false
+      - name: Compare the tag with the version, or look whether it is free
         id: tag
         env:
           EVENT: ${{ github.event_name }}
@@ -62,10 +60,6 @@ jobs:
               echo "$tag is there already. Raise the version in src-tauri/tauri.conf.json and Cargo.toml first." >&2
               exit 1
             fi
-            git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              tag -a "$tag" -m "Quoin $version" "$GITHUB_SHA"
-            git push origin "refs/tags/$tag"
           elif [ "$REF_NAME" != "$tag" ]; then
             echo "The tag is $REF_NAME, and src-tauri/tauri.conf.json says $version." >&2
             exit 1
@@ -88,7 +82,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write # to make the draft
+      contents: write # to make the tag and the draft
     env:
       TAG: ${{ needs.version.outputs.tag }}
       REPO: ${{ github.repository }}
@@ -118,6 +112,11 @@ jobs:
       - name: Make the draft
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
         run: |
+          # Only now that every installer works, so a failed run leaves no tag.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          fi
           gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "Quoin ${TAG#v}" \
             --notes-file .github/release-notes.md --generate-notes dist/*

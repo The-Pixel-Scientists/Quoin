@@ -195,7 +195,7 @@ export interface UpdateLink {
   setChecks(enabled: boolean): Promise<UpdateStatus>;
   /** The newest version, or null when this is it. */
   check(): Promise<NewVersion | null>;
-  /** Puts it in and restarts Quoin, so an answer is always a failure. */
+  /** Puts it in and restarts Quoin. It answers only when it is in and Quoin stayed open, for writing that is not saved. */
   install(): Promise<void>;
   /** The look when Quoin opens found one. */
   onFound(then: (found: NewVersion) => void): Promise<() => void>;
