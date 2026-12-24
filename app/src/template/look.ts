@@ -100,6 +100,10 @@ export function contrast(a: string, b: string): number {
 export const LOOK_COLOURS = [
   ['text', 'Text'],
   ['headings', 'Headings'],
+  // Only a template made from a Word file has these (issue #312).
+  ['heading-2', 'Second level of heading'],
+  ['heading-3', 'Third level of heading'],
+  ['heading-4', 'Fourth level of heading'],
   ['accent', 'Links and highlights'],
   ['tint', 'Panels'],
   ['rule', 'Thin lines'],
@@ -110,7 +114,7 @@ export const READABLE = 4.5;
 
 /** Why `colours[name]` is hard to read, for the colours words are set in; null when it is fine. */
 export function hardToRead(colours: Record<string, LookValue>, name: string): string | null {
-  if (!['text', 'headings', 'accent'].includes(name)) return null;
+  if (['tint', 'rule'].includes(name)) return null;
   const ink = cleanColour(String(colours[name] ?? ''));
   if (!ink) return null;
   const tint = cleanColour(String(colours['tint'] ?? ''));

@@ -9,7 +9,7 @@ import { UpdateDialog, useUpdateNotice } from '../shell/updates.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
-import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickReviewedFile, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickReviewedFile, pickWordTemplate, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
 import { KeptDifference } from '../shell/KeptVersion.tsx';
@@ -516,7 +516,7 @@ function Window() {
     if (desktop) {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
-        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster', run: chooseStarter },
+        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster word letterhead organisation brand', run: chooseStarter },
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
@@ -622,6 +622,17 @@ function Window() {
           createFrom(id);
         }}
         onRemove={removeStarter}
+        onFromWord={
+          desktop && backend.templateFromWord
+            ? async () => {
+                const source = await pickWordTemplate();
+                if (!source) return null;
+                const made = await backend.templateFromWord!(source);
+                refreshStarters();
+                return made;
+              }
+            : undefined
+        }
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />

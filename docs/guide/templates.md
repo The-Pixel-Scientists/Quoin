@@ -76,6 +76,34 @@ Each document has its own copy of its template, in its `template` folder.
 Changing one document never changes another, and the document still opens on a
 computer that does not have the template.
 
+## Make one from a Word file
+
+If your organisation has a letterhead or a report template in Word, Quoin can make
+a template from it:
+
+1. Choose **From a template** on the start screen, or **New from Template…** in
+   the File menu.
+2. Under **Your templates**, choose **Make one from a Word file…** and pick the
+   file. It can be a template (.dotx) or a document (.docx). Quoin only reads it.
+
+What comes across:
+
+- the paper, the margins and the columns
+- the fonts, the text size, the spacing and the colours
+- the look of the title and of four levels of heading
+- the header and the footer, with their logo, lines and page numbers, and those of
+  a first page that has its own
+- the styles the file made for itself, under **Styles**
+
+The dialog says what did not. Often that is a font that is not on your computer, a
+logo in a format only Windows reads (WMF or EMF), a watermark or a cover page. The
+writing stays behind too. To bring that into a document, choose
+[Import](importing.md).
+
+After that it is a template like any other. The template editor changes its colours,
+fonts and margins, and in Expert the size of each heading. The header and footer are
+in `template/lib.typ`, for people who know some Typst.
+
 ## Make one from scratch
 
 A template is a few text files. [The template format](../TEMPLATES.md)

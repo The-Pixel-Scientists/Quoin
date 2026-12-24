@@ -27,6 +27,9 @@ export const pickImportFile = () => invoke<string | null>('pick_import_file');
 /** A Word copy of the document that someone reviewed, or null when the person cancels. */
 export const pickReviewedFile = () => invoke<string | null>('pick_reviewed_file');
 
+/** A Word file to make a template from, or null when the person cancels. */
+export const pickWordTemplate = () => invoke<string | null>('pick_word_template');
+
 /** Where to make a new document folder, named by the person. */
 export const pickNewFolder = (title?: string, name?: string) => invoke<string | null>('pick_new_folder_command', { title, name });
 

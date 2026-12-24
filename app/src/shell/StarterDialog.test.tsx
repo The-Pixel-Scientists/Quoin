@@ -54,6 +54,32 @@ describe('starting a document from a template (issue #42)', () => {
     await waitFor(() => expect(picture.mock.calls.map(([id]) => id)).toEqual(['report', 'own-thesis']));
   });
 
+  it('makes one from a Word file, picks it and says what to check (issue #312)', async () => {
+    const user = userEvent.setup();
+    const made: Starter = { id: 'own-house', name: 'House', description: 'Made from House.dotx.', own: true };
+    const answers = [Promise.resolve(null), Promise.reject(new Error('That is not a Word document.')), Promise.resolve({ id: made.id, name: made.name, notes: ['Gotham is not on this computer.'] })];
+    answers[1]!.catch(() => {});
+    const onChoose = vi.fn();
+    const props = { onClose: () => {}, onChoose, initial: 'plain', onFromWord: vi.fn(() => answers.shift()!) };
+    const { rerender } = render(<StarterDialog open starters={STARTERS} {...props} />);
+    const button = () => screen.findByRole('button', { name: 'Make one from a Word file…' });
+    await user.click(await button());
+    expect((await button()) && screen.queryByRole('alert')).toBeNull();
+    await user.click(await button());
+    expect((await screen.findByRole('alert')).textContent).toBe('That is not a Word document.');
+    await user.click(await button());
+    expect(await screen.findByText('House is with your templates.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Gotham is not on this computer.')).toBeTruthy();
+    // The list is read again, and the new one is picked in it.
+    rerender(<StarterDialog open starters={[...STARTERS, made]} {...props} />);
+    expect(screen.getByRole('radio', { name: /^House/ })).toHaveProperty('checked', true);
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Choose where to make it' }));
+    expect(onChoose).toHaveBeenCalledWith('own-house');
+  });
+
   it('says how to make a template when there are none', () => {
     render(<StarterDialog open starters={STARTERS.slice(0, 2)} initial="plain" onClose={() => {}} onChoose={() => {}} />);
     expect(screen.getByRole('group', { name: 'Your templates' }).textContent).toContain('Save as template');

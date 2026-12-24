@@ -22,6 +22,7 @@ use quoin_source::{DATA_FILE, FRAMES_FILE, INDEX_FILE, STYLES_FILE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
+use crate::dialogs::{self, Pick, Start};
 use crate::document::{self, SETTINGS_FILE, SKIPPED_FOLDERS, write_atomic};
 
 /// A template's own name and description, kept beside its files and left
@@ -382,16 +383,7 @@ pub fn save_template(
             let slug = path.file_name().map(|n| n.to_string_lossy().into_owned());
             (slug.unwrap_or_default(), Some(path))
         }
-        (None, _) => {
-            let base = slug(name);
-            let mut slug = base.clone();
-            let mut n = 2;
-            while templates.join(&slug).exists() {
-                slug = format!("{base}-{n}");
-                n += 1;
-            }
-            (slug, None)
-        }
+        (None, _) => (free_slug(templates, name), None),
     };
     // A name with a dot is never listed as a template.
     let making = templates.join(format!(".{slug}.making"));
@@ -403,6 +395,126 @@ pub fn save_template(
         return Err(why);
     }
     Ok(format!("{OWN_PREFIX}{slug}"))
+}
+
+/// A folder name for the template `name` that no other has.
+fn free_slug(templates: &Path, name: &str) -> String {
+    let base = slug(name);
+    let mut slug = base.clone();
+    let mut n = 2;
+    while templates.join(&slug).exists() {
+        slug = format!("{base}-{n}");
+        n += 1;
+    }
+    slug
+}
+
+/// A template made from a Word file, and what to know of it.
+#[derive(Debug, Serialize)]
+pub struct FromWord {
+    pub id: String,
+    pub name: String,
+    /// Sentences for the person.
+    pub notes: Vec<String>,
+}
+
+/// Makes one of the person's templates from the Word file at `source`
+/// (#312), called what the file is. The file is only read.
+pub fn from_word(templates: &Path, source: &Path) -> Result<FromWord, String> {
+    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let stem = stem.unwrap_or_default().trim().to_string();
+    let stem = if stem.is_empty() {
+        "Word file".into()
+    } else {
+        stem
+    };
+    let taken: Vec<String> = own_templates(templates)
+        .into_iter()
+        .map(|(i, _)| i.name.to_lowercase())
+        .collect();
+    let mut name = stem.clone();
+    let mut n = 2;
+    while taken.contains(&name.to_lowercase()) {
+        name = format!("{stem} {n}");
+        n += 1;
+    }
+    let made = quoin_import::template(source, &name)?;
+    let slug = free_slug(templates, &name);
+    let making = templates.join(format!(".{slug}.making"));
+    let _ = fs::remove_dir_all(&making);
+    let done = write_from_word(&making, &made, &name, source).and_then(|missing| {
+        fs::rename(&making, templates.join(&slug)).map_err(crate::words::words)?;
+        Ok(missing)
+    });
+    let missing = match done {
+        Ok(missing) => missing,
+        Err(why) => {
+            let _ = fs::remove_dir_all(&making);
+            return Err(why);
+        }
+    };
+    let mut notes = made.notes;
+    if !missing.is_empty() {
+        let (are, them) = if missing.len() == 1 {
+            ("is", "it")
+        } else {
+            ("are", "them")
+        };
+        notes.insert(
+            0,
+            format!(
+                "{} {are} not on this computer, so another font stands in. Install {them}, or choose others in the template editor.",
+                missing.join(", ").replacen(", ", " and ", usize::from(missing.len() == 2))
+            ),
+        );
+    }
+    Ok(FromWord {
+        id: format!("{OWN_PREFIX}{slug}"),
+        name,
+        notes,
+    })
+}
+
+/// Writes the template into the folder `to` and tries it. Answers the fonts
+/// it asks for that are not on this computer.
+fn write_from_word(
+    to: &Path,
+    made: &quoin_import::Template,
+    name: &str,
+    source: &Path,
+) -> Result<Vec<String>, String> {
+    let file = |path: &str, bytes: &[u8]| -> Result<(), String> {
+        let path = document::inside(to, path)?;
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(crate::words::words)?;
+        }
+        write_atomic(&path, bytes).map_err(crate::words::words)
+    };
+    fs::create_dir_all(to).map_err(crate::words::words)?;
+    for (path, bytes) in &made.files {
+        file(path, bytes)?;
+    }
+    file(&format!("{TEMPLATE_FOLDER}/kit.typ"), KIT.as_bytes())?;
+    file(SETTINGS_FILE, STARTER_SETTINGS.as_bytes())?;
+    let from = source.file_name().map(|n| n.to_string_lossy());
+    let about = format!("Made from {}.", from.unwrap_or_default());
+    file(TEMPLATE_FILE, about_template(name, &about).as_bytes())?;
+
+    let location = Location::find(to).map_err(|e| e.to_string())?;
+    let mut compiler = Compiler::open(&location).map_err(|e| e.to_string())?;
+    if compiler.compile(&Default::default()).pages.is_none() {
+        return Err("Quoin could not make a template that works from that file. Nothing was saved. You can still bring its writing in with Import.".into());
+    }
+    let here: Vec<String> = compiler
+        .font_families()
+        .into_iter()
+        .map(|f| f.name.to_lowercase())
+        .collect();
+    let gone = made
+        .fonts
+        .iter()
+        .filter(|f| !here.contains(&f.to_lowercase()));
+    Ok(gone.cloned().collect())
 }
 
 /// Moves the finished folder `made` to `target`, in place of `old` if there
@@ -467,6 +579,12 @@ fn put_together(
         write_atomic(&settings, text.as_bytes()).map_err(crate::words::words)?;
         Location::find(to).map_err(|e| e.to_string())?;
     }
+    let text = about_template(name, description);
+    write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(crate::words::words)
+}
+
+/// What a [`TEMPLATE_FILE`] says.
+fn about_template(name: &str, description: &str) -> String {
     let mut text = format!("# A Quoin template.\nname = {}\n", toml_string(name));
     if !description.trim().is_empty() {
         text.push_str(&format!(
@@ -474,7 +592,7 @@ fn put_together(
             toml_string(description.trim())
         ));
     }
-    write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(crate::words::words)
+    text
 }
 
 /// `settings` with `main` as the file Typst starts from, in place of the one
@@ -637,6 +755,31 @@ pub fn save_as_template<R: Runtime>(
     save_template(&from, &folder(&app)?, &name, &description, replace, blank)
 }
 
+/// Asks which Word file to make a template from.
+#[tauri::command]
+pub async fn pick_word_template<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        "Make a template from a Word file",
+        |dialog| dialog.add_filter("Word files", quoin_import::TEMPLATE_EXTENSIONS),
+    )
+    .await
+}
+
+/// Makes one of the person's templates from the Word file at `source`.
+#[tauri::command]
+pub async fn template_from_word<R: Runtime>(
+    app: AppHandle<R>,
+    source: PathBuf,
+) -> Result<FromWord, String> {
+    let templates = folder(&app)?;
+    tauri::async_runtime::spawn_blocking(move || from_word(&templates, &source))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn remove_template_command<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     remove_template(&folder(&app)?, &id)
@@ -710,6 +853,46 @@ mod tests {
         let dir = std::env::temp_dir().join(name); // nosemgrep: rust.lang.security.temp-dir.temp-dir (test only)
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_word_file_becomes_one_of_the_persons_templates() {
+        let dir = temp("from-word");
+        let templates = dir.join("templates");
+        let word = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/quoin-import/tests/word/harbour.docx");
+        let made = from_word(&templates, &word).unwrap();
+        assert_eq!(
+            (made.id.as_str(), made.name.as_str()),
+            ("own-harbour", "harbour")
+        );
+        // Neither of its fonts is on every computer.
+        if made.notes.len() > 1 {
+            assert!(
+                made.notes[0].contains("not on this computer"),
+                "{:?}",
+                made.notes
+            );
+        }
+        // Another of the same name does not take its place.
+        let again = from_word(&templates, &word).unwrap();
+        assert_eq!(
+            (again.id.as_str(), again.name.as_str()),
+            ("own-harbour-2", "harbour 2")
+        );
+        let own: Vec<String> = own_templates(&templates)
+            .into_iter()
+            .map(|(i, _)| i.description)
+            .collect();
+        assert_eq!(own, ["Made from harbour.docx.", "Made from harbour.docx."]);
+
+        assert!(picture(&made.id, &templates, &dir.join("work")).is_ok());
+        let document = create(&dir.join("mine"), &made.id, &templates).unwrap();
+        assert!(emptied(&document).is_ok());
+        assert!(from_word(&templates, &dir.join("gone.dotx")).is_err());
+        let left = fs::read_dir(&templates).unwrap().count();
+        assert_eq!(left, 2);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

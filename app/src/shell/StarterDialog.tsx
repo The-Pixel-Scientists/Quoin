@@ -11,7 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
-import type { Backend, Starter } from '../app/backend.ts';
+import type { Backend, MadeTemplate, Starter } from '../app/backend.ts';
 
 /** The starters the shell offers, read again whenever `refresh` is called. Empty without a shell. */
 export function useStarters(backend: Backend) {
@@ -69,6 +69,7 @@ export function StarterDialog({
   onClose,
   onChoose,
   onRemove,
+  onFromWord,
 }: {
   open: boolean;
   starters: Starter[];
@@ -78,11 +79,37 @@ export function StarterDialog({
   onClose: () => void;
   onChoose: (id: string) => void;
   onRemove?: (starter: Starter) => void;
+  /** Asks for a Word file and makes a template of it; null when the person cancels. */
+  onFromWord?: (() => Promise<MadeTemplate | null>) | undefined;
 }) {
   const [id, setId] = useState(initial);
+  const [making, setMaking] = useState(false);
+  const [made, setMade] = useState<MadeTemplate | null>(null);
+  const [failed, setFailed] = useState('');
+  /** One just made, to be picked once it is listed. */
+  const wanted = made?.id ?? initial;
   useEffect(() => {
-    if (open) setId(starters.some((s) => s.id === initial) ? initial : (starters[0]?.id ?? 'plain'));
-  }, [open, initial, starters]);
+    if (open) setId(starters.some((s) => s.id === wanted) ? wanted : (starters[0]?.id ?? 'plain'));
+  }, [open, wanted, starters]);
+  useEffect(() => {
+    if (!open) return;
+    setMade(null);
+    setFailed('');
+  }, [open]);
+  // The list above may have grown and pushed what there is to say out of sight.
+  const saying = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (made || failed) saying.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [made, failed, starters]);
+  const fromWord = () => {
+    if (making) return;
+    setMaking(true);
+    setMade(null);
+    setFailed('');
+    onFromWord!()
+      .then(setMade, (e: unknown) => setFailed(e instanceof Error ? e.message : String(e)))
+      .finally(() => setMaking(false));
+  };
   const shipped = starters.filter((s) => !s.own);
   const own = starters.filter((s) => s.own);
   const pictures = usePictures(open, starters, picture);
@@ -138,6 +165,33 @@ export function StarterDialog({
         <fieldset className="mt-4">
           <legend className="mb-2 text-sm font-semibold text-muted">Your templates</legend>
           {own.length ? <div className={cards}>{own.map(card)}</div> : <p className="text-sm text-muted">None yet. Open a document you want to reuse and choose Save as template.</p>}
+          {onFromWord && (
+            <div ref={saying} className="mt-3 flex flex-col items-start gap-1.5">
+              <Button onClick={fromWord} aria-disabled={making || undefined}>
+                {making ? 'Reading the Word file…' : 'Make one from a Word file…'}
+              </Button>
+              <p className="text-xs text-muted">Takes the logo, fonts, colours, header and footer from your organisation’s letterhead or report. The file stays as it is.</p>
+              <div role="status" className="text-sm">
+                {made && (
+                  <>
+                    <p className="font-semibold">{made.name} is with your templates.</p>
+                    {made.notes.length > 0 && (
+                      <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 [overflow-wrap:anywhere]">
+                        {made.notes.map((n) => (
+                          <li key={n}>{n}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </div>
+              {failed && (
+                <p role="alert" className="text-sm text-danger">
+                  {failed}
+                </p>
+              )}
+            </div>
+          )}
         </fieldset>
       </DialogBody>
     </Dialog>

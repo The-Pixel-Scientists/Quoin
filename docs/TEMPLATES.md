@@ -159,6 +159,11 @@ gutter = 5             # millimetres
 The grid divides the space inside the margins. Templates line their parts up
 to its columns, and frames snap to it.
 
+A template that Quoin makes from a Word file has no `scale`. It has the size of
+each level under `[headings]` (`title`, `level-1` to `level-4`), and a colour for
+each level that is not like the first (`heading-2` and so on). The template editor
+offers those where they are.
+
 A template may add tables and keys of its own for `lib.typ` to read. Quoin
 leaves the ones it does not know as they are.
 

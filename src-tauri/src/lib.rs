@@ -201,6 +201,8 @@ pub fn run() {
             starters::starters,
             starters::save_as_template,
             starters::starter_picture,
+            starters::pick_word_template,
+            starters::template_from_word,
             starters::remove_template_command,
             presets::save_presets,
             presets::export_preset,

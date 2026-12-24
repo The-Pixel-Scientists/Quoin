@@ -16,7 +16,8 @@ Read that list before you go on.
 ## From Word
 
 Quoin opens `.docx`, `.docm` and `.dotx` files. Save an older `.doc` file as
-`.docx` in Word first.
+`.docx` in Word first. To take only the look of a Word file, for new documents,
+[make a template from it](templates.md#make-one-from-a-word-file).
 
 These come across:
 

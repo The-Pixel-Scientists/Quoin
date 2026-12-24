@@ -1843,3 +1843,24 @@ fn references_to_things_without_numbers_are_drawn() {
     let html = String::from_utf8(html).unwrap();
     assert!(html.contains("winds</a> and"), "{html}");
 }
+
+/// Typst says so again at every place that asks for the font (#312).
+#[test]
+fn a_missing_font_is_said_once() {
+    let written = "#set text(font: (\"Nowhere UI\", \"Libertinus Serif\"))\n= One\n#text(font: \"Nowhere UI\")[Two]\n#text(font: \"Elsewhere\")[Three]\n";
+    let folder = Folder::new("missing-font", &[("main.typ", written)]);
+    let mut compiler = open(&folder);
+    let said: Vec<String> = compiler
+        .compile(&HashSet::new())
+        .diagnostics
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "The font Nowhere UI is not on this computer, so another stands in.",
+            "The font Elsewhere is not on this computer, so another stands in."
+        ]
+    );
+}
