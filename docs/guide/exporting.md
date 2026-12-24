@@ -129,10 +129,11 @@ heading if there is none.
 
 ## LaTeX
 
-You get a .zip with `main.tex` and the pictures. Build it with LuaLaTeX or
-XeLaTeX. In Overleaf, upload the .zip as a new project, then choose LuaLaTeX as
-the compiler in the project's settings. Footnotes are LaTeX's own, so it numbers
-them and puts each at the foot of its page.
+You get a .zip with `main.tex` and the pictures. LaTeX can't take SVG pictures,
+so those go as PNG. Build it with LuaLaTeX or XeLaTeX. In Overleaf, upload the
+.zip as a new project, then choose LuaLaTeX as the compiler in the project's
+settings. Footnotes are LaTeX's own, so it numbers them and puts each at the foot
+of its page.
 
 ## PNG and SVG pictures
 

@@ -235,6 +235,27 @@ fn a_table_shows_what_a_cell_holds_whatever_it_is() {
 }
 
 #[test]
+fn a_column_of_numbers_some_only_bounded_or_hidden_stands_to_the_right() {
+    let folder = Folder::new(
+        "bounded",
+        r#"#import "/quoin-data.typ": data-table
+#let t = data-table("/data/p.json")
+#assert.eq(range(5).map(x => (t.align)(x, 1)), (left, right, right, left, left))
+#t"#,
+    )
+    .with_library();
+    fs::write(
+        folder.0.join("data/p.json"),
+        r#"[["", "p", "Count", "Note", "Hidden"], ["Sex", "<.001", "12", "< 5 people", "*"], ["Age", ".034", "*", "3", "*"]]"#,
+    )
+    .unwrap();
+    let said = folder.compiler().compile(&HashSet::new()).diagnostics;
+    assert!(said.is_empty(), "{said:?}");
+    let drawn = draw(&folder.compiler(), r#"data-table("/data/p.json")"#);
+    assert!(drawn.text.contains("<.001 12"), "{}", drawn.text);
+}
+
+#[test]
 fn columns_of_one_name_are_never_mixed_up() {
     let folder = Folder::new("twice", "Text.");
     fs::write(

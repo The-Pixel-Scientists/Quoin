@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::{LinkedNode, SyntaxKind, ast};
 
 use crate::{Document, EditError, Patch, callee_name, string_literal};
 
@@ -97,7 +97,41 @@ fn labelled(call: &LinkedNode) -> bool {
     false
 }
 
+/// A picture in the document whose file is written out in full.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureUse {
+    /// The `image(...)`, without a `#` before it.
+    pub range: Range<usize>,
+    /// The file, as written.
+    pub path: String,
+}
+
 impl Document {
+    /// Every picture whose file the source names, in source order.
+    pub fn picture_uses(&self) -> Vec<PictureUse> {
+        fn walk(node: &LinkedNode, out: &mut Vec<PictureUse>) {
+            if node.kind() == SyntaxKind::FuncCall
+                && node
+                    .children()
+                    .next()
+                    .is_some_and(|c| c.leaf_text() == "image")
+                && let Some((None, file)) = arguments(node).first()
+                && let Some(file) = file.cast::<ast::Str>()
+            {
+                out.push(PictureUse {
+                    range: node.range(),
+                    path: file.get().to_string(),
+                });
+            }
+            for kid in node.children() {
+                walk(&kid, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&LinkedNode::new(self.syntax()), &mut out);
+        out
+    }
+
     /// Patch to change how the picture whose `image(...)` is at `call` looks.
     pub fn set_picture(&self, call: Range<usize>, look: &PictureLook) -> Result<Patch, EditError> {
         self.owned_block_for(&call)?;
@@ -191,4 +225,25 @@ fn find<'a>(node: &LinkedNode<'a>, call: &Range<usize>) -> Option<LinkedNode<'a>
         return Some(node.clone());
     }
     node.children().find_map(|c| find(&c, call))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+
+    #[test]
+    fn pictures_are_found_wherever_they_are() {
+        let doc = Document::open(
+            "#image(\"a.png\")\n\n#figure(\n  align(left, image(\"/b.svg\", alt: \"B\")),\n  caption: [One #box(image(\"c.png\"))],\n)\n\n#image(file)\n",
+            Config::default(),
+        );
+        let uses = doc.picture_uses();
+        let paths: Vec<_> = uses.iter().map(|u| u.path.as_str()).collect();
+        assert_eq!(paths, ["a.png", "/b.svg", "c.png"]);
+        assert_eq!(
+            &doc.source()[uses[1].range.clone()],
+            "image(\"/b.svg\", alt: \"B\")"
+        );
+    }
 }

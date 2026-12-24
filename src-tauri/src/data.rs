@@ -52,7 +52,7 @@ pub async fn data_files<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         list_files(&root)
             .iter()
-            .filter(|f| data::is_data(f))
+            .filter(|f| data::is_data(f) && !crate::tally::is_figures(&root, f))
             .map(|f| data::read(&root, f))
             .collect()
     })

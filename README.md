@@ -35,7 +35,9 @@ a release, [Installing Fairfold Quoin](docs/INSTALL.md) has the steps for each s
 - **Lay out.** Free frames dragged and sized on the page, snapping to the
   grid.
 - **Use live data.** Numbers, tables and charts read from CSV or JSON files
-  in the document folder, so a rerun of your analysis updates the text.
+  in the document folder, so a rerun of your analysis updates the text. Take
+  figures straight from a [Tally](https://github.com/The-Pixel-Scientists/Tally)
+  project, and Quoin shows you what changed when they are newer.
 - **Export.** PDF (including PDF/A and tagged PDF/UA-1), Word, PowerPoint,
   EPUB, web page, LaTeX, PNG and SVG. Import from Word, Markdown
   and LaTeX.

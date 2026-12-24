@@ -221,12 +221,14 @@ interface Props {
   /** The file to begin with, for something new. */
   start?: string | null;
   data: NonNullable<Backend['data']>;
+  /** Takes figures from a Tally project instead, where the app can (issue #286). */
+  onTally?: (() => void) | undefined;
   /** Sends the edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
   onClose: () => void;
 }
 
-export function DataDialog({ open, at, use, start = null, data, apply, onClose }: Props) {
+export function DataDialog({ open, at, use, start = null, data, onTally, apply, onClose }: Props) {
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [choice, setChoice] = useState<Choice>(() => firstChoice(undefined));
   const [caption, setCaption] = useState('');
@@ -406,6 +408,7 @@ export function DataDialog({ open, at, use, start = null, data, apply, onClose }
               <Button onClick={() => void add()} {...(files.length === 0 ? { 'data-autofocus': true } : {})}>
                 Add a file…
               </Button>
+              {onTally && !use && <Button onClick={onTally}>From Tally…</Button>}
             </div>
             {file?.problem && (
               <p role="alert" className="text-sm text-danger">

@@ -28,7 +28,8 @@ tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-updater = "2.14"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The order of a file's results is their order in the Report.
+serde_json = { version = "1", features = ["preserve_order"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 spellbook = "0.4"
@@ -43,6 +44,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 # reqwest wants a TLS provider even for plain HTTP; the updater uses this one.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 percent-encoding = "2.3"
+# Reads a chart before it is trusted; Typst brings it already.
+roxmltree = "0.21"
 # Packages from Typst Universe; the updater brings both already.
 flate2 = "1.1"
 tar = { version = "0.4", default-features = false }

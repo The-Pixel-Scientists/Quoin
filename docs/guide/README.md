@@ -12,6 +12,8 @@ How to do things in Quoin, one page for each.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so
   they change when it does.
+- [Figures from Tally](tally.md): take numbers, tables and charts from an
+  analysis, and see what changed when it is run again.
 - [Packages](packages.md): fetch the Typst packages a document needs.
 - [Versions](versions.md): keep copies of a document, see what changed, go back
   to one, and publish them.

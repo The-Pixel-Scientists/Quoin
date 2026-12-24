@@ -229,6 +229,40 @@ In Wales #data-value("/data/survey.csv", row: "Wales", column: "share", percent:
   visual editor asks the shell to draw each use with the same functions
   (`draw_data`), so it shows what the page shows.
 
+## Figures from Tally
+
+[Tally](https://github.com/The-Pixel-Scientists/Tally), the statistics app
+from the same project, writes the figures of its Report into every project it
+saves. [Its docs/FIGURES.md](https://github.com/The-Pixel-Scientists/Tally/blob/main/docs/FIGURES.md)
+describes the format. Quoin takes them from there (`src-tauri/src/tally.rs`).
+
+- An analysis is copied into `tally/<project>.json` in the document's folder
+  the first time something is taken from it, with its charts beside it as SVG.
+  It keeps what Tally says of how it was made: the analysis and its choices,
+  the weight and filter, when it was run, and a mark of the data. Rows of data
+  are never in it. The file has the shape Tally's own does, less the analyses
+  the document does not use. `picture` names a chart's file in place of `svg`,
+  and `engine` and `saved_at` are on each analysis, since they may differ.
+- On the page it is live data like any other, so nothing new is needed to
+  compile it:
+  `#data-value("/tally/survey.json", ("results", "a1b2c3", "tables", "Region", "cells", "Wales", "Per cent"))`.
+  A figure is asked for by name. One that is not there any more stops the page
+  with a message that says so.
+- A chart is a picture whose alt text is read from the same file, so the two
+  change together.
+- Nothing changes by itself. When the document opens and when its window is
+  returned to, Quoin holds the copy against the project and says if something
+  on the page would read differently. The writer sees each figure before and
+  after, and takes the newer ones or not. One analysis is only ever there in
+  one version.
+- Where a project is stays in Quoin's own settings on that computer. If it is
+  beside the document or in its folder, `.quoin/tally.json` has the way there
+  too, so both can be moved together. That can never name a drive or another
+  computer. Without the project the document still opens, prints and exports.
+- A project may come from anyone. Quoin reads it up to a limit and takes a
+  chart only if it is a drawing and nothing else: no script, and nothing to
+  fetch.
+
 ## Citing from Zotero
 
 The citation dialog can search Zotero on the same computer, over the local

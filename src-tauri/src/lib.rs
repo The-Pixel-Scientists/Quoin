@@ -26,6 +26,7 @@ pub mod samples;
 pub mod search;
 pub mod spell;
 pub mod starters;
+pub mod tally;
 pub mod unsaved;
 pub mod update;
 pub mod versions;
@@ -85,6 +86,7 @@ pub fn run() {
             app.manage(files::Files::load(app.handle()));
             app.manage(document::Documents::default());
             app.manage(compare::Comparisons::default());
+            app.manage(tally::Tally::load(app.handle()));
             app.manage(drops::Drops::default());
             app.manage(guard::Guard::default());
             app.manage(unsaved::Unsaved::load(app.handle()));
@@ -126,6 +128,13 @@ pub fn run() {
             zotero::zotero_search,
             zotero::zotero_add,
             zotero::zotero_refresh,
+            tally::tally_projects,
+            tally::tally_choose,
+            tally::tally_result,
+            tally::tally_take,
+            tally::tally_news,
+            tally::tally_accept,
+            tally::tally_put_back,
             files::add_dropped_file,
             drops::dropped_file,
             clip::pasted_picture,

@@ -199,9 +199,12 @@
   let headings = if headings == auto { names } else if type(headings) == str { (headings,) } else { headings }
   assert(headings.len() == names.len(), message: "data-table has " + str(names.len()) + " columns and " + str(headings.len()) + " headings")
   let shown = if rows == auto { table.rows } else { table.rows.slice(0, calc.min(rows, table.rows.len())) }
+  // A column of numbers may have some it only bounds, such as <.001, or
+  // hides behind a star.
+  let bounded(v) = if type(v) == str { v.trim().trim(regex("[<>≤≥]\\s?"), at: start, repeat: false) } else { v }
   let numeric = wanted.map(c => {
-    let filled = shown.map(r => r.at(c, default: none)).filter(v => not _blank(v))
-    filled.len() > 0 and filled.all(v => _number(v) != none)
+    let filled = shown.map(r => r.at(c, default: none)).filter(v => not _blank(v) and v != "*")
+    filled.len() > 0 and filled.all(v => _number(bounded(v)) != none)
   })
   std.table(
     columns: names.len(),

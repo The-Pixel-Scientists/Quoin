@@ -4030,6 +4030,7 @@ dependencies = [
  "quoin-source",
  "quoin-versions",
  "reqwest",
+ "roxmltree",
  "rustls",
  "serde",
  "serde_json",

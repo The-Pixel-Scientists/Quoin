@@ -39,6 +39,10 @@ import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { DataDialog } from '../editor/visual/DataDialog.tsx';
 import { useZotero } from '../editor/visual/useZotero.ts';
+import { NewerDialog } from '../tally/NewerDialog.tsx';
+import { TallyDialog } from '../tally/TallyDialog.tsx';
+import { hasNewer, tallyUse } from '../tally/tally.ts';
+import { useTally } from '../tally/useTally.ts';
 import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
@@ -77,6 +81,9 @@ import { fileNames, useStore } from './store.tsx';
 import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 import { useRest } from './useRest.ts';
+
+/** Said once each time Tally has newer figures than the document (issue #286). */
+const NEWER_FIGURES = 'Tally has newer figures for this document.';
 
 const NO_SNIPPETS: readonly Snippet[] = [];
 
@@ -212,7 +219,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedAt]);
   /** Pictures with no alt text, for the status line (issue #18). */
-  const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt) : []), [visual, shown, file]);
+  const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
   /**
    * Too narrow for the writing and the pages side by side (#132): Expert
@@ -246,7 +253,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const findKey = useRef('Mod+F');
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
-  const { made } = useStore();
+  const { made, toasts, dismiss } = useStore();
   const readyNew = useRef(made !== null && made === doc?.root);
   // It is there to be written in, so Basic opens it on the writing even when
   // the last document was left on its pages or in the template editor.
@@ -318,6 +325,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     if (root) readBibliography();
   }, [root, diskChanges, readBibliography]);
   useZotero(backend, root);
+  /** The newer figures Tally has are being looked at (issue #286). */
+  const [newer, setNewer] = useState(false);
+  const { news, check: checkTally } = useTally(backend, root, () => say(NEWER_FIGURES, 'neutral', false, { label: 'See them', run: () => setNewer(true) }));
+  // Once they are being looked at, the message has nothing left to say.
+  const newerToast = newer ? toasts.find((t) => t.text === NEWER_FIGURES)?.id : undefined;
+  useEffect(() => {
+    if (newerToast !== undefined) dismiss(newerToast);
+  }, [newerToast, dismiss]);
   /** What each number, table and chart from a data file looks like now (issue #27). */
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
@@ -721,7 +736,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null || newer;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1388,14 +1403,44 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       {dataFiles && (
         <DataDialog
-          open={asking === 'data' || dataUse !== null}
+          open={asking === 'data' || (dataUse !== null && !(backend.tally && tallyUse(dataUse.item)))}
           at={askedAt?.to ?? null}
           use={dataUse}
           start={dataFile}
           data={dataFiles}
-          apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')}
+          onTally={backend.tally && (() => setAsking('tally'))}
+          apply={applyHere}
           onClose={doneAsking}
         />
+      )}
+      {backend.tally && (
+        <>
+          <TallyDialog
+            open={asking === 'tally' || (dataUse !== null && tallyUse(dataUse.item) !== null)}
+            at={askedAt?.to ?? null}
+            use={dataUse}
+            tally={backend.tally}
+            apply={applyHere}
+            onNewer={() => {
+              doneAsking();
+              setNewer(true);
+            }}
+            onClose={doneAsking}
+          />
+          <NewerDialog
+            open={newer}
+            tally={backend.tally}
+            check={checkTally}
+            onGo={(at) => {
+              setNewer(false);
+              void select(at.file, at.from, at.to);
+            }}
+            onClose={() => {
+              setNewer(false);
+              requestAnimationFrame(() => pane.current?.focus());
+            }}
+          />
+        </>
       )}
       <SnippetPicker
         open={choosingSnippet}
@@ -1662,6 +1707,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {findings !== null && findings.length > 0 && layout.check === 'hidden' && onToggleCheck && (
             <button type="button" onClick={onToggleCheck} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
               Accessibility: {countFindings(findings.length)} to put right
+            </button>
+          )}
+          {hasNewer(news) && (
+            <button type="button" onClick={() => setNewer(true)} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+              Newer figures from Tally
             </button>
           )}
           {bare.length > 0 && (findings === null || findings.length === 0) && (

@@ -381,12 +381,15 @@ pub enum Edit {
         at: usize,
     },
     /// Puts the picture at `path`, already in the document's folder, at
-    /// `at` as a figure (#121). `alt` is words for people who cannot see it.
+    /// `at` as a figure (#121). `alt` is words for people who cannot see it,
+    /// or `alt_from` says where the page reads them (#286).
     InsertPicture {
         at: usize,
         path: String,
         #[serde(default)]
         alt: String,
+        #[serde(default)]
+        alt_from: Option<DataItem>,
         #[serde(default)]
         caption: String,
     },
@@ -596,7 +599,15 @@ impl Edit {
 
     /// Whether the document needs the live data functions after this.
     pub fn uses_data(&self) -> bool {
-        matches!(self, Self::InsertData { .. } | Self::ReplaceData { .. })
+        matches!(
+            self,
+            Self::InsertData { .. }
+                | Self::ReplaceData { .. }
+                | Self::InsertPicture {
+                    alt_from: Some(_),
+                    ..
+                }
+        )
     }
 }
 
@@ -1297,10 +1308,15 @@ impl EditorDoc {
                 at,
                 path,
                 alt,
+                alt_from,
                 caption,
             } => {
                 in_folder(path)?;
-                d.insert_block(*at, &quoin_source::picture_markup(path, alt, caption))
+                let markup = match alt_from {
+                    Some(from) => quoin_source::described_picture_markup(path, from, caption),
+                    None => quoin_source::picture_markup(path, alt, caption),
+                };
+                d.insert_block(*at, &markup)
             }
             Edit::InsertTable {
                 at,
@@ -2973,6 +2989,7 @@ mod tests {
                 at,
                 path: "assets/dog.png".into(),
                 alt: "A dog".into(),
+                alt_from: None,
                 caption: String::new(),
             })
             .unwrap();
@@ -3006,6 +3023,7 @@ mod tests {
                 at: 0,
                 path: path.into(),
                 alt: String::new(),
+                alt_from: None,
                 caption: String::new(),
             });
             assert!(refused.is_err(), "{path}");

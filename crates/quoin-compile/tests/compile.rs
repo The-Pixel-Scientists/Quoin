@@ -1352,8 +1352,9 @@ mod export {
     #[test]
     fn latex_comes_as_a_zip_with_main_tex_maths_and_pictures() {
         use base64::Engine as _;
-        let text = "#set document(title: [Notes])\n#set heading(numbering: \"1.\")\n= Notes\nCosts 5% & up_to *bold* $x^2 + y_1 = 1/2$ see @plan.\n\n== Plan <plan>\n- first\n+ one\n\n$ sum_(i=1)^n i = (n(n+1))/2 $\n\n#table(columns: 2, table.header[Name][Count], [Ash], [3])\n\n#figure(image(\"dot.png\", alt: \"A red dot\"), caption: [A dot])\n";
-        let folder = Folder::new("export-latex", &[("main.typ", text)]);
+        let text = "#set document(title: [Notes])\n#set heading(numbering: \"1.\")\n= Notes\nCosts 5% & up_to *bold* $x^2 + y_1 = 1/2$ see @plan.\n\n== Plan <plan>\n- first\n+ one\n\n$ sum_(i=1)^n i = (n(n+1))/2 $\n\n#table(columns: 2, table.header[Name][Count], [Ash], [3])\n\n#figure(image(\"dot.png\", alt: \"A red dot\"), caption: [A dot])\n\n#image(\"line.svg\", alt: \"A drawn line\")\n";
+        let line = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"40\" height=\"20\"/></svg>";
+        let folder = Folder::new("export-latex", &[("main.typ", text), ("line.svg", line)]);
         let png = base64::engine::general_purpose::STANDARD
             .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
             .unwrap();
@@ -1382,6 +1383,12 @@ mod export {
         assert!(tex.trim_end().ends_with("\\end{document}"), "{tex}");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         assert!(zip.by_name("pictures/picture1.png").is_ok());
+        // LaTeX can't take an SVG, so a drawing goes as PNG at its own size.
+        assert!(
+            tex.contains("[width=30.0pt]{pictures/picture2.png}% A drawn line"),
+            "{tex}"
+        );
+        assert!(zip.by_name("pictures/picture2.png").is_ok());
     }
 
     #[test]
