@@ -1473,6 +1473,11 @@ impl EditorDoc {
                 | Edit::MoveBlocks { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
+        // A list, a heading or a dash comes of the signs before a space.
+        let signs = match edit {
+            Edit::InsertText { at, text } if text == " " => self.doc.signs(*at),
+            _ => None,
+        };
         let naming = match edit {
             Edit::InsertReference {
                 label,
@@ -1546,6 +1551,19 @@ impl EditorDoc {
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
         self.keep_run(back, edit, run, joining);
+        // A step of its own, so one Undo gives back what was typed (#269).
+        if let (Some(mut patch), Some(typed)) = (signs, caret) {
+            patch.range.end = typed;
+            let after = patch.range.start + patch.text.len();
+            let change = Change {
+                patch,
+                locked: false,
+            };
+            if let Ok(back) = apply_all(&mut self.doc, &[change]) {
+                self.keep(back);
+                caret = Some(after);
+            }
+        }
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -2078,6 +2096,28 @@ mod tests {
             },
         );
         assert_eq!(edit(&mut doc, Edit::Redo).source, "Oh Hello!?\n");
+    }
+
+    #[test]
+    fn a_sign_and_a_space_start_a_list_or_a_heading_and_undo_gives_them_back() {
+        // Issue #269.
+        let quick = Duration::from_millis(150);
+        for (typed, made, signs) in [
+            ("- Tea", "One.\n\n- Tea\n", "One.\n\n\\- \n"),
+            ("## Tea", "One.\n\n== Tea\n", "One.\n\n\\#\\# \n"),
+            ("A -- b", "One.\n\nA \u{2013} b\n", "One.\n\nA \\-\\- \n"),
+        ] {
+            let mut doc = EditorDoc::open("One.\n\n\n", None);
+            type_out(&mut doc, 6, typed, &mut Instant::now(), quick);
+            assert_eq!(doc.source(), made);
+            edit(&mut doc, Edit::Undo);
+            let v = edit(&mut doc, Edit::Undo);
+            assert_eq!(v.source, signs);
+            assert_eq!(v.caret, Some(signs.len() - 1), "{typed}");
+            // They stay when the typing goes on.
+            type_out(&mut doc, signs.len() - 1, "b", &mut Instant::now(), quick);
+            assert_eq!(doc.source(), signs.replace(" \n", " b\n"));
+        }
     }
 
     /// Types `text` a letter at a time from `at`, `gap` apart.

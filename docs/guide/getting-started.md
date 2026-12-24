@@ -38,6 +38,9 @@ they will in the finished document.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph.
+- Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
+  `- ` a list and `1. ` a numbered one. Two hyphens with a space on each side become a
+  dash. To keep what you typed, undo once.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.

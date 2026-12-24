@@ -360,6 +360,36 @@ pub struct Document {
     config: Config,
 }
 
+/// What a space typed after `typed` makes of the signs at its end, as in most
+/// word processors: how many bytes of them go, and what comes instead. At the
+/// start of a paragraph `-`, `+`, `*` or `1.` starts a list (#122) and `#`,
+/// `##` and so on a heading (#269). Two hyphens with a space on each side
+/// are a dash, unless they are in code or maths, which never come here.
+fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
+    let plain = typed.replace('\\', "");
+    if paragraph && !plain.is_empty() {
+        let number = plain.strip_suffix('.').unwrap_or_default();
+        let sign = match plain.as_str() {
+            "-" | "*" => Some("- ".to_string()),
+            "+" => Some("+ ".to_string()),
+            _ if !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()) => {
+                Some("+ ".to_string())
+            }
+            _ if plain.len() <= 6 && plain.bytes().all(|c| c == b'#') => {
+                Some("=".repeat(plain.len()) + " ")
+            }
+            _ => None,
+        };
+        if let Some(sign) = sign {
+            return Some((typed.len(), sign));
+        }
+    }
+    let hyphens = ["\\-\\-", "-\\-", "\\--", "--"]
+        .into_iter()
+        .find(|h| typed.strip_suffix(h).is_some_and(|t| t.ends_with(' ')))?;
+    Some((hyphens.len(), "\u{2013} ".to_string()))
+}
+
 impl Document {
     /// Parse `source` and map it into blocks.
     pub fn open(source: impl Into<String>, config: Config) -> Self {
@@ -491,6 +521,27 @@ impl Document {
         Ok(self.apart_from_code(self.insert_plain(at, text)?))
     }
 
+    /// What a space typed at `at` makes of the signs before it, such as a
+    /// list of `-` at the start of a paragraph. The patch takes the signs up
+    /// to `at`, and puts in what comes in place of them and the space.
+    pub fn signs(&self, at: usize) -> Option<Patch> {
+        let block = self.owned_block_for(&(at..at)).ok()?;
+        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) || at < block.range.start {
+            return None;
+        }
+        let typed = self.src.text().get(block.range.start..at)?;
+        // Only its first line would go in the list or the heading.
+        let line = block.kind == BlockKind::Paragraph
+            && !self.src.text()[at..block.range.end.max(at)]
+                .trim_end()
+                .contains('\n');
+        let (sign, text) = signs(typed, line)?;
+        Some(Patch {
+            range: at - sign..at,
+            text,
+        })
+    }
+
     /// [`Document::insert_text`] with nothing kept apart from code before it.
     fn insert_plain(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         if text.contains(['\n', '\r']) {
@@ -505,32 +556,6 @@ impl Document {
         }
         if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
-        }
-        // A space after "-", "+" or "1." alone at the start of a paragraph
-        // starts a list, as in most word processors (#122).
-        if text == " " && block.kind == BlockKind::Paragraph && block.range.start < at {
-            let typed = &self.src.text()[block.range.start..at];
-            let marker = match typed {
-                "\\-" | "-" | "\\*" | "*" => Some("- "),
-                "\\+" | "+" => Some("+ "),
-                t if t
-                    .trim_end_matches('.')
-                    .trim_end_matches('\\')
-                    .bytes()
-                    .all(|c| c.is_ascii_digit())
-                    && t.ends_with('.')
-                    && t.len() > 1 =>
-                {
-                    Some("+ ")
-                }
-                _ => None,
-            };
-            if let Some(marker) = marker {
-                return Ok(Patch {
-                    range: block.range.start..at,
-                    text: marker.to_string(),
-                });
-            }
         }
         let before = self.src.text()[..at].chars().next_back();
         let after = self.src.text()[at..].chars().next();

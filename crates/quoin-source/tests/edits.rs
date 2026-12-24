@@ -829,20 +829,33 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     let at = "- one\n- ".len();
     doc.apply(&doc.split_block(at).unwrap()).unwrap();
     assert_eq!(doc.source(), "- one\n\n\n\n- two");
-    // "- " and "1. " typed at the start of a paragraph start a list.
-    for (typed, marker) in [("-", "- "), ("1.", "+ "), ("+", "+ ")] {
-        let mut doc = open("Intro.\n\n\n");
-        let mut at = "Intro.\n\n".len();
-        let p = doc.insert_text(at, typed).unwrap();
-        doc.apply(&p).unwrap();
-        at = p.range.start + p.text.trim_end_matches('\n').len();
-        doc.apply(&doc.insert_text(at, " ").unwrap()).unwrap();
-        assert_eq!(doc.source(), format!("Intro.\n\n{marker}\n"), "{typed}");
+    // What a space after signs makes of them, at the start of a paragraph
+    // (#122, #269) and within one.
+    for (source, then) in [
+        ("One.\n\n\\-", Some("One.\n\n- ")),
+        ("One.\n\n\\*|Two", Some("One.\n\n- Two")),
+        ("1\\.", Some("+ ")),
+        ("\\+", Some("+ ")),
+        ("\\#|Ports\n\nTwo", Some("= Ports\n\nTwo")),
+        ("\\#\\#", Some("== ")),
+        ("Tea \\-\\-", Some("Tea \u{2013} ")),
+        ("- Tea --", Some("- Tea \u{2013} ")),
+        // Elsewhere they stay as they are.
+        ("Tea -", None),
+        ("Tea--", None),
+        ("Tea \\#", None),
+        ("- \\#", None),
+        ("\\#|Ports\nand ships", None),
+        ("v1.", None),
+    ] {
+        let at = source.find('|').unwrap_or(source.len());
+        let mut doc = open(&source.replace('|', ""));
+        let made = doc.signs(at).map(|patch| {
+            doc.apply(&patch).unwrap();
+            doc.source().to_string()
+        });
+        assert_eq!(made.as_deref(), then, "{source}");
     }
-    // Elsewhere a dash stays a dash.
-    let mut doc = open("Tea -");
-    doc.apply(&doc.insert_text(5, " ").unwrap()).unwrap();
-    assert_eq!(doc.source(), "Tea - ");
 }
 
 #[test]
