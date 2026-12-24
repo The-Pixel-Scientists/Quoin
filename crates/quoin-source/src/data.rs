@@ -596,12 +596,18 @@ impl Document {
             .copied()
             .chain(each.then_some(EACH_FUNCTION))
             .collect();
+        self.import_names(DATA_FILE, &functions)
+    }
+
+    /// Patch to import `functions` from `file` at the top of the document's
+    /// folder, or nothing when the file already has them all.
+    pub(crate) fn import_names(&self, file: &str, functions: &[&str]) -> Option<Patch> {
         let root = LinkedNode::new(self.src.root());
         let ours = root.children().find(|n| {
             n.get()
                 .cast::<ast::ModuleImport>()
                 .is_some_and(|i| match i.source() {
-                    Expr::Str(s) => s.get().rsplit('/').next() == Some(DATA_FILE),
+                    Expr::Str(s) => s.get().rsplit('/').next() == Some(file),
                     _ => false,
                 })
         });
@@ -661,7 +667,7 @@ impl Document {
         Some(Patch {
             range: at..at,
             text: format!(
-                "#import \"/{DATA_FILE}\": {}{}",
+                "#import \"/{file}\": {}{}",
                 functions.join(", "),
                 if code_next { "\n" } else { "\n\n" }
             ),

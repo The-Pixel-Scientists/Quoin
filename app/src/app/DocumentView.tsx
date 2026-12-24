@@ -49,6 +49,9 @@ import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
+import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
+import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
+import { styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
@@ -160,7 +163,7 @@ function kindId(kind: BlockKind | null): string | null {
 }
 
 /** Whether a person writes in this file: not a template's, nor one Quoin puts in the folder. */
-const isWriting = (f: string) => f.endsWith('.typ') && !f.startsWith('template/') && !['quoin-data.typ', 'quoin-frames.typ'].includes(f);
+const isWriting = (f: string) => f.endsWith('.typ') && !f.startsWith('template/') && !['quoin-data.typ', 'quoin-frames.typ', 'quoin-styles.typ'].includes(f);
 
 /** A header button that is on. */
 const PRESSED = 'bg-accent-soft! font-semibold';
@@ -610,6 +613,39 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       },
     [backend],
   );
+  /** The style the cursor is in when the window for styles opens (#305). */
+  const styleNow = place?.wordStyle ?? place?.style ?? null;
+  const styleable = place?.role === 'block' && place.kind.type === 'paragraph' && place.index >= 0;
+  const points = Number.parseFloat((rest?.main ?? shown?.view)?.settings?.size ?? '') || undefined;
+  const ownLooks = useMemo(() => (shown?.view.styles ? styleSheet(shown.view.styles, points) : ''), [shown?.view.styles, points]);
+  /** Keeps a style, and puts a new one on what the person had when they asked. */
+  const saveStyle = async (style: WantedStyle): Promise<string | null> => {
+    if (!file || !askedAt) return null;
+    let name: string;
+    try {
+      name = await backend.saveStyle!(style);
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+    const { from, to, block } = askedAt;
+    const use: Edit | null =
+      style.name !== null ? null
+      : !style.paragraph && to > from ? { op: 'setCharacterStyle', from, to, style: name }
+      : style.paragraph && block !== null && styleable ? { op: 'setParagraphStyle', block, style: name }
+      : null;
+    const why = use && (await applyHere(use));
+    if (!use || why) {
+      // The same writing, which may look different now or have one more style to choose.
+      const view = await backend.editorView(file, text);
+      setShown((s) => (s?.file === file && s.view.source === text ? { file, view } : s));
+    }
+    // The file may be open in the Typst view, and is in the list from now on.
+    void changedOnDisk(['quoin-styles.typ']);
+    // It is made, so the window has done its work, wherever the style can go.
+    if (why) say(`Made ${style.label}, but it could not go on what was selected. ${why}`, 'danger', true);
+    else if (style.name === null && !use) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
+    return null;
+  };
   const doneAsking = useCallback(() => {
     setAsking(null);
     setDataUse(null);
@@ -1213,6 +1249,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           Text colour
         </Button>
       ) },
+    expert && backend.saveStyle && onBar('styles') && { id: 'own-styles', group: 'Words', fold: Infinity, node: (
+        <Button variant="quiet" onClick={() => ask('style')}>
+          Styles
+        </Button>
+      ) },
     onBar('quotation') && { id: 'quotation', group: 'Paragraph', fold: 10, node: (
         <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={tip('Quotation', 'quotation')}>
           Quotation
@@ -1343,6 +1384,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Superscript', 'raised power', mark('super'), 'superscript'],
       ['Subscript', 'lowered', mark('sub'), 'subscript'],
       expert && ['Text colour…', 'color', () => ask('colour')],
+      expert && backend.saveStyle && ['Styles of your own…', 'make new style change font size colour box shading callout named', () => ask('style')],
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
       ['Set the paragraph on the right', 'align', () => pane.current?.toggleSide('right')],
@@ -1538,6 +1580,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         ignore={ignoreGrammar}
         onClose={doneGrammar}
       />
+      {asking === 'style' && shown?.view.styles && askedAt && (
+        <StyleDialog
+          styles={shown.view.styles}
+          now={styleNow}
+          use={{ paragraph: styleable, words: askedAt.to > askedAt.from }}
+          points={points}
+          families={backend.fontFamilies}
+          save={saveStyle}
+          onClose={doneAsking}
+        />
+      )}
       <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <CitationDialog
         expert={expert}
@@ -1742,7 +1795,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
+                    <>
+                    {ownLooks && <style>{ownLooks}</style>}
                     <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

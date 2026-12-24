@@ -25,24 +25,6 @@ pub struct ImportedDocument {
     pub notes: Vec<String>,
 }
 
-/// The settings a new document starts with, offering the styles an import
-/// defines.
-fn settings(imported: &Imported) -> String {
-    let lists: Vec<String> = [
-        ("paragraph-styles", &imported.paragraph_styles),
-        ("character-styles", &imported.character_styles),
-    ]
-    .into_iter()
-    .filter(|(_, names)| !names.is_empty())
-    // Rust writes a list of plain names as TOML does.
-    .map(|(key, names)| format!("{key} = {names:?}\n"))
-    .collect();
-    if lists.is_empty() {
-        return STARTER_SETTINGS.into();
-    }
-    format!("{STARTER_SETTINGS}\n[editor]\n{}", lists.concat())
-}
-
 /// Where the interface keeps comments (app/src/comments/comments.ts), and
 /// how they are written there.
 pub(crate) const COMMENTS_FILE: &str = ".quoin/comments.json";
@@ -145,7 +127,7 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
             let path = document::inside(folder, COMMENTS_FILE)?;
             write_atomic(&path, text.as_bytes()).map_err(crate::words::words)?;
         }
-        write_atomic(&folder.join(SETTINGS_FILE), settings(imported).as_bytes())
+        write_atomic(&folder.join(SETTINGS_FILE), STARTER_SETTINGS.as_bytes())
             .map_err(crate::words::words)?;
         write_atomic(&folder.join(MAIN_FILE), imported.main.as_bytes()).map_err(crate::words::words)
     };
@@ -273,8 +255,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let imported = Imported {
             main: "= Hello\n".into(),
-            files: vec![("assets/a.svg".into(), b"<svg/>".to_vec())],
-            paragraph_styles: vec!["key-message".into()],
+            files: vec![
+                ("assets/a.svg".into(), b"<svg/>".to_vec()),
+                (
+                    quoin_source::STYLES_FILE.into(),
+                    b"#let key-message(body) = text(weight: \"bold\", body)\n".to_vec(),
+                ),
+            ],
             comments: vec![quoin_import::Remark {
                 at: Some(2..7),
                 resolved: true,
@@ -316,12 +303,15 @@ mod tests {
 }
 "#
         );
-        let settings = fs::read_to_string(folder.join(SETTINGS_FILE)).unwrap();
-        let styles = crate::editor::EditorDoc::open(&imported.main, [settings.as_str()])
+        // Its styles are on offer, and can be changed.
+        assert!(folder.join(SETTINGS_FILE).is_file());
+        let config = document::editor_config(&folder);
+        let styles = crate::editor::EditorDoc::with(&imported.main, config)
             .view(None)
             .styles;
-        assert_eq!(styles.paragraph[0].name, "key-message");
-        assert!(styles.character.is_empty());
+        assert!(styles.paragraph.is_empty());
+        assert_eq!(styles.character[0].name, "key-message");
+        assert!(styles.character[0].look.as_ref().unwrap().bold);
         assert!(write(&folder, &imported).is_err(), "not empty");
 
         // A path that leaves the folder stops the import and leaves nothing.

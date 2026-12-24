@@ -8,7 +8,7 @@
 use std::fs;
 use std::ops::Range;
 
-use quoin_source::{DATA_FILE, FRAMES_FILE};
+use quoin_source::{DATA_FILE, FRAMES_FILE, STYLES_FILE};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -43,7 +43,7 @@ pub struct Match {
 pub(crate) fn is_writing(file: &str) -> bool {
     file.ends_with(".typ")
         && !file.starts_with("template/")
-        && ![DATA_FILE, FRAMES_FILE].contains(&file)
+        && ![DATA_FILE, FRAMES_FILE, STYLES_FILE].contains(&file)
 }
 
 /// The files a person writes in, in the order they print, each open as the
@@ -57,7 +57,7 @@ pub(crate) fn writing(open: &mut Open) -> Vec<String> {
         .collect();
     in_order(&mut files, &main, &texts(open));
     let unsaved = open.compiler.all_unsaved();
-    let declarations = open.declarations();
+    let config = open.config();
     files.retain(|file| {
         let held = unsaved.iter().find(|(f, _)| f == file);
         let text = match held {
@@ -72,10 +72,10 @@ pub(crate) fn writing(open: &mut Open) -> Vec<String> {
             .entry(file.clone())
             .and_modify(|e| {
                 if e.source() != text {
-                    *e = EditorDoc::open(&text, declarations.iter().map(String::as_str));
+                    *e = EditorDoc::with(&text, config.clone());
                 }
             })
-            .or_insert_with(|| EditorDoc::open(&text, declarations.iter().map(String::as_str)));
+            .or_insert_with(|| EditorDoc::with(&text, config.clone()));
         true
     });
     files

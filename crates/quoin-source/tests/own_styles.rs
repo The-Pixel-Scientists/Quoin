@@ -1,0 +1,152 @@
+//! Styles a document makes for itself (#305).
+
+use quoin_source::{
+    Config, Document, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name,
+    with_style,
+};
+
+fn everything() -> StyleLook {
+    StyleLook {
+        font: Some("Source Sans 3".into()),
+        size: Some(13.5),
+        bold: true,
+        italic: true,
+        underline: true,
+        strike: true,
+        small_caps: true,
+        highlight: true,
+        colour: Some("#1f5fa8".into()),
+        align: Some(StyleSide::Center),
+        fill: Some("#eef4fb".into()),
+        bar: Some("#1f5fa8".into()),
+        indent: Some(1.25),
+    }
+}
+
+#[test]
+fn a_look_reads_back_as_it_was_written() {
+    let words = StyleLook {
+        align: None,
+        fill: None,
+        bar: None,
+        indent: None,
+        ..everything()
+    };
+    let file = with_style("", "key-finding", true, &everything());
+    let file = with_style(&file, "term", false, &words);
+    let file = with_style(&file, "plain", true, &StyleLook::default());
+    let read = own_styles(&file);
+    let all: Vec<_> = read
+        .iter()
+        .map(|s| (s.name.as_str(), s.paragraph))
+        .collect();
+    assert_eq!(
+        all,
+        [("key-finding", true), ("term", false), ("plain", true)]
+    );
+    assert_eq!(read[0].look, Some(everything()));
+    assert_eq!(read[1].look, Some(words));
+    assert_eq!(read[2].look, Some(StyleLook::default()));
+}
+
+#[test]
+fn changing_one_leaves_the_rest_as_it_is() {
+    let file = "// Mine.\n#let term(body) = emph(body) // why\n\n#let odd(body, n) = body\n#let own(it) = rotate(3deg, it)\n";
+    let read = own_styles(file);
+    assert_eq!(read.len(), 2);
+    // What Quoin does not write is a style, and not one it can show or change.
+    assert!(read.iter().all(|s| s.look.is_none()));
+    let look = StyleLook {
+        italic: true,
+        ..StyleLook::default()
+    };
+    assert_eq!(
+        with_style(file, "term", false, &look),
+        file.replace("emph(body)", "text(style: \"italic\", body)")
+    );
+    assert!(with_style(file, "new", false, &look).starts_with(file.trim_end()));
+}
+
+/// Changing one of these would lose what the window has no box for.
+#[test]
+fn what_quoin_would_write_otherwise_is_left_alone() {
+    for body in [
+        "block(width: 60%, body)",
+        "block(fill: rgb(\"#eef4fb\"), body)",
+        "block(width: 100%, inset: 20pt, fill: rgb(\"#eef4fb\"), body)",
+        "block(width: 100%, inset: 8pt, stroke: (left: 5pt + rgb(\"#1f5fa8\")), body)",
+        "text(size: 12pt, /* as the board asked */ body)",
+        "text(size: 12pt, text(size: 14pt, body))",
+    ] {
+        let read = own_styles(&format!("#let mine(body) = {body}\n"));
+        assert!(read[0].look.is_none(), "{body}");
+    }
+    // Spaces, lines and capitals say nothing of how it looks.
+    let read = own_styles(
+        "#let mine(body) = block(\n  width: 100%, inset: 8pt,\n  fill: rgb(\"#EEF4FB\"), body)\n",
+    );
+    let look = read[0].look.as_ref().unwrap();
+    assert_eq!(look.fill.as_deref(), Some("#eef4fb"));
+}
+
+#[test]
+fn what_is_sent_never_becomes_other_typst() {
+    let look = StyleLook {
+        font: Some("A\", evil: read(\"/x\")".into()),
+        size: Some(f64::NAN),
+        colour: Some("#12345\"".into()),
+        fill: Some("red".into()),
+        indent: Some(-3.0),
+        ..StyleLook::default()
+    };
+    assert_eq!(
+        look.typst(true),
+        "block(width: 100%, text(font: \"A\\\", evil: read(\\\"/x\\\")\", body))"
+    );
+}
+
+#[test]
+fn a_name_reads_back_as_it_was_given() {
+    for (words, name) in [
+        ("Key finding", "key-finding"),
+        ("KPI note", "KPI-note"),
+        ("  Aside, small ", "aside-small"),
+        ("Übung", "übung"),
+        ("2nd level", "style-2nd-level"),
+        ("If", "style-if"),
+    ] {
+        assert_eq!(style_name(words).as_deref(), Some(name));
+    }
+    assert_eq!(style_label("key-finding"), "Key finding");
+    assert_eq!(style_label("KPI-note"), "KPI note");
+    assert_eq!(style_name(" !? "), None);
+}
+
+#[test]
+fn a_style_is_offered_shown_and_brought_in_where_it_is_used() {
+    let file = with_style("", "key-finding", true, &everything());
+    let file = with_style(&file, "term", false, &StyleLook::default());
+    let mut config = Config::default();
+    config.add_own_styles(&file);
+    let mut doc = Document::open("= One\n\nSome words here.\n", config);
+    assert_eq!(doc.styles().paragraph[0].look, Some(everything()));
+    let patch = doc.set_paragraph_style(2, Some("key-finding")).unwrap();
+    doc.apply(&patch).unwrap();
+    let import = doc.import_style("key-finding").unwrap();
+    doc.apply_locked(&import).unwrap();
+    assert_eq!(
+        doc.source(),
+        format!(
+            "#import \"/{STYLES_FILE}\": key-finding\n\n= One\n\n#key-finding[Some words here.]\n"
+        )
+    );
+    assert_eq!(doc.import_style("key-finding"), None);
+    let import = doc.import_style("term").unwrap();
+    doc.apply_locked(&import).unwrap();
+    assert!(doc.source().contains("\": key-finding, term\n"));
+
+    // One from the template is there already.
+    assert_eq!(doc.import_style("note"), None);
+    doc.use_own_styles("");
+    assert!(doc.styles().paragraph.is_empty());
+}

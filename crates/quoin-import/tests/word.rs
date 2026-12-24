@@ -7,7 +7,7 @@ mod common;
 
 use std::io::{Cursor, Write};
 
-use common::{Folder, check};
+use common::{Folder, check, styles};
 use quoin_import::{Imported, import};
 use zip::write::SimpleFileOptions;
 
@@ -129,7 +129,7 @@ fn body(body: &str) -> (String, Vec<String>) {
     let text = imported
         .main
         .split("\n\n")
-        .skip_while(|b| b.starts_with("#set ") || b.starts_with("#let "))
+        .skip_while(|b| b.starts_with("#set ") || b.starts_with("#import "))
         .collect::<Vec<_>>()
         .join("\n\n");
     (text.trim_end().to_string(), imported.notes)
@@ -190,10 +190,14 @@ fn a_report_keeps_its_styles_tables_and_pictures() {
         std::fs::write(path, &imported.main).unwrap();
     }
     assert_eq!(imported.main, include_str!("word/harbour.typ"));
-    assert_eq!(imported.paragraph_styles, ["key-message"]);
-    assert_eq!(imported.character_styles, ["term"]);
+    let own = styles(&imported);
+    assert!(own.contains("#let key-message(body) = block(width: 100%, text(weight: \"bold\", fill: rgb(\"#1f4e79\"), body))\n"), "{own}");
+    assert!(
+        own.contains("#let term(body) = text(style: \"italic\", fill: rgb(\"#a02020\"), body)\n"),
+        "{own}"
+    );
     let files: Vec<&str> = imported.files.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(files, ["assets/image1.png"]);
+    assert_eq!(files, ["assets/image1.png", "quoin-styles.typ"]);
     assert_eq!(
         imported.notes,
         ["Headers and footers were left out: “Draft for the board”."]
@@ -280,15 +284,15 @@ fn own_styles_become_functions() {
     ))
     .unwrap();
     check(&imported);
-    assert_eq!(imported.paragraph_styles, ["key-message"]);
-    assert_eq!(imported.character_styles, ["style-table"]);
+    let own = styles(&imported);
     for has in [
-        "#let key-message(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#ddeeff\"), text(weight: \"bold\", size: 14pt, body))",
+        "#let key-message(body) = block(width: 100%, inset: 8pt, fill: rgb(\"#ddeeff\"), text(size: 14pt, weight: \"bold\", body))",
         "#let style-table(body) = smallcaps(body)",
-        "\n#key-message[Fix the bollards.]\n\nAs ever.\n\nRound.\n\nA #style-table[term]\n",
     ] {
-        assert!(imported.main.contains(has), "{has}\n{}", imported.main);
+        assert!(own.contains(has), "{has}\n{own}");
     }
+    let has = "\n#key-message[Fix the bollards.]\n\nAs ever.\n\nRound.\n\nA #style-table[term]\n";
+    assert!(imported.main.contains(has), "{}", imported.main);
 }
 
 #[test]

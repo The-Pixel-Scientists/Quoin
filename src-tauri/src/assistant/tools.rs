@@ -647,8 +647,7 @@ fn text_of(open: &Open, file: &str) -> Result<String, String> {
 }
 
 fn mapped(open: &Open, text: &str) -> Document {
-    let declarations = open.declarations();
-    EditorDoc::open(text, declarations.iter().map(String::as_str)).into_document()
+    EditorDoc::with(text, open.config()).into_document()
 }
 
 /// A block as read_text gives it.

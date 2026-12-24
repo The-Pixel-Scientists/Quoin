@@ -310,7 +310,7 @@ impl Word<'_> {
             return Some(s.name.clone());
         }
         let look = self.styles.look(id);
-        let definition = look.definition(character, self.styles.text_size())?;
+        let look = look.own(character, self.styles.text_size())?;
         let base = style_name(&self.styles.by_id.get(id)?.shown);
         let mut name = base.clone();
         let mut n = 2;
@@ -323,7 +323,7 @@ impl Word<'_> {
             DocStyle {
                 name: name.clone(),
                 character,
-                definition,
+                look,
             },
         ));
         Some(name)

@@ -36,6 +36,10 @@ mod marks;
 mod moves;
 mod notes;
 pub use notes::Note;
+mod own_styles;
+pub use own_styles::{
+    OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label, style_name, with_style,
+};
 mod pictures;
 mod pieces;
 pub use pieces::{DEEPEST, Listed, NextPage};
@@ -152,6 +156,8 @@ pub struct Config {
     /// The template's character styles: functions that style a run of
     /// text inside a paragraph, such as `#term[...]`.
     pub character_styles: Vec<String>,
+    /// Those of them the document made for itself, and how each looks.
+    pub own_styles: Vec<OwnStyle>,
     /// The template's slots, in its order (#30).
     pub slots: Vec<SlotDecl>,
     /// How numbered lists count where the file starts (#257).
@@ -165,6 +171,7 @@ impl Default for Config {
             infer_local: true,
             paragraph_styles: Vec::new(),
             character_styles: Vec::new(),
+            own_styles: Vec::new(),
             slots: Vec::new(),
             counting: Counting::default(),
         }

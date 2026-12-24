@@ -1,0 +1,52 @@
+# Styles of your own
+
+A style is a look with a name, such as **Key finding** or **Term**. Give the
+same style to every paragraph of one kind, and you can change how all of them
+look in one go.
+
+Making a style needs Expert, which you can turn on in **Preferences** (Ctrl+,).
+In Basic you can use the styles a document has already.
+
+## Make one
+
+1. Put the cursor in a paragraph, or select some words.
+2. Choose **More**, then **Styles**. You can also press Ctrl+K and type
+   `styles`.
+3. Type a name, and choose whether it is for **A whole paragraph** or **Some
+   words**.
+4. Choose how it looks: font, size, bold, colour and so on. A paragraph can also
+   have shading behind it, a line down its left side, and a place of its own
+   from the left. The line at the bottom shows the result.
+5. Choose **Make it and use it here**.
+
+## Use it again
+
+Put the cursor in another paragraph and pick the style from the list on the
+toolbar. If there is no room for the list, it is under **More**. For a style for
+some words, select the words first. **Plain paragraph** takes a paragraph's
+style away.
+
+## Change it everywhere
+
+Open **Styles** again, pick the style at the top, change what you like, and
+choose **Change it everywhere**. Every paragraph or word in that style changes,
+in every chapter. Ctrl+Z does not take this back, so to undo it, open the style
+and set it as it was.
+
+## In other programs
+
+In a Word document each one is a real Word style with the same name, in Word's
+own list of styles. Web pages, EPUB books, slides and LaTeX keep the look. Styles
+from a Word document you import become styles of this kind too, so you can change
+them in the same way.
+
+## Where they are kept
+
+Styles are in `quoin-styles.typ`, a small Typst file in the document's folder. If
+you know Typst you can change a style there, and do more than the window offers.
+Quoin still uses such a style, but leaves changing it to you. To remove a style,
+take it off everything that uses it. Then delete its line from this file, and
+its name from the `#import` line at the top of each file that has it.
+
+A template's own styles are part of the template, so they are not in this
+window.

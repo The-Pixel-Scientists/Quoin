@@ -17,6 +17,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
+import type { StyleLook } from './styleLook.ts';
 
 export interface SourceRange {
   start: number;
@@ -97,6 +98,8 @@ export interface Style {
   name: string;
   /** The name as a person reads it. */
   label: string;
+  /** How it looks, for one the document made for itself (#305). */
+  look?: StyleLook;
 }
 
 /** A label and the thing it names, for the cross-reference picker. */

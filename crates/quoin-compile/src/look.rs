@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{Config, Document};
+use quoin_source::{Config, Document, OwnStyle};
 use typst::World;
 
 use crate::dom::escape;
@@ -21,6 +21,8 @@ pub(crate) struct Look {
     /// From one line to the next, in ems.
     line: Option<f64>,
     justify: bool,
+    /// The styles the document made for itself.
+    pub(crate) own: Vec<OwnStyle>,
 }
 
 /// `value` as a number of `unit`s, where it is one.
@@ -50,6 +52,11 @@ impl Look {
         Self::read(&text)
     }
 
+    /// How high the text is, in points.
+    pub(crate) fn points(&self) -> f64 {
+        self.size.unwrap_or(11.0)
+    }
+
     fn read(text: &str) -> Self {
         let document = Document::open(text, Config::default());
         let s = document.doc_settings();
@@ -61,6 +68,7 @@ impl Look {
             size: number(size, "pt"),
             line: number(s.leading, "em").map(|l| l + LETTERS),
             justify: s.justify.as_deref() == Some("true"),
+            own: Vec::new(),
         }
     }
 

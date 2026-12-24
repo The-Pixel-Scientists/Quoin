@@ -895,13 +895,17 @@ const MOST_UNDO: usize = 500;
 impl EditorDoc {
     /// Opens `source` with the names `declarations` hold: the document's
     /// `quoin.toml` and its template's `typst.toml`, those it has.
+    #[cfg(test)]
     pub fn open<'a>(source: &str, declarations: impl IntoIterator<Item = &'a str>) -> Self {
         let mut config = Config::default();
         for toml in declarations {
-            // A settings file the mapper cannot read leaves the defaults;
-            // the compiler reports what is wrong with it.
             let _ = config.add_declarations(toml);
         }
+        Self::with(source, config)
+    }
+
+    /// Opens `source` with what `config` says the editor may own.
+    pub fn with(source: &str, config: Config) -> Self {
         Self {
             doc: Document::open(source, config),
             undo: Vec::new(),
@@ -918,6 +922,18 @@ impl EditorDoc {
     /// Says how lists count where the file starts.
     pub(crate) fn starts_counting(&mut self, counting: Counting) {
         self.doc.starts_counting(counting);
+    }
+
+    /// Takes in the document's own styles again, once their file has changed.
+    pub(crate) fn use_own_styles(&mut self, file: &str) {
+        self.doc.use_own_styles(file);
+    }
+
+    /// The same for a change that something else made to the file.
+    pub(crate) fn follow_styles(&mut self, config: &Config) {
+        if self.doc.own_styles() != config.own_styles {
+            self.doc = Document::open(self.doc.source(), config.clone());
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -1617,6 +1633,10 @@ impl EditorDoc {
             | Edit::PointReference {
                 ready: Some(kind), ..
             } => self.doc.ready_references(kind),
+            Edit::SetParagraphStyle {
+                style: Some(name), ..
+            }
+            | Edit::SetCharacterStyle { style: name, .. } => self.doc.import_style(name),
             _ => match edit.needs() {
                 Needs::Nothing => None,
                 needs => self.doc.import_data(needs == Needs::Each),

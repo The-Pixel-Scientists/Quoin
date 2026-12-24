@@ -9,19 +9,22 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
-use crate::{BlockKind, Document, EditError, Patch};
+use crate::{BlockKind, Document, EditError, OwnStyle, Patch, STYLES_FILE, StyleLook};
 
 /// One style the template offers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Style {
     /// The function's name, as written in the source.
     pub name: String,
     /// The name as a person reads it: `key-point` is "Key point".
     pub label: String,
+    /// How it looks, for one the document made for itself in Quoin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<StyleLook>,
 }
 
 /// The styles the template offers, in the order it declares them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Styles {
     pub paragraph: Vec<Style>,
     pub character: Vec<Style>,
@@ -34,13 +37,6 @@ pub(crate) fn label(name: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => name.to_string(),
-    }
-}
-
-fn style(name: &str) -> Style {
-    Style {
-        name: name.to_string(),
-        label: label(name),
     }
 }
 
@@ -95,20 +91,42 @@ fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
 impl Document {
     /// The styles the template declares.
     pub fn styles(&self) -> Styles {
+        let own = &self.config.own_styles;
+        let style = |name: &String| Style {
+            name: name.clone(),
+            label: label(name),
+            look: (own.iter().find(|s| s.name == *name)).and_then(|s| s.look.clone()),
+        };
         Styles {
-            paragraph: self
-                .config
-                .paragraph_styles
-                .iter()
-                .map(|n| style(n))
-                .collect(),
-            character: self
-                .config
-                .character_styles
-                .iter()
-                .map(|n| style(n))
-                .collect(),
+            paragraph: self.config.paragraph_styles.iter().map(style).collect(),
+            character: self.config.character_styles.iter().map(style).collect(),
         }
+    }
+
+    /// The styles the document made for itself, whether or not this file
+    /// uses them.
+    pub fn own_styles(&self) -> &[OwnStyle] {
+        &self.config.own_styles
+    }
+
+    /// Takes in the document's own styles again, once their file, now
+    /// `source`, has changed.
+    pub fn use_own_styles(&mut self, source: &str) {
+        let mut config = self.config.clone();
+        let old: Vec<String> = config.own_styles.drain(..).map(|s| s.name).collect();
+        for list in [&mut config.paragraph_styles, &mut config.character_styles] {
+            list.retain(|n| !old.contains(n));
+        }
+        config.add_own_styles(source);
+        *self = Document::open(self.source(), config);
+    }
+
+    /// Patch to import the style `name`, or nothing when the document did not
+    /// make it for itself or the file has it. Apply it with
+    /// [`Document::apply_locked`].
+    pub fn import_style(&self, name: &str) -> Option<Patch> {
+        (self.config.own_styles.iter()).find(|s| s.name == name)?;
+        self.import_names(STYLES_FILE, &[name])
     }
 
     /// The paragraph style call that makes up block `block`, if it is one.

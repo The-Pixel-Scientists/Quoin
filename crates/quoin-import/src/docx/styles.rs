@@ -4,10 +4,10 @@
 
 use std::collections::HashMap;
 
+use quoin_source::{StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
 use crate::model::{Align, Form, Mark};
-use crate::typst::number;
 use crate::xml::{attr, child, elements, is_on};
 
 /// How text looks, as far as an import keeps it. `None` says nothing, so
@@ -117,61 +117,33 @@ impl Look {
         }
     }
 
-    /// The Typst that shows `body` this way, or `None` when it looks like
-    /// ordinary text.
-    pub(super) fn definition(&self, character: bool, text_size: Option<f64>) -> Option<String> {
-        let mut settings = Vec::new();
-        if self.bold == Some(true) {
-            settings.push("weight: \"bold\"".to_string());
-        }
-        if self.italic == Some(true) {
-            settings.push("style: \"italic\"".into());
-        }
-        if let Some(c) = &self.colour {
-            settings.push(format!("fill: rgb(\"#{c}\")"));
-        }
-        if let Some(size) = self.size.filter(|s| Some(*s) != text_size) {
-            settings.push(format!("size: {}pt", number(size)));
-        }
-        let mut out = "body".to_string();
-        for (on, call) in [
-            (self.small_caps == Some(true), "smallcaps"),
-            (self.underline == Some(true), "underline"),
-            (self.strike == Some(true), "strike"),
-            (character && self.highlight == Some(true), "highlight"),
-        ] {
-            if on {
-                out = format!("{call}({out})");
-            }
-        }
-        if !settings.is_empty() {
-            out = format!("text({}, {out})", settings.join(", "));
-        }
-        if !character {
-            if let Some(side) = match self.align {
-                Some(Align::Centre) => Some("center"),
-                Some(Align::Right) => Some("right"),
+    /// This as one of the document's own styles, or `None` when it looks
+    /// like ordinary text.
+    pub(super) fn own(&self, character: bool, text_size: Option<f64>) -> Option<StyleLook> {
+        let hex = |c: &Option<String>| c.as_ref().map(|c| format!("#{c}"));
+        let mut out = StyleLook {
+            size: self.size.filter(|s| Some(*s) != text_size),
+            bold: self.bold == Some(true),
+            italic: self.italic == Some(true),
+            underline: self.underline == Some(true),
+            strike: self.strike == Some(true),
+            small_caps: self.small_caps == Some(true),
+            colour: hex(&self.colour),
+            ..StyleLook::default()
+        };
+        if character {
+            out.highlight = self.highlight == Some(true);
+        } else {
+            out.align = match self.align {
+                Some(Align::Centre) => Some(StyleSide::Center),
+                Some(Align::Right) => Some(StyleSide::Right),
                 _ => None,
-            } {
-                out = format!("align({side}, {out})");
-            }
-            let mut around = Vec::new();
-            if let Some(c) = &self.fill {
-                around.push(format!("fill: rgb(\"#{c}\")"));
-            }
-            if let Some(c) = &self.bar {
-                around.push(format!("stroke: (left: 2pt + rgb(\"#{c}\"))"));
-            }
-            if !around.is_empty() {
-                out = format!(
-                    "block(width: 100%, inset: 8pt, {}, {out})",
-                    around.join(", ")
-                );
-            } else if let Some(left) = self.indent.filter(|i| *i > 0.1) {
-                out = format!("pad(left: {}cm, {out})", number(left));
-            }
+            };
+            out.fill = hex(&self.fill);
+            out.bar = hex(&self.bar);
+            out.indent = self.indent.filter(|i| *i > 0.1);
         }
-        (out != "body").then_some(out)
+        (out != StyleLook::default()).then_some(out)
     }
 }
 

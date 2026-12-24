@@ -69,20 +69,15 @@ pub fn check(imported: &Imported) {
             .map(|(a, b)| &imported.main[a.saturating_sub(12)..b])
     );
 
-    let doc = Document::open(
-        imported.main.as_str(),
-        Config {
-            paragraph_styles: imported.paragraph_styles.clone(),
-            character_styles: imported.character_styles.clone(),
-            ..Default::default()
-        },
-    );
+    let mut config = Config::default();
+    config.add_own_styles(&styles(imported));
+    let doc = Document::open(imported.main.as_str(), config);
     let locked: Vec<&str> = doc
         .locked_texts()
         .into_iter()
         .filter(|t| {
             !t.starts_with("#set ")
-                && !t.starts_with("#let ")
+                && !t.starts_with("#import ")
                 && !t.starts_with("#show heading: set ")
                 && !t.starts_with("#show heading.where(level: 1): set ")
                 && !t.starts_with("#show math.equation")
@@ -93,4 +88,12 @@ pub fn check(imported: &Imported) {
         })
         .collect();
     assert!(locked.is_empty(), "locked {:?} in\n{main}", locked.first());
+}
+
+/// The file of the styles an import made, or nothing.
+pub fn styles(imported: &Imported) -> String {
+    let file = (imported.files.iter()).find(|(path, _)| path == quoin_source::STYLES_FILE);
+    file.map_or(String::new(), |(_, bytes)| {
+        String::from_utf8(bytes.clone()).unwrap()
+    })
 }

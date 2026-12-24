@@ -32,6 +32,7 @@ mod links;
 mod look;
 mod maths;
 mod numbers;
+mod own_styles;
 mod pdf_comments;
 mod pptx;
 mod remarks;
@@ -480,6 +481,11 @@ pub enum FontHome {
 /// used, as in Typst's own `watch`.
 const KEPT: usize = 10;
 
+/// Whether Typst has something called `name`, such as `quote`.
+pub fn is_typsts(name: &str) -> bool {
+    Library::default().global.scope().get(name).is_some()
+}
+
 /// One open document.
 pub struct Compiler {
     world: QuoinWorld,
@@ -697,6 +703,7 @@ impl Compiler {
             document: &self.world,
             library: &self.world.libraries.pages,
             marked: None,
+            styles: None,
             read: Some(Mutex::default()),
         };
         let document = typst::compile::<PagedDocument>(&world).output.ok()?;
@@ -810,7 +817,8 @@ impl Compiler {
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, self.last.as_ref());
             let pages = docx_contents::pages(self.last.as_ref());
-            let look = look::Look::of(world);
+            let mut look = look::Look::of(world);
+            look.own = self.own_styles();
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
             let paper = turns::Paper::of(world, document.root(), self.last.as_ref());
@@ -833,6 +841,10 @@ impl Compiler {
                 _ => &self.world.libraries.html,
             },
             marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
+            styles: Some(own_styles::StandIn::new(match format {
+                ExportFormat::Docx => own_styles::As::Name,
+                _ => own_styles::As::Look(look::Look::of(&self.world).points()),
+            })),
             read: None,
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
@@ -857,6 +869,12 @@ impl Compiler {
                 })
             });
         Some(written)
+    }
+
+    /// The styles the document made for itself, as they are now.
+    fn own_styles(&self) -> Vec<quoin_source::OwnStyle> {
+        let source = self.source(quoin_source::STYLES_FILE);
+        source.map_or(Vec::new(), |s| quoin_source::own_styles(&s))
     }
 
     /// Writes the document as a Word file with `remarks` as its comments.
@@ -886,6 +904,7 @@ impl Compiler {
             document: &self.world,
             library: &self.world.libraries.pages,
             marked: None,
+            styles: None,
             read: None,
         };
         let warned = typst::compile::<PagedDocument>(&world);
@@ -1292,6 +1311,8 @@ struct ExportWorld<'a> {
     library: &'a LazyHash<Library>,
     /// For a Word file, the sources with marks where the pages turn.
     marked: Option<turns::Marked>,
+    /// The document's own styles, as they are said in Typst's HTML.
+    styles: Option<own_styles::StandIn>,
     /// The files read, where they are to be known.
     read: Option<Mutex<HashSet<FileId>>>,
 }
@@ -1320,6 +1341,10 @@ impl World for ExportWorld<'_> {
     fn source(&self, id: FileId) -> FileResult<Source> {
         let source = self.document.source(id)?;
         self.note(id);
+        let source = match &self.styles {
+            Some(styles) => styles.read(id, source),
+            None => source,
+        };
         Ok(match &self.marked {
             Some(marked) if *id.root() == VirtualRoot::Project => {
                 marked.read(source, self.document.main())

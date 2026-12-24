@@ -69,6 +69,14 @@ one call: the editor wraps the paragraph or the selected words, renames the
 call, or takes it away. A style is an owned function too, so it needs no
 entry under `functions`.
 
+A document may also have styles of its own, in `quoin-styles.typ` beside its
+main file (#305). Each is one `#let name(body) = ...` there, and a file that
+uses one imports it by name: `#import "/quoin-styles.typ": key-finding`. The
+editor offers them without any entry in `quoin.toml`, adds the import when a
+style is first used in a file, and writes the definition as nested calls to
+`block`, `align`, `pad`, `text` and the like. It changes only a definition it can
+read back in that form. One written another way can still be used.
+
 **Slots.** A template's `[[tool.quoin.slots]]` name the places its writing
 goes (#30, [Templates](TEMPLATES.md)). `#slot("summary")` alone on a line
 starts one. The editor shows the slot's name in its place, and the blocks

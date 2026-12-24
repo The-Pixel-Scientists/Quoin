@@ -2,6 +2,8 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
+use quoin_source::StyleLook;
+
 pub use crate::numbers::Form;
 
 /// A document read from another format.
@@ -82,8 +84,7 @@ pub struct Style {
     pub name: String,
     /// For runs, not whole paragraphs.
     pub character: bool,
-    /// The function's body, which shows `body`.
-    pub definition: String,
+    pub look: StyleLook,
 }
 
 #[derive(Debug, Clone, PartialEq)]
