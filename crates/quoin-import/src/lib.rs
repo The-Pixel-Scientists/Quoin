@@ -20,7 +20,7 @@ pub mod tex_math;
 mod typst;
 mod xml;
 
-pub use docx::{Remark, Returned, Said, returned};
+pub use docx::{Remark, Returned, Said, Template, returned};
 
 use std::path::Path;
 
@@ -119,6 +119,21 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         comments,
         notes: notes.sentences(),
     })
+}
+
+/// The extensions [`template`] reads. What a file has of macros is left.
+pub const TEMPLATE_EXTENSIONS: &[&str] = &["dotx", "docx", "dotm", "docm"];
+
+/// Makes a template called `title` from the Word file at `path`. The error
+/// is a sentence for the person.
+pub fn template(path: &Path, title: &str) -> Result<Template, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_SOURCE_BYTES {
+        return Err("That file is over 200 MB, which is more than Quoin can read.".into());
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    docx::template(bytes, name.as_deref().unwrap_or("a Word file"), title)
 }
 
 /// A text file's text, without the mark some Windows programs start it

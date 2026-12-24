@@ -398,6 +398,27 @@ pub struct Diagnostic {
 /// What Typst says when a package is not in its folders, up to the name.
 const NO_PACKAGE: &str = "package not found (searched for ";
 
+/// How Typst's warning of a missing font starts.
+const NO_FONT: &str = "unknown font family: ";
+
+/// A font's name as people write it: Typst has it in lower case.
+fn font_name(lower: &str) -> String {
+    let words = lower.split(' ').map(|word| {
+        // Such as the UI of Segoe UI and the MT of Gill Sans MT.
+        if word.len() <= 2 {
+            return word.to_uppercase();
+        }
+        let mut letters = word.chars();
+        letters
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .chain(letters)
+            .collect()
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// The package of Typst Universe that `message` says is missing. Packages
 /// of any other namespace are only ever on the computer.
 fn missing_package(message: &str) -> Option<String> {
@@ -637,8 +658,7 @@ impl Compiler {
     pub fn compile(&mut self, known: &HashSet<String>) -> Compiled {
         let started = Instant::now();
         let warned = self.typeset();
-        let mut diagnostics: Vec<Diagnostic> =
-            warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
+        let mut diagnostics = self.warnings(&warned.warnings);
         let pages = match warned.output {
             Ok(document) => {
                 let pages = draw(&document, known);
@@ -662,8 +682,7 @@ impl Compiler {
     /// drawn while the document is edited further.
     pub fn pages(&mut self) -> (Option<Pages>, Vec<Diagnostic>) {
         let warned = self.typeset();
-        let mut diagnostics: Vec<Diagnostic> =
-            warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
+        let mut diagnostics = self.warnings(&warned.warnings);
         match warned.output {
             Ok(document) => (Some(Pages(document)), diagnostics),
             Err(errors) => {
@@ -1085,6 +1104,26 @@ impl Compiler {
             }
             _ => points,
         }
+    }
+
+    /// Typst's warnings, with each font that is missing said once. Typst says
+    /// so again at every place that asks for it.
+    fn warnings(&self, all: &[SourceDiagnostic]) -> Vec<Diagnostic> {
+        let mut missing = HashSet::new();
+        all.iter()
+            .filter_map(|d| {
+                let Some(font) = d.message.strip_prefix(NO_FONT) else {
+                    return Some(self.diagnostic(d));
+                };
+                missing.insert(font).then(|| Diagnostic {
+                    message: format!(
+                        "The font {} is not on this computer, so another stands in.",
+                        font_name(font)
+                    ),
+                    ..self.diagnostic(d)
+                })
+            })
+            .collect()
     }
 
     fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {

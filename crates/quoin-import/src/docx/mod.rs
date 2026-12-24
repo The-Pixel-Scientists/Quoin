@@ -15,6 +15,7 @@ mod reviewed;
 mod runs;
 mod styles;
 mod table;
+mod template;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -35,6 +36,7 @@ pub use remarks::{Remark, Said};
 pub use reviewed::{Returned, returned};
 use runs::{Field, is_page_field};
 use styles::{Numbering, Styles, style_name, twips};
+pub use template::{Template, template};
 
 /// Tables in tables and the like, nested deeper than this, are left out,
 /// so a file made to nest without end cannot exhaust the stack.
@@ -43,14 +45,8 @@ const MAX_DEPTH: usize = 12;
 const NOT_WORD: &str =
     "That is not a Word document Quoin can read. Open it in Word and save it as a .docx file.";
 
-/// Reads a Word file, and with `signs` puts them at the ends of the words
-/// that its comments are on.
-fn read_with(
-    bytes: Vec<u8>,
-    pictures: &mut Pictures,
-    notes: &mut Notes,
-    signs: HashMap<String, usize>,
-) -> Result<Doc, String> {
+/// A Word file, and the name of its main part.
+fn opened(bytes: Vec<u8>) -> Result<(Package, String), String> {
     // Word's old format, and any document with a password.
     if bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
         return Err("That document has a password or is in Word's older .doc format. Open it in Word, take off the password, and save it as a .docx file.".into());
@@ -63,6 +59,18 @@ fn read_with(
         .into_values()
         .find(|r| r.kind == "officeDocument")
         .map_or_else(|| "word/document.xml".into(), |r| r.target);
+    Ok((package, main))
+}
+
+/// Reads a Word file, and with `signs` puts them at the ends of the words
+/// that its comments are on.
+fn read_with(
+    bytes: Vec<u8>,
+    pictures: &mut Pictures,
+    notes: &mut Notes,
+    signs: HashMap<String, usize>,
+) -> Result<Doc, String> {
+    let (mut package, main) = opened(bytes)?;
     let text = package.part(&main).ok_or(NOT_WORD)?;
     let relations = package.relations(&main);
     let other = |package: &mut Package, kind: &str| -> Option<(String, String)> {

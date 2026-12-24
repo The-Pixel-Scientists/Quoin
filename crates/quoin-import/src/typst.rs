@@ -152,7 +152,7 @@ fn first_heading(blocks: &[Block]) -> Option<&[Inline]> {
 
 /// Typst's language and region from a tag such as `en-GB`; British English
 /// when there is none, as in a new document.
-fn language(tag: Option<&str>) -> (String, Option<String>) {
+pub fn language(tag: Option<&str>) -> (String, Option<String>) {
     let mut parts = tag.unwrap_or("en-GB").split(['-', '_']);
     let lang = parts.next().unwrap_or_default().to_ascii_lowercase();
     if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) {

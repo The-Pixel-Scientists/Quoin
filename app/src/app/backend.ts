@@ -181,6 +181,13 @@ export class ExportFailed extends Error {
   }
 }
 
+/** A template made from a Word file, and sentences on what to check. */
+export interface MadeTemplate {
+  id: string;
+  name: string;
+  notes: string[];
+}
+
 /** Something a new document can start from (issue #42). */
 export interface Starter {
   id: string;
@@ -527,6 +534,8 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates, without its writing when `blank`; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean, blank: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** Makes one of the person's templates from the Word file at `source` (issue #312). */
+  templateFromWord?(source: string): Promise<MadeTemplate>;
   samples?(): Promise<Sample[]>;
   /** Opens the person's own copy of a sample, made in Documents the first time. */
   openSample?(id: string): Promise<DocumentInfo>;
@@ -608,6 +617,7 @@ export const desktopBackend: Backend = {
   starterPicture: (id) => call('starter_picture', { id }),
   saveAsTemplate: (name, description, replace, blank) => call('save_as_template', { name, description, replace, blank }),
   removeTemplate: (id) => call('remove_template_command', { id }),
+  templateFromWord: (source) => call('template_from_word', { source }),
   samples: () => call('samples'),
   openSample: (id) => call('open_sample', { id }),
   updates: {

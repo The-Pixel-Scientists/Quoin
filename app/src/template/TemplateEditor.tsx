@@ -41,6 +41,15 @@ interface NumberField {
 const SIZE: NumberField = { table: 'fonts', key: 'size', label: 'Text size', unit: 'pt', min: 6, max: 48, step: 0.5 };
 const LEADING: NumberField = { table: 'fonts', key: 'leading', label: 'Space between lines', unit: '×', min: 0.3, max: 2, step: 0.02 };
 const SCALE: NumberField = { table: 'fonts', key: 'scale', label: 'Each heading level', unit: '×', min: 1, max: 2, step: 0.01 };
+/** A template made from a Word file has these in place of the scale (issue #312). */
+const HEADINGS: NumberField[] = [
+  { table: 'headings', key: 'title', label: 'Title', unit: 'pt', min: 6, max: 120, step: 0.5 },
+  { table: 'headings', key: 'level-1', label: 'Heading, first level', unit: 'pt', min: 6, max: 72, step: 0.5 },
+  { table: 'headings', key: 'level-2', label: 'Second level', unit: 'pt', min: 6, max: 72, step: 0.5 },
+  { table: 'headings', key: 'level-3', label: 'Third level', unit: 'pt', min: 6, max: 72, step: 0.5 },
+  { table: 'headings', key: 'level-4', label: 'Fourth level', unit: 'pt', min: 6, max: 72, step: 0.5 },
+];
+const SPACING: NumberField = { table: 'fonts', key: 'spacing', label: 'Space between paragraphs', unit: 'pt', min: 0, max: 60, step: 0.5 };
 const MARGINS: NumberField[] = [
   { table: 'page', key: 'top', label: 'Top', unit: 'mm', min: 0, max: 150, step: 1 },
   { table: 'page', key: 'bottom', label: 'Bottom', unit: 'mm', min: 0, max: 150, step: 1 },
@@ -256,7 +265,9 @@ export function TemplateEditor({ expert, onSaveTemplate }: { expert: boolean; on
             {has('fonts', 'headings', 'string') && <FontRow label="Headings" value={look['fonts']!['headings'] as string} fonts={fonts} onChange={change('fonts', 'headings')} />}
             {number(SIZE)}
             {expert && number(LEADING)}
+            {expert && number(SPACING)}
             {expert && number(SCALE)}
+            {expert && HEADINGS.map(number)}
             {has('fonts', 'justify', 'boolean') && <Tick label="Line up both edges of the text" on={look['fonts']!['justify'] as boolean} onChange={change('fonts', 'justify')} />}
           </Group>
           <Group title="Page">
