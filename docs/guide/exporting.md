@@ -25,9 +25,30 @@ way is turned to fit, and a larger one is made smaller.
 | Put pages in something else | PNG or SVG pictures |
 
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
-words and their structure, and leave out page layout such as columns, margins
-and page breaks. Words in columns, a grid or a box follow one another in reading
+words and their structure, and leave out page layout such as columns. Words in columns, a grid or a box follow one another in reading
 order, and centred words stay centred.
+
+## Send the document itself
+
+To let someone work on the document in Quoin, choose **File > Send a Copy as One
+File**. It makes one `.quoin` file with the writing and everything it uses:
+pictures, data, bibliography and template. Email it or share it like any other
+file.
+
+Some things go only if you tick them:
+
+- its comments
+- other files in its folder, which the document does not use
+- its versions. They hold everything ever taken out of the document, and the name
+  and email address of whoever saved each one
+
+If the document uses a font that is on your computer only, Quoin tells you. The
+pages will look different without it.
+
+To open a `.quoin` file, choose **File > Open**, or double-click it. Quoin asks
+where to keep it and makes an ordinary document folder there. That copy is
+separate: changes to it do not come back to the one that was sent. The file is a
+zip, so it can also be opened without Quoin.
 
 ## PDF/UA-1
 
@@ -53,7 +74,8 @@ Equations can be edited in Word. The header, footer and page numbers you set in
 Settings come across. A header or footer written by hand in Typst does not. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update
 Table** on it there to put them right.
-A page break starts a new page in Word too, though not always a right-hand or
+The paper and its margins are the document's, and pages on their side are so in
+Word too. A page break starts a new page there, though not always a right-hand or
 left-hand one. Drawings and diagrams arrive as pictures.
 
 If the document has comments, tick **With the comments** to send them too, with

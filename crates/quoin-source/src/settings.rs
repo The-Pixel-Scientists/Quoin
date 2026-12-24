@@ -23,6 +23,9 @@ pub struct DocSettings {
     pub paper: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margin: Option<String>,
+    /// Whether the paper lies on its side, as Typst (#277).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flipped: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +72,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("document", "author"),
     ("page", "paper"),
     ("page", "margin"),
+    ("page", "flipped"),
     ("text", "lang"),
     ("text", "region"),
     ("text", "size"),
@@ -145,6 +149,39 @@ impl Document {
         later.any(|r| r.named.iter().any(|(n, ..)| names.contains(&&n[..])))
     }
 
+    /// Each rule that turns the pages after it on their side, `true`, or
+    /// upright, `false`. In the `main` file one before the first words is for
+    /// the whole document.
+    pub fn turns(&self, main: bool) -> Vec<(Range<usize>, bool)> {
+        let s = self.src.text();
+        let rules = self.top_rules().into_iter();
+        rules
+            .filter(|r| r.func == "page" && !(main && r.leading))
+            .filter_map(|r| {
+                let mut named = r.named.iter().rev();
+                let (.., value) = named.find(|(n, ..)| n == "flipped")?;
+                Some((r.range.clone(), s[value.clone()].parse().ok()?))
+            })
+            .collect()
+    }
+
+    /// What the rule at `range` turns the pages after it to, where that is all
+    /// it does and it comes after the first words.
+    pub(crate) fn turned_at(&self, range: &Range<usize>) -> Option<bool> {
+        let rules = self.top_rules();
+        let rule = rules.iter().find(|r| r.range == *range && !r.leading)?;
+        let [(name, whole, value)] = &rule.named[..] else {
+            return None;
+        };
+        // Nothing beside it, such as the name of a paper or a comment.
+        let alone = self.src.text()[rule.open + 1..rule.close].trim_end_matches([',', ' ']);
+        let alone = rule.open + 1 == whole.start && whole.start + alone.len() == whole.end;
+        if rule.func != "page" || name != "flipped" || !alone {
+            return None;
+        }
+        self.src.text()[value.clone()].parse().ok()
+    }
+
     /// Whether the headings from before `at` on are lettered, as appendices.
     pub(crate) fn appendices_before(&self, at: usize) -> bool {
         self.letters_from().iter().any(|r| r.end <= at)
@@ -190,6 +227,8 @@ impl Document {
                     ("document", "author") => (&mut d.author, text),
                     ("page", "paper") => (&mut d.paper, text),
                     ("page", "margin") => (&mut d.margin, Some(raw.to_string())),
+                    // One further down turns the pages from there on.
+                    ("page", "flipped") if rule.leading => (&mut d.flipped, Some(raw.to_string())),
                     ("text", "lang") => (&mut d.lang, text),
                     ("text", "region") => (&mut d.region, text),
                     ("text", "size") => (&mut d.size, Some(raw.to_string())),
@@ -232,7 +271,8 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         // Headings that change their numbers part way are an appendix.
-        let whole = matches!(func, "heading" | HEADING_TEXT | "par") || name == "font";
+        let whole =
+            matches!(func, "heading" | HEADING_TEXT | "par") || matches!(name, "font" | "flipped");
         self.argument_patch(func, name, value, whole)
     }
 

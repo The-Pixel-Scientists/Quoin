@@ -17,6 +17,7 @@ pub mod import;
 mod licences;
 pub mod menu;
 pub mod packages;
+mod parcel;
 pub mod presets;
 pub mod print;
 mod publish;
@@ -153,6 +154,8 @@ pub fn run() {
             document::jump_from_click,
             document::jump_from_cursor,
             import::pick_import_file,
+            parcel::parcel_contents,
+            parcel::send_parcel,
             import::import_document,
             import::import_dropped,
             menu::pick_document_command,

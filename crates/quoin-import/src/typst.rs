@@ -321,6 +321,7 @@ fn block(b: &Block) -> String {
             }
         }
         Block::PageBreak => "#pagebreak()".into(),
+        Block::Turn(side) => format!("#set page(flipped: {side})"),
         Block::Outline => "#outline()".into(),
         Block::Math { typst, label } => {
             let label = label

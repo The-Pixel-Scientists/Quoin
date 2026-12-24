@@ -139,6 +139,8 @@ pub enum Block {
     Numbers(String),
     Rule,
     PageBreak,
+    /// The pages from here on lie on their side, or stand upright again.
+    Turn(bool),
     /// The table of contents.
     Outline,
     /// The works cited, from a file in the document folder.
@@ -343,6 +345,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Numbers(_)
             | Block::Rule
             | Block::PageBreak
+            | Block::Turn(_)
             | Block::Outline => {}
         }
     }

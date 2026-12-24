@@ -80,7 +80,7 @@ impl Notes {
                     Kind::TextBoxes => "Text boxes now follow the paragraph they were beside.".into(),
                     Kind::Symbols => "Some characters from symbol fonts have no match and show as □.".into(),
                     Kind::Fields => format!("Text that Word works out for itself ({names}) is kept as it last read, and no longer updates."),
-                    Kind::Sections => "Sections with their own page size, margins or columns now share the last section's.".into(),
+                    Kind::Sections => "Sections with their own paper, margins or columns now share those of one section.".into(),
                     Kind::CommandsUnknown => format!("Quoin does not know {names}, so only the words in {} came across.", if one { "it" } else { "them" }),
                     Kind::FileMissing if one => format!("The file {names} was not found beside the document."),
                     Kind::FileMissing => format!("These files were not found beside the document: {names}."),

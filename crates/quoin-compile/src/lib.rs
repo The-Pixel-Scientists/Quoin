@@ -33,13 +33,14 @@ mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;
 mod stories;
+mod turns;
 mod web;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -171,6 +172,17 @@ fn inside_folder(path: &str) -> bool {
                 std::path::Component::Normal(_) | std::path::Component::CurDir
             )
         })
+}
+
+/// What a document is made of, for sending it to somebody (issue #279).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MadeOf {
+    /// The files in its folder that it reads, sorted.
+    pub files: Vec<String>,
+    /// Fonts it prints that are on this computer only.
+    pub fonts: Vec<String>,
+    /// Packages it uses that are on this computer only.
+    pub packages: Vec<String>,
 }
 
 /// Where a document lives: its folder, and the file Typst starts from.
@@ -661,6 +673,64 @@ impl Compiler {
         }
     }
 
+    /// What the document is made of. Nothing when it has errors, since a
+    /// file named after one is never read.
+    pub fn made_of(&self) -> Option<MadeOf> {
+        let world = ExportWorld {
+            document: &self.world,
+            library: &self.world.library,
+            marked: None,
+            read: Some(Mutex::default()),
+        };
+        let document = typst::compile::<PagedDocument>(&world).output.ok()?;
+        let read = world.read?.into_inner().unwrap_or_else(|p| p.into_inner());
+        let mut files = BTreeSet::new();
+        let mut packages = BTreeSet::new();
+        for id in read {
+            match id.root() {
+                VirtualRoot::Project => {
+                    files.insert(file_name(id));
+                }
+                // Those of Typst Universe can be fetched anywhere.
+                VirtualRoot::Package(spec) if spec.namespace != "preview" => {
+                    packages.insert(spec.to_string());
+                }
+                VirtualRoot::Package(_) => {}
+            }
+        }
+
+        fn walk<'a>(frame: &'a Frame, out: &mut BTreeSet<&'a str>) {
+            for (_, item) in frame.items() {
+                match item {
+                    FrameItem::Group(group) => walk(&group.frame, out),
+                    FrameItem::Text(text) => {
+                        out.insert(&text.font.info().family);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut used = BTreeSet::new();
+        for page in document.pages() {
+            walk(&page.frame, &mut used);
+        }
+        let shipped = shipped_families();
+        let book = self.world.fonts.book();
+        let own = |family: &str| {
+            let mut fonts = book.select_family(&family.to_lowercase());
+            fonts.any(|i| i < self.world.own_fonts)
+        };
+        let fonts = (used.into_iter())
+            .filter(|f| !shipped.contains(*f) && !own(f))
+            .map(str::to_owned)
+            .collect();
+        Some(MadeOf {
+            files: files.into_iter().collect(),
+            fonts,
+            packages: packages.into_iter().collect(),
+        })
+    }
+
     /// The text of the file at `path` as it is compiled: what is being
     /// edited, or what is on disk.
     pub fn source(&self, path: &str) -> Option<String> {
@@ -726,7 +796,8 @@ impl Compiler {
             let look = look::Look::of(world);
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
-            docx::docx(&document, world, &running, pages, &look, remarks)
+            let paper = turns::Paper::of(world, document.root(), self.last.as_ref());
+            docx::docx(&document, world, &running, pages, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
@@ -744,6 +815,8 @@ impl Compiler {
                 ExportFormat::Docx => &self.world.word_library,
                 _ => &self.world.html_library,
             },
+            marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
+            read: None,
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
@@ -782,6 +855,8 @@ impl Compiler {
         let world = ExportWorld {
             document: &self.world,
             library: &self.world.library,
+            marked: None,
+            read: None,
         };
         let warned = typst::compile::<PagedDocument>(&world);
         let document = warned
@@ -1139,6 +1214,18 @@ impl World for QuoinWorld {
 struct ExportWorld<'a> {
     document: &'a QuoinWorld,
     library: &'a LazyHash<Library>,
+    /// For a Word file, the sources with marks where the pages turn.
+    marked: Option<turns::Marked>,
+    /// The files read, where they are to be known.
+    read: Option<Mutex<HashSet<FileId>>>,
+}
+
+impl ExportWorld<'_> {
+    fn note(&self, id: FileId) {
+        if let Some(read) = &self.read {
+            read.lock().unwrap_or_else(|p| p.into_inner()).insert(id);
+        }
+    }
 }
 
 impl World for ExportWorld<'_> {
@@ -1155,11 +1242,20 @@ impl World for ExportWorld<'_> {
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        self.document.source(id)
+        let source = self.document.source(id)?;
+        self.note(id);
+        Ok(match &self.marked {
+            Some(marked) if *id.root() == VirtualRoot::Project => {
+                marked.read(source, self.document.main())
+            }
+            _ => source,
+        })
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.document.file(id)
+        let file = self.document.file(id)?;
+        self.note(id);
+        Ok(file)
     }
 
     fn font(&self, index: usize) -> Option<Font> {

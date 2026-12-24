@@ -76,7 +76,11 @@ impl Open {
     /// The document in `root`, with no window.
     #[cfg(test)]
     pub(crate) fn for_test(root: &Path) -> Self {
-        let location = Location::find(root).unwrap();
+        Self::at_for_test(Location::find(root).unwrap())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn at_for_test(location: Location) -> Self {
         Self {
             compiler: Compiler::open(&location).unwrap(),
             location,

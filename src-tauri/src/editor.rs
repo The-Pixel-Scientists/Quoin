@@ -428,6 +428,9 @@ pub enum Edit {
     SetPageBreak {
         block: usize,
         next: NextPage,
+        /// Whether the pages after it lie on their side, where it says (#277).
+        #[serde(default)]
+        side: Option<bool>,
     },
     /// Puts a chapter in at `at` (#207): a new file with `chapter` as its
     /// heading, or the document's file of that path.
@@ -1330,7 +1333,7 @@ impl EditorDoc {
                 depth,
             } => d.set_contents(*block, *of, title.as_deref(), *depth),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
-            Edit::SetPageBreak { block, next } => d.set_page_break(*block, *next),
+            Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
             // The window's command turns it into the next (chapters.rs).
             Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),
             Edit::IncludeFile { at, path, appendix } => {
@@ -1524,6 +1527,7 @@ impl EditorDoc {
             Edit::ReplaceLocked { .. }
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
+                | Edit::SetPageBreak { .. }
                 | Edit::ListBibliography { .. }
                 | Edit::ReadyReferences { .. }
                 | Edit::MoveToSlot { .. }
@@ -2584,7 +2588,11 @@ mod tests {
         // At its end, which the page draws as the start of the words after it.
         let set = serde_json::json!({"op": "setPageBreak", "block": 2, "next": "odd"});
         let odd = "One\n\n#pagebreak(to: \"odd\")\n\ntwo.\n";
+        let turn =
+            serde_json::json!({"op": "setPageBreak", "block": 2, "next": "any", "side": true});
+        let turned = "One\n\n#set page(flipped: true)\n\ntwo.\n";
         assert_eq!(run(&mut doc, set), (odd.into(), Some(26)));
+        assert_eq!(run(&mut doc, turn), (turned.into(), Some(29)));
         let remove = serde_json::json!({"op": "removePiece", "block": 2});
         assert_eq!(run(&mut doc, remove), ("One\n\ntwo.\n".into(), Some(5)));
         let insert = serde_json::json!({"op": "insertContents", "at": 0, "title": "", "depth": 2});

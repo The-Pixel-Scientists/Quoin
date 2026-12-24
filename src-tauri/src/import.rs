@@ -14,6 +14,7 @@ use tauri::{AppHandle, Runtime, WebviewWindow};
 use crate::dialogs::{self, Pick, Start};
 use crate::document::{self, DocumentInfo, SETTINGS_FILE, write_atomic};
 use crate::files;
+use crate::parcel;
 use crate::starters::{STARTER_SETTINGS, ensure_empty};
 
 /// The new document, and what did not come across.
@@ -44,7 +45,7 @@ fn settings(imported: &Imported) -> String {
 
 /// Where the interface keeps comments (app/src/comments/comments.ts), and
 /// how they are written there.
-const COMMENTS_FILE: &str = ".quoin/comments.json";
+pub(crate) const COMMENTS_FILE: &str = ".quoin/comments.json";
 
 #[derive(Serialize)]
 struct Comments<'a> {
@@ -165,7 +166,10 @@ pub async fn pick_import_file<R: Runtime>(window: WebviewWindow<R>) -> Option<Pa
         Pick::File,
         Start::LastUsed,
         "Import a document",
-        |dialog| dialog.add_filter("Documents Quoin can import", quoin_import::EXTENSIONS),
+        |dialog| {
+            let kinds = [quoin_import::EXTENSIONS, &[parcel::EXTENSION]].concat();
+            dialog.add_filter("Documents Quoin can import", &kinds)
+        },
     )
     .await
 }
@@ -192,6 +196,13 @@ pub async fn import_document<R: Runtime>(
     source: PathBuf,
 ) -> Result<ImportedDocument, String> {
     let (location, notes) = tauri::async_runtime::spawn_blocking(move || {
+        if parcel::is_parcel(&source) {
+            let file = fs::File::open(&source).map_err(crate::words::words)?;
+            return Ok((
+                parcel::unpack(std::io::BufReader::new(file), &path)?,
+                Vec::new(),
+            ));
+        }
         let imported = quoin_import::import(&source)?;
         let location = write(&path, &imported)?;
         Ok::<_, String>((location, imported.notes))
@@ -216,6 +227,10 @@ pub async fn import_dropped<R: Runtime>(
     let name = files::header(&request, "x-quoin-name")?;
     let bytes = files::contents(&request)?;
     let (location, notes) = tauri::async_runtime::spawn_blocking(move || {
+        if parcel::is_parcel(Path::new(&name)) {
+            let file = std::io::Cursor::new(bytes);
+            return Ok((parcel::unpack(file, &path)?, Vec::new()));
+        }
         let imported = read_dropped(&name, &bytes)?;
         let location = write(&path, &imported)?;
         Ok::<_, String>((location, imported.notes))

@@ -30,7 +30,7 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, pieceIn, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
@@ -434,7 +434,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
-  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; at: number } | null>(null);
+  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
   const [chapterAt, setChapterAt] = useState<number | null>(null);
   const addChapter = useCallback(() => {
@@ -662,14 +662,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       const chapter = chapterFiles.get(block);
       if (chapter === null) return say('That file is outside this document’s folder, so Quoin cannot open it.', 'neutral');
       if (chapter !== undefined) return void openChapter(chapter);
-      const found = shown?.view.blocks[block];
-      const piece = found ? pieceOf(found) : null;
-      if (!piece) return;
+      const found = shown && pieceIn(shown.view, block, (shown.view.settings?.flipped ?? rest?.main?.settings?.flipped) === 'true');
+      if (!found) return;
       setAddRefused(null);
       pane.current?.focus();
-      setPieceAt({ piece, at: 0 });
+      setPieceAt({ piece: found.piece, onSide: found.before, at: 0 });
     },
-    [shown, chapterFiles, openChapter, say],
+    [shown, rest, chapterFiles, openChapter, say],
   );
   /** Goes back to the main file, to just after this chapter where it is in there (#207). */
   const back = useCallback(async () => {

@@ -128,7 +128,7 @@ fn what_the_form_does_not_know_is_kept() {
         "#outline(depth: 3, indent: 1em)\n\nOne.\n"
     );
     let source = "One.\n\n#pagebreak(weak: true)\n";
-    let to = |source: &str, next| set(source, open(source).set_page_break(2, next)).unwrap();
+    let to = |source: &str, next| set(source, open(source).set_page_break(2, next, None)).unwrap();
     let odd = to(source, NextPage::Odd);
     assert_eq!(odd, "One.\n\n#pagebreak(to: \"odd\", weak: true)\n");
     assert_eq!(to(&odd, NextPage::Any), source);
@@ -277,4 +277,48 @@ fn an_appendix_put_before_the_others_is_the_first_of_them() {
     // One started some other way is not Quoin's to take out.
     let other = source.replace("[Appendix]", "[Annex]");
     assert!(open(&other).insert_chapter(end, "b.typ", true).is_err());
+}
+
+#[test]
+fn a_page_break_turns_the_pages_after_it() {
+    let set = |source: &str, block, next, side| {
+        let mut d = open(source);
+        d.apply_locked(&d.set_page_break(block, next, side)?)?;
+        Ok::<_, EditError>(d.source().to_owned())
+    };
+    let plain = "One.\n\n#pagebreak()\n\nTwo.\n";
+    let on = "One.\n\n#set page(flipped: true)\n\nTwo.\n";
+    let up = "One.\n\n#set page(flipped: false)\n\nTwo.\n";
+    let any = NextPage::Any;
+    assert_eq!(set(plain, 2, any, Some(true)).unwrap(), on);
+    assert_eq!(set(on, 2, any, Some(false)).unwrap(), up);
+    assert_eq!(set(up, 2, any, None).unwrap(), plain);
+    let odd = plain.replace("()", "(to: \"odd\")");
+    assert_eq!(set(on, 2, NextPage::Odd, None).unwrap(), odd);
+    assert_eq!(done(on, open(on).remove_piece(2)), "One.\n\n|Two.\n");
+
+    // Not a break: words, a setting of the whole document, and one that sets
+    // more than that.
+    for (source, block) in [
+        ("One.\n", 0),
+        ("#set page(flipped: true)\n\nOne.\n", 0),
+        ("One.\n\n#set page(flipped: true, margin: 1cm)\n", 2),
+        ("One.\n\n#set page(\"a5\", flipped: true)\n", 2),
+        ("One.\n\n#set page(flipped: wide)\n", 2),
+        ("One.\n\n#set text(size: 9pt)\n", 2),
+    ] {
+        assert!(set(source, block, any, Some(true)).is_err(), "{source}");
+        assert!(open(source).remove_piece(block).is_err(), "{source}");
+    }
+
+    // It moves as other page breaks do, and is no setting of the document.
+    let moved = open(on).move_blocks(2, 2, false);
+    let moved = done(on, moved.map(|(patch, _)| (patch, 0)));
+    assert_eq!(moved, "|One.\n\nTwo.\n\n#set page(flipped: true)\n");
+    assert_eq!(open(on).doc_settings().flipped, None);
+    let mut whole = open(on);
+    let patch = whole.set_doc_setting("page", "flipped", Some("true"));
+    whole.apply_locked(&patch.unwrap()).unwrap();
+    assert_eq!(whole.source(), format!("#set page(flipped: true)\n\n{on}"));
+    assert_eq!(whole.doc_settings().flipped.as_deref(), Some("true"));
 }

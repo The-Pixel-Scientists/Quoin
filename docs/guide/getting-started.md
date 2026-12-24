@@ -21,8 +21,9 @@ A Quoin document is a folder. Its text is in `main.typ`, a plain text file in
 the [Typst](https://typst.app/docs/) language, with its pictures and other
 files beside it. You do not need to know Typst to write in Quoin.
 
-To give someone the document itself, send the whole folder. To give them
-something to read, [export it](exporting.md).
+To give someone the document itself, choose **File > Send a Copy as One File**
+([more](exporting.md#send-the-document-itself)). To give them something to read,
+[export it](exporting.md).
 
 If you would rather start with something finished, open one of the
 [samples](samples.md).
@@ -52,6 +53,9 @@ they will in the finished document.
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
+- For a wide table, put a page break before it, click the break and tick **Turn the
+  pages after it on their side**. Do the same after the table to turn them upright
+  again. To have the whole document on its side, choose that in **Settings**.
 - To put things in another order, press Alt+Shift+Up or Alt+Shift+Down (Control+Shift
   on a Mac). It moves the paragraph, list item, picture, table or chapter you are in,
   or all that you have selected, past the one above or below. **Move up** and **Move

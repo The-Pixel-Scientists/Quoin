@@ -246,10 +246,27 @@ impl Versions {
 
     /// Makes the repository versions are kept in, in `root` itself.
     pub(crate) fn begin(root: &Path) -> Result<Self> {
+        Self::make(root, false)
+    }
+
+    /// Takes on the versions that came to `root` with a document (#279): what
+    /// they hold is there, and every setting is made here.
+    pub fn adopt(root: &Path) -> Result<Self> {
+        let made = Self::make(root, true)?;
+        {
+            let last = made.repo.head()?.peel_to_tree()?;
+            let mut index = made.repo.index()?;
+            index.read_tree(&last)?;
+            index.write()?;
+        }
+        Ok(made)
+    }
+
+    fn make(root: &Path, there: bool) -> Result<Self> {
         let mut options = RepositoryInitOptions::new();
         options
             .initial_head("main")?
-            .no_reinit(true)
+            .no_reinit(!there)
             .mkdir(false)
             // The computer's own git templates may carry hooks; leave them.
             .external_template(false);

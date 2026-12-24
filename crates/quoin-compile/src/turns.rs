@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Pages that lie on their side in a Word document (issue #277), and the
+//! paper it is on.
+//!
+//! Typst's HTML writer, which Word files start from, leaves out what
+//! `#set page(flipped: true)` says, and a set rule is nothing that a show
+//! rule could catch. So for a Word file each of those gives way to a mark of
+//! the same length, which keeps every other place in the source where it was.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::Mutex;
+
+use quoin_source::{Config, Document};
+use typst::foundations::{NativeElement, Recipe, Selector, Smart, Transformation, Value};
+use typst::introspection::MetadataElem;
+use typst::layout::{Abs, Paper as Known};
+use typst::syntax::{FileId, Source, Span};
+use typst::{Library, World};
+use typst_html::{HtmlElem, HtmlElement, HtmlNode};
+use typst_layout::PagedDocument;
+
+use crate::dom::{attr, tag};
+
+/// What the pages do from a place on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Turn {
+    To {
+        side: bool,
+        /// Whether it is in a file of its own, a chapter, which turns only
+        /// its own pages.
+        within: bool,
+    },
+    /// The end of such a file.
+    Back,
+}
+
+const TURNS: [(&str, Turn); 5] = [
+    ("q-side", to(true, false)),
+    ("q-up", to(false, false)),
+    ("q-side-in", to(true, true)),
+    ("q-up-in", to(false, true)),
+    ("q-back", Turn::Back),
+];
+
+const fn to(side: bool, within: bool) -> Turn {
+    Turn::To { side, within }
+}
+
+fn mark(turn: Turn) -> String {
+    let [(name, _)] = TURNS.iter().filter(|(_, t)| *t == turn).collect::<Vec<_>>()[..] else {
+        unreachable!("every turn has one name");
+    };
+    format!("#metadata(\"{name}\")")
+}
+
+/// `text` with a mark for each rule that turns the pages.
+fn marked(text: &str, main: bool) -> Option<String> {
+    if !text.contains("flipped") {
+        return None;
+    }
+    let turns = Document::open(text, Config::default()).turns(main);
+    if turns.is_empty() {
+        return None;
+    }
+    let mut out = text.to_owned();
+    for (range, side) in turns.into_iter().rev() {
+        // Made as long inside its brackets, since a semicolon may follow
+        // them. Lines stay lines, for what tells them by their number.
+        let mut mark = mark(to(side, !main));
+        let more = range.len().checked_sub(mark.len())?;
+        let lines = text[range.clone()].matches('\n').count().min(more);
+        mark.insert_str(mark.len() - 1, &"\n".repeat(lines));
+        mark.insert_str(mark.len() - 1, &" ".repeat(more - lines));
+        out.replace_range(range, &mark);
+    }
+    if !main {
+        out.push('\n');
+        out.push_str(&self::mark(Turn::Back));
+    }
+    Some(out)
+}
+
+/// The document's files as they are read for a Word file.
+#[derive(Default)]
+pub(crate) struct Marked(Mutex<HashMap<FileId, Source>>);
+
+impl Marked {
+    pub(crate) fn read(&self, source: Source, main: FileId) -> Source {
+        let id = source.id();
+        let Ok(mut known) = self.0.lock() else {
+            return source;
+        };
+        let read = known
+            .entry(id)
+            .or_insert_with(|| match marked(source.text(), id == main) {
+                Some(text) => Source::new(id, text),
+                None => source,
+            });
+        read.clone()
+    }
+}
+
+/// Adds a rule to `library` for each mark.
+pub(crate) fn keep(library: &mut Library) {
+    let Some(value) = MetadataElem::ELEM.field_id("value") else {
+        return;
+    };
+    for (name, _) in TURNS {
+        let fields = [(value, Value::Str(name.into()))].into_iter().collect();
+        let mark = HtmlElem::new(typst_html::tag::div).with_attr(typst_html::attr::class, name);
+        library.styles.push(Recipe::new(
+            Some(Selector::Elem(MetadataElem::ELEM, Some(fields))),
+            Transformation::Content(mark.pack()),
+            Span::detached(),
+        ));
+    }
+}
+
+/// What a block that [`keep`] made says.
+pub(crate) fn turn(el: &HtmlElement) -> Option<Turn> {
+    let class = attr(el, "class")?;
+    let known = TURNS.iter().find(|(name, _)| *name == class);
+    known.map(|(_, turn)| *turn)
+}
+
+/// Word's twentieths of a point.
+fn twips(length: Abs) -> u32 {
+    (length.to_pt() * 20.0).round() as u32
+}
+
+const A4: (u32, u32) = (11906, 16838);
+
+/// Whether a page of this size is a known paper, turned.
+fn on_its_side((w, h): (u32, u32)) -> bool {
+    const PAPERS: [&str; 13] = [
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "iso-b3",
+        "iso-b4",
+        "iso-b5",
+        "us-letter",
+        "us-legal",
+        "us-tabloid",
+        "us-executive",
+    ];
+    let near = |a: u32, b: u32| a.abs_diff(b) < 20;
+    let known = PAPERS.iter().filter_map(|name| name.parse::<Known>().ok());
+    w > h
+        && known
+            .into_iter()
+            .any(|p| near(twips(p.width()), h) && near(twips(p.height()), w))
+}
+
+/// What the pages were last turned to before anything is on them. An error
+/// where something is, which ends the search.
+fn first_turn(el: &HtmlElement) -> Result<Option<bool>, Option<bool>> {
+    let mut last = None;
+    for child in &el.children {
+        let found = match child {
+            HtmlNode::Text(text, _) if !text.trim().is_empty() => Err(None),
+            HtmlNode::Frame(_) => Err(None),
+            HtmlNode::Element(e) => match turn(e) {
+                Some(Turn::To { side, .. }) => Ok(Some(side)),
+                Some(Turn::Back) => {
+                    last = None;
+                    Ok(None)
+                }
+                None if ["head", "style", "script"].contains(&&tag(e)[..]) => Ok(None),
+                None if ["img", "hr", "table", "svg"].contains(&&tag(e)[..]) => Err(None),
+                None => first_turn(e),
+            },
+            _ => Ok(None),
+        };
+        match found {
+            Ok(turned) => last = turned.or(last),
+            Err(turned) => return Err(turned.or(last)),
+        }
+    }
+    Ok(last)
+}
+
+/// The paper of a Word document and the space round its words, in
+/// twentieths of a point.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Paper {
+    /// Across and down, as the first page has them.
+    size: (u32, u32),
+    /// Whether that is on its side.
+    pub(crate) side: bool,
+    /// Whether the pages are, by the document's own settings.
+    pub(crate) usual: bool,
+    /// Top, right, bottom and left.
+    margins: [u32; 4],
+}
+
+impl Paper {
+    /// The paper of `world`'s document. What a template sets is only known
+    /// from the pages as they were last drawn.
+    pub(crate) fn of(world: &dyn World, html: &HtmlElement, drawn: Option<&PagedDocument>) -> Self {
+        let source = world.source(world.main());
+        let text = source.map_or(String::new(), |s| s.text().to_string());
+        let document = Document::open(text, Config::default());
+        let own = document.argument("page", "flipped").map(|f| f == "true");
+        let drawn = drawn.and_then(|d| d.pages().first()).map(|p| {
+            let size = p.frame.size();
+            (twips(size.x), twips(size.y))
+        });
+        // A template may turn them all, which only shows on the page.
+        let template = || drawn.is_some_and(on_its_side);
+        let first = first_turn(html).unwrap_or_else(|turned| turned);
+        let usual = own.unwrap_or_else(|| first.is_none() && template());
+        let side = first.unwrap_or(usual);
+        let turned = |(w, h): (u32, u32)| if side { (h, w) } else { (w, h) };
+        let named = || {
+            let paper: Known = document.doc_settings().paper?.parse().ok()?;
+            let (w, h) = (twips(paper.width()), twips(paper.height()));
+            Some(turned((w, h)))
+        };
+        // Word has no paper smaller or larger.
+        let fits = |(w, h): &(u32, u32)| (144..=31680).contains(w) && (144..=31680).contains(h);
+        let size = drawn.or_else(named).filter(fits).unwrap_or(turned(A4));
+        let margins = document.argument("page", "margin").and_then(margins);
+        Self {
+            usual,
+            ..Self::new(size, side, margins.unwrap_or_default())
+        }
+    }
+
+    fn new(size: (u32, u32), side: bool, margins: [Smart<u32>; 4]) -> Self {
+        // As much for the paper as an inch is for A4, which is what Typst
+        // leaves too.
+        let usual = size.0.min(size.1) * 1440 / A4.0;
+        let mut margins = margins.map(|m| m.unwrap_or(usual));
+        let [top, right, bottom, left] = margins;
+        let least = size.0.min(size.1);
+        if left + right + 720 > least || top + bottom + 720 > least {
+            margins = [usual; 4];
+        }
+        Self {
+            size,
+            side,
+            usual: side,
+            margins,
+        }
+    }
+
+    fn turned(&self, side: bool) -> (u32, u32) {
+        let (w, h) = self.size;
+        if side == self.side { (w, h) } else { (h, w) }
+    }
+
+    /// Between the margins.
+    pub(crate) fn text_width(&self, side: bool) -> usize {
+        let [_, right, _, left] = self.margins;
+        (self.turned(side).0 - left - right) as usize
+    }
+
+    /// The end of a section's settings.
+    pub(crate) fn section(&self, side: bool) -> String {
+        let (w, h) = self.turned(side);
+        let [top, right, bottom, left] = self.margins;
+        let across = if w > h { " w:orient=\"landscape\"" } else { "" };
+        let mut out = format!("<w:pgSz w:w=\"{w}\" w:h=\"{h}\"{across}/>");
+        let _ = write!(
+            out,
+            "<w:pgMar w:top=\"{top}\" w:right=\"{right}\" w:bottom=\"{bottom}\" w:left=\"{left}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
+            (top / 2).min(708),
+            (bottom / 2).min(708)
+        );
+        out
+    }
+}
+
+/// The four margins that `value` gives, where they are lengths: one for all
+/// of them, or some by name.
+fn margins(value: &str) -> Option<[Smart<u32>; 4]> {
+    let length = |text: &str| {
+        let text = text.trim();
+        let unit = text.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let number: f64 = text[..text.len() - unit.len()].parse().ok()?;
+        let one = match unit {
+            "cm" => Abs::cm(1.0),
+            "mm" => Abs::mm(1.0),
+            "in" => Abs::inches(1.0),
+            "pt" => Abs::pt(1.0),
+            _ => return None,
+        };
+        Some(twips(one * number))
+    };
+    if let Some(all) = length(value) {
+        return Some([Smart::Custom(all); 4]);
+    }
+    let sides = value.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let mut out = [Smart::Auto; 4];
+    let sides = sides.split(',').filter(|s| !s.trim().is_empty());
+    let mut named: Vec<(&str, Option<u32>)> = sides
+        .filter_map(|s| s.split_once(':'))
+        .map(|(name, value)| (name.trim(), length(value)))
+        .collect();
+    // The more particular a name is, the more it counts.
+    let order = |name: &str| {
+        ["rest", "x", "y"]
+            .iter()
+            .position(|n| *n == name)
+            .unwrap_or(3)
+    };
+    named.sort_by_key(|(name, _)| order(name));
+    for (name, value) in named {
+        let sides: &[usize] = match name {
+            "rest" => &[0, 1, 2, 3],
+            "x" => &[1, 3],
+            "y" => &[0, 2],
+            "top" => &[0],
+            "right" => &[1],
+            "bottom" => &[2],
+            "left" => &[3],
+            _ => return None,
+        };
+        for side in sides {
+            out[*side] = value.map_or(Smart::Auto, Smart::Custom);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_is_as_long_as_the_rule() {
+        let text =
+            "One.\n\n#set page(flipped:true)\n\nTwo.\n\n#set page(\n  flipped: false,\n)\nThree.\n";
+        let main = marked(text, true).unwrap();
+        assert_eq!(main.len(), text.len());
+        assert_eq!(main.matches('\n').count(), text.matches('\n').count());
+        assert!(main.contains("\n#metadata(\"q-side\"    )"), "{main}");
+        assert!(main.contains("#metadata(\"q-up\"\n\n "), "{main}");
+        let chapter = marked(text, false).unwrap();
+        assert!(chapter.starts_with("One.\n\n#metadata(\"q-side-in\" )"));
+        assert!(chapter.ends_with("\nThree.\n\n#metadata(\"q-back\")"));
+
+        // A semicolon has to follow the bracket.
+        let ended = marked("One.\n\n#set page(flipped: true);\n\nTwo.\n", true).unwrap();
+        assert!(ended.contains(" );\n\nTwo."), "{ended}");
+
+        // The whole document's own, and words.
+        let whole = "#set page(flipped: true)\n\nA #emph[flipped] one.\n";
+        assert_eq!(marked(whole, true), None);
+        assert!(marked(whole, false).is_some());
+    }
+
+    #[test]
+    fn margins_are_read_where_they_are_lengths() {
+        let read = |value: &str| {
+            let paper = Paper::new(A4, false, margins(value).unwrap_or_default());
+            paper.margins
+        };
+        assert_eq!(read("2.5cm"), [1417; 4]);
+        assert_eq!(read("(x: 1in, y: 20mm)"), [1134, 1440, 1134, 1440]);
+        assert_eq!(read("(top: 72pt, rest: 1cm)"), [1440, 567, 567, 567]);
+        assert_eq!(read("(left: 1cm)"), [1440, 1440, 1440, 567]);
+        for other in ["auto", "10%", "(inside: 1cm)", "wide", "30cm"] {
+            assert_eq!(read(other), [1440; 4], "{other}");
+        }
+    }
+}

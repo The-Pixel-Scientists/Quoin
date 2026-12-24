@@ -139,7 +139,11 @@ where
         .map(|a| PathBuf::from(a.into()))
         .filter(|p| !p.as_os_str().to_string_lossy().starts_with('-'))
         .map(|p| if p.is_absolute() { p } else { cwd.join(p) })
-        .filter(|p| p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| e == "typ")))
+        .filter(|p| {
+            p.is_dir()
+                || p.is_file()
+                    && (p.extension().is_some_and(|e| e == "typ") || crate::parcel::is_parcel(p))
+        })
         .collect()
 }
 

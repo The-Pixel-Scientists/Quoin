@@ -71,6 +71,18 @@
         "rank": "Alternate"
       },
       {
+        "ext": ["quoin"],
+        "name": "Quoin document",
+        "description": "Quoin document",
+        "mimeType": "application/x-fairfold-quoin",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "org.thepixelscientists.quoin.document",
+          "conformsTo": ["public.data", "public.content"]
+        }
+      },
+      {
         "ext": [],
         "contentTypes": ["public.folder"],
         "name": "Folder",
@@ -80,6 +92,18 @@
         "rank": "Alternate"
       }
     ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/fairfold-quoin.xml": "linux/mime.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/fairfold-quoin.xml": "linux/mime.xml"
+        }
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

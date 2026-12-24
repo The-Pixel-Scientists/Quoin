@@ -3,18 +3,19 @@
 // A table of contents and page breaks (issue #199). pieces-view.json is what
 // the shell's mapper answers.
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { build, pieceOf } from './model.ts';
+import { build, pieceIn, pieceOf } from './model.ts';
 import type { Arg, Edit, EditorView, Piece } from './model.ts';
 import { PieceDialog } from './PageTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import pieces from './pieces-view.json';
 import sample from './sample-view.json';
+import turns from './turns-view.json';
 
 const view = pieces as EditorView;
 const at = (words: string) => view.source.indexOf(words);
@@ -42,9 +43,9 @@ function open(shown = view) {
   return { edits, onPiece, onThing, editor: ref.current!, box: within(container).getByRole('textbox') };
 }
 
-function form(piece: Piece | null) {
+function form(piece: Piece | null, onSide = false) {
   const sent: Edit[] = [];
-  render(<PieceDialog piece={piece} at={7} refused={null} send={async (e) => void sent.push(e)} onClose={() => {}} />);
+  render(<PieceDialog piece={piece} onSide={onSide} at={7} refused={null} send={async (e) => void sent.push(e)} onClose={() => {}} />);
   return { sent, user: userEvent.setup() };
 }
 
@@ -210,6 +211,39 @@ describe('a table of contents and page breaks (issue #199)', () => {
     await user.click(screen.getByRole('radio', { name: 'The next page' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(sent).toEqual([{ op: 'setPageBreak', block: found[2]!.block, next: 'any' }]);
+  });
+
+  it('turns the pages after it on their side and back (issue #277)', async () => {
+    const turned = turns as EditorView;
+    const { box } = open(turned);
+    // Not the one for the whole document, or one that sets more.
+    expect([...box.querySelectorAll('.q-piece')].map((n) => [...n.children].map((c) => c.textContent).join(': '))).toEqual(['Page break: to pages on their side', 'Page break', 'Page break: to upright pages']);
+    const there = turned.blocks.flatMap((b) => pieceIn(turned, b.index) ?? []);
+    expect(there.map((t) => [t.piece.name === 'pagebreak' && t.piece.side, t.before])).toEqual([[true, false], [null, true], [false, true]]);
+    expect(pieceIn({ ...turned, settings: { flipped: 'true' } }, there[0]!.piece.block)?.before).toBe(true);
+
+    // In a chapter the whole document's is in another file.
+    expect(pieceIn(turned, there[0]!.piece.block, true)?.before).toBe(true);
+
+    const first = form(there[0]!.piece);
+    const box1 = screen.getByRole<HTMLInputElement>('checkbox', { name: /on their side/ });
+    expect(box1.checked).toBe(true);
+    expect(screen.queryByRole('radio')).toBeNull();
+    await first.user.click(screen.getByRole('button', { name: 'Save' }));
+    await first.user.click(box1);
+    await first.user.click(screen.getByRole('radio', { name: 'The next page' }));
+    await first.user.click(screen.getByRole('button', { name: 'Save' }));
+    const { block } = there[0]!.piece;
+    expect(first.sent).toEqual([
+      { op: 'setPageBreak', block, next: 'any', side: true },
+      { op: 'setPageBreak', block, next: 'any' },
+    ]);
+    cleanup();
+
+    const second = form(there[1]!.piece, true);
+    await second.user.click(screen.getByRole('checkbox', { name: 'Turn the pages after it upright again' }));
+    await second.user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(second.sent).toEqual([{ op: 'setPageBreak', block: there[1]!.piece.block, next: 'any', side: false }]);
   });
 
   it('leaves one with settings of its own to the Typst view', () => {

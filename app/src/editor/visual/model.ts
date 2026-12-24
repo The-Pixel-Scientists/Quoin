@@ -195,6 +195,8 @@ export interface DocSettings {
   author?: string;
   paper?: string;
   margin?: string;
+  /** Whether the paper lies on its side, as Typst. */
+  flipped?: string;
   lang?: string;
   region?: string;
   size?: string;
@@ -320,7 +322,7 @@ export type Edit =
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
   | { op: 'insertPageBreak'; at: number }
-  | { op: 'setPageBreak'; block: number; next: NextPage }
+  | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean }
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
   | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
@@ -1198,11 +1200,17 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         pos += 1;
         continue;
       }
+      const turn = turnOf(view, b, raw);
+      if (turn) {
+        nodes.push(schema.nodes['piece']!.create({ ...attrs, name: turn.name, label: CALL_NAMES[turn.name]!, detail: pieceDetail(turn) }));
+        blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: turn.name });
+        pos += 1;
+        continue;
+      }
       const title = /^#title\(\s*\)$/.test(text.trim()) && view.settings?.title;
       const label = title ? `Title: ${title}` : describeLocked(text) ?? (first ? chipLabel(first).label : '');
-      // Settings, rules, names and what brings in the template (#31) or live
-      // data print nothing of their own, so Basic hides them (#124, #215).
-      const setting = /^#(set|show|import|let)(?![\w-])/.test(text.trim());
+      // They print nothing, so Basic hides them (#124, #215).
+      const setting = isSetting(text.trim());
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;
@@ -1393,7 +1401,7 @@ export type Piece = {
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null });
 
 /** The table of contents or page break that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
@@ -1409,7 +1417,7 @@ export function pieceOf(b: BlockView): Piece | null {
     const to = value('to') ?? 'none';
     const next = to === 'none' ? 'any' : stringValue(to);
     const known = next === 'any' || next === 'odd' || next === 'even';
-    return { name: 'pagebreak', block: b.index, next: known ? next : 'any', plain: known && positional(args).length === 0 };
+    return { name: 'pagebreak', block: b.index, next: known ? next : 'any', side: null, plain: known && positional(args).length === 0 };
   }
   if (only.name !== 'outline') return null;
   const heading = named(args, 'title');
@@ -1424,6 +1432,34 @@ export function pieceOf(b: BlockView): Piece | null {
   const target = value('target');
   const of = target === undefined || target === 'heading' ? 'headings' : TARGETS[/^figure\.where\(kind:\s*(\w+)\)$/.exec(target)?.[1] ?? ''];
   return { name: 'outline', block: b.index, of: of ?? 'headings', title, depth: deep, plain: known && (deep !== null || depth === 'none') && positional(args).length === 0 && of !== undefined };
+}
+
+/** The block's words in the source, as they are written. */
+function written(view: EditorView, b: BlockView, raw: Uint8Array = new TextEncoder().encode(view.source)): string {
+  return new TextDecoder().decode(raw.subarray(b.range.start, b.range.end)).trim();
+}
+
+/** Settings, rules, names and what brings in the template (#31) or live data print nothing of their own. */
+const isSetting = (text: string) => /^#(set|show|import|let)(?![\w-])/.test(text);
+
+/** A page break that turns the pages after it (issue #277), or null. The same before the first words is a setting of the whole document. */
+function turnOf(view: EditorView, b: BlockView, raw?: Uint8Array): Piece | null {
+  if (b.kind.type !== 'locked') return null;
+  const side = /^#set page\(flipped: *(true|false),? *\);?$/.exec(written(view, b, raw));
+  const words = (o: BlockView) => o.kind.type !== 'break' && o.kind.type !== 'comment' && !(o.kind.type === 'locked' && isSetting(written(view, o, raw)));
+  if (!side || !view.blocks.slice(0, b.index).some(words)) return null;
+  return { name: 'pagebreak', block: b.index, next: 'any', side: side[1] === 'true', plain: true };
+}
+
+/** The table of contents or page break at `block`, or null, and whether the pages before it lie on their side. `whole` is whether the whole document's do, which in a chapter is another file's to say. */
+export function pieceIn(view: EditorView, block: number, whole = view.settings?.flipped === 'true'): { piece: Piece; before: boolean } | null {
+  const at = view.blocks[block];
+  const raw = new TextEncoder().encode(view.source);
+  const piece = at && (pieceOf(at) ?? turnOf(view, at, raw));
+  if (!piece) return null;
+  const turns = view.blocks.slice(0, block).map((b) => turnOf(view, b, raw));
+  const last = turns.findLast((t) => t !== null);
+  return { piece, before: last?.name === 'pagebreak' ? last.side === true : whole };
 }
 
 /** Which file is all there is in a block, as it is written there: a chapter (issue #207). */
@@ -1453,6 +1489,7 @@ export function fileFrom(from: string, path: string): string | null {
 
 /** What a table of contents or page break says of itself in the writing. */
 function pieceDetail(p: Piece): string | null {
+  if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') return p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
   const depth = p.depth === null ? null : p.depth === 1 ? 'top headings only' : `down to heading ${p.depth}`;
   return [p.title === '' ? 'no title' : p.title, depth].filter((x) => x !== null).join(', ') || null;

@@ -43,6 +43,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("new-from-template", "New from Template…"),
     ("import", "Import…"),
     ("reviewed", "Bring Back a Reviewed Word File…"),
+    ("send", "Send a Copy as One File…"),
     ("open-published", "Open Published…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
@@ -102,7 +103,7 @@ pub struct OpenPath {
 }
 
 /// File types the Open dialog offers, as (name, extensions).
-pub const OPEN_FILTERS: &[(&str, &[&str])] = &[("Typst documents", &["typ"])];
+pub const OPEN_FILTERS: &[(&str, &[&str])] = &[("Quoin and Typst documents", &["typ", "quoin"])];
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let item =
@@ -176,6 +177,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("versions")?)
         .separator()
         .item(&keyed("export-pdf", "Export…")?)
+        .item(&item("send", "Send a Copy as One File…", None)?)
         .item(&item("reviewed", "Bring Back a Reviewed Word File…", None)?)
         .item(&keyed("print", "Print…")?)
         .separator();

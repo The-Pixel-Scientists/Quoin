@@ -4045,6 +4045,7 @@ dependencies = [
  "unicode-normalization",
  "webkit2gtk",
  "winreg",
+ "zip",
 ]
 
 [[package]]

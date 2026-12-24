@@ -35,6 +35,7 @@ use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
 use crate::remarks::{self, Remark, Remarks};
+use crate::turns::{self, Paper, Turn};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way, and `running` is what goes along
@@ -45,6 +46,7 @@ pub(crate) fn docx(
     running: &Running,
     pages: Pages,
     look: &Look,
+    paper: Paper,
     remarks: &[Remark],
 ) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
@@ -52,7 +54,13 @@ pub(crate) fn docx(
     found.targets.retain(|id| found.ids.contains(id));
     let mut w = Writer {
         world,
-        edges: docx_edges::edges(running),
+        running,
+        edges: docx_edges::edges(running, paper.text_width(paper.side)),
+        sideways: [paper.usual; 2],
+        turned: false,
+        section: 0,
+        ended: None,
+        paper,
         bookmarks: bookmark_names(&found.targets),
         marked: HashSet::new(),
         new_page: false,
@@ -215,9 +223,6 @@ fn note_format(mark: &str) -> &'static str {
     }
 }
 
-/// Between the margins of the page, in twentieths of a point.
-const TEXT_WIDTH: usize = 9026;
-
 type Rel = (String, &'static str, String, bool);
 
 /// A place in a table that a cell above reaches down into.
@@ -275,6 +280,7 @@ pub(crate) fn library() -> Library {
         Transformation::Content(mark.pack()),
         Span::detached(),
     ));
+    turns::keep(&mut library);
     library
 }
 
@@ -294,8 +300,19 @@ pub(crate) struct Paragraph {
 }
 
 pub(crate) struct Writer<'a> {
-    /// The insides of the header and the footer.
+    running: &'a Running,
+    /// The insides of the header and the footer, on the pages as most are.
     edges: [Option<String>; 2],
+    paper: Paper,
+    /// Whether the pages lie on their side here, and in the main file.
+    sideways: [bool; 2],
+    /// Whether any pages lie otherwise than most.
+    turned: bool,
+    /// Where in the body the section starts.
+    section: usize,
+    /// The end of the body when the last paragraph was written, where that
+    /// paragraph starts, and where its settings end if it has any.
+    ended: Option<(usize, usize, Option<usize>)>,
     world: &'a dyn World,
     pub(crate) body: String,
     paragraph: Option<Paragraph>,
@@ -399,6 +416,8 @@ impl Writer<'_> {
         let Some(p) = self.paragraph.take() else {
             return;
         };
+        let start = self.body.len();
+        let mut settings = None;
         self.body.push_str("<w:p>");
         if p.style.is_some() || p.number.is_some() || p.new_page || p.side.is_some() {
             self.body.push_str("<w:pPr>");
@@ -419,11 +438,82 @@ impl Writer<'_> {
             if let Some(side) = p.side {
                 let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
             }
+            settings = Some(self.body.len());
             self.body.push_str("</w:pPr>");
         }
         self.body.push_str(&p.marks);
         self.body.push_str(&p.xml);
         self.body.push_str("</w:p>");
+        self.ended = Some((self.body.len(), start, settings));
+    }
+
+    /// Between the margins of the page, in twentieths of a point.
+    fn text_width(&self) -> usize {
+        self.paper.text_width(self.sideways[0])
+    }
+
+    /// The settings of the section that the writing is in.
+    fn section(&self) -> String {
+        let mut out = String::from("<w:sectPr>");
+        let other = if self.sideways[0] == self.paper.side {
+            ""
+        } else {
+            "2"
+        };
+        for (inside, name) in self.edges.iter().zip(["header", "footer"]) {
+            if inside.is_some() {
+                let _ = write!(
+                    out,
+                    "<w:{name}Reference w:type=\"default\" r:id=\"r{name}{other}\"/>"
+                );
+            }
+        }
+        if !self.notes.is_empty() {
+            let _ = write!(
+                out,
+                "<w:footnotePr><w:numFmt w:val=\"{}\"/></w:footnotePr>",
+                self.note_format
+            );
+        }
+        out + &self.paper.section(self.sideways[0]) + "</w:sectPr>"
+    }
+
+    /// Starts a page, and a section where it lies otherwise than the one
+    /// before.
+    fn turn(&mut self, turn: Turn) {
+        self.finish_paragraph();
+        let (side, main) = match turn {
+            Turn::To { side, within: true } => (side, self.sideways[1]),
+            Turn::To { side, .. } => (side, side),
+            Turn::Back => (self.sideways[1], self.sideways[1]),
+        };
+        if side == self.sideways[0] {
+            self.sideways[1] = main;
+            self.new_page = self.body.len() > self.section;
+            return;
+        }
+        if self.body.len() > self.section {
+            let section = self.section();
+            // The last paragraph of a section says so.
+            match self.ended.filter(|(end, ..)| *end == self.body.len()) {
+                Some((_, _, Some(settings))) => self.body.insert_str(settings, &section),
+                Some((_, start, None)) => {
+                    let settings = format!("<w:pPr>{section}</w:pPr>");
+                    self.body.insert_str(start + "<w:p>".len(), &settings);
+                }
+                None => {
+                    // One is already there after a table.
+                    if self.body.ends_with("<w:p/>") {
+                        self.body.truncate(self.body.len() - "<w:p/>".len());
+                    }
+                    let _ = write!(self.body, "<w:p><w:pPr>{section}</w:pPr></w:p>");
+                }
+            }
+        }
+        self.section = self.body.len();
+        self.new_page = false;
+        self.turned = true;
+        self.sideways = [side, main];
     }
 
     /// The paragraph inline content goes into, starting one if needed.
@@ -631,6 +721,9 @@ impl Writer<'_> {
             "div" if attr(el, "class") == Some(PAGE_BREAK) => {
                 self.finish_paragraph();
                 self.new_page = true;
+            }
+            "div" if turns::turn(el).is_some() => {
+                turns::turn(el).into_iter().for_each(|turn| self.turn(turn));
             }
             "div" if laid_out::side(el).is_some() => {
                 self.finish_paragraph();
@@ -978,10 +1071,11 @@ impl Writer<'_> {
         self.rels
             .push((id.clone(), REL_IMAGE, format!("media/{name}"), false));
         self.media.push((name, picture.bytes));
-        // At most six inches wide. An inch is 914,400 of Word's units.
+        // At most as wide as the words. A twentieth of a point is 635 of
+        // Word's units.
         let emu = |points: f64| (points * 12_700.0).round() as u64;
         let (mut cx, mut cy) = (emu(picture.width), emu(picture.height));
-        let most = 6 * 914_400;
+        let most = self.text_width() as u64 * 635;
         if cx > most {
             cy = cy * most / cx;
             cx = most;
@@ -1045,7 +1139,11 @@ impl Writer<'_> {
         // Word fits the columns to their words. The widths are for programs
         // that pass over a table whose columns have none.
         for _ in 0..columns {
-            let _ = write!(self.body, "<w:gridCol w:w=\"{}\"/>", TEXT_WIDTH / columns);
+            let _ = write!(
+                self.body,
+                "<w:gridCol w:w=\"{}\"/>",
+                self.text_width() / columns
+            );
         }
         self.body.push_str("</w:tblGrid>");
         for row in rows {
@@ -1146,29 +1244,30 @@ impl Writer<'_> {
             types.push_str(CONTENT_TYPE_FOOTNOTES);
         }
         let mut rels = format!("{RELS_HEAD}{DOC_RELS}");
-        let mut edges = String::new();
-        for (inside, (name, tag)) in self
-            .edges
-            .iter()
-            .zip([("header", "hdr"), ("footer", "ftr")])
-        {
+        let names = [
+            ("header", "1", "", "hdr"),
+            ("footer", "1", "", "ftr"),
+            ("header", "2", "2", "hdr"),
+            ("footer", "2", "2", "ftr"),
+        ];
+        let turned = match self.turned {
+            true => docx_edges::edges(self.running, self.paper.text_width(!self.paper.side)),
+            false => [None, None],
+        };
+        for (inside, (name, n, id, tag)) in self.edges.iter().chain(&turned).zip(names) {
             let Some(inside) = inside else {
                 continue;
             };
             let _ = write!(
                 types,
-                "<Override PartName=\"/word/{name}1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{name}+xml\"/>"
+                "<Override PartName=\"/word/{name}{n}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{name}+xml\"/>"
             );
             let _ = write!(
                 rels,
-                "<Relationship Id=\"r{name}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{name}\" Target=\"{name}1.xml\"/>"
-            );
-            let _ = write!(
-                edges,
-                "<w:{name}Reference w:type=\"default\" r:id=\"r{name}\"/>"
+                "<Relationship Id=\"r{name}{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{name}\" Target=\"{name}{n}.xml\"/>"
             );
             let part = format!("{XML_HEAD}<w:{tag} {NAMESPACES}>{inside}</w:{tag}>");
-            put(&format!("word/{name}1.xml"), part.as_bytes())?;
+            put(&format!("word/{name}{n}.xml"), part.as_bytes())?;
         }
         if let Some(marks) = self.remarks.lost() {
             // On the first words there are, or on a line of their own.
@@ -1212,13 +1311,7 @@ impl Writer<'_> {
         put("word/_rels/document.xml.rels", rels.as_bytes())?;
 
         let mut settings = String::from(SETTINGS_HEAD);
-        let mut notes = String::new();
         if !self.footnotes.is_empty() {
-            let _ = write!(
-                notes,
-                "<w:footnotePr><w:numFmt w:val=\"{}\"/></w:footnotePr>",
-                self.note_format
-            );
             settings.push_str(
                 "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>",
             );
@@ -1241,8 +1334,9 @@ impl Writer<'_> {
         // Places with nothing after them to belong to.
         let waiting: String = self.waiting.concat();
         let document = format!(
-            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}<w:sectPr>{edges}{notes}<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
-            self.body
+            "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}{}</w:body></w:document>",
+            self.body,
+            self.section()
         );
         put("word/document.xml", document.as_bytes())?;
         let language = match &self.language {
