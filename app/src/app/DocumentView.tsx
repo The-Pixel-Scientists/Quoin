@@ -22,7 +22,7 @@ import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
-import { AltTextDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
+import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -196,7 +196,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const [thing, setThing] = useState('Other');
   const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
   /** The picture whose alt text is being asked for. */
-  const [altFor, setAltFor] = useState<Picture | null>(null);
+  const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' } | null>(null);
+  const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' = 'alt') => {
+    // The dialog gives the focus back to the writing: the picture's own buttons are new ones once it has changed.
+    pane.current?.reveal(picture.call.start);
+    setAlt({ picture, at });
+  }, []);
   /** The locked Typst open in the drawer, as source bytes. */
   const [lockedAt, setLockedAt] = useState<SourceRange | null>(null);
   const lockedText = useMemo(() => {
@@ -1480,7 +1485,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           apply={applySetting}
         />
       )}
-      <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />
+      <ChangePictureDialog picture={altFor?.picture ?? null} at={altFor?.at} apply={async (e) => (pane.current ? pane.current.apply(e, true) : null)} onClose={() => setAlt(null)} />
       <LockedDrawer
         source={lockedText}
         colourise={backend.highlight}

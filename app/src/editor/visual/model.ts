@@ -342,6 +342,8 @@ export type Edit =
   | { op: 'openSlot'; name: string }
   | { op: 'textToSlot'; name: string; text: string }
   | { op: 'pictureToSlot'; name: string; file: string }
+  /** Changes a picture's alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
+  | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands }
   | { op: 'moveToSlot'; from: number; to: number; name: string }
   | { op: 'undo' }
   | { op: 'redo' };
@@ -353,6 +355,18 @@ export interface Picture {
   path: string;
   /** The alt text, or null when there is none. */
   alt: string | null;
+  /** How wide it was made and where it stands, for a picture that can be changed so (issue #276). */
+  look?: PictureLook;
+}
+
+export type Stands = 'left' | 'middle' | 'right';
+
+export interface PictureLook {
+  /** As Typst: `50%` of the text, or `6cm`. Null for its own size. */
+  width: string | null;
+  stands: Stands;
+  /** With a caption or a name it is a figure, which stays in the middle. */
+  fixed: boolean;
 }
 
 /** Where a table cell sits, for the table controls. */
@@ -497,7 +511,7 @@ export const schema = new Schema({
     picture: {
       atom: true,
       selectable: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' } },
       toDOM: (n) => {
         const alt = n.attrs['alt'] as string | null;
         return [
@@ -823,6 +837,15 @@ function picture(a: Arg): Picture | null {
   return { call: a.range, path, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
 }
 
+const STANDS: Record<Side, Stands> = { left: 'left', center: 'middle', right: 'right' };
+
+/** The picture an `align` with a side and nothing more puts there. */
+function putAside(callee: string, args: Arg[]): { stands: Stands; body: Arg } | null {
+  const [where, body, ...rest] = args;
+  const side = callee === 'align' && where?.type === 'value' && where.name === null ? SIDES[where.source.trim()] : undefined;
+  return side && body && rest.length === 0 && picture(body) ? { stands: STANDS[side], body } : null;
+}
+
 /** Where a number or word comes from, in words: "Wales, share in data/survey.csv". */
 export function dataWhere(item: DataItem): string {
   if (item.type === 'value') return `${item.at.join(' › ')} in ${item.file}`;
@@ -840,7 +863,7 @@ const BY_HAND = 'Live data written by hand in Typst.';
 const DATA_BLOCKS = ['data-table', 'data-chart'];
 
 /** A block that is one figure, picture or table call, with perhaps a label after it. */
-function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null } | null {
+function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null; stands: Stands; fixed: boolean } | null {
   if (b.kind.type !== 'paragraph') return null;
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [first, second, ...rest] = parts;
@@ -849,16 +872,20 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
   const label = second?.type === 'label' ? second.name : null;
   const args = first.args ?? [];
   if (first.name === 'figure') {
-    const body = positional(args)[0];
+    const given = positional(args)[0];
+    const aside = given?.type === 'call' ? putAside(given.callee, given.args) : null;
+    const body = aside?.body ?? given;
     const caption = named(args, 'caption');
     if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table' || DATA_BLOCKS.includes(body.callee))) return null;
-    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label };
+    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label, stands: 'middle', fixed: args.length > 1 || label !== null };
   }
+  const aside = putAside(first.name, args);
+  if (aside) return { body: aside.body, caption: null, call: first.range, label, stands: aside.stands, fixed: false };
   // A picture or table on its own: the call itself, without its `#`.
   if (first.name === 'image' || first.name === 'table' || DATA_BLOCKS.includes(first.name)) {
     const body: Arg = { type: 'call', name: null, callee: first.name, args, range: { start: first.range.start + 1, end: first.range.end } };
     if (first.name === 'image' && !picture(body)) return null;
-    return { body, caption: null, call: first.range, label };
+    return { body, caption: null, call: first.range, label, stands: 'left', fixed: false };
   }
   return null;
 }
@@ -1194,9 +1221,11 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       let at = pos + 1;
       const children: PMNode[] = [];
       const pic = picture(fig.body);
-      if (pic) {
-        pictures.push(pic);
-        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt }));
+      if (pic && fig.body.type === 'call') {
+        const width = named(fig.body.args, 'width');
+        const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed };
+        pictures.push({ ...pic, look });
+        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt, width: look.width, stands: look.stands }));
         at += 1;
       } else if (fig.body.type === 'call' && DATA_BLOCKS.includes(fig.body.callee)) {
         const { range, callee, args } = fig.body;

@@ -25,6 +25,7 @@ use crate::dom::{
 use crate::drawn;
 use crate::look::Look;
 use crate::numbers::Form;
+use crate::sizes::{self, Wide};
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub(crate) fn latex(document: &HtmlDocument, look: &Look) -> Result<Vec<u8>, String> {
@@ -440,7 +441,12 @@ impl<'a> Writer<'a> {
             HtmlNode::Frame(frame) => {
                 if let Some(picture) = drawn::drawing(&frame.inner) {
                     let alt = self.figure_alt.clone().unwrap_or_default();
-                    self.put_picture(picture.ext, picture.bytes, picture.width, &alt);
+                    self.put_picture(
+                        picture.ext,
+                        picture.bytes,
+                        Wide::Points(picture.width),
+                        &alt,
+                    );
                 }
             }
             HtmlNode::Element(el) => {
@@ -618,8 +624,9 @@ impl<'a> Writer<'a> {
             // LaTeX takes PNG and JPEG as they are.
             Some((ext @ ("png" | "jpeg"), bytes)) => {
                 // 96 pixels to the inch is 0.75 pt a pixel.
-                let width = pixel_size(ext, &bytes).map_or(f64::MAX, |(w, _)| f64::from(w) * 0.75);
-                self.put_picture(ext, bytes, width, alt);
+                let own = || pixel_size(ext, &bytes).map_or(f64::MAX, |(w, _)| f64::from(w) * 0.75);
+                let wide = sizes::wide(el).unwrap_or_else(|| Wide::Points(own()));
+                self.put_picture(ext, bytes, wide, alt);
             }
             _ => {
                 // SVG and GIF need converting first; say so where the picture goes.
@@ -628,14 +635,14 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Puts a picture `width` points wide in the line, never wider than the text.
-    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, width: f64, alt: &str) {
+    /// Puts a picture in the line, never wider than the text.
+    fn put_picture(&mut self, ext: &str, bytes: Vec<u8>, wide: Wide, alt: &str) {
         let n = self.pictures.len() + 1;
         let file = format!("picture{n}.{}", if ext == "jpeg" { "jpg" } else { ext });
-        let width = if width < 400.0 {
-            format!("{width:.1}pt")
-        } else {
-            "\\linewidth".to_owned()
+        let width = match wide {
+            Wide::Share(share) if share < 1.0 => format!("{share:.2}\\linewidth"),
+            Wide::Points(points) if points < 400.0 => format!("{points:.1}pt"),
+            _ => "\\linewidth".to_owned(),
         };
         // The alt text goes in a comment: graphicx's own alt key is too new for many setups.
         let _ = writeln!(

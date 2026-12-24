@@ -89,6 +89,9 @@ they will in the finished document.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
+- **Size** beside that makes the picture a share of the width of the text, or an
+  exact width. A picture with no caption can also go to the left or right. Word
+  files, web pages and the rest keep the size.
 - To write on after a picture or a table, press Enter in its caption, or click the
   page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or

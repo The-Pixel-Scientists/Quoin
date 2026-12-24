@@ -29,6 +29,7 @@ mod look;
 mod maths;
 mod numbers;
 mod pptx;
+mod sizes;
 mod stories;
 mod web;
 
@@ -741,6 +742,7 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                sizes::settle(&mut document);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,

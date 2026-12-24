@@ -302,7 +302,7 @@ describe('the visual editor (issue #12)', () => {
     const bytes = (s: string) => new TextEncoder().encode(s).length;
     const start = bytes(sample.source.slice(0, sample.source.indexOf('image(')));
     const end = bytes(sample.source.slice(0, sample.source.indexOf(', caption')));
-    await waitFor(() => expect(edits).toEqual([{ op: 'setText', from: start, to: end, name: 'alt', text: 'A small black dot' }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setPicture', from: start, to: end, alt: 'A small black dot' }]));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -577,6 +577,13 @@ describe('the visual editor (issue #12)', () => {
     expect(writing.contains(document.activeElement) && document.activeElement?.textContent).toBe('Add alt text');
     fireEvent.keyDown(document.activeElement!, { key: 'w' });
     expect(document.activeElement).toBe(writing);
+    // Typing elsewhere is left alone.
+    await user.tab();
+    const kind = screen.getByRole('combobox', { name: 'Kind of block' });
+    act(() => kind.focus());
+    fireEvent.keyDown(kind, { key: 'h' });
+    expect(document.activeElement).toBe(kind);
+    act(() => writing.focus());
     await user.tab();
     await user.keyboard('{Enter}');
     await user.click(within(await screen.findByRole('dialog', { name: /alt text/i })).getByRole('button', { name: 'Cancel' }));
@@ -589,12 +596,6 @@ describe('the visual editor (issue #12)', () => {
     expect(document.activeElement).not.toBe(writing);
     fireEvent.keyDown(document.activeElement!, { key: 'w' });
     expect(document.activeElement).toBe(writing);
-    // Typing elsewhere is left alone.
-    await user.tab();
-    const kind = screen.getByRole('combobox', { name: 'Kind of block' });
-    act(() => kind.focus());
-    fireEvent.keyDown(kind, { key: 'h' });
-    expect(document.activeElement).toBe(kind);
   });
 
   it('takes typing to the writing after a button is pressed (issue #213)', async () => {

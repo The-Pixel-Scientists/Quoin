@@ -52,6 +52,16 @@ function spotIn(built: Built, { from, to }: Selection): Spot | undefined {
 /** Where the block that begins at `at` stands when it is one thing, not text to write in. */
 const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
 
+/** The picture or live data whose call begins at `at`. */
+function pictureAt(doc: PMNode, at: number): NodeSelection | null {
+  let found: number | null = null;
+  doc.descendants((n, pos) => {
+    if ((n.type.name === 'picture' || n.type.name === 'data') && n.attrs['from'] === at) found = pos;
+    return found === null;
+  });
+  return found === null ? null : NodeSelection.create(doc, found);
+}
+
 export interface VisualEditorHandle {
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
@@ -150,8 +160,8 @@ interface Props {
   onPlace?: (place: Place | null) => void;
   /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
   onThing?: (what: string) => void;
-  /** The person asked to add or change a picture's alt text. */
-  onAlt?: (picture: Picture) => void;
+  /** The person asked to change a picture: its alt text, or its size and side. */
+  onAlt?: (picture: Picture, what?: 'size') => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
   /** The person pressed the keys for a footnote, cross-reference, citation or link. */
@@ -970,7 +980,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
-          if (p) latest.current.onAlt?.(p);
+          if (p && button.dataset['action'] === 'size') latest.current.onAlt?.(p, 'size');
+          else if (p) latest.current.onAlt?.(p);
           return true;
         },
       },
@@ -1281,7 +1292,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!v) return;
         // A chapter or other fixed block is chosen itself, not what follows it.
         const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
-        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)));
+        v.dispatch(v.state.tr.setSelection(pictureAt(v.state.doc, offset) ?? near(v.state.doc, at)));
         if (quiet) {
           const { node } = v.domAtPos(v.state.selection.from);
           (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: 'nearest' });

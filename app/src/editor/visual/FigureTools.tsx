@@ -9,49 +9,149 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { CellPlace, Edit, FramePlace, Picture } from './model.ts';
+import type { CellPlace, Edit, FramePlace, Picture, Stands } from './model.ts';
 
-/** Asks for a picture's alt text. Saving empty text is refused: say what the picture shows. */
-export function AltTextDialog({ picture, onSave, onClose }: { picture: Picture | null; onSave: (edit: Edit) => void; onClose: () => void }) {
+/** The sizes there are to choose from, as shares of the width of the text. */
+const SIZES = [
+  ['', 'Its own size, or the width of the text'],
+  ['25%', 'A quarter of the width of the text'],
+  ['50%', 'Half the width of the text'],
+  ['75%', 'Three quarters of the width of the text'],
+  ['100%', 'The whole width of the text'],
+] as const;
+const SIDES = [
+  ['left', 'Left'],
+  ['middle', 'Middle'],
+  ['right', 'Right'],
+] as const;
+const EXACT = 'exact';
+const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-normal';
+
+/** The centimetres of `6.5cm`, or null for another width. */
+const centimetres = (width: string) => /^(\d+(?:\.\d+)?)cm$/.exec(width)?.[1] ?? null;
+
+/** A picture's alt text, and how large it is and where it goes (issue #276). */
+export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { picture: Picture | null; at?: 'alt' | 'size' | undefined; apply: (edit: Edit) => Promise<string | null>; onClose: () => void }) {
   const [text, setText] = useState('');
-  useEffect(() => setText(picture?.alt ?? ''), [picture]);
-  const ready = text.trim().length > 0;
-  const save = () => {
-    if (!picture || !ready) return;
-    onSave({ op: 'setText', from: picture.call.start, to: picture.call.end, name: 'alt', text: text.trim() });
-    onClose();
+  const [size, setSize] = useState('');
+  const [exact, setExact] = useState('');
+  const [stands, setStands] = useState<Stands>('middle');
+  const [refused, setRefused] = useState<string | null>(null);
+  const look = picture?.look;
+  useEffect(() => {
+    const width = picture?.look?.width ?? '';
+    const cm = centimetres(width);
+    setText(picture?.alt ?? '');
+    setSize(cm === null ? width : EXACT);
+    setExact(cm ?? '');
+    setStands(picture?.look?.stands ?? 'middle');
+    setRefused(null);
+  }, [picture]);
+
+  const width = size === EXACT ? `${Number(exact.trim().replace(',', '.'))}cm` : size;
+  const wrong = size === EXACT && !(Number(exact.trim().replace(',', '.')) > 0) ? 'Give the width in centimetres, such as 6.5.' : null;
+  const words = text.trim();
+  const edit: Edit | null = picture && {
+    op: 'setPicture',
+    from: picture.call.start,
+    to: picture.call.end,
+    ...(words !== '' && words !== picture.alt ? { alt: words } : {}),
+    ...(look && width !== (look.width ?? '') ? { width } : {}),
+    ...(look && stands !== look.stands ? { stands } : {}),
   };
+  const changes = edit !== null && Object.keys(edit).length > 3;
+  // A chart's words go on the figure around it.
+  const chart = picture !== null && !look;
+  const save = async () => {
+    if (!picture || !edit || wrong || (chart ? words === '' : !changes)) return;
+    const why = await apply(chart ? { op: 'setText', from: picture.call.start, to: picture.call.end, name: 'alt', text: words } : edit);
+    if (why) setRefused(why);
+    else onClose();
+  };
+  const name = picture?.path.replace(/^\//, '') ?? 'the picture';
   return (
     <Dialog
       open={picture !== null}
       onOpenChange={(open) => !open && onClose()}
-      title={picture?.alt ? 'Change alt text' : 'Add alt text'}
-      description={`Say what ${picture?.path.replace(/^\//, '') ?? 'the picture'} shows, for readers who cannot see it. A sentence or two is plenty.`}
+      title={at === 'size' ? 'Size of the picture' : picture?.alt ? 'Change alt text' : 'Add alt text'}
+      description={at === 'size' ? name : `Say what ${name} shows, for readers who cannot see it. A sentence or two is plenty.`}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={!ready}>
-            Save alt text
+          <Button variant="primary" onClick={() => void save()} disabled={chart ? words === '' : !changes || wrong !== null}>
+            {at === 'size' ? 'Save' : 'Save alt text'}
           </Button>
         </>
       }
     >
-      <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Alt text
-        <textarea
-          data-autofocus
-          value={text}
-          rows={3}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              save();
-            }
-          }}
-          className="rounded-md border border-divider bg-surface px-2.5 py-2 font-normal"
-        />
-      </label>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5 text-sm">
+          <label htmlFor="picture-alt" className="font-semibold">
+            Alt text
+          </label>
+          <textarea
+            id="picture-alt"
+            data-autofocus={at === 'alt' ? true : undefined}
+            value={text}
+            rows={3}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void save();
+              }
+            }}
+            className={field}
+          />
+        </div>
+        {look && (
+          <>
+            <div className="flex flex-wrap items-end gap-3 text-sm font-semibold">
+              <label className="flex flex-1 flex-col gap-1.5">
+                Size
+                <select data-autofocus={at === 'size' ? true : undefined} value={size} onChange={(e) => setSize(e.target.value)} className={field}>
+                  {SIZES.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                  {size !== EXACT && !SIZES.some(([value]) => value === size) && <option value={size}>{`As it is now (${size})`}</option>}
+                  <option value={EXACT}>An exact width</option>
+                </select>
+              </label>
+              {size === EXACT && (
+                <label className="flex w-40 flex-col gap-1.5">
+                  Width in centimetres
+                  <input inputMode="decimal" value={exact} onChange={(e) => setExact(e.target.value)} aria-describedby={wrong ? 'picture-wrong' : undefined} className={field} />
+                </label>
+              )}
+            </div>
+            {wrong && (
+              <p id="picture-wrong" className="text-sm text-muted">
+                {wrong}
+              </p>
+            )}
+            {look.fixed ? (
+              <p className="text-sm text-muted">A picture with a caption stands in the middle, over its words.</p>
+            ) : (
+              <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
+                <legend className="font-semibold">Where it goes when it is narrower than the text</legend>
+                {SIDES.map(([value, label]) => (
+                  <label key={value} className="flex min-h-control items-center gap-2">
+                    <input type="radio" name="stands" checked={stands === value} onChange={() => setStands(value)} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
+        )}
+        {refused && (
+          <p role="alert" className="text-sm text-danger">
+            {refused}
+          </p>
+        )}
+      </div>
     </Dialog>
   );
 }

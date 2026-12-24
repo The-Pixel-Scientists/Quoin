@@ -936,7 +936,7 @@ impl Writer<'_> {
 
     fn picture(&mut self, el: &HtmlElement) {
         let alt = attr(el, "alt").unwrap_or("");
-        match attr(el, "src").and_then(|src| drawn::picture(src, self.world)) {
+        match drawn::shown(el, self.world) {
             Some(picture) => self.place(picture, alt),
             // One that is not in the document, or will not draw.
             None => self.text(
