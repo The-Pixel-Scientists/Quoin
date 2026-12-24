@@ -448,7 +448,7 @@ fn typing_and_deleting_keep_the_tree_in_step_with_the_text() {
 fn pasted_text_becomes_paragraphs_or_items() {
     let mut doc = open("Start here.\n");
     let at = doc.source().find(" here").unwrap();
-    let pasted = " and on\r\nwith *care*\r\n\r\n= not a heading\r\n\r\n1. not a number";
+    let pasted = " and on for a while\r\nwith *care*\r\n\r\n= not a heading\r\n\r\n1. not a number";
     let p = doc.paste_text(at, pasted).unwrap();
     doc.apply(&p).unwrap();
     assert_eq!(doc.error_count(), 0);
@@ -461,7 +461,7 @@ fn pasted_text_becomes_paragraphs_or_items() {
     assert_eq!(
         paras,
         vec![
-            "Start and on with *care*",
+            "Start and on for a while with *care*",
             "= not a heading",
             "1. not a number here."
         ]
@@ -476,6 +476,35 @@ fn pasted_text_becomes_paragraphs_or_items() {
     // Lines with no blank line between them keep apart (#115).
     let doc = open("AB");
     assert_eq!(doc.paste_text(1, "x\ny").unwrap().text, "\n\nx\n\ny\n\n");
+}
+
+#[test]
+fn pasted_plain_text_keeps_its_lists_and_the_lines_that_were_meant() {
+    let pasted = |text: &str| {
+        let mut doc = open("Before\n");
+        let p = doc.paste_text(6, text).unwrap();
+        doc.apply(&p).unwrap();
+        doc.source().to_string()
+    };
+    let mail = "Dear Ann,\n\nPlease bring:\n- tea, and enough of it for everyone who said they\n  would come\n- cake\n\nJo Smith\n12 High Street\nHull\n\nI look forward to seeing you there, and please say if you\nneed a lift from the station, or if you would like to\n- well, stay.\n";
+    assert_eq!(
+        pasted(mail),
+        "Before\n\nDear Ann,\n\nPlease bring:\n\n- tea, and enough of it for everyone who said they would come\n- cake\n\nJo Smith \\ 12 High Street \\ Hull\n\nI look forward to seeing you there, and please say if you need a lift from the station, or if you would like to\n\n- well, stay.\n"
+    );
+    // A web address too long for the lines it was wrapped with.
+    assert_eq!(
+        pasted(
+            "All the times and the way to the hall are here, on\nexample.org.about-the-hall-and-how-to-get-to-it-by-train\nand on the door.\n\nJo"
+        ),
+        "BeforeAll the times and the way to the hall are here, on example.org.about\\-the\\-hall\\-and\\-how\\-to\\-get\\-to\\-it\\-by\\-train and on the door.\n\nJo\n"
+    );
+    // Rows with tabs, and a line of words after a list.
+    assert_eq!(
+        pasted(
+            "Costs of the whole day, in pounds, for both of us\n\nTea\t2\nCake\t3\n\n1. Pay\n2. Go\nThen rest"
+        ),
+        "Before\n\nCosts of the whole day, in pounds, for both of us\n\n#table(\n  columns: 2,\n  [Tea], [2],\n  [Cake], [3],\n)\n\n+ Pay\n+ Go\n\nThen rest\n"
+    );
 }
 
 #[test]

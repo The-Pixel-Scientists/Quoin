@@ -72,7 +72,8 @@ they will in the finished document.
   the document, ready for **Citation**.
 - What you paste from Word, an email or a web page keeps its headings, bold and
   italic words, links, lists and tables. Its fonts, colours and sizes stay behind.
-  Ctrl+Shift+V pastes only the words. A copied picture, such as a screenshot, goes
+  Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
+  an address. A copied picture, such as a screenshot, goes
   in as a dropped one does.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and

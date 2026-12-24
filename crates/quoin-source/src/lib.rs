@@ -556,7 +556,8 @@ impl Document {
             if i > 0 {
                 let same_list = matches!(
                     (&pieces[i - 1], piece),
-                    (Pasted::Item(_), Pasted::Item(_)) | (Pasted::Numbered(_), Pasted::Numbered(_))
+                    (Pasted::Item(_), Pasted::Item(_))
+                        | (Pasted::Numbered(..), Pasted::Numbered(..))
                 );
                 written.push_str(if same_list { "\n" } else { "\n\n" });
             }
@@ -655,11 +656,11 @@ impl Document {
     }
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
-    /// (or new items, in a list); single line breaks are read as soft
-    /// wrapping and become spaces, as in Typst itself. Text with no blank
-    /// lines keeps each line apart instead (#115): lines that start with a
-    /// list marker become list items, rows of tab-separated cells become a
-    /// table, and other lines become paragraphs.
+    /// (or new items, in a list). A single line break that only wrapped the
+    /// words becomes a space; one that was meant, as in an address, stays
+    /// (issue #244). Text with no blank lines keeps each line apart instead
+    /// (#115), as paragraphs. Lines that start with a list marker become
+    /// list items, and rows of tab-separated cells a table.
     pub fn paste_text(&self, at: usize, text: &str) -> Result<Patch, EditError> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         if let Some(pieces) = pasted_lines(&text) {
@@ -1888,8 +1889,11 @@ fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &m
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pasted {
     Paragraph(String),
+    /// A paragraph whose lines stay apart, such as an address.
+    Lines(Vec<String>),
     Item(String),
-    Numbered(String),
+    /// The number as it was written, and the words.
+    Numbered(String, String),
     Table(Vec<Vec<String>>),
 }
 
@@ -1897,8 +1901,14 @@ impl Pasted {
     fn typst(&self) -> String {
         match self {
             Pasted::Paragraph(t) => escape_text(t, Some('\n'), Some('\n')),
+            Pasted::Lines(lines) => lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| escape_text(l, Some(if i == 0 { '\n' } else { ' ' }), Some(' ')))
+                .collect::<Vec<_>>()
+                .join(" \\ "),
             Pasted::Item(t) => format!("- {}", escape_text(t, Some(' '), Some('\n'))),
-            Pasted::Numbered(t) => format!("+ {}", escape_text(t, Some(' '), Some('\n'))),
+            Pasted::Numbered(_, t) => format!("+ {}", escape_text(t, Some(' '), Some('\n'))),
             Pasted::Table(rows) => {
                 let columns = rows.first().map_or(1, Vec::len);
                 let mut out = format!("#table(\n  columns: {columns},\n");
@@ -1916,54 +1926,135 @@ impl Pasted {
     }
 }
 
-/// Pasted text read line by line, or `None` when it should be read as
-/// prose (one line, or blank lines between paragraphs and no lists).
+/// The words of a line that starts with a bullet.
+fn bulleted(line: &str) -> Option<String> {
+    let t = line.trim_start();
+    ["- ", "* ", "• ", "– "]
+        .iter()
+        .find_map(|m| t.strip_prefix(m))
+        .map(|r| r.trim().to_string())
+}
+
+/// The number and the words of a line that starts as in a numbered list.
+fn numbered(line: &str) -> Option<Pasted> {
+    let t = line.trim_start();
+    let digits = t.chars().take_while(char::is_ascii_digit).count();
+    let rest = &t[digits..];
+    (digits > 0)
+        .then(|| rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")))
+        .flatten()
+        .map(|r| Pasted::Numbered(t[..=digits].to_string(), r.trim().to_string()))
+}
+
+/// The rows of `lines` when every line has a tab and as many cells.
+fn tabbed(lines: &[&str]) -> Option<Pasted> {
+    let widths: Vec<usize> = lines.iter().map(|l| l.split('\t').count()).collect();
+    (widths[0] >= 2 && widths.iter().all(|w| *w == widths[0])).then(|| {
+        Pasted::Table(
+            lines
+                .iter()
+                .map(|l| l.split('\t').map(str::to_string).collect())
+                .collect(),
+        )
+    })
+}
+
+/// Text narrower than this may not have been wrapped at its longest line.
+const NARROW: usize = 40;
+
+/// The lines between two blank lines. A line that had room for the next
+/// one's first word was ended on purpose; wrapping would have filled it.
+fn pasted_group(lines: &[&str], widest: usize, out: &mut Vec<Pasted>) {
+    if lines.len() > 1
+        && let Some(table) = tabbed(lines)
+    {
+        return out.push(table);
+    }
+    let long = |l: &str| l.trim_end().chars().count();
+    // A long web address on a line of its own says nothing of the others.
+    let several = lines.iter().filter(|l| l.trim().contains(' '));
+    let width = several.map(|l| long(l)).max().unwrap_or(0);
+    let width = width.max(widest.min(NARROW));
+    let had_room = |i: usize| {
+        let word = lines[i].split_whitespace().next().unwrap_or("");
+        long(lines[i - 1]) + 1 + word.chars().count() <= width
+    };
+    let clean = |l: &&str| l.trim().replace('\t', " ");
+    let mut prose: Vec<&str> = Vec::new();
+    let mut kept = false;
+    let flush = |prose: &mut Vec<&str>, kept: &mut bool, out: &mut Vec<Pasted>| {
+        let lines: Vec<String> = prose.drain(..).map(|l| clean(&l)).collect();
+        match std::mem::take(kept) {
+            _ if lines.is_empty() => {}
+            true => out.push(Pasted::Lines(lines)),
+            false => out.push(Pasted::Paragraph(lines.join(" "))),
+        }
+    };
+    let mut in_list = false;
+    for (i, line) in lines.iter().enumerate() {
+        let item = bulleted(line)
+            .map(Pasted::Item)
+            .or_else(|| numbered(line))
+            .filter(|_| i == 0 || in_list || had_room(i));
+        if let Some(item) = item {
+            flush(&mut prose, &mut kept, out);
+            out.push(item);
+            in_list = true;
+            continue;
+        }
+        if in_list && (line.starts_with([' ', '\t']) || !had_room(i)) {
+            // An item's words, carried on to the next line.
+            if let Some(Pasted::Item(t) | Pasted::Numbered(_, t)) = out.last_mut() {
+                t.push(' ');
+                t.push_str(&clean(line));
+            }
+            continue;
+        }
+        kept |= !prose.is_empty() && had_room(i);
+        in_list = false;
+        prose.push(line);
+    }
+    flush(&mut prose, &mut kept, out);
+}
+
+/// Pasted text read line by line, or `None` when it is only prose: one
+/// line, or paragraphs with blank lines between them.
 fn pasted_lines(text: &str) -> Option<Vec<Pasted>> {
     let lines: Vec<&str> = text.split('\n').filter(|l| !l.trim().is_empty()).collect();
     if lines.len() < 2 {
         return None;
     }
-    let item = |l: &str| -> Option<String> {
-        let t = l.trim_start();
-        ["- ", "* ", "• ", "– "]
-            .iter()
-            .find_map(|m| t.strip_prefix(m))
-            .map(|r| r.trim().to_string())
-    };
-    let numbered = |l: &str| -> Option<String> {
-        let t = l.trim_start();
-        let digits = t.chars().take_while(char::is_ascii_digit).count();
-        let rest = &t[digits..];
-        (digits > 0)
-            .then(|| rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")))
-            .flatten()
-            .map(|r| r.trim().to_string())
-    };
-    // Rows of cells: every line has a tab and the same number of cells.
-    let widths: Vec<usize> = lines.iter().map(|l| l.split('\t').count()).collect();
-    if widths[0] >= 2 && widths.iter().all(|w| *w == widths[0]) {
-        let rows = lines
-            .iter()
-            .map(|l| l.split('\t').map(str::to_string).collect())
-            .collect();
-        return Some(vec![Pasted::Table(rows)]);
+    if let Some(table) = tabbed(&lines) {
+        return Some(vec![table]);
     }
-    // With blank lines between them, lines are prose unless every one is a
-    // list item.
-    let all_items = lines
-        .iter()
-        .all(|l| item(l).is_some() || numbered(l).is_some());
-    if text.contains("\n\n") && !all_items {
-        return None;
+    let all: Vec<&str> = text.split('\n').collect();
+    let groups = all.split(|l| l.trim().is_empty()).filter(|g| !g.is_empty());
+    if groups.clone().count() > 1 || text.contains("\n\n") {
+        let widest = lines.iter().map(|l| l.trim_end().chars().count()).max()?;
+        let mut out = Vec::new();
+        groups.for_each(|g| pasted_group(g, widest, &mut out));
+        // One number on its own is no list: "1. Introduction" over words.
+        let is_number = |p: Option<&Pasted>| matches!(p, Some(Pasted::Numbered(..)));
+        let alone: Vec<usize> = (0..out.len())
+            .filter(|&i| is_number(out.get(i)))
+            .filter(|&i| !is_number(out.get(i + 1)) && (i == 0 || !is_number(out.get(i - 1))))
+            .collect();
+        for i in alone {
+            if let Pasted::Numbered(mark, words) = &out[i] {
+                out[i] = Pasted::Paragraph(format!("{mark} {words}"));
+            }
+        }
+        let prose = out.iter().all(|p| matches!(p, Pasted::Paragraph(_)));
+        return (!prose).then_some(out);
     }
     Some(
         lines
             .iter()
             .map(|l| {
-                if let Some(t) = item(l) {
+                if let Some(t) = bulleted(l) {
                     Pasted::Item(t)
-                } else if let Some(t) = numbered(l) {
-                    Pasted::Numbered(t)
+                } else if let Some(item) = numbered(l) {
+                    item
                 } else {
                     Pasted::Paragraph(l.trim().replace('\t', " "))
                 }
