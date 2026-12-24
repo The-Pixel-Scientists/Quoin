@@ -258,3 +258,23 @@ fn the_first_appendix_starts_the_letters_and_the_next_goes_on_with_them() {
     // The numbers of the chapters are still their own.
     assert_eq!(doc.doc_settings().headings, None);
 }
+
+#[test]
+fn an_appendix_put_before_the_others_is_the_first_of_them() {
+    let start =
+        "#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)";
+    let source = format!("#include \"a.typ\"\n\nEnd.\n\n{start}\n\n#include \"c.typ\"\n");
+    let mut doc = open(&source);
+    let end = source.find("End.").unwrap() + 4;
+    let (patch, caret) = doc.insert_chapter(end, "b.typ", true).unwrap();
+    doc.apply(&patch).unwrap();
+    let said = doc.source();
+    assert_eq!(said.matches(start).count(), 1, "{said}");
+    let order = ["End.", "update(0)", "\"b.typ\"", "\"c.typ\""];
+    let places: Vec<_> = order.iter().map(|w| said.find(w).unwrap()).collect();
+    assert!(places.is_sorted(), "{said}");
+    assert!(said[..caret].trim_end().ends_with("\"b.typ\""), "{said}");
+    // One started some other way is not Quoin's to take out.
+    let other = source.replace("[Appendix]", "[Annex]");
+    assert!(open(&other).insert_chapter(end, "b.typ", true).is_err());
+}

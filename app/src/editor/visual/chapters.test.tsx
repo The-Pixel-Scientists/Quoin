@@ -2,7 +2,7 @@
 //
 // Chapters: files of their own that the document takes in (issue #207).
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,6 +71,10 @@ describe('chapters (issue #207)', () => {
     await user.click(screen.getByRole('checkbox', { name: /^It is an appendix/ }));
     await user.click(add);
     expect(sent[2]).toEqual({ op: 'addChapter', at: 7, chapter: 'chapters/two.typ', new: false, appendix: true });
+    // The letters would stop at the end of a chapter's own file.
+    cleanup();
+    render(<ChapterDialog at={7} main={false} here={[]} refused={null} send={async () => {}} onClose={() => {}} />);
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('knows where the appendices start', () => {

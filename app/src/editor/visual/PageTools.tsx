@@ -71,7 +71,7 @@ function Frame({ title, description, done, by, piece, refused, send, onClose, ch
 }
 
 /** Adds a chapter at `at`: a new one, or one of the files in `here`. Drawn only while it is open. */
-export function ChapterDialog({ at, here, lettered = false, refused, send, onClose }: Omit<Props<null>, 'piece'> & { at: number; here: readonly { file: string; title: string | null }[]; /** Whether the headings at `at` are lettered already. */ lettered?: boolean }) {
+export function ChapterDialog({ at, here, lettered = false, main = true, refused, send, onClose }: Omit<Props<null>, 'piece'> & { at: number; here: readonly { file: string; title: string | null }[]; /** Whether the headings at `at` are lettered already. */ lettered?: boolean; /** Whether this is the main file, where appendices start. */ main?: boolean }) {
   const [name, setName] = useState('');
   const [appendix, setAppendix] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function ChapterDialog({ at, here, lettered = false, refused, send, onClo
       )}
       {lettered ? (
         <p className="text-sm text-muted">It goes after the start of the appendices, so it gets a letter.</p>
-      ) : (
+      ) : main && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" checked={appendix} onChange={(e) => setAppendix(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
           <span>

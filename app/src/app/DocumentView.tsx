@@ -1417,7 +1417,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
-      {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
+      {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
         takeBack(adding?.path);

@@ -151,6 +151,10 @@ pub(crate) fn add(
     appendix: bool,
 ) -> Result<View, String> {
     let root = open.location.root.clone();
+    // The letters would end with this file, and not reach the chapters after it.
+    if appendix && path != open.location.main {
+        return Err("Appendices start in the main file. Open that, and add this one there.".into());
+    }
     let file = if new {
         let name = chapter.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() {
@@ -339,6 +343,9 @@ mod tests {
         assert_eq!(view.source, "One.\n\n#include \"two.typ\"\n\n\n");
         for whole in ["main.typ", "chapters/one.typ"] {
             assert!(add(&mut open, "chapters/one.typ", 4, whole, false, false).is_err());
+            // Letters would end with the chapter's own file.
+            let made = add(&mut open, "chapters/one.typ", 4, "Annex", true, true);
+            assert!(made.unwrap_err().contains("main file"));
         }
         for none in ["../other.typ", "chapters/three.typ", "refs.bib"] {
             assert!(add(&mut open, "main.typ", 0, none, false, false).is_err());

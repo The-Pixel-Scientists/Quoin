@@ -93,6 +93,10 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     for (const html of [word, webkit, libre, google]) expect(readClipboard(html)).toEqual([p('The quay', { footnote: 'Built in 1820. And again.' }, ' is old.')]);
     // A number whose note was not copied stays a number, and an ordinary link to a place is only its words.
     expect(readClipboard('<p>The <b>quay</b><a href="#_ftn1">[1]</a> and <a href="#top">up</a></p>')).toEqual([p('The ', strong('quay'), '[1] and up')]);
+    // A note whose number was not copied stays too, and the others still go to theirs.
+    const second = '<hr><div id="ftn2"><p><a href="#_ftnref2" name="_ftn2">[2]</a> Rebuilt.</p></div>';
+    expect(readClipboard(`<p>The <b>end</b>.</p>${second}`)).toEqual([p('The ', strong('end'), '.'), { type: 'rule' }, p('[2] Rebuilt.')]);
+    expect(readClipboard(word + second)).toEqual([p('The quay', { footnote: 'Built in 1820. And again.' }, ' is old.'), { type: 'rule' }, p('[2] Rebuilt.')]);
   });
 
   it('as plain text, with its paragraphs, lists and tables still apart (issue #270)', () => {

@@ -362,33 +362,38 @@ const TO_NUMBER = /#(?:_(ftn|edn)ref(\d+)|sd((?:foot|end)note\d+)anc|(ftnt)_ref(
 
 /** Puts each note where its number is, as Quoin copies its own, and takes it out of the foot of the page. */
 function placeNotes(body: HTMLElement) {
-  const notes = new Map<string, string>();
-  const holders: Element[] = [];
+  const notes = new Map<string, { words: string; holder: Element }>();
+  const placed = new Set<Element>();
   const anchors = [...body.querySelectorAll('a')];
   // By where it leads, or by its own name: WebKit leaves out links to the same page.
-  const key = (a: Element, leads: RegExp, named: RegExp) => (leads.exec(a.getAttribute('href') ?? '') ?? named.exec(`#${a.getAttribute('name') || a.id}`))?.slice(1).join('');
+  const key = (a: HTMLElement, leads: RegExp, named: RegExp) => (leads.exec(a.getAttribute('href') ?? '') ?? named.exec(`#${a.getAttribute('name') || a.id}`))?.slice(1).join('');
   for (const a of anchors) {
     const back = key(a, TO_NUMBER, TO_NOTE);
     // Word and LibreOffice put a note of any length in a box of its own.
     const holder = a.closest('div[id^="ftn"], div[id^="edn"], div[id^="sdfootnote"], div[id^="sdendnote"]') ?? a.closest('p, li, div');
     if (!back || !holder || notes.has(back)) continue;
-    a.remove();
-    const paragraphs = holder.querySelectorAll('p');
-    notes.set(back, spaced((paragraphs.length > 0 ? [...paragraphs] : [holder]).map((part) => part.textContent ?? '').join(' ')).trim());
-    holders.push(holder);
+    a.dataset['back'] = '';
+    const copy = holder.cloneNode(true) as Element;
+    copy.querySelector('[data-back]')?.remove();
+    delete a.dataset['back'];
+    const paragraphs = copy.querySelectorAll('p');
+    notes.set(back, { words: spaced((paragraphs.length > 0 ? [...paragraphs] : [copy]).map((part) => part.textContent ?? '').join(' ')).trim(), holder });
   }
   for (const a of anchors) {
     const to = key(a, TO_NOTE, TO_NUMBER);
-    const words = to && notes.get(to);
-    if (!words) continue;
+    const note = to ? notes.get(to) : undefined;
+    if (!note?.words) continue;
+    placed.add(note.holder);
     const chip = body.ownerDocument.createElement('span');
     chip.className = 'q-chip q-chip-footnote';
-    chip.dataset['words'] = words;
+    chip.dataset['words'] = note.words;
     // LibreOffice and Google Docs raise the number from outside the link.
     const raised = a.parentElement;
     (raised?.tagName === 'SUP' && raised.childNodes.length === 1 ? raised : a).replaceWith(chip);
   }
-  for (const holder of holders) {
+  // One whose number was not copied stays, as a paragraph with its number.
+  for (const { holder } of notes.values()) {
+    if (!placed.has(holder)) continue;
     // The short line over the first of them.
     let first = holder;
     while (!first.previousElementSibling && first.parentElement && first.parentElement !== body) first = first.parentElement;

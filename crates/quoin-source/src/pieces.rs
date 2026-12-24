@@ -148,6 +148,20 @@ impl Document {
             let start = patch.text.find(&markup).ok_or(EditError::BreaksSyntax)?;
             patch.text.insert_str(start, APPENDIX);
             caret += APPENDIX.len();
+            // The appendices there already follow on from this one, so the
+            // place where they started is one no more.
+            let later = self.letters_from().into_iter().find(|r| r.start >= at);
+            if let Some(later) = later {
+                let s = self.source();
+                let start = s[..later.start].rfind('\n').map_or(0, |i| i + 1);
+                let rest = s[start..]
+                    .strip_prefix(APPENDIX.trim_end())
+                    .filter(|_| patch.range.end <= start)
+                    .ok_or(EditError::Locked)?;
+                let end = s.len() - rest.trim_start().len();
+                patch.text.push_str(&s[patch.range.end..start]);
+                patch.range.end = end;
+            }
         }
         Ok((patch, caret))
     }
