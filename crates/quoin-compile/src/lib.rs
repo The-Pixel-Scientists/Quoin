@@ -35,7 +35,9 @@ mod maths;
 mod numbers;
 mod own_styles;
 mod pdf_comments;
+mod pdf_update;
 mod pptx;
+mod print;
 mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;
@@ -324,6 +326,8 @@ pub enum ExportFormat {
         #[serde(default)]
         standard: Option<PdfKind>,
     },
+    /// A PDF for a print shop, with crop marks.
+    Print,
     /// One PNG picture per page, at `ppi` pixels per inch.
     Png { ppi: u32 },
     /// One SVG picture per page.
@@ -835,7 +839,10 @@ impl Compiler {
             ExportFormat::Latex => ("LaTeX", &|document, world| {
                 latex::latex(document, &look::Look::of(world), world)
             }),
-            ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
+            ExportFormat::Pdf { .. }
+            | ExportFormat::Print
+            | ExportFormat::Png { .. }
+            | ExportFormat::Svg => return None,
         };
         let world = ExportWorld {
             document: &self.world,
@@ -950,6 +957,25 @@ impl Compiler {
                             package: None,
                         }]
                     })
+            }
+            ExportFormat::Print => {
+                let options = typst_pdf::PdfOptions {
+                    tagged: false,
+                    ..pdf_options()
+                };
+                let file = typst_pdf::pdf(&document, &options)
+                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+                let marked = print::marked(file, &document).ok_or_else(|| {
+                    vec![Diagnostic {
+                        severity: Level::Error,
+                        message: "The crop marks could not be added to the PDF".into(),
+                        file: None,
+                        range: None,
+                        hints: Vec::new(),
+                        package: None,
+                    }]
+                })?;
+                Ok(vec![marked])
             }
             ExportFormat::Png { ppi } => document
                 .pages()

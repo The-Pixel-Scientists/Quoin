@@ -13,7 +13,7 @@ describe('the export dialog (issue #23)', () => {
   it('offers PDF standards and pictures, PDF first', () => {
     render(<ExportDialog open onClose={() => {}} onChoose={() => {}} />);
     const radios = screen.getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
+    expect(radios.map((r) => r.closest('label')?.querySelector('.font-semibold')?.textContent)).toEqual(['PDF', 'PDF/UA-1', 'PDF/A-2b', 'PDF/A-3b', 'PDF/A-4', 'PDF for a print shop', 'PNG pictures', 'SVG pictures', 'Web page', 'Word document', 'PowerPoint slides', 'EPUB book', 'LaTeX']);
     expect(screen.getAllByRole('radio')[0]).toHaveProperty('checked', true);
   });
 
@@ -25,7 +25,7 @@ describe('the export dialog (issue #23)', () => {
     expect(labels()).toEqual(common);
     const more = screen.getByRole('button', { name: /^More formats/ });
     await user.click(more);
-    expect(labels()).toHaveLength(12);
+    expect(labels()).toHaveLength(13);
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
     await user.click(more);

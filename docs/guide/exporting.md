@@ -14,7 +14,8 @@ way is turned to fit, and a larger one is made smaller.
 
 | You want to | Choose |
 | --- | --- |
-| Send it for reading, or to a print shop | PDF |
+| Send it for reading, or print it yourself | PDF |
+| Have it printed and cut by a print shop | PDF for a print shop |
 | Meet an accessibility requirement | PDF/UA-1 |
 | Deposit it in an archive or repository | PDF/A-2b, unless they ask for another |
 | Let someone edit it in Word | Word document |
@@ -23,6 +24,28 @@ way is turned to fit, and a larger one is made smaller.
 | Put it on a website or in an email | Web page |
 | Send it to a journal, or work on it in Overleaf | LaTeX |
 | Put pages in something else | PNG or SVG pictures |
+
+## For a print shop
+
+A print shop prints on larger paper and cuts it to size. The cut can fall a little
+out of place, so anything that touches the edge of a page has to go on past it, or
+a white line may show. This is called bleed, and most print shops ask for 3 mm.
+
+Choose **PDF for a print shop**. Around each page it puts:
+
+- 3 mm more of whatever touches the edge. Quoin mirrors the page there, so a
+  picture, a band of colour or a coloured page goes on without a break. You do not
+  have to change the document. If you put something past the edge yourself, that is
+  what shows
+- crop marks at the corners, to cut along
+
+The file also says where the cut and the bleed are, in a way that a print shop's
+programs read. It has no links, comments or accessibility tags, so send people the
+ordinary PDF to read.
+
+Colours are as you chose them. If the print shop asks for CMYK, check whether it
+does that itself: many do. A document that sets a `bleed` in Typst keeps its own when
+that is more than 3 mm.
 
 ## A PDF with the comments on it
 

@@ -30,6 +30,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   { id: 'a-2b', label: 'PDF/A-2b', about: 'For keeping: archives and repositories ask for this one.', format: { kind: 'pdf', standard: 'a-2b' }, ext: 'pdf' },
   { id: 'a-3b', label: 'PDF/A-3b', about: 'For keeping, with other files attached.', format: { kind: 'pdf', standard: 'a-3b' }, ext: 'pdf' },
   { id: 'a-4', label: 'PDF/A-4', about: 'The newest archive standard. Check the archive accepts it.', format: { kind: 'pdf', standard: 'a-4' }, ext: 'pdf' },
+  { id: 'print', label: 'PDF for a print shop', about: 'With crop marks. Whatever touches the edge of a page goes on 3 mm past it, so that no white shows where the paper is cut.', format: { kind: 'print' }, ext: 'pdf' },
   { id: 'png', label: 'PNG pictures', about: 'One picture for each page, for slides and the web.', format: { kind: 'png', ppi: 150 }, ext: 'png' },
   { id: 'svg', label: 'SVG pictures', about: 'One drawing for each page, sharp at any size: the same as the preview.', format: { kind: 'svg' }, ext: 'svg' },
   {
@@ -200,7 +201,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
               <Icon name="chevron" className={cx('mt-1 shrink-0 transition-transform duration-(--motion-fast)', more && 'rotate-90')} />
               <span className="flex flex-col">
                 <span className="font-semibold">More formats</span>
-                <span className="text-sm text-muted">Accessible and archive PDFs, pictures of the pages, a book for e-readers, and LaTeX.</span>
+                <span className="text-sm text-muted">Accessible and archive PDFs, a PDF for a print shop, pictures of the pages, a book for e-readers, and LaTeX.</span>
               </span>
             </button>
           )}
