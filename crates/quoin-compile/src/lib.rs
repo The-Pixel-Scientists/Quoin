@@ -485,6 +485,8 @@ pub struct Compiler {
     world: QuoinWorld,
     /// The last document that compiled, for jumps between page and source.
     last: Option<PagedDocument>,
+    /// The row the pages are for, in a document with a copy for each.
+    row: usize,
 }
 
 impl Compiler {
@@ -514,6 +516,7 @@ impl Compiler {
                 time: Time::system(),
             },
             last: None,
+            row: 1,
         })
     }
 

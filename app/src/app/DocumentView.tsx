@@ -175,7 +175,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, followWrites, redraw, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -199,7 +199,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author.trim() || (gitAuthor ?? ''), warn: warnComments });
   const { keepPlaces } = comments;
   const copyFailed = useCallback((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'), [say]);
-  const copy = useCopies({ backend, root: doc?.root ?? null, text, diskChanges, redraw, failed: copyFailed });
+  const copy = useCopies({ backend, doc, text, diskChanges, drawn: drawnPages, redraw, failed: copyFailed });
   useEffect(() => {
     followWrites(keepPlaces);
     return () => followWrites(null);

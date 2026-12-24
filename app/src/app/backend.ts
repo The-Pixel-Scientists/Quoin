@@ -155,6 +155,8 @@ export interface Copies {
   at: string[];
   columns: string[];
   count: number;
+  /** The row whose copy the pages show, from 1. */
+  shown: number;
   /** Why there can be no copies, when there cannot. */
   problem?: string;
 }

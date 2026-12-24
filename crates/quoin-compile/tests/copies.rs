@@ -109,3 +109,38 @@ fn every_row_is_read_as_it_is_written() {
     assert!(rows(dir.path(), "a.json", &at(&["staff", "2"])).is_err());
     assert!(rows(dir.path(), "none.csv", &[]).is_err());
 }
+
+#[test]
+fn a_name_that_is_also_a_word_for_nothing_is_a_name() {
+    let (dir, _) = letter(DATA_LIBRARY);
+    fs::write(
+        dir.path().join("people.csv"),
+        "name,street,due\nNa,-,£1\nNull, ,£2\n",
+    )
+    .unwrap();
+    let mut c = Compiler::open(&Location::find(dir.path()).unwrap()).unwrap();
+    let first = page(&mut c);
+    assert!(first.contains("Dear Na"), "{first}");
+    assert!(first.contains("- You owe"), "{first}");
+    c.show_row(2);
+    let second = page(&mut c);
+    assert!(second.contains("Dear Null"), "{second}");
+    assert_eq!(c.shown_row(), 2);
+}
+
+#[test]
+fn a_file_outside_the_folder_is_never_read() {
+    let above = tempfile::tempdir().unwrap();
+    fs::write(above.path().join("people.csv"), PEOPLE).unwrap();
+    let root = above.path().join("doc");
+    fs::create_dir(&root).unwrap();
+    let whole = above.path().join("people.csv");
+    for file in [
+        "../people.csv",
+        "a/../../people.csv",
+        whole.to_str().unwrap(),
+    ] {
+        let why = rows(&root, file, &[]).unwrap_err();
+        assert!(why.contains("is not in the document’s folder"), "{why}");
+    }
+}

@@ -5,7 +5,7 @@
 //! `sys.inputs.row`. So a copy is the document compiled with another input,
 //! here or by any other Typst.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde_json::Value;
 use typst::diag::EcoVec;
@@ -28,7 +28,13 @@ pub fn rows(
     file: &str,
     at: &[String],
 ) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let text = std::fs::read_to_string(root.join(file))
+    // The document says which file, and it may be someone else's. A path from
+    // the top on Windows would even take the place of the folder.
+    let path = Path::new(file);
+    if !(path.components()).all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
+        return Err(format!("{file} is not in the document’s folder."));
+    }
+    let text = std::fs::read_to_string(root.join(path))
         .map_err(|_| format!("{file} could not be read."))?;
     if !is_json(file) {
         return csv_rows(file, &text);
@@ -51,6 +57,12 @@ impl Compiler {
     /// `row`, from 1.
     pub fn show_row(&mut self, row: usize) {
         self.world.libraries = Libraries::new(Some(row));
+        self.row = row;
+    }
+
+    /// The row whose copy the pages show, from 1.
+    pub fn shown_row(&self) -> usize {
+        self.row
     }
 
     /// The document in the folder `root` as it is now, for a long export to
@@ -67,6 +79,7 @@ impl Compiler {
                 time: Time::system(),
             },
             last: None,
+            row: 1,
         }
     }
 

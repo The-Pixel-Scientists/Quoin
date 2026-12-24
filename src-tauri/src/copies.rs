@@ -16,8 +16,12 @@ use tauri::{Runtime, WebviewWindow};
 use crate::document::{Documents, ExportError, Open, list_files, write_atomic};
 use crate::words::words;
 
-/// The most of a cell that goes in a file's name.
+/// The most letters of a cell that go in a file's name.
 const MOST_NAME: usize = 80;
+
+/// The most bytes in a file's name on Linux. Other computers take as many
+/// letters, of any script.
+const MOST_BYTES: usize = 255;
 
 /// The table a document has a copy for each row of.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -29,6 +33,8 @@ pub struct Copies {
     pub columns: Vec<String>,
     /// How many rows there are, and so copies.
     pub count: usize,
+    /// The row whose copy is on the pages, from 1.
+    pub shown: usize,
     /// Why there can be no copies, when there cannot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
@@ -64,6 +70,7 @@ fn copies_of(open: &Open) -> Option<Copies> {
     let mut out = Copies {
         file,
         at,
+        shown: open.compiler.shown_row(),
         ..Copies::default()
     };
     if let Some((other, _)) = tables.iter().nth(1) {
@@ -92,8 +99,8 @@ fn copies_of(open: &Open) -> Option<Copies> {
     Some(out)
 }
 
-/// `cell` as part of a file's name on any computer.
-fn name_from(cell: &str) -> String {
+/// `cell` as part of a file's name on any computer, in up to `room` bytes.
+fn name_from(cell: &str, room: usize) -> String {
     let plain: String = cell
         .chars()
         .map(|c| match c {
@@ -103,17 +110,31 @@ fn name_from(cell: &str) -> String {
         })
         .collect();
     let words = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = words.chars().take(MOST_NAME).collect();
+    let mut left = room;
+    let short: String = (words.chars().take(MOST_NAME))
+        .take_while(|c| match left.checked_sub(c.len_utf8()) {
+            Some(rest) => {
+                left = rest;
+                true
+            }
+            None => false,
+        })
+        .collect();
     short.trim_end_matches(['.', ' ']).to_string()
 }
 
 /// A name for each row, by what `cells` says in it. No two are the same, in
-/// capitals or not, since that is one file on many computers.
-fn names(cells: &[String]) -> Vec<String> {
+/// capitals or not, since that is one file on many computers. Each goes in
+/// a file's name after `stem`.
+fn names(cells: &[String], stem: &str) -> Vec<String> {
+    // Besides the name: what joins them, a number for one that is there
+    // already, the ending, and the one it has while it is written.
+    let besides = stem.len() + " - ".len() + " (99999)".len() + ".pdf.quoin-tmp".len();
+    let room = MOST_BYTES.saturating_sub(besides).max(16);
     let mut taken = HashSet::new();
     let mut out = Vec::new();
     for (i, cell) in cells.iter().enumerate() {
-        let name = match name_from(cell) {
+        let name = match name_from(cell, room) {
             name if name.is_empty() => format!("row {}", i + 1),
             name => name,
         };
@@ -192,7 +213,8 @@ pub async fn export_copies<R: Runtime>(
         let cells: Vec<String> = (rows.iter())
             .map(|r| r.get(at).cloned().unwrap_or_default())
             .collect();
-        one_each(&compiler, &path, &names(&cells))
+        let stem = stem_of(&path);
+        one_each(&compiler, &path, &names(&cells, &stem))
     })
     .await
     .map_err(|e| failed(e.to_string()))?
@@ -210,6 +232,13 @@ fn wrong((row, diagnostics): (usize, Vec<quoin_compile::Diagnostic>)) -> ExportE
         message: format!("The copy for row {row} has an error."),
         diagnostics,
     }
+}
+
+/// The name in `path`, without its ending.
+fn stem_of(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 /// A folder in the folder of `path` with its name, or the first of
@@ -232,10 +261,7 @@ fn one_each(
     path: &Path,
     names: &[String],
 ) -> Result<Vec<PathBuf>, ExportError> {
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let stem = stem_of(path);
     let started = free_folder(path, &format!("{stem} (not finished)"));
     std::fs::create_dir(&started).map_err(|e| failed(words(e)))?;
     let files: Vec<String> = (names.iter())
@@ -285,7 +311,7 @@ mod tests {
         ];
         let cells: Vec<String> = cells.iter().map(|c| c.to_string()).collect();
         assert_eq!(
-            names(&cells),
+            names(&cells, "Letter"),
             [
                 "Ann Jones",
                 "ann jones (2)",
@@ -295,7 +321,14 @@ mod tests {
                 "x y"
             ]
         );
-        assert_eq!(name_from(&"é".repeat(200)).chars().count(), MOST_NAME);
+        assert_eq!(name_from(&"é".repeat(200), 200).chars().count(), MOST_NAME);
+        // A letter of some scripts takes three bytes, and one name comes twice.
+        let long = vec!["港".repeat(200), "港".repeat(200)];
+        for name in names(&long, "Letter") {
+            let file = format!("Letter - {name}.pdf.quoin-tmp");
+            assert!(file.len() <= MOST_BYTES, "{}", file.len());
+            assert!(name.starts_with("港港港"));
+        }
     }
 
     #[test]

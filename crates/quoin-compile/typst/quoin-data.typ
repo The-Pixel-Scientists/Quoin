@@ -514,6 +514,7 @@
   let row = int(sys.inputs.at("row", default: "1"))
   assert(row >= 1 and row <= table.rows.len(), message: _name(file) + " has no row " + str(row) + ". It has " + str(table.rows.len()))
   let cell = table.rows.at(row - 1).at(_column(table, column, file), default: none)
-  if _blank(cell) { return "" }
+  // Na and Null are names too, and a dash is a dash.
+  if _blank(cell) { return _label(cell) }
   if at == none { data-value(file, row: row, column: column, ..written) } else { data-value(file, at, row: row, column: column, ..written) }
 }

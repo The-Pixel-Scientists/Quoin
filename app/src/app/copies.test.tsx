@@ -14,24 +14,28 @@ import { ExportDialog } from '../shell/ExportDialog.tsx';
 import type { Backend, Copies, DataFile } from './backend.ts';
 import { useCopies } from './useCopies.ts';
 
-const people: Copies = { file: 'people.csv', at: [], columns: ['name', 'street'], count: 3 };
+const people: Copies = { file: 'people.csv', at: [], columns: ['name', 'street'], count: 3, shown: 1 };
 const file: DataFile = { file: 'people.csv', tables: [{ at: [], columns: [{ name: 'name', numeric: false }, { name: 'street', numeric: false }], rows: [['Ann', '1 High Street'], ['Bo', ''], ['Cy', '2 Low Road']], count: 3 }], values: [] };
 
-function shown(find: () => Copies | null) {
+interface Shown { text: string; diskChanges?: number; doc?: 'one' | 'two' }
+/** Two times that a document is opened. */
+const docs = { one: {}, two: {} };
+
+function shown(find: (row: number) => Copies | null, drawn = async () => {}) {
   const asked: number[] = [];
   const redraw = vi.fn(async () => {});
-  const backend = { copies: { find: async () => find(), show: async (row: number) => void asked.push(row), export: async () => [] } } as unknown as Backend;
-  function Probe({ text, diskChanges = 0 }: { text: string; diskChanges?: number }) {
-    const copy = useCopies({ backend, root: '/a', text, diskChanges, redraw, failed: () => {} });
+  const backend = { copies: { find: async () => find(asked.at(-1) ?? 1), show: async (row: number) => void asked.push(row), export: async () => [] } } as unknown as Backend;
+  function Probe({ text, diskChanges = 0, doc = 'one' }: Shown) {
+    const copy = useCopies({ backend, doc: docs[doc]!, text, diskChanges, drawn, redraw, failed: () => {} });
     return copy && <CopyBar {...copy} />;
   }
   const { rerender } = render(<Probe text="Dear" />);
-  return { asked, redraw, now: (text: string, diskChanges = 0) => act(async () => rerender(<Probe text={text} diskChanges={diskChanges} />)) };
+  return { asked, redraw, now: (text: string, diskChanges = 0, doc?: 'one' | 'two') => act(async () => rerender(<Probe text={text} diskChanges={diskChanges} {...(doc ? { doc } : {})} />)) };
 }
 
 it('shows which copy is on the pages, and goes to another', async () => {
   let found: Copies | null = null;
-  const { asked, redraw, now } = shown(() => found);
+  const { asked, redraw, now } = shown((row) => found && { ...found, shown: row });
   await act(async () => {});
   expect(screen.queryByRole('group')).toBeNull();
 
@@ -56,6 +60,33 @@ it('shows which copy is on the pages, and goes to another', async () => {
   await now('Dear #data-each("/people.csv", "name")', 1);
   await waitFor(() => expect(asked).toEqual([2, 3, 2]));
   expect(row().value).toBe('2');
+});
+
+it('says which copy the pages show once the document is opened again', async () => {
+  let row = 1;
+  const { now } = shown(() => ({ ...people, shown: row }));
+  const text = 'Dear #data-each("/people.csv", "name")';
+  await now(text);
+  const user = userEvent.setup();
+  row = 2;
+  await user.click(screen.getByRole('button', { name: 'The copy after' }));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Copy for row' }).value).toBe('2');
+  // The shell starts it from the first again.
+  row = 1;
+  await now(text, 0, 'two');
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Copy for row' }).value).toBe('1');
+});
+
+it('comes with a call typed by hand, once the shell has it', async () => {
+  const call = '#data-each("/people (2).csv", "name")';
+  let sent = '';
+  let typed = '';
+  const { now } = shown(() => (sent.includes(call) ? people : null), async () => {
+    await Promise.resolve();
+    sent = typed;
+  });
+  for (let i = 1; i <= call.length; i++) await now((typed = `Dear ${call.slice(0, i)}`));
+  expect(screen.getByRole('group', { name: 'Which copy' })).toBeTruthy();
 });
 
 it('takes a cell from each copy’s own row', async () => {
