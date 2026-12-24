@@ -807,7 +807,9 @@ impl Compiler {
     }
 
     /// Where the text at byte `offset` of `file` appears on the pages of
-    /// the last good compile. Empty when it draws nothing, as in code.
+    /// the last good compile. Empty when it draws nothing, as in code. Where
+    /// it is drawn more than once, as a heading is in a list of contents, the
+    /// place among the writing that follows it comes first.
     pub fn jump_from_cursor(&self, file: &str, offset: usize) -> Vec<PagePoint> {
         let (Some(document), Ok(id)) = (self.last.as_ref(), project_file(file)) else {
             return vec![];
@@ -816,6 +818,9 @@ impl Compiler {
             return vec![];
         };
         let mut points = caret::on_pages(document, &source, offset);
+        if points.len() > 1 {
+            caret::writing_first(document, &source, offset, &mut points);
+        }
         if points.is_empty() {
             let near = typst_ide::jump_from_cursor(document, &source, offset);
             points.extend(near.into_iter().map(PagePoint::from));

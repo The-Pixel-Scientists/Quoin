@@ -144,6 +144,12 @@ const PRESSED = 'bg-accent-soft! font-semibold';
 /** Below this width, in rem, the writing and the pages take turns (#132). */
 const NARROW_REM = 56;
 
+/** Whether the browser's own selection is in the writing, whatever has the keyboard. */
+function selectionInWriting(): boolean {
+  const at = document.getSelection()?.anchorNode;
+  return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
+}
+
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -612,6 +618,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   useEffect(() => {
     if (caretWas.current?.file === file) caretAt(caretWas.current.offset);
   }, [pages, file, caretAt]);
+  // A file just opened, such as a chapter, has no cursor in it yet: the pages
+  // go to its first words (#213).
+  const opened = shown?.file === file ? shown.view : null;
+  useEffect(() => {
+    if (!opened || caretWas.current?.file === file) return;
+    const words = opened.blocks.flatMap((b) => b.inlines).find((i) => i.type === 'text');
+    if (words) caretAt(words.range.start);
+  }, [opened, file, caretAt]);
   const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
 
   const onView = useCallback(
@@ -901,7 +915,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
   // Someone who pressed it out of habit and types on finds the words go
-  // where they were going, not nowhere (#172).
+  // where they were going, not nowhere (#172). So does someone who types with
+  // a button pressed last: left to itself, WebKit on Linux puts the letter
+  // where it last drew the cursor, which may be another paragraph (#213).
   const tabbedOut = useRef(false);
   const toldOfTab = useRef(false);
   const onTabOut = useCallback(
@@ -915,7 +931,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!tabbedOut.current || !pane.current || e.defaultPrevented || e.isComposing) return;
+      const pressed = document.activeElement?.matches('button') && selectionInWriting();
+      if (!(tabbedOut.current || pressed) || !pane.current || e.defaultPrevented || e.isComposing) return;
       // A space presses a button or turns a page, so it is not typing here.
       if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
       const on = e.target instanceof Element ? e.target : null;

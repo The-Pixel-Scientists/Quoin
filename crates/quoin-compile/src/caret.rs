@@ -3,6 +3,8 @@
 //! answer is where the piece of source it is in starts, which in most
 //! writing is the start of the paragraph.
 
+use std::cmp::Ordering;
+
 use typst::layout::{Abs, Frame, FrameItem, Point, Transform};
 use typst::syntax::{LinkedNode, Side, Source, Span, SyntaxKind};
 use typst_layout::PagedDocument;
@@ -110,4 +112,42 @@ pub(crate) fn on_pages(document: &PagedDocument, source: &Source, offset: usize)
         .map(|(at, n)| places(document, n.span(), at - n.offset()))
         .find(|found| !found.is_empty())
         .unwrap_or_default()
+}
+
+/// How many pieces of text after a cursor are looked at for one drawn once.
+const LOOK_ON: usize = 12;
+
+/// Puts first the one of `points` that belongs to the writing: the last one
+/// before the next words that are drawn only once.
+pub(crate) fn writing_first(
+    document: &PagedDocument,
+    source: &Source,
+    offset: usize,
+    points: &mut [PagePoint],
+) {
+    let root = LinkedNode::new(source.root());
+    let mut leaf = root.leaf_at(offset, Side::After);
+    let mut looked = 0;
+    while let Some(node) = leaf {
+        leaf = node.next_leaf();
+        if node.kind() != SyntaxKind::Text || node.offset() <= offset {
+            continue;
+        }
+        if let [next] = places(document, node.span(), 0)[..] {
+            let place = |p: &PagePoint| (p.page, p.y);
+            // Stable, so equal ones stay in the order of the pages.
+            points.sort_by(|a, b| {
+                let before = |p: &PagePoint| place(p) <= place(&next);
+                before(b).cmp(&before(a)).then_with(|| {
+                    let order = place(a).partial_cmp(&place(b)).unwrap_or(Ordering::Equal);
+                    if before(a) { order.reverse() } else { order }
+                })
+            });
+            return;
+        }
+        looked += 1;
+        if looked == LOOK_ON {
+            return;
+        }
+    }
 }

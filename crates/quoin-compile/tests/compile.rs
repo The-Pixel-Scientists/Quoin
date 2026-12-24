@@ -342,6 +342,51 @@ fn the_cursor_is_found_to_the_letter() {
     assert_eq!(points(main.find("ne\n").unwrap()).len(), 2);
 }
 
+/// Issue #213: a list of contents and a running header repeat a heading, and
+/// the pages must go to the heading itself.
+#[test]
+fn a_heading_is_found_where_it_is_written_first() {
+    let main = concat!(
+        "#set page(width: 10cm, height: 10cm, margin: 2cm, header: context {\n",
+        "  let before = query(heading).filter(h => h.location().page() <= here().page())\n",
+        "  if before.len() > 0 { before.last().body }\n",
+        "})\n",
+        "#outline()\n",
+        "#pagebreak()\n",
+        "= First\n",
+        "== Inner\n",
+        "Words of the first.\n",
+        "#pagebreak()\n",
+        "More.\n",
+        "#pagebreak()\n",
+        "= Second\n",
+        "Words of the second.\n",
+    );
+    let folder = Folder::new("heading-first", &[("main.typ", main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let points = |piece: &str| compiler.jump_from_cursor("main.typ", main.find(piece).unwrap());
+    for (heading, words, page) in [
+        ("First", "Words of the first", 1),
+        ("Inner", "Words of the first", 1),
+        ("Second", "Words of the second", 3),
+    ] {
+        let found = points(heading);
+        assert!(found.len() > 1, "{heading}: {found:?}");
+        let next = points(words)[0];
+        assert_eq!(
+            (found[0].page, next.page),
+            (page, page),
+            "{heading}: {found:?}"
+        );
+        // Not the header, which is above two centimetres.
+        assert!(
+            found[0].y > 57.0 && found[0].y < next.y,
+            "{heading}: {found:?}"
+        );
+    }
+}
+
 /// Issue #13: a click on a figure's picture, its caption or a table cell
 /// leads to the source that drew it.
 #[test]

@@ -5,7 +5,8 @@
 // the document has an error the last good pages stay, dimmed, so the
 // layout never jumps while the person is mid-sentence. A click on a page
 // finds the text that drew it, and a mark shows where the editor's caret
-// is on the page (issue #13).
+// is on the page (issue #13). The pages go to that mark when it moves, unless
+// the person has scrolled away from it (issue #213).
 
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -42,9 +43,20 @@ const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page
 });
 
 /** Where the editor's caret is on the page: a short bar in the margin colour, decoration only. */
-function Caret({ at, zoom }: { at: PagePoint; zoom: number }) {
+function Caret({ at, zoom, main }: { at: PagePoint; zoom: number; main: boolean }) {
   const scale = PX_PER_PT * zoom;
-  return <span aria-hidden="true" data-caret className="pointer-events-none absolute w-0.5 rounded-full bg-quoin-red" style={{ left: at.x * scale - 2, top: (at.y - 9) * scale, height: 11 * scale }} />;
+  return <span aria-hidden="true" data-caret={main ? 'main' : ''} className="pointer-events-none absolute w-0.5 rounded-full bg-quoin-red" style={{ left: at.x * scale - 2, top: (at.y - 9) * scale, height: 11 * scale }} />;
+}
+
+/** How far the caret goes, in points, before the pages follow it from out of view. */
+const FAR = 40;
+
+/** Whether the caret drawn in `pane` can be seen, and where it is from the pane's top. */
+function caretIn(pane: HTMLElement): { seen: boolean; top: number } | null {
+  const mark = pane.querySelector('[data-caret="main"]')?.getBoundingClientRect();
+  if (!mark) return null;
+  const box = pane.getBoundingClientRect();
+  return { seen: mark.top >= box.top && mark.bottom <= box.bottom, top: mark.top - box.top };
 }
 
 /** Null zoom means fit the widest page to the pane. */
@@ -73,10 +85,27 @@ export function PagePreview({ pages, zoom, stale, onFit, onPoint, carets = [], b
   }, [widest]);
   const shown = zoom ?? fit;
   useLayoutEffect(() => onFit?.(fit), [fit, onFit]);
+  // The first place is the one in the writing; others repeat it, as a list of
+  // contents does.
+  const caret = carets[0];
+  const was = useRef<PagePoint | undefined>(undefined);
+  /** The person scrolled the caret out of view, to look at something else. */
+  const away = useRef(false);
+  useLayoutEffect(() => {
+    const el = pane.current;
+    const at = el && caret && caretIn(el);
+    if (!at) return;
+    const from = was.current;
+    was.current = caret;
+    const far = !from || from.page !== caret.page || Math.abs(from.y - caret.y) > FAR;
+    if (at.seen || (away.current && !far)) return;
+    away.current = false;
+    el.scrollTop += at.top - el.clientHeight / 3;
+  }, [caret, pages, shown]);
   return (
     <section aria-label="Pages" className="flex min-h-0 min-w-0 flex-1 flex-col bg-desk">
       {bar}
-      <ol ref={pane} data-pages tabIndex={0} className={cx('-outline-offset-2 flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
+      <ol ref={pane} data-pages tabIndex={0} onScroll={(e) => (away.current = caretIn(e.currentTarget)?.seen === false)} className={cx('-outline-offset-2 flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
         {pages.map((p, i) => (
           // Keyed by place, so what is over a page keeps its focus when the page is drawn again.
           <li key={i} aria-label={`Page ${i + 1}`} className="relative shrink-0">
@@ -84,7 +113,7 @@ export function PagePreview({ pages, zoom, stale, onFit, onPoint, carets = [], b
             {carets
               .filter((c) => c.page === i)
               .map((c, j) => (
-                <Caret key={j} at={c} zoom={shown} />
+                <Caret key={j} at={c} zoom={shown} main={c === caret} />
               ))}
             {layer?.(i, PX_PER_PT * shown)}
           </li>

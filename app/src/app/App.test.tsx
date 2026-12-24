@@ -596,6 +596,24 @@ describe('the visual editor (issue #12)', () => {
     expect(document.activeElement).toBe(kind);
   });
 
+  it('takes typing to the writing after a button is pressed (issue #213)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const button = screen.getByRole('button', { name: 'Settings' });
+    act(() => button.focus());
+    // With no cursor in the writing, a letter is nothing to do with it.
+    document.getSelection()!.removeAllRanges();
+    fireEvent.keyDown(button, { key: 'w' });
+    expect(document.activeElement).toBe(button);
+    // A browser leaves the cursor drawn in the writing; jsdom takes it along.
+    document.getSelection()!.collapse(writing.querySelector('p'), 0);
+    fireEvent.keyDown(button, { key: ' ' });
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: 'w' });
+    expect(document.activeElement).toBe(writing);
+  });
+
   it('trims the Insert bar and pastes a snippet, both kept in the preset (issue #42)', async () => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();
