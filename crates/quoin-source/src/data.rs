@@ -648,8 +648,15 @@ impl Document {
                 let wordy = |c: char| c.is_alphanumeric();
                 let at = match s[paragraph.start..at].ends_with(wordy) {
                     true => {
-                        let rest = &s[at..paragraph.end];
-                        at + rest.len() - rest.trim_start_matches(wordy).len()
+                        let mut rest = &s[at..paragraph.end];
+                        loop {
+                            rest = rest.trim_start_matches(wordy);
+                            // "don't" is one word.
+                            match rest.strip_prefix(['\'', '’']) {
+                                Some(more) if more.starts_with(wordy) => rest = more,
+                                _ => break paragraph.end - rest.len(),
+                            }
+                        }
                     }
                     false => at,
                 };

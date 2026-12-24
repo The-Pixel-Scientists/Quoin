@@ -898,6 +898,14 @@ mod export {
         let hidden = word(&format!("{text}#heading(outlined: false)[Hidden]\n"));
         assert!(!hidden.contains(" TOC \\o"), "{hidden}");
         assert_eq!(entries(&hidden, "TOC2"), ["High water|2"]);
+
+        // Words that a caption, and a heading the list leaves out, have too,
+        // and marks that only the page curls.
+        let same = "#outline(depth: 1)\n= One\n== Summary\n#figure(rect(), caption: [Summary])\n#pagebreak()\n= Don't \"panic\"\n#pagebreak()\n= Summary\n";
+        assert_eq!(
+            entries(&word(same), "TOC1"),
+            ["One|1", "Don\u{2019}t \u{201c}panic\u{201d}|2", "Summary|3"]
+        );
     }
 
     #[test]

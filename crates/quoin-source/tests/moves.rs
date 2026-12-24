@@ -116,6 +116,54 @@ fn a_list_item_takes_those_under_it() {
 }
 
 #[test]
+fn a_comment_goes_with_what_it_is_beside() {
+    // One in a paragraph does not end it, whether it is its own line or not.
+    let s = "First line\n// note\nsecond line.\n\nThree /* so */ words.\n";
+    let turned = "Three /* so */ words.\n\nFirst line\n// note\nsecond line.\n";
+    assert_eq!(up(s, "Three").unwrap(), format!("|{turned}"));
+    assert_eq!(up(s, "words").unwrap(), turned.replace("words", "|words"));
+    assert_eq!(down(s, "First").unwrap(), turned.replace("First", "|First"));
+    assert_eq!(
+        down(s, "second").unwrap(),
+        turned.replace("second", "|second")
+    );
+    // One above a paragraph, and one on the line of a heading or an item.
+    let s = "One.\n\n// about two\nTwo.\n\n= Three // last\n";
+    assert_eq!(
+        up(s, "Two").unwrap(),
+        "// about two\n|Two.\n\nOne.\n\n= Three // last\n"
+    );
+    assert_eq!(
+        down(s, "Two").unwrap(),
+        "One.\n\n= Three // last\n\n// about two\n|Two.\n"
+    );
+    let s = "- a // first\n// about b\n- b\n- c\n\nEnd.\n";
+    assert_eq!(
+        up(s, "- b").unwrap(),
+        "// about b\n|- b\n- a // first\n- c\n\nEnd.\n"
+    );
+    assert_eq!(
+        down(s, "- b").unwrap(),
+        "- a // first\n- c\n// about b\n|- b\n\nEnd.\n"
+    );
+    assert_eq!(
+        up(s, "End").unwrap(),
+        "|End.\n\n- a // first\n// about b\n- b\n- c\n"
+    );
+}
+
+#[test]
+fn nothing_goes_above_the_names_it_may_use() {
+    let s = "One.\n\n// a name\n#let x = [a]\n\nTwo #x.\n";
+    let turned = "// a name\n#let x = [a]\n\n|Two #x.\n\nOne.\n";
+    assert_eq!(up(s, "Two").unwrap(), turned);
+    assert_eq!(
+        down(s, "One").unwrap(),
+        turned.replace('|', "").replace("One", "|One")
+    );
+}
+
+#[test]
 fn nothing_leaves_its_slot() {
     let s = "#slot(\"title\")\n\nName\n\n#slot(\"body\")\n\nOne.\n\nTwo.\n";
     assert_eq!(up(s, "One"), Err(EditError::NoNeighbour));

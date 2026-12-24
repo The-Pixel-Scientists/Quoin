@@ -137,6 +137,7 @@ every file in `tests/corpus`.
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
+| Move blocks up or down | Trades places with the block above or below, with the space between them kept. A list item takes those under it, comments go with what they are beside, and settings and slot markers stay |
 | Tab, Shift+Tab in a list | Indents or outdents the item and the items nested under it |
 | Delete at the end of a paragraph | Joins it to the next paragraph |
 | Heading level | Changes the `=` marker only |

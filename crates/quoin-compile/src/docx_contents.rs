@@ -13,8 +13,9 @@ use typst_layout::PagedDocument;
 use crate::docx::{RunStyle, Writer};
 use crate::dom::{attr, tag};
 
-/// The words of each heading and caption, and the page it is on.
-pub(crate) type Pages = Vec<(String, usize)>;
+/// The level of each heading, or none for a caption, with its words and the
+/// page it is on.
+pub(crate) type Pages = Vec<(Option<usize>, String, usize)>;
 
 /// Read from the pages as they were last drawn. Word sets the text again in
 /// its own way, so its pages may come out a little different.
@@ -36,16 +37,19 @@ pub(crate) fn pages(drawn: Option<&PagedDocument>) -> Pages {
         .query(&selector)
         .iter()
         .filter_map(|el| {
-            let words = match el.to_packed::<HeadingElem>() {
-                Some(heading) => without_notes(&heading.body),
+            let (level, words) = match el.to_packed::<HeadingElem>() {
+                Some(heading) => {
+                    let level = heading.resolve_level(StyleChain::default()).get();
+                    (Some(level), without_notes(&heading.body))
+                }
                 None => {
                     let figure = el.to_packed::<FigureElem>()?;
                     let caption = figure.caption.get_cloned(StyleChain::default())?;
-                    without_notes(&caption.body)
+                    (None, without_notes(&caption.body))
                 }
             };
             let page = introspector.position(el.location()?)?.page.get();
-            Some((plain(&words), page))
+            Some((level, plain(&words), page))
         })
         .collect()
 }
@@ -64,7 +68,11 @@ fn without_notes(body: &Content) -> String {
     out
 }
 
+/// Words to compare, without quotation marks: Typst curls them only on the
+/// page.
 fn plain(words: &str) -> String {
+    let marks = ['\'', '"', '‘', '’', '‚', '“', '”', '„', '«', '»', '‹', '›'];
+    let words = words.replace(marks, "");
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -209,15 +217,18 @@ impl Writer<'_> {
                     _ => self.inline(node, RunStyle::default()),
                 }
             }
+            let level = link.and_then(|id| self.headings.iter().find(|h| h.1 == Some(id)));
+            let level = level.map(|h| h.0);
             if let Some(name) = link.and_then(|id| self.bookmarks.get(id)).cloned() {
                 let mut said = String::new();
                 words(&mut own(item), &mut said);
                 let said = plain(said.trim_start_matches([':', ' ', '\u{a0}']));
                 // They come in the order of the document.
-                let found = self.pages[*from..].iter().position(|(w, _)| *w == said);
+                let mut left = self.pages[*from..].iter();
+                let found = left.position(|(l, words, _)| *l == level && *words == said);
                 let page = found.map(|n| {
                     *from += n + 1;
-                    self.pages[*from - 1].1
+                    self.pages[*from - 1].2
                 });
                 let mut number = format!(
                     "<w:r><w:tab/></w:r>{}",

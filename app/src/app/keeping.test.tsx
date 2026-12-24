@@ -81,6 +81,13 @@ async function storeOn(backend: Backend, path = '/a') {
 
 beforeEach(() => localStorage.clear());
 
+it('shows a message said again once, as a key held down would', async () => {
+  const store = await storeOn(disk({ '/a': { 'main.typ': 'One' } }).backend);
+  act(() => store().say('Saved.'));
+  for (let i = 0; i < 6; i += 1) act(() => store().say('There is nothing above it.'));
+  expect(store().toasts.map((t) => t.text)).toEqual(['Saved.', 'There is nothing above it.']);
+});
+
 describe('typing while Quoin is busy', () => {
   it('stays unsaved until it is written too', async () => {
     const { backend, folders, hold } = disk({ '/a': { 'main.typ': 'One' } });
