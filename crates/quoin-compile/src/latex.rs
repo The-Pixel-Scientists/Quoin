@@ -21,8 +21,8 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 use crate::colours;
 use crate::docx::leads_to;
 use crate::dom::{
-    Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size,
-    tag,
+    Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, lay_cells,
+    pixel_size, tag,
 };
 use crate::drawn;
 use crate::look::Look;
@@ -678,29 +678,52 @@ impl<'a> Writer<'a> {
     fn table(&mut self, el: &HtmlElement) {
         let mut rows: Vec<Vec<(bool, &HtmlElement)>> = Vec::new();
         collect_rows(el, &mut rows);
-        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        let (columns, rows) = lay_cells(&rows);
         if columns == 0 {
             return;
         }
+        // A column stands to one side when all of it does, its heading aside.
+        let sides: String = (0..columns)
+            .map(|at| {
+                let body = rows.iter().filter(|r| !r.iter().all(|c| c.head));
+                let mut sides = body
+                    .flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1))
+                    .map(|c| crate::laid_out::side(c.cell));
+                let side = sides.next().flatten();
+                match side.filter(|_| sides.all(|s| s == side)) {
+                    Some("right") => ">{\\raggedleft\\arraybackslash}X",
+                    Some("center") => ">{\\centering\\arraybackslash}X",
+                    _ => "X",
+                }
+            })
+            .collect();
         let _ = write!(
             self.out,
-            "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{}}}\n\\hline\n",
-            "X".repeat(columns)
+            "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{sides}}}\n\\hline\n"
         );
         let before = std::mem::replace(&mut self.in_cell, true);
         for row in &rows {
-            let header = row.iter().all(|(h, _)| *h);
-            for (i, (head, cell)) in row.iter().enumerate() {
-                if i > 0 {
-                    self.out.push_str(" & ");
+            let header = row.iter().all(|c| c.head);
+            // The column that has been written, from 1.
+            let mut done = 0;
+            for c in row {
+                // Those before it are under a cell from the row above.
+                let next = " & ".repeat(c.at.saturating_sub(done.max(1) - 1));
+                self.out.push_str(&next);
+                if c.across > 1 {
+                    let _ = write!(self.out, "\\multicolumn{{{}}}{{l}}{{", c.across);
                 }
-                if *head {
-                    self.wrap("textbf", cell);
+                if c.head {
+                    self.wrap("textbf", c.cell);
                 } else {
-                    self.children(cell);
+                    self.children(c.cell);
                 }
+                if c.across > 1 {
+                    self.out.push('}');
+                }
+                done = c.at + c.across;
             }
-            for _ in row.len()..columns {
+            for _ in done.max(1)..columns {
                 self.out.push_str(" & ");
             }
             self.out.push_str(" \\\\\n");

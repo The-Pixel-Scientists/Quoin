@@ -828,6 +828,7 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                laid_out::settle(&mut document);
                 sizes::settle(&mut document);
                 colours::settle(&mut document, &world);
                 write(&document, &world).map_err(|message| {

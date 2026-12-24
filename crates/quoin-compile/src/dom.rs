@@ -166,6 +166,57 @@ pub(crate) fn collect_rows<'a>(el: &'a HtmlElement, rows: &mut Vec<Vec<(bool, &'
     }
 }
 
+/// How many columns or rows a cell takes, as `name` says.
+pub(crate) fn span(cell: &HtmlElement, name: &str) -> usize {
+    attr(cell, name)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, 200)
+}
+
+/// A cell of a table, the column it starts in and how many it takes.
+pub(crate) struct Placed<'a> {
+    pub(crate) at: usize,
+    pub(crate) across: usize,
+    pub(crate) head: bool,
+    pub(crate) cell: &'a HtmlElement,
+}
+
+/// How many columns a table has, and where in them the cells of each row are,
+/// with room left for the cells that reach down from above.
+pub(crate) fn lay_cells<'a>(
+    rows: &[Vec<(bool, &'a HtmlElement)>],
+) -> (usize, Vec<Vec<Placed<'a>>>) {
+    // For how many more rows each column is taken by a cell from above.
+    let mut reach: Vec<usize> = Vec::new();
+    let mut placed = Vec::new();
+    for row in rows {
+        let mut here = Vec::new();
+        let mut at = 0;
+        for &(head, cell) in row {
+            while let Some(down @ 1..) = reach.get_mut(at) {
+                *down -= 1;
+                at += 1;
+            }
+            let across = span(cell, "colspan");
+            reach.resize(reach.len().max(at + across), 0);
+            reach[at..at + across].fill(span(cell, "rowspan") - 1);
+            here.push(Placed {
+                at,
+                across,
+                head,
+                cell,
+            });
+            at += across;
+        }
+        for down in reach.iter_mut().skip(at) {
+            *down = down.saturating_sub(1);
+        }
+        placed.push(here);
+    }
+    (reach.len(), placed)
+}
+
 /// The format and bytes of a `data:` URI with base64 content.
 pub(crate) fn data_uri(src: &str) -> Option<(&'static str, Vec<u8>)> {
     let rest = src.strip_prefix("data:")?;
