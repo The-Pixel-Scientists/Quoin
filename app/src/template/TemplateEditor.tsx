@@ -14,17 +14,9 @@ import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { setPanelEditCommands } from '../shell/editCommands.ts';
-import { cleanColour, hardToRead } from './look.ts';
+import { LOOK_COLOURS, cleanColour, hardToRead } from './look.ts';
 import type { LookValue } from './look.ts';
 import { useLook } from './useLook.ts';
-
-const COLOURS = [
-  ['text', 'Text'],
-  ['headings', 'Headings'],
-  ['accent', 'Links and highlights'],
-  ['tint', 'Panels'],
-  ['rule', 'Thin lines'],
-] as const;
 
 const PAPERS = [
   ['a4', 'A4'],
@@ -255,7 +247,7 @@ export function TemplateEditor({ expert, onSaveTemplate }: { expert: boolean; on
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <p className="text-sm text-muted">Changes show on the pages straight away. They belong to this document, and save with it.</p>
           <Group title="Colours">
-            {COLOURS.filter(([k]) => has('colours', k, 'string')).map(([k, label]) => (
+            {LOOK_COLOURS.filter(([k]) => has('colours', k, 'string')).map(([k, label]) => (
               <ColourRow key={k} label={label} value={look['colours']![k] as string} warning={hardToRead(look['colours']!, k)} onChange={change('colours', k)} />
             ))}
           </Group>

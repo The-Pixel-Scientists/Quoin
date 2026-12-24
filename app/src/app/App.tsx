@@ -53,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -116,9 +116,11 @@ function Window() {
   /** Set while asking about unsaved writing as the window closes (true when quitting). */
   const [closing, setClosing] = useState<boolean | null>(null);
   const isUnsaved = unsaved.length > 0;
+  const saveQuietlyRef = useRef(saveQuietly);
+  saveQuietlyRef.current = saveQuietly;
   useEffect(() => {
-    if (desktop) void setWindowUnsaved(isUnsaved).catch(report(say));
-  }, [desktop, isUnsaved, say]);
+    if (desktop) void setWindowUnsaved(isUnsaved || owed).catch(report(say));
+  }, [desktop, isUnsaved, owed, say]);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [licences, setLicences] = useState(false);
@@ -295,7 +297,7 @@ function Window() {
       saveAs: (path) => void saveAsAt(path),
       pending: openPending,
       changed: (files) => void changedOnDisk(files),
-      closeRequested: (quitting) => setClosing(quitting),
+      closeRequested: (quitting) => void saveQuietlyRef.current().then((saved) => (saved ? closeWindow(quitting) : setClosing(quitting))).catch(report(say)),
       menu: (action) => {
         if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();

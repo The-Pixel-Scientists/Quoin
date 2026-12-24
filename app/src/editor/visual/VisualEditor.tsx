@@ -129,6 +129,8 @@ const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link'] satisf
 export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
   /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Dressing[];
+  /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
+  colour?: string | null;
   /** The cursor is in a link, or the selection is all of one. */
   link?: boolean;
 };
@@ -352,6 +354,19 @@ function marksAt(state: EditorState): Dressing[] {
   return DRESSINGS.filter((d) => words.length > 0 && words.every((marks) => has(marks, d)));
 }
 
+/** The colour given to the words at the cursor or selected; `mixed` when they differ. */
+function colourAt(state: EditorState): string | null {
+  const { from, to, empty, $head } = state.selection;
+  // The one nearest the words is the one they have.
+  const of = (marks: readonly PMMark[]) => (marks.findLast((m) => m.type.name === 'dress' && m.attrs['colour'])?.attrs['colour'] as string | undefined) ?? null;
+  if (empty) return of($head.marks());
+  const all = new Set<string | null>();
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isText) all.add(of(node.marks));
+  });
+  return all.size > 1 ? 'mixed' : ([...all][0] ?? null);
+}
+
 /** What is selected, in source bytes: words, or a picture or other fixed block that can move. */
 function selectedIn(built: Built, state: EditorState): { from: number; to: number } | null {
   const sel = state.selection;
@@ -487,6 +502,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const p = pendingMark.current;
       if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
       place.marks = [...here];
+      place.colour = colourAt(state);
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
     }
@@ -1173,6 +1189,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.bold)) return toggleMark('strong'), true;
         if (matches(e, keys.italic)) return toggleMark('emph'), true;
         if (matches(e, keys.underline)) return toggleMark('underline'), true;
+        if (matches(e, keys.highlight)) return toggleMark('highlight'), true;
+        if (matches(e, keys.strike)) return toggleMark('strike'), true;
         if (matches(e, keys.superscript)) return toggleMark('super'), true;
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
         if (matches(e, keys.quotation)) return toggleQuotation(), true;
@@ -1402,7 +1420,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const { from, to, head } = v.state.selection;
         const r = chosen(b, v.state.selection);
         if (!r) return null;
-        return { ...r, place: placeOf(blockAt(b, head)), link: linkAt(v.state.doc, from, to) };
+        const place = placeOf(blockAt(b, head));
+        if (place) place.colour = colourAt(v.state);
+        return { ...r, place, link: linkAt(v.state.doc, from, to) };
       },
     }),
     [run],

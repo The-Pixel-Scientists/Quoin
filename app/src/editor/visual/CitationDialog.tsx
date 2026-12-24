@@ -7,11 +7,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Backend, ZoteroAnswer, ZoteroItem } from '../../app/backend.ts';
+import type { Backend, Source, ZoteroAdded, ZoteroAnswer, ZoteroItem } from '../../app/backend.ts';
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import type { Changing } from './InsertTools.tsx';
+import { emptySource, inForm, SourceForm } from './SourceForm.tsx';
+import { DialogBody } from '../../ui/DialogBody.tsx';
 import { citationLabel } from './model.ts';
 import type { Citation, Edit, SourceRange } from './model.ts';
 
@@ -21,6 +23,8 @@ export interface Bibliography {
   styles: { name: string; label: string }[];
   /** Bibliography files that could not be read, and why. */
   problems: string[];
+  /** The file of sources written in Quoin, whose entries it can change (issue #280). */
+  own?: string | null;
 }
 
 interface Props {
@@ -38,6 +42,10 @@ interface Props {
   needs?: Backend['citationNeeds'];
   /** Zotero on this computer, where the shell can reach it. */
   zotero?: Backend['zotero'];
+  /** Sources written here, in a form (issue #280). */
+  sources?: Backend['sources'];
+  /** One of them changed. */
+  onSources?: () => void;
   /** The file being written in. */
   file?: string | null;
   /** The other file of the document that holds the list of references. */
@@ -82,7 +90,7 @@ const SHUT = {
   notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
 };
 
-export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, file, listIn = null, list, say, apply, onClose }: Props) {
+export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, sources, onSources, file, listIn = null, list, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   /** The page or other place in the work, as the page prints it. */
@@ -94,6 +102,8 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
   const [answer, setAnswer] = useState<ZoteroAnswer | null>(null);
   const [again, setAgain] = useState(0);
   const [adding, setAdding] = useState(false);
+  /** The source being written, and the key of the one it changes. */
+  const [form, setForm] = useState<{ key: string | null; source: Source } | null>(null);
   const live = zotero !== undefined && inZotero;
   useEffect(() => {
     if (!open || !zotero || !inZotero) return;
@@ -120,6 +130,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     setFilter('');
     setAnswer(null);
     setAdding(false);
+    setForm(null);
     setChosen(null);
     setWords((open && change?.words) || '');
     if (open && change) {
@@ -158,15 +169,16 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     }
     onClose();
   };
-  const cite = async () => {
-    if (!zotero || !item || at === null || adding) return;
+  /** Does what keeps a source, and cites the one it answers. */
+  const citeNew = async (keep: () => Promise<ZoteroAdded | null>) => {
+    if (at === null || adding) return;
     const asked = opening.current;
     setAdding(true);
     setRefused(null);
     try {
-      const added = await zotero.add(item, file ?? '');
-      // Closed while Zotero was answering: the person changed their mind.
-      if (asked !== opening.current) return;
+      const added = await keep();
+      // Closed while it was answering: the person changed their mind.
+      if (asked !== opening.current || !added) return;
       const holder = call === null ? added.elsewhere : null;
       await write(added.key, { add: holder?.reads ? null : added.file, holder: holder?.file ?? null });
     } catch (e) {
@@ -175,8 +187,22 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       if (asked === opening.current) setAdding(false);
     }
   };
+  const saveForm = () =>
+    citeNew(async () => {
+      const { key, source } = form!;
+      if (key === null) {
+        const added = await sources!.add(source, file ?? '');
+        onSources?.();
+        return added;
+      }
+      await sources!.change(key, source);
+      onSources?.();
+      setForm(null);
+      setChosen(key);
+      return null;
+    });
   const go = async () => {
-    if (live) return cite();
+    if (live) return void (zotero && item && (await citeNew(() => zotero.add(item, file ?? ''))));
     if (!pick || at === null) return;
     if (change && pick === change.now && !moved) return onClose();
     const asked = opening.current;
@@ -205,6 +231,55 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     setStyleNote(why ?? 'Style changed. The page redraws in it.');
   };
 
+  /** The chosen entry, when it was written here and so can be changed here. */
+  const own = sources && bibliography?.own ? entries.find((c) => c.key === pick && c.file === bibliography.own) : undefined;
+  const changeOwn = async () => {
+    const asked = opening.current;
+    try {
+      const source = await sources!.read(own!.key);
+      if (asked !== opening.current) return;
+      setRefused(null);
+      setForm({ key: own!.key, source: inForm(source) });
+    } catch (e) {
+      if (asked === opening.current) setRefused(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  if (form && sources)
+    return (
+      <Dialog
+        key="source"
+        open={open}
+        onOpenChange={(o) => !o && onClose()}
+        title={form.key === null ? 'New source' : 'Change the source'}
+        description={form.key === null ? 'Fill in what you know. The document keeps it, to cite again.' : 'Every citation of it follows.'}
+        wide
+        actions={
+          <>
+            <Button
+              onClick={() => {
+                setForm(null);
+                setRefused(null);
+              }}
+            >
+              Back
+            </Button>
+            <Button variant="primary" onClick={() => void saveForm()} disabled={adding}>
+              {form.key === null ? 'Add and cite' : 'Save source'}
+            </Button>
+          </>
+        }
+      >
+        <DialogBody>
+          <SourceForm source={form.source} onChange={(source) => setForm((f) => f && { ...f, source })} lookUp={sources.lookUp} onEnter={() => void saveForm()} />
+        </DialogBody>
+        {refused && (
+          <p role="alert" className="text-sm text-danger">
+            {refused}
+          </p>
+        )}
+      </Dialog>
+    );
   return (
     <Dialog
       open={open}
@@ -277,7 +352,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       ) : bibliography === null ? (
         <p className="text-sm text-muted">Reading the bibliography…</p>
       ) : entries.length === 0 ? (
-        <p className="text-sm text-muted">No entries yet. Add a .bib or .yml bibliography file, such as an export from your reference manager.</p>
+        <p className="text-sm text-muted">{sources ? 'No sources yet. Choose New source to fill one in, or add a .bib or .yml file from your reference manager.' : 'No entries yet. Add a .bib or .yml bibliography file, such as an export from your reference manager.'}</p>
       ) : (
         <>
           <Find value={filter} onChange={setFilter} onEnter={() => void go()} />
@@ -314,9 +389,20 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
           Printed after the work as you write it, such as p. 14 or chapter 3.
         </span>
       </label>
-      {addFile && !live && (
-        <div>
-          <Button onClick={() => void add()}>Add a file</Button>
+      {(addFile || sources) && !live && (
+        <div className="flex flex-wrap gap-2">
+          {sources && (
+            <Button
+              onClick={() => {
+                setRefused(null);
+                setForm({ key: null, source: emptySource() });
+              }}
+            >
+              New source
+            </Button>
+          )}
+          {own && <Button onClick={() => void changeOwn()}>Change this source</Button>}
+          {addFile && <Button onClick={() => void add()}>Add a file</Button>}
         </div>
       )}
       {bibliography?.problems.map((p) => (

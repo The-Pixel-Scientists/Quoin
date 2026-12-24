@@ -14,6 +14,7 @@
 pub mod bibliography;
 mod caret;
 pub mod check;
+mod colours;
 pub mod data;
 mod docx;
 mod docx_contents;
@@ -32,6 +33,7 @@ mod pptx;
 mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;
+pub mod sources;
 mod stories;
 mod turns;
 mod web;
@@ -825,6 +827,7 @@ impl Compiler {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
                 sizes::settle(&mut document);
+                colours::settle(&mut document, &world);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,

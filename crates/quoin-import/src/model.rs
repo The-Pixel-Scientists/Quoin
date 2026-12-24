@@ -280,6 +280,9 @@ pub enum Mark {
     Superscript,
     Subscript,
     SmallCaps,
+    /// Words given a colour in Quoin, copied and pasted there. A file that is
+    /// brought in leaves its colours behind.
+    Colour([u8; 3]),
 }
 
 /// The words of `inlines` with the marks taken off.

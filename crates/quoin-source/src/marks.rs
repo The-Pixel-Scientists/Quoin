@@ -1,9 +1,10 @@
-//! Bold, italic, underlined, lowered and raised words (#198): put on a
+//! Bold, italic, underlined, lowered and raised words (#198), and
+//! highlighted, struck through and coloured ones (#281): put on a
 //! selection, taken off all or part of what has them, or typed.
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, Side, SyntaxKind};
+use typst_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode, ast};
 
 use crate::{Document, EditError, Patch, joins_call};
 
@@ -15,6 +16,10 @@ pub enum Dressing {
     Underline,
     Sub,
     Super,
+    Highlight,
+    Strike,
+    /// Words in a colour of their own; `None` for the document's.
+    Colour(Option<[u8; 3]>),
 }
 
 /// Markup that dresses words: all of it, how it opens and how it closes.
@@ -28,6 +33,9 @@ impl Dressing {
             Dressing::Underline => "underline",
             Dressing::Sub => "sub",
             Dressing::Super => "super",
+            Dressing::Highlight => "highlight",
+            Dressing::Strike => "strike",
+            Dressing::Colour(_) => "text",
         }
     }
 
@@ -51,6 +59,9 @@ impl Dressing {
 
     /// Whether `open` is how markup of this kind opens.
     pub(crate) fn opens(self, open: &str) -> bool {
+        if let Dressing::Colour(_) = self {
+            return opens_colour(open);
+        }
         self.delim().is_some_and(|d| open.starts_with(d))
             || open
                 .strip_prefix('#')
@@ -68,6 +79,13 @@ impl Dressing {
     pub(crate) fn around(self, inner: &str, before: &str, after: &str) -> (String, String) {
         let wordy = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
         let tight = wordy(before.chars().next_back()) || wordy(after.chars().next());
+        if let Dressing::Colour(colour) = self {
+            let Some([r, g, b]) = colour else {
+                return Default::default();
+            };
+            let open = format!("#text(fill: rgb(\"#{r:02x}{g:02x}{b:02x}\"))[");
+            return (open, call_end(after));
+        }
         match self.delim() {
             Some(d) if !tight && !inner.starts_with(' ') && !inner.ends_with(' ') => {
                 (d.to_string(), d.to_string())
@@ -77,9 +95,55 @@ impl Dressing {
     }
 }
 
+/// Whether `args`, those of a call to `text`, give its words a colour and
+/// nothing else, such as a size.
+pub(crate) fn only_colour(args: &SyntaxNode) -> bool {
+    let Some(args) = args.cast::<ast::Args>() else {
+        return false;
+    };
+    let mut colour = false;
+    let mut words = 0;
+    for arg in args.items() {
+        match arg {
+            ast::Arg::Named(named) if named.name().as_str() == "fill" => colour = true,
+            ast::Arg::Pos(ast::Expr::ContentBlock(_)) => words += 1,
+            _ => return false,
+        }
+    }
+    colour && words == 1
+}
+
+/// Whether `open` is how a call that only colours its words opens.
+fn opens_colour(open: &str) -> bool {
+    if !open.starts_with("#text(") {
+        return false;
+    }
+    let call = typst_syntax::parse_code(&format!("{}]", &open[1..]));
+    let args = call
+        .children()
+        .next()
+        .and_then(|c| c.children().next_back());
+    args.is_some_and(only_colour)
+}
+
 /// How a call that ends in `]` closes ahead of `after`.
 pub(crate) fn call_end(after: &str) -> String {
     if joins_call(after) { "];" } else { "]" }.into()
+}
+
+/// The patch that makes `was` read `now`.
+fn between(was: &str, now: &str) -> Patch {
+    let same = |a: &mut dyn Iterator<Item = (char, char)>| {
+        a.take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum::<usize>()
+    };
+    let head = same(&mut was.chars().zip(now.chars()));
+    let tail = same(&mut was[head..].chars().rev().zip(now[head..].chars().rev()));
+    Patch {
+        range: head..was.len() - tail,
+        text: now[head..now.len() - tail].into(),
+    }
 }
 
 /// Where a split at `at` goes given the markup `around` it, innermost
@@ -114,6 +178,11 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         self.owned_block_for(&range)?;
+        if let Dressing::Colour(_) = mark
+            && let Some(made) = self.recoloured(&range, mark)?
+        {
+            return Ok(made);
+        }
         let around = self.dress_around(range.start);
         let holding = |mark: Dressing| {
             around.iter().position(|(whole, open, close)| {
@@ -128,6 +197,8 @@ impl Document {
         if let Some(at) = mark.instead_of().and_then(holding) {
             return self.same_words(self.change_mark(range, &around[..=at], Some(mark)));
         }
+
+        let off = mark == Dressing::Colour(None) || self.all_marked(&range, mark);
 
         // What dresses the words at only one end of the range is closed
         // ahead of the mark and opened again in it, or the other way round.
@@ -176,7 +247,8 @@ impl Document {
                 }
             }
             inner.push_str(&s[at..r.start]);
-            if self.call_ends_at(r.start) && joins_call(&s[r.end..whole.end]) {
+            let code = inner.ends_with(']') && self.call_ends_at(r.start);
+            if code && joins_call(&s[r.end..whole.end]) {
                 inner.push(';');
             }
             at = r.end;
@@ -184,11 +256,55 @@ impl Document {
         inner.push_str(&shuts);
         let before = format!("{}{closes}", &s[..whole.start]);
         let after = format!("{opens}{}", &s[whole.end..]);
-        let (open, close) = mark.around(&inner, &before, &after);
+        let (open, close) = if off {
+            // With no mark of their own, the words may carry on a call before
+            // them, and what follows a call that they end in.
+            let code = if closes.is_empty() {
+                self.call_ends_at(whole.start)
+            } else {
+                closes.ends_with(']')
+            };
+            let ends = inner.ends_with(']') && !inner.ends_with("\\]");
+            let apart = |yes: bool| if yes { ";" } else { "" }.to_owned();
+            (
+                apart(code && joins_call(&inner)),
+                apart(ends && joins_call(&after)),
+            )
+        } else {
+            mark.around(&inner, &before, &after)
+        };
         let start = whole.start + closes.len() + open.len();
         let selected = start + ends[0].1..start + ends[1].1;
         let text = format!("{closes}{open}{inner}{close}{opens}");
         self.same_words((Patch { range: whole, text }, selected))
+    }
+
+    /// [`Document::make_marked`] for words that are inside a colour already.
+    /// That is taken off first, so that one never holds another. `None` where
+    /// they are in no colour.
+    fn recoloured(
+        &self,
+        range: &Range<usize>,
+        mark: Dressing,
+    ) -> Result<Option<(Patch, Range<usize>)>, EditError> {
+        let around = self.dress_around(range.start);
+        let held = around.iter().position(|(whole, open, close)| {
+            mark.opens(open)
+                && whole.start + open.len() <= range.start
+                && range.end <= whole.end - close.len()
+        });
+        let Some(at) = held else {
+            return Ok(None);
+        };
+        let s = self.source();
+        let made = self.same_words(self.change_mark(range.clone(), &around[..=at], None))?;
+        let (Patch { range: r, text }, bare) = made;
+        let next = format!("{}{text}{}", &s[..r.start], &s[r.end..]);
+        let next = Document::open(next, self.config.clone());
+        let (Patch { range: r, text }, selected) = next.make_marked(bare, mark)?;
+        let t = next.source();
+        let made = format!("{}{text}{}", &t[..r.start], &t[r.end..]);
+        Ok(Some((between(s, &made), selected)))
     }
 
     /// `made`, unless it changes what the text says, as a mark that starts
@@ -202,6 +318,43 @@ impl Document {
             return Err(EditError::BreaksSyntax);
         }
         Ok(made)
+    }
+
+    /// Whether all the text in `range` has `mark`, in pieces of its own.
+    fn all_marked(&self, range: &Range<usize>, mark: Dressing) -> bool {
+        fn words(node: &LinkedNode, within: &Range<usize>, out: &mut Vec<usize>) {
+            let r = node.range();
+            if r.end <= within.start || r.start >= within.end {
+                return;
+            }
+            match node.kind() {
+                SyntaxKind::Text
+                | SyntaxKind::Space
+                | SyntaxKind::Escape
+                | SyntaxKind::SmartQuote
+                | SyntaxKind::Shorthand => out.push(r.start.max(within.start)),
+                kind => {
+                    for child in node.children() {
+                        // What a call holds, not what is said of it.
+                        if kind != SyntaxKind::Args || child.kind() == SyntaxKind::ContentBlock {
+                            words(&child, within, out);
+                        }
+                    }
+                }
+            }
+        }
+        if matches!(mark, Dressing::Colour(_)) {
+            return false;
+        }
+        let mut at = Vec::new();
+        words(&LinkedNode::new(self.syntax()), range, &mut at);
+        let has = |at: usize| {
+            let around = self.dress_around(at + 1);
+            around
+                .iter()
+                .any(|(whole, open, _)| mark.opens(open) && whole.start + open.len() <= at)
+        };
+        !at.is_empty() && at.into_iter().all(has)
     }
 
     /// Whether a call in the text ends at `at`, where a bracket or a full

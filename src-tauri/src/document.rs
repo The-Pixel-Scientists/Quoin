@@ -614,6 +614,8 @@ pub struct Bibliography {
     pub styles: Vec<quoin_compile::bibliography::CitationStyle>,
     /// Files that could not be read, and why.
     pub problems: Vec<String>,
+    /// The file of sources written in Quoin, which it can change (#280).
+    pub own: Option<String>,
 }
 
 /// Reads every `.bib`, `.yml` and `.yaml` file in `root`. A file that is
@@ -644,6 +646,9 @@ pub fn read_bibliography(root: &Path) -> Bibliography {
         entries,
         styles: quoin_compile::bibliography::citation_styles(),
         problems,
+        own: crate::sources::own_file(root)
+            .ok()
+            .filter(|f| root.join(f).is_file()),
     }
 }
 

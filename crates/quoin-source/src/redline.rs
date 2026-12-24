@@ -449,7 +449,7 @@ fn plain(node: &SyntaxNode) -> String {
             }),
             SyntaxKind::Escape => {
                 let mut whole = String::new();
-                crate::collect_plain(node, 0, &(0..node.len()), &mut whole);
+                crate::collect_plain(node, 0, &(0..node.len()), true, &mut whole);
                 out.push_str(&whole);
             }
             SyntaxKind::Space | SyntaxKind::Parbreak | SyntaxKind::Linebreak => {

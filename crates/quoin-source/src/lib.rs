@@ -1856,7 +1856,7 @@ impl Document {
     /// Used by tests to check that inserted text reads back unchanged.
     pub fn plain_text(&self, range: Range<usize>) -> String {
         let mut out = String::new();
-        collect_plain(self.src.root(), 0, &range, &mut out);
+        collect_plain(self.src.root(), 0, &range, true, &mut out);
         out
     }
 }
@@ -1936,12 +1936,20 @@ fn count_errors(node: &SyntaxNode) -> usize {
     own + node.children().map(count_errors).sum::<usize>()
 }
 
-fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &mut String) {
+fn collect_plain(
+    node: &SyntaxNode,
+    offset: usize,
+    range: &Range<usize>,
+    words: bool,
+    out: &mut String,
+) {
     let end = offset + node.len();
     if end <= range.start || offset >= range.end {
         return;
     }
     match node.kind() {
+        // Between the arguments of a call, not between words.
+        SyntaxKind::Space if !words => {}
         SyntaxKind::Text | SyntaxKind::Space | SyntaxKind::SmartQuote | SyntaxKind::Shorthand => {
             out.push_str(node.leaf_text());
         }
@@ -1955,10 +1963,11 @@ fn collect_plain(node: &SyntaxNode, offset: usize, range: &Range<usize>, out: &m
                 out.push_str(&t[1..]);
             }
         }
-        _ => {
+        kind => {
+            let words = kind == SyntaxKind::Markup || (words && kind != SyntaxKind::Args);
             let mut o = offset;
             for child in node.children() {
-                collect_plain(child, o, range, out);
+                collect_plain(child, o, range, words, out);
                 o += child.len();
             }
         }

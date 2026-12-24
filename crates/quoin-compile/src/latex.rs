@@ -17,6 +17,7 @@ use std::io::{Cursor, Write};
 
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
+use crate::colours;
 use crate::docx::leads_to;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size,
@@ -469,6 +470,7 @@ impl<'a> Writer<'a> {
                     "sub" => self.wrap("textsubscript", el),
                     "s" | "del" => self.line_through("sout", el),
                     "u" | "ins" => self.line_through("uline", el),
+                    "mark" => self.line_through("hl", el),
                     // A line break only means something in the middle of a line.
                     "br" if !self.at_line_start() => self.out.push_str("\\newline "),
                     "br" => {}
@@ -499,6 +501,11 @@ impl<'a> Writer<'a> {
                         let css = attr(el, "style").unwrap_or("");
                         let mut close = 0;
                         let outer = self.floating;
+                        if let Some(colour) = colours::of(el) {
+                            let colour = colours::digits(colour);
+                            let _ = write!(self.out, "\\textcolor[HTML]{{{colour}}}{{");
+                            close += 1;
+                        }
                         for (needle, command) in [
                             ("underline", "\\uline{"),
                             ("line-through", "\\sout{"),
@@ -716,6 +723,9 @@ impl<'a> Writer<'a> {
                 "\\renewcommand{{\\thefootnote}}{{\\{counts}{{footnote}}}}"
             );
         }
+        if self.out.contains("\\hl{") {
+            tex.push_str(HIGHLIGHT);
+        }
         tex.push_str("\n\\begin{document}\n\n");
         tex.push_str(self.out.trim());
         tex.push_str("\n\n\\end{document}\n");
@@ -765,9 +775,16 @@ const PREAMBLE: &str = r"% Written by Quoin. Build with LuaLaTeX or XeLaTeX (Ove
 \usepackage{tabularx}
 \usepackage{caption}
 \usepackage[normalem]{ulem}
+\usepackage{xcolor}
 \usepackage[hidelinks]{hyperref}
 % Heading numbers come across as text, so LaTeX does not add its own.
 \setcounter{secnumdepth}{0}
+";
+
+/// Highlighted words, which go on to the next line as underlined ones do.
+const HIGHLIGHT: &str = r"\makeatletter
+\newcommand{\hl}{\bgroup\markoverwith{\textcolor{yellow}{\rule[-.5ex]{2pt}{2.5ex}}}\ULon}
+\makeatother
 ";
 
 /// MathML, as Typst writes it, as LaTeX maths.
