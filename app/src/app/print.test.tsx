@@ -81,3 +81,23 @@ it('waits for the drawing under way, and keeps what it prints while the pages ch
   await waitFor(() => expect(shell.printed).toHaveLength(2));
   expect(onPaper()).toEqual(['three']);
 });
+
+it('waits for the pictures on the pages, which are read apart from them (#314)', async () => {
+  let n = 0;
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => `blob:${++n}`, revokeObjectURL: () => {} }));
+  const names = ['1', '2'].map((x) => x.padStart(32, '0'));
+  const svg = `<svg data-drawing="one">${names.map((x) => `<image xlink:href="quoin-picture:${x}"/>`).join('')}</svg>`;
+  await open({ pages: [{ hash: 'one', width: 600, height: 800, svg }], pictures: names.map((name) => ({ name, data: 'data:image/png;base64,AAEC' })), diagnostics: [], millis: 1 });
+  await print();
+  const pictures = [...document.querySelectorAll('.print-page image')];
+  expect(pictures.map((i) => i.getAttribute('xlink:href'))).toEqual(['blob:1', 'blob:2']);
+  const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  pictures[0]!.dispatchEvent(new Event('load'));
+  await frame();
+  expect(shell.printed).toEqual([]);
+  // One that cannot be read holds nothing up.
+  pictures[1]!.dispatchEvent(new Event('error'));
+  await frame();
+  expect(shell.printed).toEqual([[600, 800]]);
+  vi.unstubAllGlobals();
+});
