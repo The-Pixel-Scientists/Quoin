@@ -775,6 +775,9 @@ impl Writer {
                     Mark::Superscript => "super",
                     Mark::Subscript => "sub",
                     Mark::SmallCaps => "smallcaps",
+                    Mark::Colour([r, g, b]) => {
+                        &format!("text(fill: rgb(\"#{r:02x}{g:02x}{b:02x}\"))")
+                    }
                 };
                 let sign = match mark {
                     Mark::Strong => Some('*'),

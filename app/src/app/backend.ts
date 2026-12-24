@@ -268,7 +268,36 @@ export interface ZoteroItem {
 
 export type ZoteroAnswer = { state: 'ready'; items: ZoteroItem[] } | { state: 'closed' } | { state: 'notAllowed' };
 
-/** A Zotero item now in the document's bibliography. */
+export type SourceKind = 'article' | 'book' | 'chapter' | 'report' | 'web' | 'other';
+
+/** A person, or an organisation, which has no given names. */
+export interface SourceName {
+  family: string;
+  given: string;
+}
+
+/** A source as its form shows it (issue #280). What it does not know is empty. */
+export interface Source {
+  kind: SourceKind;
+  title: string;
+  authors: SourceName[];
+  editors: SourceName[];
+  /** The journal, book or website it is in. */
+  within: string;
+  publisher: string;
+  /** A year, or a date such as 3 May 2021. */
+  date: string;
+  volume: string;
+  number: string;
+  pages: string;
+  edition: string;
+  doi: string;
+  url: string;
+  /** When a web page was read. */
+  read: string;
+}
+
+/** A Zotero item, or a source written here, now in the document's bibliography. */
 export interface ZoteroAdded {
   key: string;
   file: string;
@@ -417,6 +446,15 @@ export interface Backend {
   };
   /** Figures from projects saved in Tally (issue #286). */
   tally?: TallyBackend;
+  /** Sources written in Quoin (issue #280). */
+  sources?: {
+    /** What a publisher says of the work with this DOI. Sends the DOI and nothing else. */
+    lookUp(doi: string): Promise<Source>;
+    /** Keeps a new one in the document, for citing in the file `writing`. */
+    add(source: Source, writing: string): Promise<ZoteroAdded>;
+    read(key: string): Promise<Source>;
+    change(key: string, source: Source): Promise<void>;
+  };
   /** Citing from Zotero on this computer. */
   zotero?: {
     /** Items matching the words, or the newest when there are none. */
@@ -599,6 +637,12 @@ export const desktopBackend: Backend = {
     accept: (chosen) => call('tally_accept', { chosen }),
     where: (figure) => call('tally_where', { figure }),
     putBack: () => call('tally_put_back'),
+  },
+  sources: {
+    lookUp: (doi) => call('look_up_doi', { doi }),
+    add: (source, writing) => call('add_source', { source, writing }),
+    read: (key) => call('read_source', { key }),
+    change: (key, source) => call('change_source', { key, source }),
   },
   zotero: {
     search: (words) => call('zotero_search', { words }),

@@ -10,7 +10,7 @@ import { Button } from '../fairfold/Button.tsx';
 
 export interface Tool {
   id: string;
-  /** The highest goes under More first. Without one it always stays. */
+  /** The highest goes under More first. Without one it always stays, and `Infinity` is under More however wide the row is. */
   fold?: number;
   node: ReactNode;
 }
@@ -23,13 +23,14 @@ const MORE = 80;
 /** The ids that do not fit in `room` pixels, given how wide each tool is. */
 export function folded(tools: readonly Tool[], width: (id: string) => number, room: number, more = MORE): string[] {
   // Not measured yet.
-  if (room === 0) return [];
+  if (room === 0) return tools.filter((t) => t.fold === Infinity).map((t) => t.id);
   let used = tools.reduce((sum, t) => sum + width(t.id) + GAP, -GAP);
-  if (used <= room) return [];
+  const kept = tools.some((t) => t.fold === Infinity);
+  if (used <= room && !kept) return [];
   used += more + GAP;
   const out: string[] = [];
   for (const t of tools.filter((x) => x.fold !== undefined).sort((a, b) => b.fold! - a.fold!)) {
-    if (used <= room) break;
+    if (used <= room && t.fold !== Infinity) break;
     out.push(t.id);
     used -= width(t.id) + GAP;
   }

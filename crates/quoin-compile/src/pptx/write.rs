@@ -9,6 +9,7 @@ use std::io::{Cursor, Write};
 
 use super::layout::*;
 use super::{Kind, Look, Para, Table, say};
+use crate::colours;
 use crate::dom::escape;
 use crate::drawn::Picture;
 
@@ -171,6 +172,16 @@ impl Deck {
                 props.push_str(" baseline=\"-25000\"");
             }
             let mut inside = String::new();
+            if let Some(colour) = look.colour {
+                let _ = write!(
+                    inside,
+                    "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>",
+                    colours::digits(colour)
+                );
+            }
+            if look.highlight {
+                inside.push_str("<a:highlight><a:srgbClr val=\"FFFF00\"/></a:highlight>");
+            }
             // Tables and boxes do not take the slide's font by themselves.
             let own = size.is_some() && !look.code && para.kind != Kind::Code;
             if own {

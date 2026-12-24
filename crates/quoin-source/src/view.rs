@@ -525,7 +525,7 @@ impl Walker<'_> {
             }
             SyntaxKind::Escape | SyntaxKind::Shorthand | SyntaxKind::SmartQuote => {
                 let mut s = String::new();
-                crate::collect_plain(n, o, &range, &mut s);
+                crate::collect_plain(n, o, &range, true, &mut s);
                 let shown = match (n.kind(), s.as_str()) {
                     (SyntaxKind::Shorthand, "--") => "–".to_string(),
                     (SyntaxKind::Shorthand, "---") => "—".to_string(),

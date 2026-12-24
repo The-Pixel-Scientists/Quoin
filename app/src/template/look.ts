@@ -96,6 +96,15 @@ export function contrast(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
+/** The colours a look file has, and what people call them. */
+export const LOOK_COLOURS = [
+  ['text', 'Text'],
+  ['headings', 'Headings'],
+  ['accent', 'Links and highlights'],
+  ['tint', 'Panels'],
+  ['rule', 'Thin lines'],
+] as const;
+
 /** What WCAG AA asks of text. */
 export const READABLE = 4.5;
 

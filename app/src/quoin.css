@@ -236,6 +236,12 @@
 .q-visual .q-dress-smallcaps {
   font-variant-caps: small-caps;
 }
+/* Words with a colour of their own, chosen for white paper (#281). */
+:root[data-page='dark'] .q-visual .q-dress-text {
+  padding-inline: 0.1em;
+  border-radius: 0.15em;
+  background: #fff;
+}
 .q-visual .q-chip {
   display: inline-block;
   padding: 0 0.4em;

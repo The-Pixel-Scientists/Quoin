@@ -22,6 +22,11 @@ it('folds the tools used least first, and only as many as it must', () => {
   expect(at(201)).toEqual(['data', 'link']);
   // One that always stays does, whatever the room.
   expect(at(10)).toEqual(['data', 'link', 'table']);
+  // Some are under More from the start, which then takes its room too.
+  const kept = (room: number) => folded([...tools, { id: 'strike', fold: Infinity, node: null }], (id) => (id === 'strike' ? 0 : 50), room, 40);
+  expect(kept(0)).toEqual(['strike']);
+  expect(kept(256)).toEqual(['strike']);
+  expect(kept(255)).toEqual(['strike', 'data']);
 });
 
 it('keeps one row as the window narrows, with the rest under More (issue #218)', async () => {

@@ -1,5 +1,5 @@
 //! Underlined, lowered and raised words (#198), and bold and italic beside
-//! them.
+//! them. Highlighted, struck through and coloured ones (#281).
 
 use std::collections::BTreeSet;
 
@@ -32,6 +32,8 @@ fn each_goes_on_and_comes_off() {
         (Sub, "One #sub[two] three.\n"),
         (Super, "One #super[two] three.\n"),
         (Strong, "One *two* three.\n"),
+        (Highlight, "One #highlight[two] three.\n"),
+        (Strike, "One #strike[two] three.\n"),
     ] {
         assert_eq!(press("One two three.\n", "two", mark), on);
         assert_eq!(press(on, "two", mark), "One two three.\n");
@@ -229,7 +231,23 @@ fn letters(doc: &Document) -> Vec<(char, usize, BTreeSet<String>)> {
                     name, args, marks, ..
                 } => {
                     let mut has = with(marks);
-                    has.insert(name.clone());
+                    let colour = args.iter().find_map(|a| match a {
+                        Arg::Call { args, .. } if name == "text" => match &args[..] {
+                            [Arg::Value { source, .. }] => Some(source.trim_matches('"')),
+                            _ => None,
+                        },
+                        _ => None,
+                    });
+                    match colour {
+                        // The colour nearest the words is the one they have.
+                        Some(colour) => {
+                            has.retain(|m| !m.starts_with('#'));
+                            has.insert(colour.to_owned());
+                        }
+                        None => {
+                            has.insert(name.clone());
+                        }
+                    }
                     for arg in args {
                         if let Arg::Content { inlines, .. } = arg {
                             walk(inlines, &has, out);
@@ -256,6 +274,8 @@ fn a_button_changes_its_own_mark_on_the_selected_letters_and_nothing_else() {
         (Underline, "underline", ""),
         (Sub, "sub", "super"),
         (Super, "super", "sub"),
+        (Highlight, "highlight", ""),
+        (Strike, "strike", ""),
     ];
     for source in [
         "ab (c)",
@@ -268,6 +288,7 @@ fn a_button_changes_its_own_mark_on_the_selected_letters_and_nothing_else() {
         "#underline[a #link(\"x\")[b _c_]] d#sub[e];[f]",
         "#strong[a]b *c*",
         "_a *b*_ #emph[c]d",
+        "#underline[a *b*]#underline[(c)];(d)",
     ] {
         let doc = Document::open(source, Config::default());
         let was = letters(&doc);
@@ -296,6 +317,81 @@ fn a_button_changes_its_own_mark_on_the_selected_letters_and_nothing_else() {
                         if on {
                             has.insert(name.to_owned());
                             has.remove(other);
+                        }
+                    }
+                    assert_eq!((new.0, &new.2), (old.0, &has), "{what}, letter {i}");
+                }
+                let end = now[last].1 + now[last].0.len_utf8();
+                assert_eq!(selected, now[first].1..end, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn words_are_set_in_a_colour_and_back() {
+    let red = Dressing::Colour(Some([0xb0, 0, 0x20]));
+    let set = |source: &str, words: &str, mark| {
+        let mut doc = Document::open(source, Config::default());
+        let at = source.find(words).unwrap();
+        let (patch, selected) = doc.make_marked(at..at + words.len(), mark).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(&doc.source()[selected], words, "{}", doc.source());
+        doc.source().to_string()
+    };
+    let on = "One #text(fill: rgb(\"#b00020\"))[two] three.\n";
+    assert_eq!(set("One two three.\n", "two", red), on);
+    assert_eq!(set(on, "two", red), on);
+    assert_eq!(set(on, "two", Dressing::Colour(None)), "One two three.\n");
+    // A colour written by its name is one too.
+    let named = "One #text(fill: blue)[two].\n";
+    assert_eq!(set(named, "two", Dressing::Colour(None)), "One two.\n");
+    // Words that have more said of them keep it.
+    let sized = "One #text(fill: blue, size: 9pt)[two].\n";
+    assert_eq!(set(sized, "two", Dressing::Colour(None)), sized);
+    // All of the words gone takes the colour with them.
+    let doc = Document::open(on, Config::default());
+    let at = on.find("two").unwrap();
+    let gone = doc.delete_range(at..at + 3).unwrap();
+    assert_eq!(&on[gone.range], "#text(fill: rgb(\"#b00020\"))[two]");
+}
+
+#[test]
+fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
+    let new = [0x12, 0x34, 0x56];
+    for source in [
+        "ab (c)",
+        "a #text(fill: rgb(\"#aa0000\"))[b c d] e",
+        "a #text(fill: rgb(\"#aa0000\"))[b #text(fill: rgb(\"#00aa00\"))[c] d];(e)",
+        "*a #text(fill: rgb(\"#aa0000\"))[b]*(c) d",
+        "#underline[a #text(fill: rgb(\"#aa0000\"))[b _c_]] d#sub[e];[f]",
+        "#text(fill: rgb(\"#aa0000\"))[a *b*]#text(fill: rgb(\"#00aa00\"))[(c)];(d)",
+        "#highlight[a #strike[b]] c",
+    ] {
+        let doc = Document::open(source, Config::default());
+        let was = letters(&doc);
+        for (first, last) in (0..was.len()).flat_map(|a| (a..was.len()).map(move |b| (a, b))) {
+            let brackets = |c| was[first..=last].iter().filter(|l| l.0 == c).count();
+            if brackets('[') != brackets(']') {
+                continue;
+            }
+            let range = was[first].1..was[last].1 + was[last].0.len_utf8();
+            for colour in [Some(new), None] {
+                let what = format!("{source:?} {:?} {colour:?}", &source[range.clone()]);
+                let (patch, selected) = doc
+                    .make_marked(range.clone(), Dressing::Colour(colour))
+                    .unwrap_or_else(|_| panic!("{what} was refused"));
+                let mut doc = Document::open(source, Config::default());
+                doc.apply(&patch).expect(&what);
+                let now = letters(&doc);
+                let what = format!("{what} became {:?}", doc.source());
+                assert_eq!(now.len(), was.len(), "{what}");
+                for (i, (old, new)) in was.iter().zip(&now).enumerate() {
+                    let mut has = old.2.clone();
+                    if (first..=last).contains(&i) {
+                        has.retain(|m| !m.starts_with('#'));
+                        if colour.is_some() {
+                            has.insert("#123456".to_owned());
                         }
                     }
                     assert_eq!((new.0, &new.2), (old.0, &has), "{what}, letter {i}");

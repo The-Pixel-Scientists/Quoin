@@ -69,6 +69,8 @@ pub enum Run {
         marks: Vec<RichMark>,
         /// A web or mail address.
         link: Option<String>,
+        /// The colour the words were given in Quoin, as `#rrggbb`.
+        colour: Option<String>,
     },
     /// A reference or citation, copied within Quoin.
     Reference {
@@ -100,6 +102,7 @@ pub enum RichMark {
     Emph,
     Underline,
     Strike,
+    Highlight,
     Super,
     Sub,
     Code,
@@ -137,6 +140,7 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
                     text,
                     marks: Vec::new(),
                     link: None,
+                    colour: None,
                 };
             }
         }
@@ -322,7 +326,12 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             name: String::new(),
             body: vec![Block::Paragraph(vec![Inline::Text(footnote.clone())])],
         },
-        Run::Text { text, marks, link } => {
+        Run::Text {
+            text,
+            marks,
+            link,
+            colour,
+        } => {
             let mut marks = marks.clone();
             marks.sort();
             let mut out = match marks.contains(&RichMark::Code) {
@@ -335,11 +344,15 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
                     RichMark::Emph => Mark::Emphasis,
                     RichMark::Underline => Mark::Underline,
                     RichMark::Strike => Mark::Strike,
+                    RichMark::Highlight => Mark::Highlight,
                     RichMark::Super => Mark::Superscript,
                     RichMark::Sub => Mark::Subscript,
                     RichMark::Code => continue,
                 };
                 out = Inline::Marked(mark, vec![out]);
+            }
+            if let Some(colour) = colour.as_deref().and_then(rgb) {
+                out = Inline::Marked(Mark::Colour(colour), vec![out]);
             }
             match link {
                 Some(url) if url.starts_with("http") || url.starts_with("mailto:") => {
@@ -365,6 +378,14 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
         }
     }
     out
+}
+
+/// `#rrggbb` as three numbers.
+fn rgb(colour: &str) -> Option<[u8; 3]> {
+    let digits = colour.strip_prefix('#')?;
+    let n = u32::from_str_radix(digits, 16).ok()?;
+    let [_, r, g, b] = n.to_be_bytes();
+    (digits.len() == 6).then_some([r, g, b])
 }
 
 /// The copied picture, as a PNG; empty when there is none. WebKitGTK tells
@@ -430,6 +451,21 @@ mod tests {
         let text = pasted("One.\n\n|\n", both, "Two\n\nThree\n\nFour");
         assert!(text.starts_with("One.\n\n#align(right)["), "{text}");
         assert!(text.ends_with("]\n\nFour\n"), "{text}");
+    }
+
+    #[test]
+    fn highlighted_and_coloured_words_keep_what_they_have() {
+        let words = serde_json::json!([{"type": "paragraph", "runs": [
+            {"text": "seen", "marks": ["highlight"]},
+            {"text": " "},
+            {"text": "red", "marks": ["strong"], "colour": "#b00020"},
+            {"text": " and "},
+            {"text": "not", "colour": "red"},
+        ]}]);
+        assert_eq!(
+            pasted("A | day.\n", words, "seen red and not"),
+            "A #highlight[seen] #text(fill: rgb(\"#b00020\"))[*red*] and not day.\n"
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ use serde::Serialize;
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
+use crate::marks::only_colour;
 use crate::reading::{Cell, cells};
 use crate::{Arg, Document, EditError, Inline, Patch, PhraseError};
 use crate::{callee_name, escape_text, joins_call, string_literal};
@@ -93,6 +94,15 @@ const DRESS: &[&str] = &[
     "sub",
     "super",
 ];
+
+/// Whether a call to `text` with these arguments only colours its words.
+fn colours(args: &[Arg]) -> bool {
+    args.iter().all(|a| match a {
+        Arg::Content { name: None, .. } => true,
+        Arg::Value { name, .. } | Arg::Call { name, .. } => name.as_deref() == Some("fill"),
+        _ => false,
+    })
+}
 
 /// Whether `url` is an address a link may go to.
 pub(crate) fn address_ok(url: &str) -> bool {
@@ -445,14 +455,13 @@ impl Document {
                     out.insert(0, (r, mark.clone(), mark));
                 }
                 SyntaxKind::FuncCall if s[..r.start].ends_with('#') => {
-                    let name = node.children().next().and_then(|c| callee_name(c.get()));
                     let body = node
                         .children()
                         .next_back()
                         .and_then(|args| args.children().next_back());
-                    if let (Some(name), Some(body)) = (name, body)
+                    if let Some(body) = body
                         && body.kind() == SyntaxKind::ContentBlock
-                        && self.dresses(&name)
+                        && self.call_dresses(&node)
                     {
                         let end = r.end + usize::from(s[r.end..].starts_with(';'));
                         out.insert(
@@ -475,6 +484,16 @@ impl Document {
                 None => return out,
             }
         }
+    }
+
+    /// Whether `call` only dresses the words it holds.
+    fn call_dresses(&self, call: &LinkedNode) -> bool {
+        let mut parts = call.children();
+        let name = parts.next().and_then(|c| callee_name(c.get()));
+        name.is_some_and(|name| {
+            self.dresses(&name)
+                || (name == "text" && parts.next_back().is_some_and(|a| only_colour(a.get())))
+        })
     }
 
     /// Whether the call to `name` only dresses the words it holds.
@@ -581,7 +600,9 @@ impl Document {
                             .filter(|c| range.start <= c.range.start && c.range.end <= range.end),
                     );
                 }
-                Inline::Call { name, args, .. } if self.dresses(name) => {
+                Inline::Call { name, args, .. }
+                    if self.dresses(name) || (name == "text" && colours(args)) =>
+                {
                     for a in args {
                         if let Arg::Content { inlines, .. } = a {
                             self.letters(inlines, range, out)?;
@@ -644,8 +665,7 @@ impl Document {
             let Some(call) = call.filter(|c| c.range().end == gone.end + 1) else {
                 break;
             };
-            let name = call.children().next().and_then(|c| callee_name(c.get()));
-            let dresses = name.is_some_and(|n| self.dresses(&n));
+            let dresses = self.call_dresses(&call);
             let start = call.range().start;
             if !dresses || !s[..start].ends_with('#') {
                 break;

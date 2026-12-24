@@ -23,11 +23,13 @@ export interface Prefs {
   author: string;
   /** What a new document starts from: a starter or template id (issue #42). */
   template: string;
+  /** Quoin saves a few seconds after the typing stops (issue #282). */
+  bySelf: boolean;
 }
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author', template: 'quoin.template' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself' } as const;
 
 function get(key: string): string | null {
   try {
@@ -65,6 +67,7 @@ export function readPrefs(): Prefs {
     spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
     author: (get(KEYS.author) ?? '').slice(0, 80),
     template: cleanTemplateId(get(KEYS.template)) ?? 'plain',
+    bySelf: get(KEYS.bySelf) === 'on',
   };
 }
 
@@ -76,6 +79,7 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.spelling, prefs.spelling);
   set(KEYS.author, prefs.author);
   set(KEYS.template, prefs.template);
+  set(KEYS.bySelf, prefs.bySelf ? 'on' : 'off');
 }
 
 /** Puts the preferences on the page element, where quoin.css reads them. */

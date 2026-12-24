@@ -264,7 +264,7 @@ async fn entries(
 }
 
 /// `wanted` as a key Typst can cite and nothing else has.
-fn free_key(wanted: &str, taken: &HashSet<String>) -> String {
+pub(crate) fn free_key(wanted: &str, taken: &HashSet<String>) -> String {
     let clean: String = wanted
         .chars()
         .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
@@ -289,16 +289,21 @@ fn read_links(root: &Path) -> Result<Links, String> {
     }
 }
 
-/// The bibliography file Quoin writes, in the document's folder: the first
-/// of these names that is free, or that has a file of Quoin's.
 fn own_file(root: &Path) -> Result<String, String> {
+    file_of(root, "zotero", OURS)
+}
+
+/// The bibliography file Quoin writes, in the document's folder: `name.bib`,
+/// or the first after it with a number that is free or has a file of Quoin's,
+/// which starts with `ours`.
+pub(crate) fn file_of(root: &Path, name: &str, ours: &str) -> Result<String, String> {
     let names = (1..).map(|n| match n {
-        1 => "zotero.bib".to_string(),
-        n => format!("zotero-{n}.bib"),
+        1 => format!("{name}.bib"),
+        n => format!("{name}-{n}.bib"),
     });
     for name in names {
         match std::fs::read(root.join(&name)) {
-            Ok(bytes) if !bytes.starts_with(OURS.as_bytes()) => {}
+            Ok(bytes) if !bytes.starts_with(ours.as_bytes()) => {}
             Ok(_) => return Ok(name),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(name),
             Err(e) => return Err(format!("{name} cannot be read: {}", crate::words::words(e))),
@@ -370,7 +375,7 @@ fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<(String, Strin
 
 /// Keys in the bibliography files that are not Quoin's `file`, each with
 /// the file it is in.
-fn keys_elsewhere(root: &Path, file: &str) -> BTreeMap<String, String> {
+pub(crate) fn keys_elsewhere(root: &Path, file: &str) -> BTreeMap<String, String> {
     let all = read_bibliography(root).entries.into_iter();
     all.filter(|e| e.file != file)
         .map(|e| (e.key, e.file))

@@ -145,6 +145,18 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
               onChange={(readingSize) => setPrefs({ readingSize })}
             />
           </section>
+          <section aria-labelledby="pref-saving" className="flex flex-col gap-3">
+            <h3 id="pref-saving" className="font-semibold">
+              Saving
+            </h3>
+            <label className="flex cursor-pointer items-start gap-2">
+              <input type="checkbox" className="mt-0.5 size-4 accent-(--color-accent)" checked={prefs.bySelf} onChange={(e) => setPrefs({ bySelf: e.target.checked })} />
+              <span className="flex flex-col">
+                <span className="text-sm font-medium">Save by itself</span>
+                <span className="text-xs text-muted">A few seconds after you stop typing, and when you leave or close the window. If the file has changed elsewhere or cannot be written, it stops and tells you.</span>
+              </span>
+            </label>
+          </section>
           {starters.length > 0 && (
             <section aria-labelledby="pref-new" className="flex flex-col gap-3">
               <h3 id="pref-new" className="font-semibold">

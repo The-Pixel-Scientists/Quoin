@@ -33,7 +33,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** `shown` is whether the panel or dialog is on screen; the list is read only then. */
 export function useVersions(shown: boolean): VersionsState {
-  const { backend, doc, save, unsaved, saves, replaceOnDisk, diskChanges, prefs, say } = useStore();
+  const { backend, doc, save, unsaved, followSaves, replaceOnDisk, diskChanges, prefs, say } = useStore();
   const api = backend.versions;
   const root = doc?.root ?? null;
   const [status, setStatus] = useState<VersionsStatus | null>(null);
@@ -74,12 +74,9 @@ export function useVersions(shown: boolean): VersionsState {
   }, [shown, read, diskChanges]);
 
   // A save has just reached the disk: save a version of it too, if asked.
-  const seen = useRef(saves);
   useEffect(() => {
-    if (saves === seen.current) return;
-    seen.current = saves;
     if (!api) return;
-    void (async () => {
+    followSaves(async () => {
       try {
         const now = await api.status();
         if (now.kept === 'yes' && now.onSave) await api.save('', author);
@@ -87,8 +84,9 @@ export function useVersions(shown: boolean): VersionsState {
         say(`The file is saved, but not as a version: ${why(e)}`, 'danger');
       }
       if (shown) await read();
-    })();
-  }, [saves, api, author, say, shown, read]);
+    });
+    return () => followSaves(null);
+  }, [followSaves, api, author, say, shown, read]);
 
   /** Saves unsaved text first, then runs `work`; false when either fails. Null from `work` is a failure already explained. */
   const run = useCallback(

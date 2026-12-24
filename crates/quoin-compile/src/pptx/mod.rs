@@ -23,6 +23,7 @@ use typst::World;
 use typst::model::Document;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
+use crate::colours;
 use crate::dom::{
     attr, collapse, collect_rows, dividing_level, figure_alt, has_blocks, is_block, tag, text_of,
 };
@@ -74,6 +75,8 @@ struct Look {
     code: bool,
     underline: bool,
     strike: bool,
+    highlight: bool,
+    colour: Option<[u8; 6]>,
     sup: bool,
     sub: bool,
 }
@@ -600,6 +603,7 @@ impl Reader<'_> {
                     "code" | "kbd" | "samp" => look.code = true,
                     "s" | "del" => look.strike = true,
                     "u" | "ins" => look.underline = true,
+                    "mark" => look.highlight = true,
                     "sub" => look.sub = true,
                     "sup" => {
                         look.sup = true;
@@ -623,6 +627,7 @@ impl Reader<'_> {
                         look.bold |=
                             css.contains("font-weight: bold") || css.contains("font-weight: 700");
                         look.italic |= css.contains("font-style: italic");
+                        look.colour = colours::of(el).or(look.colour);
                     }
                     "br" => {
                         para.runs.push(Run {
