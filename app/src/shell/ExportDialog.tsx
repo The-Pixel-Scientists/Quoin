@@ -105,7 +105,7 @@ const COMMON = FIRST.map((id) => EXPORT_CHOICES.find((c) => c.id === id)!);
 const REST = EXPORT_CHOICES.filter((c) => !FIRST.includes(c.id));
 
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks }: { /** The document's comments, which a Word file can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks }: { /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
@@ -132,9 +132,11 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
     };
   }, [open, remarks]);
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
+  /** Not in the PDFs that are held to a standard: a comment is not part of what they are kept or checked for. */
+  const carries = id === 'docx' || id === 'pdf';
   const go = () => {
     localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
-    onChoose(choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : id === 'docx' && comments ? { ...choice, format: { kind: 'docx', comments } } : choice);
+    onChoose(choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : carries && comments ? { ...choice, format: { kind: id, comments } } : choice);
   };
   const row = (c: ExportChoice) => (
     <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
@@ -186,7 +188,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
             </button>
           </p>
         )}
-        {id === 'docx' && found.length > 0 && (
+        {carries && found.length > 0 && (
           <label className="flex items-start gap-2.5 text-sm">
             <input type="checkbox" checked={comments} onChange={(e) => setComments(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
             <span>

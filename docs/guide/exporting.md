@@ -24,6 +24,20 @@ way is turned to fit, and a larger one is made smaller.
 | Send it to a journal, or work on it in Overleaf | LaTeX |
 | Put pages in something else | PNG or SVG pictures |
 
+## A PDF with the comments on it
+
+If the document has comments, tick **With the comments** when you choose PDF. Each
+one is on its words, with who wrote it, when, and the answers, and the pages stay
+as they were. People read them in the comments list of their PDF reader. A settled
+comment is grey. One whose words have gone is a note at the top of the first page.
+
+It starts unticked each time, so that nobody sends comments by accident. The PDF/UA
+and PDF/A choices never have comments: those copies are for keeping, or for a check
+of the document itself. Quoin does not bring comments back from a PDF, so ask for
+the Word file if you want them in the document.
+
+## What carries over
+
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
 words and their structure, and leave out page layout such as columns. Words in columns, a grid or a box follow one another in reading
 order, and centred words stay centred.

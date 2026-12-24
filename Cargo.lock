@@ -4058,6 +4058,7 @@ dependencies = [
  "csv",
  "dirs 6.0.0",
  "hayagriva",
+ "hayro-syntax",
  "quoin-source",
  "roxmltree",
  "serde",

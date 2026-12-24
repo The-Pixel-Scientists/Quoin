@@ -963,7 +963,7 @@ pub fn page_paths(path: &Path, count: usize) -> Vec<PathBuf> {
 
 /// Writes the open document to `path`, a path the person chose, as
 /// `format`. Answers the files written: one for a PDF, one per page for
-/// pictures. A Word file takes `remarks` with it as its comments (#278).
+/// pictures. A Word file and a PDF take `remarks` as their comments (#278, #287).
 #[tauri::command]
 pub async fn export_document<R: Runtime>(
     window: WebviewWindow<R>,
@@ -980,13 +980,9 @@ pub async fn export_document<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let files = {
             let mut open = open.lock().map_err(|e| failed(e.to_string()))?;
-            let made = match (&format, &remarks) {
-                (ExportFormat::Docx, Some(remarks)) => {
-                    let file = open.compiler.export_with_remarks(remarks);
-                    file.map(|file| vec![file])
-                }
-                _ => open.compiler.export(&format),
-            };
+            let made = open
+                .compiler
+                .export_remarked(&format, remarks.as_deref().unwrap_or_default());
             made.map_err(|diagnostics| ExportError {
                 message: match format {
                     ExportFormat::Pdf { standard: Some(_) } => {
