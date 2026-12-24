@@ -498,6 +498,30 @@ fn pasted_plain_text_keeps_its_lists_and_the_lines_that_were_meant() {
         ),
         "BeforeAll the times and the way to the hall are here, on example.org.about\\-the\\-hall\\-and\\-how\\-to\\-get\\-to\\-it\\-by\\-train and on the door.\n\nJo\n"
     );
+    // A list under words that fill their line, or end with a colon.
+    assert_eq!(
+        pasted(
+            "Please bring these things with you on the day\n- tea\n- cake\n\nAnd what we talked about the last time you came:\n- fish\n\nJo"
+        ),
+        "Before\n\nPlease bring these things with you on the day\n\n- tea\n- cake\n\nAnd what we talked about the last time you came:\n\n- fish\n\nJo\n"
+    );
+    // A greeting over words that were wrapped.
+    assert_eq!(
+        pasted(
+            "Dear Ann,\nI look forward to seeing you there, and please say if\nyou need a lift from the station, or if you would like\nto stay.\n\nJo"
+        ),
+        "Before\n\nDear Ann, \\ I look forward to seeing you there, and please say if you need a lift from the station, or if you would like to stay.\n\nJo\n"
+    );
+    // Numbers that carry on after some words, and ones that skip.
+    assert_eq!(
+        pasted("1. A\n2. B\n\nA note.\n\n3. C\n4. D\n7. E"),
+        "Before\n\n+ A\n+ B\n\nA note.\n\n3. C\n+ D\n7. E\n"
+    );
+    // Marks with tabs round them, as a word processor copies them.
+    assert_eq!(
+        pasted("Please bring:\n\n•\tTea\n•\tCake\n\n1.\tPay\n2.\tGo\n\n\t- Rest\n\t- Sleep"),
+        "Before\n\nPlease bring:\n\n- Tea\n- Cake\n\n+ Pay\n+ Go\n\n- Rest\n- Sleep\n"
+    );
     // Rows with tabs, and a line of words after a list.
     assert_eq!(
         pasted(

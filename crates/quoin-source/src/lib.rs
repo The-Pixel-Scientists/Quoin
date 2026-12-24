@@ -552,6 +552,8 @@ impl Document {
     fn paste_blocks(&self, at: usize, pieces: &[Pasted]) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
         let mut written = String::new();
+        // The number the next `+` would have.
+        let mut next = 1;
         for (i, piece) in pieces.iter().enumerate() {
             if i > 0 {
                 let same_list = matches!(
@@ -560,8 +562,21 @@ impl Document {
                         | (Pasted::Numbered(..), Pasted::Numbered(..))
                 );
                 written.push_str(if same_list { "\n" } else { "\n\n" });
+                if !same_list {
+                    next = 1;
+                }
             }
-            written.push_str(&piece.typst());
+            let mut typst = piece.typst();
+            if let Pasted::Numbered(mark, _) = piece {
+                // One that skips ahead, or starts later, keeps its number.
+                let number = mark[..mark.len() - 1].parse().unwrap_or(next);
+                if number > next {
+                    typst.replace_range(..1, &format!("{number}."));
+                    next = number;
+                }
+                next += 1;
+            }
+            written.push_str(&typst);
         }
         if block.kind == BlockKind::Break {
             return self.write_in_blank(block.range.clone(), at, written);
@@ -1929,25 +1944,35 @@ impl Pasted {
 /// The words of a line that starts with a bullet.
 fn bulleted(line: &str) -> Option<String> {
     let t = line.trim_start();
-    ["- ", "* ", "• ", "– "]
-        .iter()
-        .find_map(|m| t.strip_prefix(m))
-        .map(|r| r.trim().to_string())
+    t.strip_prefix(['-', '*', '•', '–'])
+        .filter(|r| r.starts_with([' ', '\t']))
+        .map(|r| r.trim().replace('\t', " "))
 }
 
 /// The number and the words of a line that starts as in a numbered list.
+/// More than three figures are a year or an amount.
 fn numbered(line: &str) -> Option<Pasted> {
     let t = line.trim_start();
     let digits = t.chars().take_while(char::is_ascii_digit).count();
-    let rest = &t[digits..];
-    (digits > 0)
-        .then(|| rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")))
-        .flatten()
-        .map(|r| Pasted::Numbered(t[..=digits].to_string(), r.trim().to_string()))
+    t[digits..]
+        .strip_prefix(['.', ')'])
+        .filter(|r| (1..=3).contains(&digits) && r.starts_with([' ', '\t']))
+        .map(|r| Pasted::Numbered(t[..=digits].to_string(), r.trim().replace('\t', " ")))
 }
 
-/// The rows of `lines` when every line has a tab and as many cells.
+fn starts_item(line: &str) -> bool {
+    bulleted(line).is_some() || numbered(line).is_some()
+}
+
+/// The rows of `lines` when every line has a tab and as many cells. A list
+/// may have tabs too, before its marks and after them.
 fn tabbed(lines: &[&str]) -> Option<Pasted> {
+    if lines
+        .iter()
+        .all(|l| starts_item(l) && l.trim().matches('\t').count() < 2)
+    {
+        return None;
+    }
     let widths: Vec<usize> = lines.iter().map(|l| l.split('\t').count()).collect();
     (widths[0] >= 2 && widths.iter().all(|w| *w == widths[0])).then(|| {
         Pasted::Table(
@@ -1979,25 +2004,26 @@ fn pasted_group(lines: &[&str], widest: usize, out: &mut Vec<Pasted>) {
         let word = lines[i].split_whitespace().next().unwrap_or("");
         long(lines[i - 1]) + 1 + word.chars().count() <= width
     };
-    let clean = |l: &&str| l.trim().replace('\t', " ");
-    let mut prose: Vec<&str> = Vec::new();
-    let mut kept = false;
-    let flush = |prose: &mut Vec<&str>, kept: &mut bool, out: &mut Vec<Pasted>| {
-        let lines: Vec<String> = prose.drain(..).map(|l| clean(&l)).collect();
-        match std::mem::take(kept) {
-            _ if lines.is_empty() => {}
-            true => out.push(Pasted::Lines(lines)),
-            false => out.push(Pasted::Paragraph(lines.join(" "))),
-        }
+    let clean = |l: &str| l.trim().replace('\t', " ");
+    // The lines of the paragraph being read, wrapped ones joined up.
+    let mut prose: Vec<String> = Vec::new();
+    let flush = |prose: &mut Vec<String>, out: &mut Vec<Pasted>| match prose.len() {
+        0 => {}
+        1 => out.extend(prose.pop().map(Pasted::Paragraph)),
+        _ => out.push(Pasted::Lines(std::mem::take(prose))),
+    };
+    // Words before a list may fill their line.
+    let starts_list = |i: usize| {
+        lines[i - 1].trim_end().ends_with(':') || lines[i + 1..].iter().any(|l| starts_item(l))
     };
     let mut in_list = false;
     for (i, line) in lines.iter().enumerate() {
         let item = bulleted(line)
             .map(Pasted::Item)
             .or_else(|| numbered(line))
-            .filter(|_| i == 0 || in_list || had_room(i));
+            .filter(|_| i == 0 || in_list || had_room(i) || starts_list(i));
         if let Some(item) = item {
-            flush(&mut prose, &mut kept, out);
+            flush(&mut prose, out);
             out.push(item);
             in_list = true;
             continue;
@@ -2010,11 +2036,16 @@ fn pasted_group(lines: &[&str], widest: usize, out: &mut Vec<Pasted>) {
             }
             continue;
         }
-        kept |= !prose.is_empty() && had_room(i);
         in_list = false;
-        prose.push(line);
+        match prose.last_mut() {
+            Some(last) if !had_room(i) => {
+                last.push(' ');
+                last.push_str(&clean(line));
+            }
+            _ => prose.push(clean(line)),
+        }
     }
-    flush(&mut prose, &mut kept, out);
+    flush(&mut prose, out);
 }
 
 /// Pasted text read line by line, or `None` when it is only prose: one

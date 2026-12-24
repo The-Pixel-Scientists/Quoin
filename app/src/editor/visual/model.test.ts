@@ -29,6 +29,20 @@ describe('the visual model', () => {
     expect(built.doc.child(4).attrs).toMatchObject({ marker: 'enum' });
   });
 
+  it('numbers items as the pages do, past the lists inside them (issue #246)', () => {
+    const lines: [string, number][] = [['+ Welcome', 0], ['+ Budget', 0], ['+ Rent', 1], ['- why', 2], ['+ Bank', 1], ['+ Next', 0], ['+ Date', 1], ['- Bring', 0], ['+ Anew', 0], ['7. Later', 0], ['+ Last', 0], ['Words', 0], ['+ Afresh', 0]];
+    let start = 0;
+    const blocks = lines.map(([text, depth], index) => {
+      const range = { start, end: start + text.length };
+      start += text.length + 1;
+      return { index, depth, range, inlines: [], kind: { type: text.startsWith('-') ? 'list_item' : text === 'Words' ? 'paragraph' : 'enum_item' } };
+    });
+    const { doc } = build({ source: lines.map(([t]) => t).join('\n'), blocks } as unknown as EditorView);
+    const numbers: (number | null | undefined)[] = [];
+    doc.forEach((n) => numbers.push(n.attrs['number'] as number | null | undefined));
+    expect(numbers).toEqual([1, 2, 1, null, 2, 3, 1, null, 1, 7, 8, undefined, 1]);
+  });
+
   it('keeps marks on text and shows what it does not own as chips', () => {
     const para = built.doc.child(1);
     const chips: string[] = [];
