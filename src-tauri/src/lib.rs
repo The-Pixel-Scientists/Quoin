@@ -125,6 +125,7 @@ pub fn run() {
             document::font_families,
             data::data_files,
             data::draw_data,
+            data::draw_equations,
             files::add_file,
             files::take_back_file,
             sources::look_up_doi,

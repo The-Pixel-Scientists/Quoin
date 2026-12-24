@@ -19,7 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readCopied } from './clipboard.ts';
@@ -29,7 +29,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, RefTarget, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Link, Picture, RefTarget, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -179,6 +179,8 @@ interface Props {
   citations?: readonly Citation[];
   /** What each use of live data looks like now, by its source (issue #27). */
   drawings?: ReadonlyMap<string, DataDrawing>;
+  /** What each equation looks like, by its source. */
+  equations?: Equations;
   /** What each chapter is called, by its file as it is written here (issue #207). */
   chapters?: ReadonlyMap<string, string>;
   /** What the document's other files name, for cross-references to read as words (#212). */
@@ -442,13 +444,15 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
   cites.current = citations;
   const looks = useRef(drawings);
   looks.current = drawings;
+  const sums = useRef(equations);
+  sums.current = equations;
   const names = useRef(chapters);
   names.current = chapters;
   const others = useRef(elsewhere);
@@ -456,7 +460,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
-  const built = useRef<Built>(build(view, citations, drawings, chapters, elsewhere));
+  const built = useRef<Built>(build(view, citations, drawings, chapters, elsewhere, equations));
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
@@ -556,7 +560,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (next: EditorView, keep?: Spot) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next, cites.current, looks.current, names.current, others.current);
+      const b = build(next, cites.current, looks.current, names.current, others.current, sums.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -787,7 +791,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view, cites.current, looks.current, names.current, others.current);
+    const b = build(view, cites.current, looks.current, names.current, others.current, sums.current);
     built.current = b;
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
@@ -1307,15 +1311,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
 
   // New bibliography entries change how citations read, and new drawings
-  // what comes from data files, as new names do chapters; the cursor stays.
-  const drawn = useRef([citations, drawings, chapters, elsewhere]);
+  // what comes from data files and the equations, as new names do chapters; the cursor stays.
+  const drawn = useRef([citations, drawings, chapters, elsewhere, equations]);
   useEffect(() => {
     const v = pm.current;
-    const now = [citations, drawings, chapters, elsewhere];
+    const now = [citations, drawings, chapters, elsewhere, equations];
     if (!v || drawn.current.every((d, i) => d === now[i])) return;
     drawn.current = now;
     show(shownView.current, spotIn(built.current, v.state.selection));
-  }, [citations, drawings, chapters, elsewhere, show]);
+  }, [citations, drawings, chapters, elsewhere, equations, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {

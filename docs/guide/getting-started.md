@@ -78,6 +78,9 @@ they will in the finished document.
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
+- An equation looks as it does on the pages. Click it to change it. One that needs
+  something Quoin cannot give it there, such as a value the pages work out, shows
+  its Typst between dollar signs instead.
 - A web or mail address becomes a link when you type a space or press Enter after
   it, or paste it on its own. To keep it as plain words, undo once.
 - To cite something new, choose **Citation**, then **New source**, and fill in the

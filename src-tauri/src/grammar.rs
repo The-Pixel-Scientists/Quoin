@@ -206,6 +206,9 @@ async fn ask(
             ),
             // Quoin has its own spelling, and Typst sets the quotation marks and dashes.
             ("disabledCategories", "TYPOS,TYPOGRAPHY".to_owned()),
+            // Each paragraph is asked about once, so nothing about how it
+            // goes with the others, such as starting with the same word.
+            ("mode", "allButTextLevelOnly".to_owned()),
         ];
         // An address writes its query as a form writes its fields.
         let body = Url::parse_with_params("http://localhost", &form)
@@ -379,7 +382,8 @@ mod tests {
     #[test]
     fn languagetool_is_asked_in_parts() {
         let text = vec!["a & b ".repeat(2_000), "é ".repeat(5_000), "Last.".into()];
-        let one = json!({"matches": [{"message": "m", "offset": 0, "length": 1, "rule": {"id": "R"}}]});
+        let one =
+            json!({"matches": [{"message": "m", "offset": 0, "length": 1, "rule": {"id": "R"}}]});
         let (at, got) = stand_in(200, one.to_string());
         let found = run(ask(at, English::American, &text)).unwrap();
         let found: Vec<usize> = found.iter().map(Vec::len).collect();
@@ -389,6 +393,7 @@ mod tests {
         let form = Url::parse(&format!("http://localhost/?{}", sent[0])).unwrap();
         let form: std::collections::HashMap<_, _> = form.query_pairs().into_owned().collect();
         assert_eq!(form["language"], "en-US");
+        assert_eq!(form["mode"], "allButTextLevelOnly");
         let data: Value = serde_json::from_str(&form["data"]).unwrap();
         assert_eq!(data["annotation"][0]["text"], text[0]);
     }

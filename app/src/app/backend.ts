@@ -9,7 +9,7 @@ import { NotSaved } from './notSaved.ts';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
@@ -483,6 +483,8 @@ export interface Backend {
     /** Adds a word to the open document's own words. */
     addWord(word: string): Promise<void>;
   };
+  /** How each equation of `file` looks, by its source with its dollars; null for one that will not draw on its own. */
+  drawEquations?(file: string, equations: string[]): Promise<(EquationDrawing | null)[]>;
   /** Slips of grammar, found on this computer (issue #288). */
   grammar?: {
     /** What to look at again in each paragraph, by Quoin's own rules or by LanguageTool at `address`. */
@@ -673,6 +675,7 @@ export const desktopBackend: Backend = {
     suggest: (language, word) => call('spelling_suggestions', { language, word }),
     addWord: (word) => call('add_document_word', { word }),
   },
+  drawEquations: (file, equations) => call('draw_equations', { file, equations }),
   grammar: {
     check: (english, paragraphs, address) => call('check_grammar', { english, paragraphs, address }),
     ignore: (paragraph, finding) => call('ignore_grammar', { paragraph, finding }),

@@ -22,6 +22,7 @@ mod docx_edges;
 mod dom;
 mod drawn;
 mod epub;
+pub mod equations;
 pub mod frames;
 mod laid_out;
 mod latex;
