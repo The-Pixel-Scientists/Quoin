@@ -35,8 +35,7 @@ Choose **PDF for a print shop**. Around each page it puts:
 
 - 3 mm more of whatever touches the edge. Quoin mirrors the page there, so a
   picture, a band of colour or a coloured page goes on without a break. You do not
-  have to change the document. If you put something past the edge yourself, that is
-  what shows
+  have to change the document
 - crop marks at the corners, to cut along
 
 The file also says where the cut and the bleed are, in a way that a print shop's
@@ -44,8 +43,11 @@ programs read. It has no links, comments or accessibility tags, so send people t
 ordinary PDF to read.
 
 Colours are as you chose them. If the print shop asks for CMYK, check whether it
-does that itself: many do. A document that sets a `bleed` in Typst keeps its own when
-that is more than 3 mm.
+does that itself: many do.
+
+What you put past the edge of a page yourself is left out, and the mirrored page is
+there instead. If you know Typst and want yours, set the `bleed` of the page to
+3 mm or more. You can do that for each side.
 
 ## A PDF with the comments on it
 

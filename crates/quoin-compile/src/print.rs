@@ -4,13 +4,13 @@
 //! white shows when it falls a little out of place.
 //!
 //! A document says nothing of what goes past its pages, unless it sets a bleed
-//! of its own. So each page is drawn mirrored over its own four edges first, as
-//! print shops do, and then as it is. What touches an edge goes on past it, and
-//! what a document has there itself lies on top.
+//! of its own. So each page is drawn mirrored over its own four edges, as print
+//! shops do, and what touches an edge goes on past it. A side where the document
+//! sets a bleed that is wide enough shows what the document has there.
 
 use std::fmt::Write as _;
 
-use typst::layout::Abs;
+use typst::layout::{Abs, Sides};
 use typst_layout::PagedDocument;
 
 use crate::pdf_update::Update;
@@ -44,12 +44,20 @@ pub(crate) fn marked(file: Vec<u8>, document: &PagedDocument) -> Option<Vec<u8>>
             right: (own.left + page.frame.width()).to_pt(),
             top: (own.bottom + page.frame.height()).to_pt(),
         };
-        let bleed = [own.left, own.right, own.top, own.bottom]
-            .into_iter()
-            .fold(Abs::mm(BLEED), Abs::max)
-            .to_pt();
-        let bled = cut.out(bleed);
-        let paper = bled.out(Abs::mm(MARK + BEYOND).to_pt());
+        let bleed = own.map(|side| side.max(Abs::mm(BLEED)).to_pt());
+        let bled = Edges {
+            left: cut.left - bleed.left,
+            bottom: cut.bottom - bleed.bottom,
+            right: cut.right + bleed.right,
+            top: cut.top + bleed.top,
+        };
+        let beyond = Abs::mm(MARK + BEYOND).to_pt();
+        let paper = Edges {
+            left: bled.left - beyond,
+            bottom: bled.bottom - beyond,
+            right: bled.right + beyond,
+            top: bled.top + beyond,
+        };
 
         let (head, bytes) = pdf.stream(drawn)?;
         let mut form = format!(
@@ -61,7 +69,8 @@ pub(crate) fn marked(file: Vec<u8>, document: &PagedDocument) -> Option<Vec<u8>>
         form.extend(b"\nendstream");
         let form = pdf.add(form);
 
-        let looks = drawing(&cut, &bled, bleed);
+        let mirrored = own.map(|side| side < Abs::mm(BLEED));
+        let looks = drawing(&cut, &bled, &mirrored);
         let looks = pdf.add(format!(
             "<</Length {}>>\nstream\n{looks}endstream",
             looks.len()
@@ -95,15 +104,6 @@ struct Edges {
 }
 
 impl Edges {
-    fn out(&self, by: f64) -> Self {
-        Self {
-            left: self.left - by,
-            bottom: self.bottom - by,
-            right: self.right + by,
-            top: self.top + by,
-        }
-    }
-
     fn list(&self) -> String {
         format!(
             "[{:.3} {:.3} {:.3} {:.3}]",
@@ -122,24 +122,37 @@ impl Edges {
     }
 }
 
-fn drawing(cut: &Edges, bled: &Edges, bleed: f64) -> String {
-    // Each way: the strip outside that edge, and what turns the page over it.
-    let across = [
-        (bled.left, cut.left, -1.0, 2.0 * cut.left),
-        (cut.left, cut.right, 1.0, 0.0),
-        (cut.right, bled.right, -1.0, 2.0 * cut.right),
-    ];
-    let up = [
-        (bled.bottom, cut.bottom, -1.0, 2.0 * cut.bottom),
-        (cut.bottom, cut.top, 1.0, 0.0),
-        (cut.top, bled.top, -1.0, 2.0 * cut.top),
-    ];
+/// What goes on the paper: the page mirrored over those of its edges that are
+/// `mirrored`, the page, and the marks. The other sides have a bleed that the
+/// document set, and show what it put there. Nothing is drawn over a copy of
+/// itself: colour that can be seen through would come out darker.
+fn drawing(cut: &Edges, bled: &Edges, mirrored: &Sides<bool>) -> String {
+    // Each way: the strips to draw, and what turns the page over an edge.
+    let ways = |before: bool, after: bool, [out, from, to, end]: [f64; 4]| {
+        [
+            before.then_some((out, from, -1.0, 2.0 * from)),
+            Some((
+                if before { from } else { out },
+                if after { to } else { end },
+                1.0,
+                0.0,
+            )),
+            after.then_some((to, end, -1.0, 2.0 * to)),
+        ]
+    };
+    let across = ways(
+        mirrored.left,
+        mirrored.right,
+        [bled.left, cut.left, cut.right, bled.right],
+    );
+    let up = ways(
+        mirrored.bottom,
+        mirrored.top,
+        [bled.bottom, cut.bottom, cut.top, bled.top],
+    );
     let mut out = String::from("q\n");
-    for (left, right, x, dx) in across {
-        for (bottom, top, y, dy) in up {
-            if x == 1.0 && y == 1.0 {
-                continue;
-            }
+    for (left, right, x, dx) in across.into_iter().flatten() {
+        for (bottom, top, y, dy) in up.into_iter().flatten() {
             let strip = Edges {
                 left,
                 bottom,
@@ -153,22 +166,22 @@ fn drawing(cut: &Edges, bled: &Edges, bleed: f64) -> String {
             );
         }
     }
-    let _ = write!(out, "{}/Page Do\nQ\n", bled.clip());
+    out.push_str("Q\n");
 
     // In all four inks, so that every plate has them.
     out.push_str("q\n1 1 1 1 K 0.25 w\n");
-    let far = bleed + Abs::mm(MARK).to_pt();
+    let long = Abs::mm(MARK).to_pt();
     let mut line = |x: f64, y: f64, to_x: f64, to_y: f64| {
         let _ = writeln!(out, "{x:.3} {y:.3} m {to_x:.3} {to_y:.3} l S");
     };
-    for (x, way) in [(cut.left, -1.0), (cut.right, 1.0)] {
+    for (from, way) in [(bled.left, -1.0), (bled.right, 1.0)] {
         for y in [cut.bottom, cut.top] {
-            line(x + way * bleed, y, x + way * far, y);
+            line(from, y, from + way * long, y);
         }
     }
-    for (y, way) in [(cut.bottom, -1.0), (cut.top, 1.0)] {
+    for (from, way) in [(bled.bottom, -1.0), (bled.top, 1.0)] {
         for x in [cut.left, cut.right] {
-            line(x, y + way * bleed, x, y + way * far);
+            line(x, from, x, from + way * long);
         }
     }
     out.push_str("Q\n");
