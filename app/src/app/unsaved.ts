@@ -23,8 +23,12 @@ export interface Left {
 }
 
 export interface UnsavedBackend {
-  /** Keeps these files of the document at `root` in place of the last copy, or clears it when there are none. */
-  keep(root: string, files: Record<string, string>): Promise<void>;
+  /**
+   * Keeps these files of the document at `root` in place of the last copy, or
+   * clears it when there are none. `disk` is the text of those not kept
+   * before as they were last read, by which to know the document again.
+   */
+  keep(root: string, files: Record<string, string>, disk: Record<string, string>): Promise<void>;
   /** What was left behind for the open document. */
   left(): Promise<Left | null>;
   /** Clears what was left behind. */
@@ -39,13 +43,14 @@ export function useUnsavedCopy({ backend, root, unsaved, texts, say }: {
   root: string | undefined;
   /** A new list each time something unsaved changes. */
   unsaved: string[];
-  texts: RefObject<Map<string, { text: string; saved: boolean }>>;
+  texts: RefObject<Map<string, { text: string; saved: boolean; disk?: string }>>;
   say: (text: string, tone?: 'neutral', urgent?: boolean) => void;
 }) {
   const [left, setLeft] = useState<Left | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turn = useRef<Promise<unknown>>(Promise.resolve());
-  const kept = useRef(false);
+  /** The files in the last copy. */
+  const kept = useRef(new Set<string>());
   const failed = useRef(false);
   const here = useRef(root);
   here.current = root;
@@ -55,14 +60,19 @@ export function useUnsavedCopy({ backend, root, unsaved, texts, say }: {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const files = [...texts.current].filter(([, t]) => !t.saved).map(([f, t]) => [f, t.text] as const);
-    if (!backend || !here.current || (files.length === 0 && !kept.current)) return Promise.resolve(false);
-    kept.current = files.length > 0;
+    if (!backend || !here.current || (files.length === 0 && kept.current.size === 0)) return Promise.resolve(false);
+    const disk = files.flatMap(([f]) => {
+      const was = texts.current.get(f)?.disk;
+      return was === undefined || kept.current.has(f) ? [] : [[f, was]];
+    });
+    kept.current = new Set(files.map(([f]) => f));
     const to = here.current;
     const keeping = turn.current.then(async () => {
       try {
-        await backend.keep(to, Object.fromEntries(files));
+        await backend.keep(to, Object.fromEntries(files), Object.fromEntries(disk));
         return true;
       } catch (e) {
+        kept.current = new Set();
         // Once is enough: it is about the computer, and saving still works.
         if (!failed.current) say(`Quoin cannot keep a copy of unsaved writing in case it stops: ${e instanceof Error ? e.message : String(e)}. Save often.`, 'neutral', true);
         failed.current = true;

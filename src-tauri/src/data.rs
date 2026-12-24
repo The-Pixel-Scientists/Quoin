@@ -31,6 +31,7 @@ pub fn add_library(root: &Path) -> Result<bool, String> {
     if path.exists() {
         return Ok(false);
     }
+    crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&path, DATA_LIBRARY.as_bytes())
         .map(|()| true)
         .map_err(|e| {

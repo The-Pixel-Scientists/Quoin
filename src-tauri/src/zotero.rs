@@ -323,6 +323,7 @@ fn write_entries(root: &Path, file: &str, entries: &[WrittenEntry]) -> Result<()
     }
     text.truncate(text.trim_end().len());
     text.push('\n');
+    crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&root.join(file), text.as_bytes())
         .map_err(|e| format!("{file} could not be written: {}", crate::words::words(e)))
 }

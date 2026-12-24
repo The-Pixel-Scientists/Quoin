@@ -491,7 +491,7 @@ export const desktopBackend: Backend = {
     copy: (address, token, folder) => call('publish_copy', { address, token, folder }),
   },
   unsaved: {
-    keep: (root, files) => call('unsaved_keep', { root, files }),
+    keep: (root, files, disk) => call('unsaved_keep', { root, files, disk }),
     left: () => call('unsaved_left'),
     done: (id) => call('unsaved_done', { id }),
   },

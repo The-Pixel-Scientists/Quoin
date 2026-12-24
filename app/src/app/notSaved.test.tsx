@@ -77,7 +77,7 @@ async function open(folders: Record<string, Record<string, string>>) {
     await screen.findByRole('dialog');
     return saved;
   };
-  return { folders, store: () => store, save, fill: (on: boolean) => (full = on) };
+  return { folders, backend, store: () => store, save, fill: (on: boolean) => (full = on) };
 }
 
 const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
@@ -130,6 +130,32 @@ describe('a file changed by someone else', () => {
 });
 
 describe('a document whose folder has gone', () => {
+  it('holds still, and unsaved, until it is open where it was moved to', async () => {
+    const { folders, store, save, backend } = await open({ '/a': { 'main.typ': 'One' } });
+    act(() => store().edit('One, mine'));
+    folders['/b'] = folders['/a']!;
+    delete folders['/a'];
+    pick.folder = '/b';
+    const seen: [string[], string][] = [];
+    const { compile, findAgain } = backend;
+    let still = false;
+    backend.findAgain = async (path, was) => {
+      still = store().changing;
+      return findAgain!(path, was);
+    };
+    backend.compile = async (known) => {
+      seen.push([store().unsaved, store().text]);
+      return compile(known);
+    };
+    const saved = save();
+    await screen.findByRole('dialog');
+    await press('Find it');
+    expect(await saved).toBe(true);
+    expect(still).toBe(true);
+    expect(seen[0]).toEqual([['main.typ'], 'One, mine']);
+    expect(store().changing).toBe(false);
+  });
+
   it('goes on where it was moved to', async () => {
     const { folders, store, save } = await open({ '/a': { 'main.typ': 'One' }, '/other': { 'main.typ': 'Not this' } });
     act(() => store().edit('One, mine'));
@@ -154,15 +180,18 @@ describe('a document whose folder has gone', () => {
   });
 
   it('can be saved in a new place', async () => {
-    const { folders, store, save } = await open({ '/a': { 'main.typ': 'One' } });
+    const { folders, store, save } = await open({ '/a': { 'main.typ': 'One', 'pier.png': '' } });
     act(() => store().edit('One, mine'));
     delete folders['/a'];
+    // The watch on the folder sees every file go; what is held of them stays.
+    await act(() => store().changedOnDisk(['main.typ', 'pier.png']));
     pick.folder = '/new';
     const saved = save();
     await screen.findByRole('dialog');
     await press('Save elsewhere');
     expect(await saved).toBe(true);
     expect(folders).toEqual({ '/new': { 'main.typ': 'One, mine' } });
+    expect(says(store())).toContain('pier.png went with the old folder and is not in it.');
   });
 });
 

@@ -151,6 +151,7 @@ pub fn add_word(root: &Path, word: &str) -> Result<(), String> {
         "# Words this document spells its own way. One per line.\n{}\n",
         words.join("\n")
     );
+    crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&root.join(DOCUMENT_WORDS), text.as_bytes()).map_err(crate::words::words)
 }
 

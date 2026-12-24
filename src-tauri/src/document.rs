@@ -286,29 +286,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         flushed(file.sync_all())?;
         drop(file);
-        moved(&tmp, path)
+        fs::rename(&tmp, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     written
-}
-
-/// Puts the finished file in its place. On Windows a sync client or a virus
-/// checker may have the old one open for a moment, so it is asked again.
-fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut answer = fs::rename(from, to);
-    if cfg!(windows) {
-        for wait in [50, 100, 200, 400] {
-            // Access denied, a sharing violation or a lock violation.
-            if !matches!(&answer, Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33))) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(wait));
-            answer = fs::rename(from, to);
-        }
-    }
-    answer
 }
 
 /// What came of flushing a file to its disk. Some shared folders cannot be
@@ -348,10 +331,19 @@ fn save_text(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
 /// Makes a document folder of the files the page still holds.
 fn put_back(held: &BTreeMap<String, String>, to: &Path) -> Result<(), String> {
     is_free(to)?;
-    for (file, text) in held {
-        write_atomic(&inside(to, file)?, text.as_bytes()).map_err(crate::words::words)?;
+    let made = !to.exists();
+    let all = || -> Result<(), String> {
+        for (file, text) in held {
+            write_atomic(&inside(to, file)?, text.as_bytes()).map_err(crate::words::words)?;
+        }
+        Ok(())
+    };
+    let answer = all();
+    if answer.is_err() && made {
+        // Left half made, it would be refused the next time for not being empty.
+        let _ = fs::remove_dir_all(to);
     }
-    Ok(())
+    answer
 }
 
 /// Refuses a folder with anything in it.
@@ -491,10 +483,22 @@ pub async fn open_document<R: Runtime>(
 pub async fn find_again<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
     path: PathBuf,
     seen: BTreeMap<String, String>,
 ) -> Result<DocumentInfo, String> {
-    let location = Location::find(&path).map_err(|e| e.to_string())?;
+    let open = documents.get(window.label())?;
+    let main = open
+        .lock()
+        .map_err(|e| e.to_string())?
+        .location
+        .main
+        .clone();
+    // It starts from the file it started from, which its folder alone may not tell.
+    let location = Location {
+        root: path.clone(),
+        main,
+    };
     if !is_same(&location.root, &seen) {
         return Err(format!(
             "the document in {} is not the one in this window. Choose the folder it was moved to, or save it in a new place",
@@ -750,21 +754,48 @@ impl From<String> for NotSaved {
 /// Saves `text` at `path` in the document at `root`, unless its folder has
 /// gone or the file there is not `seen`, the text it had when it was last
 /// read. A file that is not there at all is written again.
+///
+/// On Windows a sync client or a virus checker may have the file open for a
+/// moment, so it is tried again, and looked at again each time: what they
+/// were doing may have been to change it.
 fn save_over(root: &Path, path: &Path, text: &str, seen: Option<&str>) -> Result<(), NotSaved> {
-    crate::words::there(root).map_err(|e| NotSaved::new(Trouble::Gone, crate::words::words(e)))?;
-    // One that cannot be read is one that cannot be compared, and the write
-    // says what is wrong with it.
-    if let Some(seen) = seen
-        && let Ok(now) = fs::read(path)
-        && now != seen.as_bytes()
-        && now != text.as_bytes()
-    {
-        return Err(NotSaved::new(
-            Trouble::Changed,
-            "it has been changed by another program since Quoin read it",
-        ));
+    for wait in [50, 100, 200, 400] {
+        match save_once(root, path, text, seen) {
+            Err((_, true)) => std::thread::sleep(std::time::Duration::from_millis(wait)),
+            Err((why, false)) => return Err(why),
+            Ok(()) => return Ok(()),
+        }
     }
-    save_text(root, path, text).map_err(|e| NotSaved::new(Trouble::Disk, crate::words::words(e)))
+    save_once(root, path, text, seen).map_err(|(why, _)| why)
+}
+
+/// The same, once. An error comes with whether it may be gone in a moment.
+fn save_once(
+    root: &Path,
+    path: &Path,
+    text: &str,
+    seen: Option<&str>,
+) -> Result<(), (NotSaved, bool)> {
+    let refused = |e: std::io::Error| {
+        // Access denied, a sharing violation or a lock violation.
+        let busy = cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33));
+        (NotSaved::new(Trouble::Disk, crate::words::words(e)), busy)
+    };
+    crate::words::there(root)
+        .map_err(|e| (NotSaved::new(Trouble::Gone, crate::words::words(e)), false))?;
+    if let Some(seen) = seen {
+        match fs::read(path) {
+            Ok(now) if now != seen.as_bytes() && now != text.as_bytes() => {
+                let why = "it has been changed by another program since Quoin read it";
+                return Err((NotSaved::new(Trouble::Changed, why), false));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            // What cannot be read cannot be known to be safe to replace.
+            Err(e) => return Err(refused(e)),
+        }
+    }
+    save_text(root, path, text).map_err(refused)
 }
 
 /// Saves one text file of the open document, then compiles from disk.
@@ -958,6 +989,10 @@ mod tests {
         save("Three", Some("Theirs")).unwrap();
         save("Four", None).unwrap();
         assert_eq!(fs::read_to_string(&main).unwrap(), "Four");
+        // One that cannot be read is not taken for one that is not there.
+        fs::remove_file(&main).unwrap();
+        fs::create_dir(&main).unwrap();
+        assert_eq!(save("Five", Some("Four")), Err(Trouble::Disk));
     }
 
     #[test]
@@ -988,6 +1023,7 @@ mod tests {
         assert!(put_back(&held, &tmp.path().join("moved")).is_err());
         let out = BTreeMap::from([("../out.typ".to_string(), String::new())]);
         assert!(put_back(&out, &tmp.path().join("other")).is_err());
+        assert!(!tmp.path().join("other").exists());
     }
 
     #[test]

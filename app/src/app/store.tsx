@@ -168,6 +168,9 @@ interface Held {
   told?: string;
 }
 
+/** The first few of these names, and how many more. */
+const someOf = (names: string[]) => new Intl.ListFormat('en-GB').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names);
+
 /** A file's text just as it is on disk. */
 const fromDisk = (text: string): Held => ({ text, saved: true, disk: text });
 
@@ -299,13 +302,19 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const markUnsaved = () => setUnsaved([...texts.current].filter(([, t]) => !t.saved).map(([f]) => f));
 
   const show = useCallback(
-    async (info: DocumentInfo) => {
-      texts.current = new Map();
+    // `mine` is writing to go on with that is not saved yet.
+    async (info: DocumentInfo, mine: [string, Held][] = []) => {
+      const before = texts.current;
+      texts.current = new Map(mine);
       drawn.current = new Map();
       let main: string;
       try {
         main = (await load(info.main)).text;
       } catch (e) {
+        if (mine.length > 0) {
+          texts.current = before;
+          throw e;
+        }
         // The shell has left the old document, so the window does too: its
         // text must never be saved into this one's folder.
         setDoc(null);
@@ -323,13 +332,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setFindings(null);
       setFrames([]);
       setDiagnostics([]);
-      setUnsaved([]);
+      markUnsaved();
       setStale(false);
       look();
+      // As it stands now: it can be typed in again already.
+      for (const [f] of mine) await backend.setSource(f, texts.current.get(f)!.text);
       if (info.note) say(info.note, 'neutral', true);
       await compile();
     },
-    [load, present, compile, look, say],
+    [backend, load, present, compile, look, say],
   );
 
   const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);
@@ -542,9 +553,12 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
           say(`${info.name} was made and is open, but your latest changes are not saved in it yet: ${message(e)}`, 'danger');
           return;
         }
+        // A folder that has gone takes with it what was never opened here.
+        const lost = (doc?.files ?? []).filter((f) => !info.files.includes(f));
         await show(info);
         if (current && current !== info.main) await openFile(current);
-        say(`Saved a copy as ${info.name}.`, 'success');
+        if (lost.length === 0) say(`Saved a copy as ${info.name}.`, 'success');
+        else say(`Saved your writing as ${info.name}. ${someOf(lost)} went with the old folder and ${lost.length === 1 ? 'is' : 'are'} not in it.`, 'neutral', true);
       } catch (e) {
         say(`The copy could not be saved: ${message(e)}`, 'danger');
       } finally {
@@ -552,28 +566,25 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         setLoading(false);
       }
     },
-    [backend, file, show, openFile, writeAll, say],
+    [backend, doc, file, show, openFile, writeAll, say],
   );
 
   /** Goes on with the document where it is now, with what is not saved yet. */
   const goOnAt = useCallback(
     async (path: string) => {
-      await queue.current;
-      const held = [...texts.current];
-      const shown = shownFile.current;
-      const info = await backend.findAgain!(path, Object.fromEntries(held.flatMap(([f, t]) => (t.disk === undefined ? [] : [[f, t.disk]]))));
-      await show(info);
-      for (const [f, t] of held) {
-        if (t.saved) continue;
-        texts.current.set(f, t);
-        if (f === shownFile.current) setText(t.text);
-        await backend.setSource(f, t.text);
+      setChanging(true);
+      try {
+        await queue.current;
+        const held = [...texts.current];
+        const shown = shownFile.current;
+        const info = await backend.findAgain!(path, Object.fromEntries(held.flatMap(([f, t]) => (t.disk === undefined ? [] : [[f, t.disk]]))));
+        await show(info, held.filter(([, t]) => !t.saved));
+        if (shown && shown !== info.main && (texts.current.has(shown) || info.files.includes(shown))) await openFile(shown);
+      } finally {
+        setChanging(false);
       }
-      markUnsaved();
-      if (shown && shown !== info.main && (texts.current.has(shown) || info.files.includes(shown))) await openFile(shown);
-      await compile();
     },
-    [backend, show, openFile, compile],
+    [backend, show, openFile],
   );
 
   const save = useCallback(async (quiet = false) => {
@@ -654,6 +665,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (changed: string[]) => {
       if (!doc) return;
       try {
+        // Fails when the folder itself has gone, and then what is held of its files is all there is.
+        await backend.files();
         const kept: string[] = [];
         for (const f of changed) {
           if (!texts.current.has(f)) continue;

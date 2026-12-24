@@ -329,6 +329,7 @@ pub(crate) fn keep_in(
         e => format!(".{e}"),
     };
     let dir = root.join(folder);
+    crate::words::there(root).map_err(crate::words::words)?;
     fs::create_dir_all(&dir).map_err(crate::words::words)?;
     for n in 1..1000 {
         let file = if n == 1 {
