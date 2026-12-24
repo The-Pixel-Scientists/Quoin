@@ -462,6 +462,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, say],
   );
+  /** Someone who thinks better of a picture does not find it in the folder later (#219). */
+  const takeBack = useCallback((path: string | null | undefined) => void (path && backend.takeBack?.(path).catch(() => {})), [backend]);
   /** A package Typst stopped at, while Quoin asks whether to fetch it (#190). */
   const [packageWanted, setPackageWanted] = useState<string | null>(null);
   /** The picture going into the chosen frame, while Quoin asks about it (#189). */
@@ -472,14 +474,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       try {
         const path = await backend.addPicture?.();
         // Words about the old picture may not be true of a new one.
-        if (path) setFramePicture({ path, alt: '', crop: now?.crop ?? false });
+        if (!path) return;
+        if (now && now.path !== path) takeBack(now.path);
+        setFramePicture({ path, alt: '', crop: now?.crop ?? false });
       } catch (e) {
         say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
       } finally {
         choosing.current = false;
       }
     },
-    [backend, say],
+    [backend, say, takeBack],
   );
   /** What waits for the open dialog to close: the next of several dropped files. */
   const afterDialog = useRef<(() => void) | null>(null);
@@ -766,7 +770,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     };
     const place = async (name: string, file: string) => {
       altWanted.current = file;
-      if (!(await put({ op: 'pictureToSlot', name, file }, `Added ${file.split('/').pop()} to ${labelOf(name)}.`))) altWanted.current = null;
+      if (!(await put({ op: 'pictureToSlot', name, file }, `Added ${file.split('/').pop()} to ${labelOf(name)}.`))) {
+        altWanted.current = null;
+        takeBack(file);
+      }
     };
     const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
     return {
@@ -791,7 +798,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         })().catch(failed);
       },
     };
-  }, [shown, say, openSlot, backend]);
+  }, [shown, say, openSlot, backend, takeBack]);
   /** Files dropped on the window go in one after another, each after the dialog of the one before (#187). */
   const taking = useRef<Promise<void>>(Promise.resolve());
   const takeFiles = useCallback<TakeFiles>(
@@ -1340,7 +1347,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
-      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
+        takeBack(adding?.path);
+        doneAdding();
+      }} />
       {backend.packages && (
         <PackagesDialog
           first={packageWanted}
@@ -1362,7 +1372,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           setFramePicture(null);
           arrange.fill(picture);
         }}
-        onClose={() => setFramePicture(null)}
+        onClose={() => {
+          takeBack(framePicture?.path);
+          setFramePicture(null);
+        }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={applyReference} onClose={doneAsking} />

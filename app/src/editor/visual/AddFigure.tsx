@@ -54,7 +54,7 @@ export function PictureDialog({ open, at, path, refused, send, onClose }: Bits &
       open={open && path !== null}
       onOpenChange={(o) => !o && onClose()}
       title="Add a picture"
-      description={path ? `The picture is in the document's folder as ${path}.` : undefined}
+      description={path ? `It goes into the document's folder as ${path}.` : undefined}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>

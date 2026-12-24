@@ -54,6 +54,9 @@ pub(crate) struct Open {
     _watch: Option<Watch>,
     /// Files open in the visual editor, by path.
     pub(crate) editors: HashMap<String, EditorDoc>,
+    /// Files Quoin has just copied into the folder, which go again if the
+    /// person decides against them (#219).
+    pub(crate) fresh: HashSet<String>,
 }
 
 impl Open {
@@ -77,6 +80,7 @@ impl Open {
             own: OwnWrites::default(),
             _watch: None,
             editors: HashMap::new(),
+            fresh: HashSet::new(),
         }
     }
 
@@ -117,6 +121,7 @@ impl Documents {
                 own: OwnWrites::default(),
                 _watch: None,
                 editors: HashMap::new(),
+                fresh: HashSet::new(),
             },
         );
     }
@@ -418,6 +423,7 @@ pub(crate) async fn open_in<R: Runtime>(
             own,
             _watch: watch,
             editors: HashMap::new(),
+            fresh: HashSet::new(),
         },
     );
     Ok(info)

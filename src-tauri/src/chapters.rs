@@ -113,7 +113,7 @@ pub(crate) fn add(
             })
             .find(|f| !root.join(FOLDER).join(f).exists())
             .ok_or("There are too many chapters of that name already.")?;
-        keep_in(&root, FOLDER, Path::new(&free), text.as_bytes())?
+        keep_in(&root, FOLDER, Path::new(&free), text.as_bytes())?.path
     } else {
         if !is_writing(chapter) || texts(open)(chapter).is_none() {
             return Err(format!("There is no chapter at {chapter}."));

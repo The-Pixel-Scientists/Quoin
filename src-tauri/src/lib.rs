@@ -114,6 +114,7 @@ pub fn run() {
             data::data_files,
             data::draw_data,
             files::add_file,
+            files::take_back_file,
             zotero::zotero_search,
             zotero::zotero_add,
             zotero::zotero_refresh,
