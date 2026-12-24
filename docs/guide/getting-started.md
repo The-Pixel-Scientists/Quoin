@@ -33,9 +33,11 @@ Click on the page and type. Paragraphs, headings and lists look roughly as
 they will in the finished document.
 
 - Enter starts a new paragraph. Shift+Enter starts a new line in the same one, as in
-  an address or a verse.
+  an address or a verse. In a table, Tab goes to the next cell, and from the last one
+  to a new row.
 - To turn a paragraph into a heading or a list item, use the menu beside
-  **Pages** at the top.
+  **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
+  plain paragraph.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.

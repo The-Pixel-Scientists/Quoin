@@ -56,6 +56,14 @@ describe('the visual editor', () => {
     expect(edits).toEqual([{ op: 'splitBlock', at: 31 }]);
   });
 
+  it('makes a heading with Ctrl+Alt+2 and a paragraph with Ctrl+Alt+0 (issue #237)', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(31));
+    fireEvent.keyDown(box, { key: '2', code: 'Digit2', ctrlKey: true, altKey: true });
+    fireEvent.keyDown(box, { key: '0', code: 'Digit0', ctrlKey: true, altKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 2, kind: { type: 'heading', level: 2 } }, { op: 'setBlockKind', block: 2, kind: { type: 'paragraph' } }]));
+  });
+
   it('sends Shift+Enter as a new line in the same paragraph (issue #232)', async () => {
     const { ref, box, edits } = setup();
     act(() => ref.current!.reveal(31));
@@ -189,20 +197,25 @@ describe('the visual editor', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'undo' }, { op: 'redo' }]));
   });
 
-  it('moves between table cells with Tab and keeps Enter out of them (issue #18)', async () => {
+  it('moves between table cells with Tab, and Enter is a new line in one (issue #18)', async () => {
     const { ref, box, edits, onPlace } = setup();
     act(() => ref.current!.reveal(at('[Ann]') + 2));
     expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 0, columns: 2 }) }));
     expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
     fireEvent.keyDown(box, { key: 'Tab' });
-    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 1 }) }));
+    await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 1 }) })));
     fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
-    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ cell: expect.objectContaining({ column: 0 }) }));
-    // Past the last cell, Tab leaves the table as it would leave any box.
+    await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ cell: expect.objectContaining({ column: 0 }) })));
+    expect(edits).toEqual([{ op: 'breakLine', at: at('[Ann]') + 2 }]);
+  });
+
+  it('adds a row with Tab in the last cell, and leaves a table before its first (issue #236)', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(at('[Name]') + 1));
+    expect(fireEvent.keyDown(box, { key: 'Tab', shiftKey: true })).toBe(true);
     act(() => ref.current!.reveal(at('[Bo]') + 1));
-    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(edits).toEqual([]);
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(false);
+    await waitFor(() => expect(edits).toEqual([expect.objectContaining({ op: 'addRow', after: 1 })]));
   });
 
   it('types into a caption between its brackets', async () => {
@@ -252,9 +265,6 @@ describe('the visual editor', () => {
     const table = open(endingAt(14));
     act(() => table.ref.current!.reveal(at('[Ann]') + 1));
     fireEvent.keyDown(table.box, { key: 'ArrowDown' });
-    // Enter in a cell says why nothing happens.
-    fireEvent.keyDown(table.box, { key: 'Enter' });
-    expect(table.onRefused).toHaveBeenCalledWith(expect.stringContaining('Tab goes to the next cell'));
     await settle();
     expect(table.send).not.toHaveBeenCalled();
     act(() => table.ref.current!.reveal(at('[Bo]') + 1));

@@ -18,7 +18,8 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { isMac } from '../../ui/icons.tsx';
+import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -585,6 +586,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
+  /** Makes the block the cursor is in another kind. */
+  const setKind = useCallback(
+    (kind: ChosenKind) =>
+      void run((bb, state) => {
+        const block = blockAt(bb, state.selection.head);
+        if (!block || !block.editable || block.role !== 'block') return [];
+        // The empty line Return leaves becomes the heading or item (#122).
+        if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
+        return block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
+      }),
+    [run],
+  );
+
   /** Moves whole blocks up or down (issue #224). */
   const moveBlocks = useCallback(
     (up: boolean) =>
@@ -850,7 +864,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
-        if (key === 'Enter' && e.shiftKey && !isMod(e) && !e.altKey) {
+        // A cell is one paragraph, so Enter there is a new line in it.
+        const inCell = v.state.selection instanceof TextSelection && blockAt(built.current, v.state.selection.head)?.role === 'cell';
+        if (key === 'Enter' && (e.shiftKey || inCell) && !isMod(e) && !e.altKey) {
           run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             const here = blockAt(bb, state.selection.head);
@@ -902,7 +918,6 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             });
             return true;
           }
-          if (here?.role === 'cell') latest.current.onRefused('Each cell is one paragraph here. Tab goes to the next cell.');
           if (here && here.role !== 'block' && !onPage && !quote) return true;
           // An empty paragraph there is already the new line, too.
           if ((onPage || quote) && here.runs.length === 0) return true;
@@ -923,6 +938,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         if (key === 'Backspace' || key === 'Delete') {
+          // Option on a Mac, Ctrl elsewhere (issue #235).
+          const byWord = isMac ? e.altKey : e.ctrlKey;
           run((bb, state) => {
             const sel = state.selection;
             // A piece the editor can write anew can also go.
@@ -963,11 +980,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
             if (key === 'Delete' && sel.head === block.pmTo) return takeBlank(bb.blocks[bb.blocks.indexOf(block) + 1]) ?? [{ op: 'joinWithNext', block: block.index }];
-            const other = key === 'Backspace' ? sel.head - 1 : sel.head + 1;
-            // Step over a whole character, surrogate pairs included.
-            const text = state.doc.textBetween(Math.min(other, sel.head), Math.max(other, sel.head), '', '\ufffc');
-            const width = text && /[\udc00-\udfff]/.test(text) ? 2 : 1;
-            const gone = key === 'Backspace' ? toSourceRange(bb, sel.head - width, sel.head) : toSourceRange(bb, sel.head, sel.head + width);
+            const other = reach(state.doc, sel.head, key === 'Backspace', byWord);
+            const gone = toSourceRange(bb, Math.min(other, sel.head), Math.max(other, sel.head));
             return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to }] : [];
           });
           return true;
@@ -986,6 +1000,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.superscript)) return toggleMark('super'), true;
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
         if (matches(e, keys.quotation)) return toggleQuotation(), true;
+        const level = ([1, 2, 3] as const).find((n) => matches(e, keys[`heading-${n}`]));
+        if (level) return setKind({ type: 'heading', level }), true;
+        if (matches(e, keys.plain)) return setKind({ type: 'paragraph' }), true;
         if (isMod(e) && !e.altKey) {
           const k = key.toLowerCase();
           if (k === 'z' && !e.shiftKey) return run(() => [{ op: 'undo' }]), true;
@@ -993,15 +1010,28 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         if (key === 'Tab' && !isMod(e) && !e.altKey) {
           const block = blockAt(built.current, v.state.selection.head);
-          // Tab moves between cells; past the first or last it leaves the table.
+          // Tab moves between cells. Past the last one it adds a row (issue
+          // #236), and before the first it leaves the table.
           if (block?.role === 'cell') {
-            const cells = built.current.blocks.filter((x) => x.role === 'cell' && x.cell!.table.start === block.cell!.table.start);
-            const next = cells[cells.indexOf(block) + (e.shiftKey ? -1 : 1)];
-            if (!next) {
+            const { table, merged } = block.cell!;
+            const inTable = () => built.current.blocks.filter((x) => x.role === 'cell' && x.cell!.table.start === table.start);
+            const cells = inTable();
+            const n = cells.indexOf(block) + (e.shiftKey ? -1 : 1);
+            if (n < 0 || (n === cells.length && merged)) {
               latest.current.onTabOut?.(e.shiftKey);
               return false;
             }
-            v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, next.pmFrom, next.pmTo)).scrollIntoView());
+            const go = () => {
+              const next = inTable()[n];
+              if (next) v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, next.pmFrom, next.pmTo)).scrollIntoView());
+            };
+            // After the letters typed before it, which go where the cursor is.
+            void run((bb, state) => {
+              const last = n === cells.length ? blockAt(bb, state.selection.head)?.cell : undefined;
+              if (last) return [{ op: 'addRow', from: last.table.start, to: last.table.end, after: last.row }];
+              go();
+              return [];
+            }).then((refused) => n === cells.length && !refused && go());
             return true;
           }
           if (block && ITEMS.includes(block.kind.type)) {
@@ -1076,15 +1106,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useImperativeHandle(
     ref,
     () => ({
-      setKind: (kind) => {
-        void run((bb, state) => {
-          const block = blockAt(bb, state.selection.head);
-          if (!block || !block.editable || block.role !== 'block') return [];
-          // The empty line Return leaves becomes the heading or item (#122).
-          if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
-          return block.index >= 0 ? [{ op: 'setBlockKind', block: block.index, kind }] : [];
-        });
-      },
+      setKind,
       reveal: (offset, quiet) => {
         const v = pm.current;
         if (!v) return;

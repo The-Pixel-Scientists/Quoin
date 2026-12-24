@@ -1571,6 +1571,31 @@ export function wordsInView(view: EditorView): string[] {
   return out;
 }
 
+/**
+ * How far Backspace or Delete reaches from `pos` in its paragraph: over one
+ * character as a person sees it, or over a word with the space beside it.
+ */
+export function reach(doc: PMNode, pos: number, back: boolean, word: boolean): number {
+  const $pos = doc.resolve(pos);
+  const all = $pos.parent.textBetween(0, $pos.parent.content.size, undefined, '\ufffc');
+  const text = back ? all.slice(0, $pos.parentOffset) : all.slice($pos.parentOffset);
+  if (!text) return pos;
+  const parts = [...new Intl.Segmenter(undefined, { granularity: word ? 'word' : 'grapheme' }).segment(text)].map((s) => s.segment);
+  if (back) parts.reverse();
+  let length = parts[0]!.length;
+  if (word) {
+    const space = (s: string | undefined) => s !== undefined && /^\s+$/.test(s);
+    let n = 0;
+    while (space(parts[n])) n += 1;
+    // At the start of a word, Delete takes the space after it too.
+    const lead = n > 0;
+    if (n < parts.length) n += 1;
+    if (!back && !lead) while (space(parts[n])) n += 1;
+    length = parts.slice(0, n).join('').length;
+  }
+  return back ? pos - length : pos + length;
+}
+
 /** The word at a ProseMirror position, with its ProseMirror range. */
 export function wordAt(doc: PMNode, pos: number): { word: string; from: number; to: number } | null {
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
