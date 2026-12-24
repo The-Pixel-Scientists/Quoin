@@ -1089,6 +1089,42 @@ mod export {
     }
 
     #[test]
+    fn a_link_in_a_link_is_part_of_the_outer_one() {
+        let text = "= One\n\n#link(\"https://a.org/issues/232]\")[Read #link(\"https://b.org\")[*this*] now#footnote[Aside.]].\n";
+        let folder = Folder::new("export-links", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let page = compiler.export(&ExportFormat::Html).unwrap();
+        let page = String::from_utf8(page[0].clone()).unwrap();
+        let link = page.split_once("<a href=\"https://a.org/issues/232%5D\">");
+        let link = link.unwrap().1.split_once("</a>").unwrap();
+        assert_eq!(link.0, "Read <strong>this</strong> now", "{page}");
+        assert!(!page.contains("b.org"), "{page}");
+        // The footnote's mark is a link of its own, after it.
+        assert!(link.1.trim_start().starts_with("<sup"), "{page}");
+        let word = compiler.export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&word[0], "word/document.xml");
+        assert_eq!(doc.matches("<w:hyperlink ").count(), 1, "{doc}");
+        assert_eq!(doc.matches("<w:footnoteReference ").count(), 1, "{doc}");
+    }
+
+    #[test]
+    fn a_link_in_a_link_can_still_be_linked_to() {
+        let text = "#link(\"https://a.org\")[See #link(\"https://b.org\")[this]<spot>] and #link(<spot>)[back].\n";
+        let folder = Folder::new("export-link-place", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let page = compiler.export(&ExportFormat::Html).unwrap();
+        let page = String::from_utf8(page[0].clone()).unwrap();
+        assert!(
+            page.contains("See <span id=\"spot\">this</span></a>"),
+            "{page}"
+        );
+        assert!(page.contains("<a href=\"#spot\">back</a>"), "{page}");
+        let word = compiler.export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&word[0], "word/document.xml");
+        assert!(doc.contains("<w:hyperlink w:anchor="), "{doc}");
+    }
+
+    #[test]
     fn a_word_table_keeps_cells_in_their_columns() {
         let text = "#table(columns: 3, table.cell(colspan: 2)[wide], [c], [d], table.cell(rowspan: 2, colspan: 2)[tall], [g], [h])\n";
         let folder = Folder::new("export-docx-spans", &[("main.typ", text)]);
@@ -1115,6 +1151,8 @@ mod export {
         );
         assert_eq!(doc.matches("<w:vMerge w:val=\"restart\"/>").count(), 1);
         assert_eq!(doc.matches("<w:vMerge/>").count(), 1);
+        // Some programs pass over a table whose columns have no width.
+        assert_eq!(doc.matches("<w:gridCol w:w=\"3008\"/>").count(), 3);
     }
 
     #[test]
