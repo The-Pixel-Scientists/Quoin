@@ -47,14 +47,14 @@ pub fn write(folder: &Path, imported: &Imported) -> Result<Location, String> {
     ensure_empty(folder)?;
     let made = !folder.exists();
     let all = || -> Result<(), String> {
-        fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        fs::create_dir_all(folder).map_err(crate::words::words)?;
         for (path, bytes) in &imported.files {
             let path = document::inside(folder, path)?;
-            write_atomic(&path, bytes).map_err(|e| e.to_string())?;
+            write_atomic(&path, bytes).map_err(crate::words::words)?;
         }
         write_atomic(&folder.join(SETTINGS_FILE), settings(imported).as_bytes())
-            .map_err(|e| e.to_string())?;
-        write_atomic(&folder.join(MAIN_FILE), imported.main.as_bytes()).map_err(|e| e.to_string())
+            .map_err(crate::words::words)?;
+        write_atomic(&folder.join(MAIN_FILE), imported.main.as_bytes()).map_err(crate::words::words)
     };
     if let Err(e) = all() {
         if made {
@@ -125,7 +125,7 @@ fn read_dropped(name: &str, bytes: &[u8]) -> Result<Imported, String> {
     let name = files::plain_name(name)?;
     let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
     let file = folder.path().join(name);
-    fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    fs::write(&file, bytes).map_err(crate::words::words)?;
     quoin_import::import(&file)
 }
 

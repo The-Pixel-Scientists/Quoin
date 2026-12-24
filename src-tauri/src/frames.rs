@@ -141,8 +141,13 @@ fn bring_file(root: &Path) -> Result<bool, String> {
         Ok(text) if !text.contains(OURS) => Err(format!(
             "This document has a {FRAMES_FILE} that is not Quoin's. Rename it, then add the frame again."
         )),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!(
+            "{FRAMES_FILE} cannot be read: {}",
+            crate::words::words(e)
+        )),
         _ => {
-            write_atomic(&path, FRAMES_TYPST.as_bytes()).map_err(|e| e.to_string())?;
+            crate::words::there(root).map_err(crate::words::words)?;
+            write_atomic(&path, FRAMES_TYPST.as_bytes()).map_err(crate::words::words)?;
             Ok(true)
         }
     }
@@ -152,7 +157,10 @@ fn bring_file(root: &Path) -> Result<bool, String> {
 /// new or uses what an older version did not have.
 pub(crate) fn bring(open: &mut Open) -> Result<(), String> {
     if bring_file(&open.location.root)? {
-        open.note_own_write(&open.location.root.join(FRAMES_FILE));
+        open.note_own_write(
+            &open.location.root.join(FRAMES_FILE),
+            FRAMES_TYPST.as_bytes(),
+        );
         open.compiler.refresh();
     }
     Ok(())

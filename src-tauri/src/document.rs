@@ -6,7 +6,7 @@
 //! editing and asks for pages. Every path the interface names is relative
 //! to the document folder and may not leave it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -84,10 +84,10 @@ impl Open {
         }
     }
 
-    pub(crate) fn note_own_write(&self, path: &Path) {
+    pub(crate) fn note_own_write(&self, path: &Path, bytes: &[u8]) {
         if let Ok(mut own) = self.own.lock() {
-            own.retain(|_, at| at.elapsed() < std::time::Duration::from_secs(10));
-            own.insert(path.to_path_buf(), std::time::Instant::now());
+            own.retain(|_, w| w.at.elapsed() < std::time::Duration::from_secs(10));
+            own.insert(path.to_path_buf(), watch::OwnWrite::now(bytes));
         }
     }
 }
@@ -141,15 +141,18 @@ impl Documents {
         all
     }
 
-    /// The open document's folder.
+    /// Where the open document's folder is, or was when it was opened.
+    pub fn place(&self, label: &str) -> Result<PathBuf, String> {
+        let open = self.get(label)?;
+        let open = open.lock().map_err(|e| e.to_string())?;
+        Ok(open.location.root.clone())
+    }
+
+    /// The open document's folder, or an error when it has gone from its place.
     pub fn root(&self, label: &str) -> Result<PathBuf, String> {
-        Ok(self
-            .get(label)?
-            .lock()
-            .map_err(|e| e.to_string())?
-            .location
-            .root
-            .clone())
+        let root = self.place(label)?;
+        crate::words::there(&root).map_err(crate::words::words)?;
+        Ok(root)
     }
 
     /// Where the open document is, and its text that is not saved yet.
@@ -280,12 +283,29 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         flushed(file.sync_all())?;
         drop(file);
-        fs::rename(&tmp, path)
+        moved(&tmp, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// Puts the finished file in its place. On Windows a sync client or a virus
+/// checker may have the old one open for a moment, so it is asked again.
+fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut answer = fs::rename(from, to);
+    if cfg!(windows) {
+        for wait in [50, 100, 200, 400] {
+            // Access denied, a sharing violation or a lock violation.
+            if !matches!(&answer, Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33))) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            answer = fs::rename(from, to);
+        }
+    }
+    answer
 }
 
 /// What came of flushing a file to its disk. Some shared folders cannot be
@@ -322,16 +342,17 @@ fn save_text(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
     write_atomic(path, text.as_bytes())
 }
 
-/// Copies a document folder for Save As. The target may exist only if it
-/// is empty, and may not lie inside the source.
-pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
-    let from_full = fs::canonicalize(from).map_err(|e| e.to_string())?;
-    if let Some(parent) = to.parent()
-        && let Ok(parent) = fs::canonicalize(parent)
-        && parent.starts_with(&from_full)
-    {
-        return Err("A document cannot be saved inside its own folder.".into());
+/// Makes a document folder of the files the page still holds.
+fn put_back(held: &BTreeMap<String, String>, to: &Path) -> Result<(), String> {
+    is_free(to)?;
+    for (file, text) in held {
+        write_atomic(&inside(to, file)?, text.as_bytes()).map_err(crate::words::words)?;
     }
+    Ok(())
+}
+
+/// Refuses a folder with anything in it.
+fn is_free(to: &Path) -> Result<(), String> {
     if to.exists()
         && fs::read_dir(to)
             .map(|mut d| d.next().is_some())
@@ -339,6 +360,20 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     {
         return Err(format!("{} already exists and is not empty.", to.display()));
     }
+    Ok(())
+}
+
+/// Copies a document folder for Save As. The target may exist only if it
+/// is empty, and may not lie inside the source.
+pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
+    let from_full = fs::canonicalize(from).map_err(crate::words::words)?;
+    if let Some(parent) = to.parent()
+        && let Ok(parent) = fs::canonicalize(parent)
+        && parent.starts_with(&from_full)
+    {
+        return Err("A document cannot be saved inside its own folder.".into());
+    }
+    is_free(to)?;
     fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
         fs::create_dir_all(to)?;
         for entry in fs::read_dir(from)? {
@@ -356,7 +391,7 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
         }
         Ok(())
     }
-    copy(from, to).map_err(|e| e.to_string())
+    copy(from, to).map_err(crate::words::words)
 }
 
 fn folder_name(location: &Location) -> String {
@@ -385,8 +420,13 @@ pub(crate) async fn open_in<R: Runtime>(
 ) -> Result<DocumentInfo, String> {
     // Read first: a window that left its document for one that cannot be
     // read would have nothing true to show.
-    let main = fs::read(location.root.join(&location.main))
-        .map_err(|e| format!("{} cannot be read: {e}", location.main))?;
+    let main = fs::read(location.root.join(&location.main)).map_err(|e| {
+        format!(
+            "{} cannot be read: {}",
+            location.main,
+            crate::words::words(e)
+        )
+    })?;
     if std::str::from_utf8(&main).is_err() {
         return Err(format!(
             "{} is not saved as UTF-8 text, which Typst needs. Save it as UTF-8 in the program it came from, then open it again.",
@@ -440,6 +480,36 @@ pub async fn open_document<R: Runtime>(
     open_in(&app, &window, location).await
 }
 
+/// Opens the document that has been moved to `path`. `seen` is the text its
+/// files had when the page last read them, which tells it from another
+/// document with a `main.typ` of its own.
+#[tauri::command]
+pub async fn find_again<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    path: PathBuf,
+    seen: BTreeMap<String, String>,
+) -> Result<DocumentInfo, String> {
+    let location = Location::find(&path).map_err(|e| e.to_string())?;
+    if !is_same(&location.root, &seen) {
+        return Err(format!(
+            "the document in {} is not the one in this window. Choose the folder it was moved to, or save it in a new place",
+            path.display()
+        ));
+    }
+    open_in(&app, &window, location).await
+}
+
+/// Whether the folder at `root` has every file in `seen`, and one of them
+/// just as it was.
+fn is_same(root: &Path, seen: &BTreeMap<String, String>) -> bool {
+    let now = |file: &str| inside(root, file).ok().and_then(|p| fs::read(p).ok());
+    seen.keys().all(|file| now(file).is_some())
+        && seen
+            .iter()
+            .any(|(file, text)| now(file).is_some_and(|n| n == text.as_bytes()))
+}
+
 /// Makes a new document folder at `path` from a starter (issue #42) and
 /// opens it. Without one it starts from the plain starter.
 #[tauri::command]
@@ -455,17 +525,23 @@ pub async fn new_document<R: Runtime>(
 
 /// Copies the open document to a new folder and opens the copy. The
 /// interface then writes its unsaved text into the copy, so the original
-/// keeps what was last saved.
+/// keeps what was last saved. When the document's folder has gone, the copy
+/// is made from `held`, the files the interface has the text of.
 #[tauri::command]
 pub async fn save_document_as<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     path: PathBuf,
+    held: BTreeMap<String, String>,
 ) -> Result<DocumentInfo, String> {
     let open = documents.get(window.label())?;
     let from = open.lock().map_err(|e| e.to_string())?.location.clone();
-    copy_folder(&from.root, &path)?;
+    if from.root.is_dir() {
+        copy_folder(&from.root, &path)?;
+    } else {
+        put_back(&held, &path)?;
+    }
     let location = Location {
         root: path,
         main: from.main,
@@ -610,7 +686,7 @@ pub fn read_file<R: Runtime>(
         .location
         .root
         .clone();
-    fs::read_to_string(inside(&root, &path)?).map_err(|e| e.to_string())
+    fs::read_to_string(inside(&root, &path)?).map_err(crate::words::words)
 }
 
 /// Reads one text file of the open document, or answers nothing when there
@@ -629,23 +705,79 @@ fn read_if_there(root: &Path, path: &str) -> Result<Option<String>, String> {
     match fs::read_to_string(inside(root, path)?) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(crate::words::words(e)),
     }
 }
 
+/// Why a file was not saved, for the page to put to the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trouble {
+    /// The file is not the one that was read: someone else has changed it.
+    Changed,
+    /// The document's folder is not where it was.
+    Gone,
+    /// The disk would not take it.
+    Disk,
+    Other,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct NotSaved {
+    pub trouble: Trouble,
+    pub message: String,
+}
+
+impl NotSaved {
+    fn new(trouble: Trouble, message: impl Into<String>) -> Self {
+        Self {
+            trouble,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<String> for NotSaved {
+    fn from(message: String) -> Self {
+        Self::new(Trouble::Other, message)
+    }
+}
+
+/// Saves `text` at `path` in the document at `root`, unless its folder has
+/// gone or the file there is not `seen`, the text it had when it was last
+/// read. A file that is not there at all is written again.
+fn save_over(root: &Path, path: &Path, text: &str, seen: Option<&str>) -> Result<(), NotSaved> {
+    crate::words::there(root).map_err(|e| NotSaved::new(Trouble::Gone, crate::words::words(e)))?;
+    // One that cannot be read is one that cannot be compared, and the write
+    // says what is wrong with it.
+    if let Some(seen) = seen
+        && let Ok(now) = fs::read(path)
+        && now != seen.as_bytes()
+        && now != text.as_bytes()
+    {
+        return Err(NotSaved::new(
+            Trouble::Changed,
+            "it has been changed by another program since Quoin read it",
+        ));
+    }
+    save_text(root, path, text).map_err(|e| NotSaved::new(Trouble::Disk, crate::words::words(e)))
+}
+
 /// Saves one text file of the open document, then compiles from disk.
+/// `seen` is the text the file had when the page last read or saved it.
 #[tauri::command]
 pub fn write_file<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
     path: String,
     text: String,
-) -> Result<(), String> {
+    seen: Option<String>,
+) -> Result<(), NotSaved> {
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     let target = inside(&open.location.root, &path)?;
-    open.note_own_write(&target);
-    save_text(&open.location.root, &target, &text).map_err(|e| e.to_string())?;
+    open.note_own_write(&target, text.as_bytes());
+    save_over(&open.location.root, &target, &text, seen.as_deref())?;
     open.compiler.saved_source(&path, &text);
     Ok(())
 }
@@ -791,7 +923,7 @@ pub async fn export_document<R: Runtime>(
         };
         let paths = page_paths(&path, files.len());
         for (p, bytes) in paths.iter().zip(&files) {
-            write_atomic(p, bytes).map_err(|e| failed(e.to_string()))?;
+            write_atomic(p, bytes).map_err(|e| failed(crate::words::words(e)))?;
         }
         Ok(paths)
     })
@@ -802,6 +934,57 @@ pub async fn export_document<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_changed_by_someone_else_is_not_saved_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let main = root.join("main.typ");
+        fs::write(&main, "One").unwrap();
+        let save = |text: &str, seen: Option<&str>| {
+            save_over(root, &main, text, seen).map_err(|e| e.trouble)
+        };
+        save("Two", Some("One")).unwrap();
+        fs::write(&main, "Theirs").unwrap();
+        assert_eq!(save("Three", Some("Two")), Err(Trouble::Changed));
+        assert_eq!(fs::read_to_string(&main).unwrap(), "Theirs");
+        // Both came to the same words, and a file nobody has is no clash.
+        save("Theirs", Some("Two")).unwrap();
+        fs::remove_file(&main).unwrap();
+        save("Three", Some("Theirs")).unwrap();
+        save("Four", None).unwrap();
+        assert_eq!(fs::read_to_string(&main).unwrap(), "Four");
+    }
+
+    #[test]
+    fn a_folder_that_has_gone_is_not_made_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("thesis");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("main.typ"), "One").unwrap();
+        fs::rename(&root, tmp.path().join("moved")).unwrap();
+        let why = save_over(&root, &root.join("main.typ"), "Two", Some("One")).unwrap_err();
+        assert_eq!(why.trouble, Trouble::Gone);
+        assert!(!root.exists());
+
+        let seen = |text: &str| BTreeMap::from([("main.typ".to_string(), text.to_string())]);
+        let moved = tmp.path().join("moved");
+        assert!(is_same(&moved, &seen("One")));
+        assert!(!is_same(&moved, &seen("Another document")));
+        assert!(!is_same(&root, &seen("One")));
+
+        // What the page holds can go somewhere new.
+        let held = BTreeMap::from([
+            ("main.typ".to_string(), "Two".to_string()),
+            ("chapters/one.typ".to_string(), "Words".to_string()),
+        ]);
+        let new = tmp.path().join("new");
+        put_back(&held, &new).unwrap();
+        assert_eq!(list_files(&new), ["chapters/one.typ", "main.typ"]);
+        assert!(put_back(&held, &tmp.path().join("moved")).is_err());
+        let out = BTreeMap::from([("../out.typ".to_string(), String::new())]);
+        assert!(put_back(&out, &tmp.path().join("other")).is_err());
+    }
 
     #[test]
     fn a_file_can_refer_to_labels_in_the_others_and_to_the_works_listed() {

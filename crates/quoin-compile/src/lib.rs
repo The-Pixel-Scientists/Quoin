@@ -59,7 +59,9 @@ pub const MAIN_FILE: &str = "main.typ";
 /// A document that could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
-    /// The folder does not exist or is not a folder.
+    /// Nothing is there.
+    Gone(PathBuf),
+    /// It is not a folder.
     NotAFolder(PathBuf),
     /// The main file is missing, or lies outside the folder.
     NoMainFile(PathBuf),
@@ -75,6 +77,11 @@ pub enum OpenError {
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Gone(p) => write!(
+                f,
+                "{} is not there any more. It may have been moved, renamed or deleted, or be on a drive that is not connected",
+                p.display()
+            ),
             Self::NotAFolder(p) => write!(f, "{} is not a folder", p.display()),
             Self::NoMainFile(p) => write!(f, "{} is not a Typst file in the folder", p.display()),
             Self::NoTypstFiles(p) => write!(
@@ -196,6 +203,9 @@ impl Location {
                 root: opened.to_path_buf(),
                 main,
             });
+        }
+        if !opened.exists() {
+            return Err(OpenError::Gone(opened.to_path_buf()));
         }
         if !opened.is_file() || opened.extension().is_none_or(|e| e != "typ") {
             return Err(OpenError::NoMainFile(opened.to_path_buf()));

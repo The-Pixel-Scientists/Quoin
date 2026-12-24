@@ -69,16 +69,16 @@ pub fn write_folder(dir: &Path, files: &[PresetFile]) -> Result<(), String> {
     if let Some(bad) = files.iter().find(|f| !valid_id(&f.id)) {
         return Err(format!("“{}” cannot name a preset file", bad.id));
     }
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir).map_err(crate::words::words)?;
     for f in files {
         let path = dir.join(format!("{}.toml", f.id));
         if fs::read_to_string(&path).ok().as_deref() != Some(f.text.as_str()) {
-            write_atomic(&path, f.text.as_bytes()).map_err(|e| e.to_string())?;
+            write_atomic(&path, f.text.as_bytes()).map_err(crate::words::words)?;
         }
     }
     for old in read_folder(dir).unwrap_or_default() {
         if !files.iter().any(|f| f.id == old.id) {
-            fs::remove_file(dir.join(format!("{}.toml", old.id))).map_err(|e| e.to_string())?;
+            fs::remove_file(dir.join(format!("{}.toml", old.id))).map_err(crate::words::words)?;
         }
     }
     Ok(())
@@ -120,7 +120,7 @@ pub async fn export_preset<R: Runtime>(
         return Ok(None);
     };
     let path = crate::files::with_extension(path, Some("toml"));
-    write_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+    write_atomic(&path, text.as_bytes()).map_err(crate::words::words)?;
     Ok(Some(path))
 }
 
@@ -143,7 +143,7 @@ pub async fn import_preset<R: Runtime>(window: WebviewWindow<R>) -> Result<Optio
 
 /// Reads a picked file, refusing one too big to be a preset.
 pub fn read_limited(path: &Path) -> Result<String, String> {
-    let size = fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let size = fs::metadata(path).map_err(crate::words::words)?.len();
     if size > MAX_PRESET_BYTES {
         return Err("That file is too big to be a workspace preset.".into());
     }

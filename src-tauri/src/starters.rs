@@ -282,7 +282,7 @@ fn copy_tree(from: &Path, to: &Path, base: &Path) -> std::io::Result<()> {
 pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, String> {
     ensure_empty(folder)?;
     if let Some(shipped) = SHIPPED.iter().find(|s| s.id == id) {
-        fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        fs::create_dir_all(folder).map_err(crate::words::words)?;
         let main = named(shipped.main, folder);
         for (path, text) in shipped.files() {
             let text = if path == MAIN_FILE {
@@ -290,7 +290,7 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
             } else {
                 text
             };
-            write_atomic(&folder.join(path), text.as_bytes()).map_err(|e| e.to_string())?;
+            write_atomic(&folder.join(path), text.as_bytes()).map_err(crate::words::words)?;
         }
         return Location::find(folder).map_err(|e| e.to_string());
     }
@@ -303,7 +303,7 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
             id.strip_prefix(OWN_PREFIX).unwrap_or(id)
         ));
     };
-    copy_tree(&from, folder, &from).map_err(|e| e.to_string())?;
+    copy_tree(&from, folder, &from).map_err(crate::words::words)?;
     Location::find(folder).map_err(|e| e.to_string())
 }
 
@@ -409,14 +409,14 @@ pub fn save_template(
 /// is one, which comes back when the move fails.
 fn swap_in(made: &Path, target: &Path, old: Option<&Path>) -> Result<(), String> {
     let Some(old) = old else {
-        return fs::rename(made, target).map_err(|e| e.to_string());
+        return fs::rename(made, target).map_err(crate::words::words);
     };
     let aside = made.with_extension("old");
     let _ = fs::remove_dir_all(&aside);
-    fs::rename(old, &aside).map_err(|e| e.to_string())?;
+    fs::rename(old, &aside).map_err(crate::words::words)?;
     if let Err(e) = fs::rename(made, target) {
         let _ = fs::rename(&aside, old);
-        return Err(e.to_string());
+        return Err(crate::words::words(e));
     }
     let _ = fs::remove_dir_all(&aside);
     Ok(())
@@ -433,24 +433,24 @@ fn put_together(
     let root = &from.root;
     if blank {
         let text = emptied(from)?;
-        fs::create_dir_all(to).map_err(|e| e.to_string())?;
+        fs::create_dir_all(to).map_err(crate::words::words)?;
         for folder in std::iter::once(TEMPLATE_FOLDER.to_string()).chain(font_folders(root)) {
             let own = root.join(&folder);
             if own.is_dir() {
-                copy_tree(&own, &to.join(&folder), root).map_err(|e| e.to_string())?;
+                copy_tree(&own, &to.join(&folder), root).map_err(crate::words::words)?;
             }
         }
         // The helpers of frames and live data go too: the main file may
         // still import them.
         for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE] {
             if root.join(file).is_file() {
-                fs::copy(root.join(file), to.join(file)).map_err(|e| e.to_string())?;
+                fs::copy(root.join(file), to.join(file)).map_err(crate::words::words)?;
             }
         }
-        write_atomic(&to.join(&from.main), text.as_bytes()).map_err(|e| e.to_string())?;
+        write_atomic(&to.join(&from.main), text.as_bytes()).map_err(crate::words::words)?;
         copy_named(root, to)?;
     } else {
-        copy_tree(root, to, root).map_err(|e| e.to_string())?;
+        copy_tree(root, to, root).map_err(crate::words::words)?;
     }
     // Someone can open a file that its folder would not start from. A
     // document made from the template has to start from it all the same.
@@ -458,7 +458,7 @@ fn put_together(
         let settings = to.join(SETTINGS_FILE);
         let kept = fs::read_to_string(&settings).unwrap_or_default();
         let text = starting_from(&kept, &from.main);
-        write_atomic(&settings, text.as_bytes()).map_err(|e| e.to_string())?;
+        write_atomic(&settings, text.as_bytes()).map_err(crate::words::words)?;
         Location::find(to).map_err(|e| e.to_string())?;
     }
     let mut text = format!("# A Quoin template.\nname = {}\n", toml_string(name));
@@ -468,7 +468,7 @@ fn put_together(
             toml_string(description.trim())
         ));
     }
-    write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(|e| e.to_string())
+    write_atomic(&to.join(TEMPLATE_FILE), text.as_bytes()).map_err(crate::words::words)
 }
 
 /// `settings` with `main` as the file Typst starts from, in place of the one
@@ -515,9 +515,9 @@ fn copy_named(root: &Path, to: &Path) -> Result<(), String> {
                 continue;
             }
             if let Some(folder) = copy.parent() {
-                fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+                fs::create_dir_all(folder).map_err(crate::words::words)?;
             }
-            fs::copy(own, copy).map_err(|e| e.to_string())?;
+            fs::copy(own, copy).map_err(crate::words::words)?;
             waiting.push(named);
         }
     }
@@ -525,7 +525,13 @@ fn copy_named(root: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn read(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+    fs::read_to_string(path).map_err(|e| {
+        format!(
+            "{} cannot be read: {}",
+            path.display(),
+            crate::words::words(e)
+        )
+    })
 }
 
 /// `path` without `.` and `..`, with forward slashes. Nothing when it leads
@@ -605,7 +611,7 @@ pub fn remove_template(templates: &Path, id: &str) -> Result<(), String> {
     else {
         return Err("Only your own templates can be removed.".into());
     };
-    fs::remove_dir_all(path).map_err(|e| e.to_string())
+    fs::remove_dir_all(path).map_err(crate::words::words)
 }
 
 /// What a new document can start from.
@@ -657,8 +663,9 @@ fn picture(id: &str, templates: &Path, work: &Path) -> Result<String, String> {
                     text
                 };
                 let path = folder.join(path);
-                fs::create_dir_all(path.parent().unwrap_or(&folder)).map_err(|e| e.to_string())?;
-                write_atomic(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+                fs::create_dir_all(path.parent().unwrap_or(&folder))
+                    .map_err(crate::words::words)?;
+                write_atomic(&path, text.as_bytes()).map_err(crate::words::words)?;
             }
             folder
         }

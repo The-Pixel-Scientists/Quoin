@@ -106,12 +106,18 @@ impl Unsaved {
             Some(id) => id.clone(),
             None => new_id()?,
         };
-        let folder_itself = resolved(root);
         // What was there when the writing began to differ, not what someone
         // else may have put there since.
-        let mut before = fs::read(path_of(folder, &id))
+        let last = fs::read(path_of(folder, &id))
             .ok()
-            .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
+            .and_then(|b| serde_json::from_slice::<Kept>(&b).ok());
+        // A folder that has been moved away can no longer be looked up, so
+        // it goes by the name it had.
+        let folder_itself = match &last {
+            Some(k) if !root.exists() && k.root.file_name() == root.file_name() => k.root.clone(),
+            _ => resolved(root),
+        };
+        let mut before = last
             .filter(|k| k.root == folder_itself)
             .map(|k| k.files)
             .unwrap_or_default();
@@ -131,7 +137,7 @@ impl Unsaved {
             files: kept,
         };
         let json = serde_json::to_vec(&kept).map_err(|e| e.to_string())?;
-        write_atomic(&path_of(folder, &id), &json).map_err(|e| e.to_string())?;
+        write_atomic(&path_of(folder, &id), &json).map_err(crate::words::words)?;
         windows.own.insert(label.to_owned(), id);
         Ok(())
     }
@@ -164,7 +170,7 @@ impl Unsaved {
             let Some(kept) = fs::read(&path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
-                .filter(|k| k.root == resolved)
+                .filter(|k| k.root == resolved || k.moved_to(root))
             else {
                 continue;
             };
@@ -212,6 +218,18 @@ impl Unsaved {
     }
 }
 
+impl Kept {
+    /// Whether this is of a document that is at `root` now: its folder has
+    /// gone from where it was, and a file here is just as it was there.
+    fn moved_to(&self, root: &Path) -> bool {
+        !self.root.exists()
+            && self.files.iter().any(|(file, was)| {
+                was.saved.as_ref().is_some_and(|s| !s.trim().is_empty())
+                    && inside(root, file).is_ok_and(|p| fs::read_to_string(p).ok() == was.saved)
+            })
+    }
+}
+
 fn path_of(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("{id}.json"))
 }
@@ -234,7 +252,7 @@ fn new_id() -> Result<String, String> {
 
 fn remove(folder: &Path, id: &str) -> Result<(), String> {
     match fs::remove_file(path_of(folder, id)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::words::words(e)),
         _ => Ok(()),
     }
 }
@@ -261,7 +279,7 @@ pub fn unsaved_keep<R: Runtime>(
     root: PathBuf,
     files: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    if files.is_empty() || documents.root(window.label())? == root {
+    if files.is_empty() || documents.place(window.label())? == root {
         unsaved.keep(window.label(), &root, files)?;
     }
     Ok(())
@@ -399,6 +417,28 @@ mod tests {
         let left = started(&p).left(&p.root).unwrap();
         assert_eq!(left.files[0].text, "mine, longer");
         assert!(left.files[0].changed);
+    }
+
+    #[test]
+    fn it_is_kept_and_found_when_the_folder_moves() {
+        let p = place();
+        let now = started(&p);
+        now.keep("main", &p.root, files("one")).unwrap();
+        let moved = p.root.with_file_name("moved");
+        fs::rename(&p.root, &moved).unwrap();
+        now.keep("main", &p.root, files("two")).unwrap();
+        // Another document is not taken for it.
+        let other = p.root.with_file_name("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("main.typ"), "something else").unwrap();
+        assert_eq!(started(&p).left(&other), None);
+        let left = started(&p).left(&moved).unwrap();
+        assert_eq!(left.files[0].text, "two");
+        assert!(!left.files[0].changed);
+        // A copy of a document that is still where it was has nothing to do with it.
+        fs::rename(&moved, &p.root).unwrap();
+        fs::write(other.join("main.typ"), "saved").unwrap();
+        assert_eq!(started(&p).left(&other), None);
     }
 
     #[test]

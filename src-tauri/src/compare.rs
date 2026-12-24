@@ -327,7 +327,7 @@ pub async fn export_comparison<R: Runtime>(
             .compiler
             .export(&ExportFormat::Pdf { standard: None })
             .map_err(|_| "These pages could not be made into a PDF.".to_string())?;
-        write_atomic(&path, &files[0]).map_err(|e| e.to_string())
+        write_atomic(&path, &files[0]).map_err(crate::words::words)
     })
     .await
     .map_err(|e| e.to_string())?

@@ -84,13 +84,13 @@ fn copy(sample: &Sample, base: &Path) -> Result<PathBuf, String> {
         folder = base.join(format!("{} {n}", sample.name));
         n += 1;
     }
-    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&folder).map_err(crate::words::words)?;
     // The main file goes last: a copy that has it is whole.
     let settings = (SETTINGS_FILE, STARTER_SETTINGS.as_bytes());
     let files = sample.files.iter().copied().chain([settings]);
     let (main, others): (Vec<_>, Vec<_>) = files.partition(|(name, _)| *name == MAIN_FILE);
     for (name, bytes) in others.into_iter().chain(main) {
-        write_atomic(&folder.join(name), bytes).map_err(|e| e.to_string())?;
+        write_atomic(&folder.join(name), bytes).map_err(crate::words::words)?;
     }
     Ok(folder)
 }

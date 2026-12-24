@@ -283,7 +283,7 @@ pub struct Kept {
 /// folder stays where it is, and nothing is ever written over: a second
 /// `a.csv` with other contents becomes `a-2.csv`.
 pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<Kept, String> {
-    let full = |p: &Path| fs::canonicalize(p).map_err(|e| e.to_string());
+    let full = |p: &Path| fs::canonicalize(p).map_err(crate::words::words);
     let (root, source) = (full(root)?, full(source)?);
     let relative = |p: &Path| {
         p.strip_prefix(&root).ok().map(|p| {
@@ -299,7 +299,7 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<Kept, String>
             new: false,
         });
     }
-    let bytes = fs::read(&source).map_err(|e| e.to_string())?;
+    let bytes = fs::read(&source).map_err(crate::words::words)?;
     let name = source.file_name().unwrap_or_default();
     keep_in(&root, folder, Path::new(name), &bytes)
 }
@@ -329,7 +329,7 @@ pub(crate) fn keep_in(
         e => format!(".{e}"),
     };
     let dir = root.join(folder);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(crate::words::words)?;
     for n in 1..1000 {
         let file = if n == 1 {
             format!("{stem}{extension}")
@@ -352,7 +352,7 @@ pub(crate) fn keep_in(
             }
             continue;
         }
-        crate::document::write_atomic(&target, bytes).map_err(|e| e.to_string())?;
+        crate::document::write_atomic(&target, bytes).map_err(crate::words::words)?;
         return Ok(Kept {
             path: answer,
             new: true,
@@ -504,7 +504,7 @@ fn take_back(open: &mut Open, path: &str) -> Result<bool, String> {
     if used {
         return Ok(false);
     }
-    fs::remove_file(open.location.root.join(path)).map_err(|e| e.to_string())?;
+    fs::remove_file(open.location.root.join(path)).map_err(crate::words::words)?;
     open.compiler.refresh();
     Ok(true)
 }

@@ -28,7 +28,10 @@ pub mod update;
 pub mod versions;
 pub mod watch;
 pub mod whole;
+
 mod zotero;
+
+use quoin_versions::words;
 
 use std::path::Path;
 
@@ -104,6 +107,7 @@ pub fn run() {
             assistant::set_assistant,
             assistant::assistant_kept,
             document::open_document,
+            document::find_again,
             document::new_document,
             document::save_document_as,
             document::document_files,
