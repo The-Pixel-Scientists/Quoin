@@ -76,14 +76,14 @@ impl Drops {
             .and_then(|files| files.get(index))
             .cloned()
             .ok_or("That file is not there any more.")?;
-        let about = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        let about = std::fs::metadata(&path).map_err(crate::words::words)?;
         if !about.is_file() {
             return Err("That is not a file.".into());
         }
         if about.len() > MOST_BYTES {
             return Err("That file is over 200 MB, which is more than Quoin can take in.".into());
         }
-        std::fs::read(&path).map_err(|e| e.to_string())
+        std::fs::read(&path).map_err(crate::words::words)
     }
 
     pub fn forget(&self, label: &str) {

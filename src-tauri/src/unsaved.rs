@@ -90,11 +90,13 @@ impl Unsaved {
     }
 
     /// Makes `label`'s copy hold `files`, or none when there are none.
+    /// `disk` is the text some of them had when they were last read.
     fn keep(
         &self,
         label: &str,
         root: &Path,
         files: BTreeMap<String, String>,
+        mut disk: BTreeMap<String, String>,
     ) -> Result<(), String> {
         let mut windows = self.windows();
         if files.is_empty() || windows.closing.contains(label) {
@@ -106,12 +108,18 @@ impl Unsaved {
             Some(id) => id.clone(),
             None => new_id()?,
         };
-        let folder_itself = resolved(root);
         // What was there when the writing began to differ, not what someone
         // else may have put there since.
-        let mut before = fs::read(path_of(folder, &id))
+        let last = fs::read(path_of(folder, &id))
             .ok()
-            .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
+            .and_then(|b| serde_json::from_slice::<Kept>(&b).ok());
+        // A folder that has been moved away can no longer be looked up, so
+        // it goes by the name it had.
+        let folder_itself = match &last {
+            Some(k) if !root.exists() && k.root.file_name() == root.file_name() => k.root.clone(),
+            _ => resolved(root),
+        };
+        let mut before = last
             .filter(|k| k.root == folder_itself)
             .map(|k| k.files)
             .unwrap_or_default();
@@ -119,7 +127,10 @@ impl Unsaved {
         for (file, text) in files {
             let saved = match before.remove(&file) {
                 Some(was) => was.saved,
-                None => fs::read_to_string(inside(root, &file)?).ok(),
+                None => match disk.remove(&file) {
+                    Some(read) => Some(read),
+                    None => fs::read_to_string(inside(root, &file)?).ok(),
+                },
             };
             kept.insert(file, KeptFile { text, saved });
         }
@@ -131,7 +142,7 @@ impl Unsaved {
             files: kept,
         };
         let json = serde_json::to_vec(&kept).map_err(|e| e.to_string())?;
-        write_atomic(&path_of(folder, &id), &json).map_err(|e| e.to_string())?;
+        write_atomic(&path_of(folder, &id), &json).map_err(crate::words::words)?;
         windows.own.insert(label.to_owned(), id);
         Ok(())
     }
@@ -164,7 +175,7 @@ impl Unsaved {
             let Some(kept) = fs::read(&path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Kept>(&b).ok())
-                .filter(|k| k.root == resolved)
+                .filter(|k| k.root == resolved || k.moved_to(root))
             else {
                 continue;
             };
@@ -212,6 +223,18 @@ impl Unsaved {
     }
 }
 
+impl Kept {
+    /// Whether this is of a document that is at `root` now: its folder has
+    /// gone from where it was, and a file here is just as it was there.
+    fn moved_to(&self, root: &Path) -> bool {
+        !self.root.exists()
+            && self.files.iter().any(|(file, was)| {
+                was.saved.as_ref().is_some_and(|s| !s.trim().is_empty())
+                    && inside(root, file).is_ok_and(|p| fs::read_to_string(p).ok() == was.saved)
+            })
+    }
+}
+
 fn path_of(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("{id}.json"))
 }
@@ -234,7 +257,7 @@ fn new_id() -> Result<String, String> {
 
 fn remove(folder: &Path, id: &str) -> Result<(), String> {
     match fs::remove_file(path_of(folder, id)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::words::words(e)),
         _ => Ok(()),
     }
 }
@@ -260,9 +283,10 @@ pub fn unsaved_keep<R: Runtime>(
     unsaved: tauri::State<'_, Unsaved>,
     root: PathBuf,
     files: BTreeMap<String, String>,
+    disk: BTreeMap<String, String>,
 ) -> Result<(), String> {
-    if files.is_empty() || documents.root(window.label())? == root {
-        unsaved.keep(window.label(), &root, files)?;
+    if files.is_empty() || documents.place(window.label())? == root {
+        unsaved.keep(window.label(), &root, files, disk)?;
     }
     Ok(())
 }
@@ -322,8 +346,12 @@ mod tests {
         let p = place();
         let first = started(&p);
         assert_eq!(first.left(&p.root), None);
-        first.keep("main", &p.root, files("one")).unwrap();
-        first.keep("main", &p.root, files("two")).unwrap();
+        first
+            .keep("main", &p.root, files("one"), BTreeMap::new())
+            .unwrap();
+        first
+            .keep("main", &p.root, files("two"), BTreeMap::new())
+            .unwrap();
         assert_eq!(
             first.left(&p.root),
             None,
@@ -346,11 +374,13 @@ mod tests {
     fn a_page_that_starts_again_is_offered_what_it_lost() {
         let p = place();
         let now = started(&p);
-        now.keep("main", &p.root, files("lost")).unwrap();
+        now.keep("main", &p.root, files("lost"), BTreeMap::new())
+            .unwrap();
         now.forget("main");
         assert_eq!(now.left(&p.root).unwrap().files[0].text, "lost");
         // What is written next goes beside it, not over it.
-        now.keep("main", &p.root, files("next")).unwrap();
+        now.keep("main", &p.root, files("next"), BTreeMap::new())
+            .unwrap();
         assert_eq!(now.left(&p.root).unwrap().files[0].text, "lost");
     }
 
@@ -358,7 +388,9 @@ mod tests {
     fn it_is_found_by_any_path_to_the_same_folder() {
         let p = place();
         let round = p.root.join("..").join("doc");
-        started(&p).keep("main", &round, files("mine")).unwrap();
+        started(&p)
+            .keep("main", &round, files("mine"), BTreeMap::new())
+            .unwrap();
         assert!(started(&p).left(&p.root).is_some());
         assert!(started(&p).left(&round).is_some());
         #[cfg(unix)]
@@ -372,7 +404,9 @@ mod tests {
     #[test]
     fn it_says_when_the_saved_file_has_moved_on() {
         let p = place();
-        started(&p).keep("main", &p.root, files("mine")).unwrap();
+        started(&p)
+            .keep("main", &p.root, files("mine"), BTreeMap::new())
+            .unwrap();
         fs::write(p.root.join("main.typ"), "someone else's").unwrap();
         assert!(started(&p).left(&p.root).unwrap().files[0].changed);
         // Saved after all, just before the lights went out.
@@ -389,33 +423,72 @@ mod tests {
         fs::create_dir(p.root.join("parts")).unwrap();
         fs::write(p.root.join("parts/one.typ"), "saved").unwrap();
         let part = BTreeMap::from([("parts/one.typ".to_owned(), "mine".to_owned())]);
-        now.keep("main", &p.root, part).unwrap();
+        now.keep("main", &p.root, part, BTreeMap::new()).unwrap();
         let left = started(&p).left(&p.root).unwrap();
         assert!(!left.files[0].changed);
 
-        now.keep("main", &p.root, files("mine")).unwrap();
+        now.keep("main", &p.root, files("mine"), BTreeMap::new())
+            .unwrap();
         fs::write(p.root.join("main.typ"), "someone else's").unwrap();
-        now.keep("main", &p.root, files("mine, longer")).unwrap();
+        now.keep("main", &p.root, files("mine, longer"), BTreeMap::new())
+            .unwrap();
         let left = started(&p).left(&p.root).unwrap();
         assert_eq!(left.files[0].text, "mine, longer");
         assert!(left.files[0].changed);
     }
 
     #[test]
+    fn it_is_kept_and_found_when_the_folder_moves() {
+        let p = place();
+        let now = started(&p);
+        now.keep("main", &p.root, files("one"), BTreeMap::new())
+            .unwrap();
+        let moved = p.root.with_file_name("moved");
+        fs::rename(&p.root, &moved).unwrap();
+        now.keep("main", &p.root, files("two"), BTreeMap::new())
+            .unwrap();
+        // Another document is not taken for it.
+        let other = p.root.with_file_name("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("main.typ"), "something else").unwrap();
+        assert_eq!(started(&p).left(&other), None);
+        let left = started(&p).left(&moved).unwrap();
+        assert_eq!(left.files[0].text, "two");
+        assert!(!left.files[0].changed);
+        // Nor is it lost when the first of it was written after the move.
+        let late = started(&p);
+        late.keep("main", &p.root, BTreeMap::new(), BTreeMap::new())
+            .unwrap();
+        fs::remove_dir_all(&p.folder).unwrap();
+        late.keep("main", &p.root, files("late"), files("saved"))
+            .unwrap();
+        assert_eq!(started(&p).left(&moved).unwrap().files[0].text, "late");
+        // A copy of a document that is still where it was has nothing to do with it.
+        fs::rename(&moved, &p.root).unwrap();
+        fs::write(other.join("main.typ"), "saved").unwrap();
+        assert_eq!(started(&p).left(&other), None);
+    }
+
+    #[test]
     fn saving_or_closing_leaves_nothing_behind() {
         let p = place();
         let now = started(&p);
-        now.keep("main", &p.root, files("text")).unwrap();
-        now.keep("main", &p.root, BTreeMap::new()).unwrap();
+        now.keep("main", &p.root, files("text"), BTreeMap::new())
+            .unwrap();
+        now.keep("main", &p.root, BTreeMap::new(), BTreeMap::new())
+            .unwrap();
         assert_eq!(fs::read_dir(&p.folder).unwrap().count(), 0);
-        now.keep("main", &p.root, files("text")).unwrap();
+        now.keep("main", &p.root, files("text"), BTreeMap::new())
+            .unwrap();
         now.closing("main");
         // One last copy that was already on its way.
-        now.keep("main", &p.root, files("text")).unwrap();
+        now.keep("main", &p.root, files("text"), BTreeMap::new())
+            .unwrap();
         assert_eq!(fs::read_dir(&p.folder).unwrap().count(), 0);
         // A new window of the same name starts afresh.
         now.forget("main");
-        now.keep("main", &p.root, files("text")).unwrap();
+        now.keep("main", &p.root, files("text"), BTreeMap::new())
+            .unwrap();
         assert_eq!(fs::read_dir(&p.folder).unwrap().count(), 1);
     }
 
@@ -423,8 +496,10 @@ mod tests {
     fn two_windows_each_keep_their_own_and_the_newest_is_offered_first() {
         let p = place();
         let now = started(&p);
-        now.keep("main", &p.root, files("older")).unwrap();
-        now.keep("main-2", &p.root, files("newer")).unwrap();
+        now.keep("main", &p.root, files("older"), BTreeMap::new())
+            .unwrap();
+        now.keep("main-2", &p.root, files("newer"), BTreeMap::new())
+            .unwrap();
         let older = path_of(&p.folder, &now.windows().own["main"].clone());
         let mut kept: Kept = serde_json::from_slice(&fs::read(&older).unwrap()).unwrap();
         kept.at -= 60;
@@ -441,7 +516,7 @@ mod tests {
         let p = place();
         let now = started(&p);
         let outside = BTreeMap::from([("../x.typ".to_owned(), "text".to_owned())]);
-        assert!(now.keep("main", &p.root, outside).is_err());
+        assert!(now.keep("main", &p.root, outside, BTreeMap::new()).is_err());
         assert!(!valid("../../doc/main"));
         fs::create_dir_all(&p.folder).unwrap();
         fs::write(p.folder.join("notes.json"), "not one of ours").unwrap();

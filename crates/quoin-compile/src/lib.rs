@@ -59,7 +59,9 @@ pub const MAIN_FILE: &str = "main.typ";
 /// A document that could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
-    /// The folder does not exist or is not a folder.
+    /// Nothing is there.
+    Gone(PathBuf),
+    /// It is not a folder.
     NotAFolder(PathBuf),
     /// The main file is missing, or lies outside the folder.
     NoMainFile(PathBuf),
@@ -75,6 +77,11 @@ pub enum OpenError {
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Gone(p) => write!(
+                f,
+                "{} is not there any more. It may have been moved, renamed or deleted, or be on a drive that is not connected",
+                p.display()
+            ),
             Self::NotAFolder(p) => write!(f, "{} is not a folder", p.display()),
             Self::NoMainFile(p) => write!(f, "{} is not a Typst file in the folder", p.display()),
             Self::NoTypstFiles(p) => write!(
@@ -141,6 +148,13 @@ impl Settings {
     }
 }
 
+/// `words` with a capital and a full stop.
+fn sentence(words: &str) -> String {
+    let mut letters = words.trim().trim_end_matches('.').chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+}
+
 /// A relative path that stays inside the folder: no root, drive or `..`.
 fn inside_folder(path: &str) -> bool {
     let p = Path::new(path);
@@ -163,6 +177,24 @@ pub struct Location {
 }
 
 impl Location {
+    /// What is wrong with the document's `quoin.toml`, if it was left aside
+    /// to open the document.
+    pub fn trouble(&self) -> Option<String> {
+        match Settings::read(&self.root) {
+            Err(OpenError::Settings(_, why)) => Some(format!(
+                "{SETTINGS_FILE} in the document’s folder is damaged, so the document opened without its settings. {}",
+                sentence(&why)
+            )),
+            Ok(Settings {
+                main: Some(main), ..
+            }) if !self.root.join(&main).is_file() => Some(format!(
+                "{SETTINGS_FILE} says that the document starts from {main}, which is not there. It opened from {} instead.",
+                self.main
+            )),
+            _ => None,
+        }
+    }
+
     /// Works out the folder and main file from what someone opened: a
     /// folder (the main file its `quoin.toml` names, or `main.typ`) or a
     /// `.typ` file (its own folder). A file inside a folder that has
@@ -170,11 +202,22 @@ impl Location {
     /// chapter opens the whole document.
     pub fn find(opened: &Path) -> Result<Self, OpenError> {
         if opened.is_dir() {
-            let settings = Settings::read(opened)?;
-            let mut main = settings.main_file().to_string();
-            if settings.main.is_none() && !opened.join(&main).is_file() {
+            // A damaged quoin.toml, or one that names a file which has gone,
+            // is no reason to keep someone from their writing: `trouble`
+            // says what is wrong with it.
+            let settings = Settings::read(opened);
+            let named = settings.as_ref().ok().and_then(|s| s.main.clone());
+            let mut main = named
+                .clone()
+                .filter(|m| opened.join(m).is_file())
+                .unwrap_or_else(|| MAIN_FILE.into());
+            if !opened.join(&main).is_file() {
                 // No main.typ and no quoin.toml naming one: a folder with a
                 // single Typst file starts from that file.
+                if let Some(named) = named {
+                    return Err(OpenError::NoMainFile(opened.join(named)));
+                }
+                settings?;
                 let typst: Vec<String> = std::fs::read_dir(opened)
                     .map_err(|_| OpenError::NotAFolder(opened.to_path_buf()))?
                     .filter_map(|e| {
@@ -197,13 +240,19 @@ impl Location {
                 main,
             });
         }
+        if !opened.exists() {
+            return Err(OpenError::Gone(opened.to_path_buf()));
+        }
         if !opened.is_file() || opened.extension().is_none_or(|e| e != "typ") {
             return Err(OpenError::NoMainFile(opened.to_path_buf()));
         }
         let own = opened.parent().unwrap_or(Path::new("."));
         for dir in own.ancestors() {
             if dir.join(SETTINGS_FILE).is_file() {
-                let main = Settings::read(dir)?.main_file().to_string();
+                let main = Settings::read(dir)
+                    .unwrap_or_default()
+                    .main_file()
+                    .to_string();
                 if dir.join(&main).is_file() {
                     return Ok(Self {
                         root: dir.to_path_buf(),
@@ -421,7 +470,7 @@ impl Compiler {
         if !main_path.is_file() {
             return Err(OpenError::NoMainFile(main_path));
         }
-        let settings = Settings::read(&location.root)?;
+        let settings = Settings::read(&location.root).unwrap_or_default();
         let (fonts, own_fonts) = font_store(&location.root, &settings.font_folders());
         let main = RootedPath::new(VirtualRoot::Project, vpath).intern();
         Ok(Self {

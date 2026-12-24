@@ -262,7 +262,7 @@ fn needs_of(root: &Path) -> Option<BTreeSet<String>> {
 fn keep(packed: &[u8], spec: &PackageSpec, into: &Path) -> Result<BTreeSet<String>, String> {
     let to = into.join(place(spec));
     let beside = to.parent().ok_or("it has no name")?;
-    fs::create_dir_all(beside).map_err(|e| e.to_string())?;
+    fs::create_dir_all(beside).map_err(crate::words::words)?;
     let kept = keep_beside(packed, spec, beside, &to);
     if kept.is_err() {
         // Only when nothing else is in it: other versions stay.

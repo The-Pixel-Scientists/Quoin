@@ -31,9 +31,15 @@ pub fn add_library(root: &Path) -> Result<bool, String> {
     if path.exists() {
         return Ok(false);
     }
+    crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&path, DATA_LIBRARY.as_bytes())
         .map(|()| true)
-        .map_err(|e| format!("{DATA_FILE} could not be put in the document’s folder: {e}"))
+        .map_err(|e| {
+            format!(
+                "{DATA_FILE} could not be put in the document’s folder: {}",
+                crate::words::words(e)
+            )
+        })
 }
 
 /// The data files in the open document and what is in them.

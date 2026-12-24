@@ -17,6 +17,7 @@ mod copy;
 mod net;
 mod publish;
 mod settle;
+pub mod words;
 
 use std::fmt;
 use std::fs;
@@ -77,6 +78,9 @@ impl From<git2::Error> for Error {
             (ErrorClass::Index | ErrorClass::Os | ErrorClass::Reference, ErrorCode::Locked) => {
                 "Another program is using this document's versions. Wait a moment and try again.".into()
             }
+            _ if let Some(why) = words::in_git(e.message()) => {
+                format!("The versions could not be changed: {why}.")
+            }
             _ => format!("Git could not do that: {}.", e.message().trim_end_matches('.')),
         };
         Self(words)
@@ -85,7 +89,7 @@ impl From<git2::Error> for Error {
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Self(e.to_string())
+        Self(words::words(e))
     }
 }
 

@@ -10,6 +10,7 @@ import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
@@ -571,6 +572,7 @@ function Window() {
         }}
       />
       <BringBack />
+      <NotSavedAsk />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>

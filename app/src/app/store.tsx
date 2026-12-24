@@ -16,6 +16,8 @@ import type { Edit } from '../editor/visual/model.ts';
 import { useAssistantEdits, useEditIn } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
+import { NotSaved, besideName, useStopped } from './notSaved.ts';
+import type { Answer, Stopped } from './notSaved.ts';
 import { useUnsavedCopy } from './unsaved.ts';
 import type { Left } from './unsaved.ts';
 
@@ -113,6 +115,9 @@ interface Store {
   left: Left | null;
   /** Brings that writing back unsaved, deletes it, or leaves it for the next time the document is opened. */
   answerLeft: (answer: 'back' | 'drop' | 'later') => void;
+  /** A save that did not happen and is being asked about. */
+  stopped: Stopped | null;
+  answerStopped: (answer: Answer) => void;
   saveAsAt: (path: string) => Promise<void>;
   /** Answers whether it could be opened. */
   openFile: (file: string) => Promise<boolean>;
@@ -159,7 +164,12 @@ interface Held {
   text: string;
   saved: boolean;
   disk?: string;
+  /** Another version on disk that the person has been told of. */
+  told?: string;
 }
+
+/** The first few of these names, and how many more. */
+const someOf = (names: string[]) => new Intl.ListFormat('en-GB').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names);
 
 /** A file's text just as it is on disk. */
 const fromDisk = (text: string): Held => ({ text, saved: true, disk: text });
@@ -292,13 +302,19 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const markUnsaved = () => setUnsaved([...texts.current].filter(([, t]) => !t.saved).map(([f]) => f));
 
   const show = useCallback(
-    async (info: DocumentInfo) => {
-      texts.current = new Map();
+    // `mine` is writing to go on with that is not saved yet.
+    async (info: DocumentInfo, mine: [string, Held][] = []) => {
+      const before = texts.current;
+      texts.current = new Map(mine);
       drawn.current = new Map();
       let main: string;
       try {
         main = (await load(info.main)).text;
       } catch (e) {
+        if (mine.length > 0) {
+          texts.current = before;
+          throw e;
+        }
         // The shell has left the old document, so the window does too: its
         // text must never be saved into this one's folder.
         setDoc(null);
@@ -316,12 +332,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setFindings(null);
       setFrames([]);
       setDiagnostics([]);
-      setUnsaved([]);
+      markUnsaved();
       setStale(false);
       look();
+      // As it stands now: it can be typed in again already.
+      for (const [f] of mine) await backend.setSource(f, texts.current.get(f)!.text);
+      if (info.note) say(info.note, 'neutral', true);
       await compile();
     },
-    [load, present, compile, look],
+    [backend, load, present, compile, look, say],
   );
 
   const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);
@@ -404,7 +423,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   /** Keeps new, unsaved text for a file, and shows it if the file is on screen. */
   const hold = (target: string, next: string) => {
-    texts.current.set(target, { text: next, saved: false, disk: texts.current.get(target)?.disk });
+    texts.current.set(target, { ...texts.current.get(target), text: next, saved: false });
     if (target === shownFile.current) setText(next);
   };
 
@@ -484,8 +503,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
    * Writes every unsaved file, in turn with the edits, and answers how many
    * it wrote. Someone may type while a file is being written: what they
    * typed is not on disk, so it stays unsaved and is written in its turn.
+   * `over` writes a file whatever is there now.
    */
-  const writeAll = useCallback(async () => {
+  const writeAll = useCallback(async (over = false) => {
     const held = texts.current;
     const written = new Set<string>();
     // Each turn is one more pass over what was typed during the last. Nobody types through this many.
@@ -496,7 +516,12 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         for (const [f] of pending) {
           const text = held.get(f)?.text;
           if (text === undefined) continue;
-          await backend.write(f, text);
+          try {
+            await backend.write(f, text, over ? undefined : held.get(f)?.disk);
+          } catch (e) {
+            if (e instanceof NotSaved) e.file = f;
+            throw e;
+          }
           written.add(f);
           const now = held.get(f);
           if (now) held.set(f, { text: now.text, saved: now.text === text, disk: text });
@@ -508,26 +533,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     return [...written];
   }, [backend]);
 
-  const save = useCallback(async (quiet = false) => {
-    const isSaved = () => ![...texts.current.values()].some((t) => !t.saved);
-    if (isSaved()) {
-      if (!quiet) say('Everything is saved.');
-      return true;
-    }
-    try {
-      const written = await writeAll();
-      markUnsaved();
-      if (!quiet) {
-        setSaves((n) => n + 1);
-        say(written.length === 1 ? `Saved ${written[0]}.` : `Saved ${written.length} files.`, 'success');
-      }
-      return isSaved();
-    } catch (e) {
-      markUnsaved();
-      say(`Not saved: ${message(e)}`, 'danger');
-      return false;
-    }
-  }, [writeAll, say]);
+  const { stopped, ask, answerStopped } = useStopped();
 
   const saveAsAt = useCallback(
     async (path: string) => {
@@ -536,20 +542,23 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setChanging(true);
       try {
         await queue.current;
-        const info = await backend.saveAs(path);
+        const info = await backend.saveAs(path, Object.fromEntries([...texts.current].map(([f, t]) => [f, t.text])));
         // The copy has what was last saved, and is the document open from
         // here on; the unsaved text goes into it.
         try {
-          await writeAll();
+          await writeAll(true);
         } catch (e) {
           setDoc(info);
           markUnsaved();
           say(`${info.name} was made and is open, but your latest changes are not saved in it yet: ${message(e)}`, 'danger');
           return;
         }
+        // A folder that has gone takes with it what was never opened here.
+        const lost = (doc?.files ?? []).filter((f) => !info.files.includes(f));
         await show(info);
         if (current && current !== info.main) await openFile(current);
-        say(`Saved a copy as ${info.name}.`, 'success');
+        if (lost.length === 0) say(`Saved a copy as ${info.name}.`, 'success');
+        else say(`Saved your writing as ${info.name}. ${someOf(lost)} went with the old folder and ${lost.length === 1 ? 'is' : 'are'} not in it.`, 'neutral', true);
       } catch (e) {
         say(`The copy could not be saved: ${message(e)}`, 'danger');
       } finally {
@@ -557,8 +566,82 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         setLoading(false);
       }
     },
-    [backend, file, show, openFile, writeAll, say],
+    [backend, doc, file, show, openFile, writeAll, say],
   );
+
+  /** Goes on with the document where it is now, with what is not saved yet. */
+  const goOnAt = useCallback(
+    async (path: string) => {
+      setChanging(true);
+      try {
+        await queue.current;
+        const held = [...texts.current];
+        const shown = shownFile.current;
+        const info = await backend.findAgain!(path, Object.fromEntries(held.flatMap(([f, t]) => (t.disk === undefined ? [] : [[f, t.disk]]))));
+        await show(info, held.filter(([, t]) => !t.saved));
+        if (shown && shown !== info.main && (texts.current.has(shown) || info.files.includes(shown))) await openFile(shown);
+      } finally {
+        setChanging(false);
+      }
+    },
+    [backend, show, openFile],
+  );
+
+  const save = useCallback(async (quiet = false) => {
+    const isSaved = () => ![...texts.current.values()].some((t) => !t.saved);
+    if (isSaved()) {
+      if (!quiet) say('Everything is saved.');
+      return true;
+    }
+    /** Other versions put beside the person's own. */
+    const beside: string[] = [];
+    // Until it is saved, or the person has had enough.
+    for (;;) {
+      try {
+        const written = await writeAll();
+        markUnsaved();
+        const kept = beside.length > 0 ? ` The other version is kept as ${beside.join(' and ')}.` : '';
+        if (!quiet) setSaves((n) => n + 1);
+        if (!quiet || kept) say((written.length === 1 ? `Saved ${written[0]}.` : `Saved ${written.length} files.`) + kept, 'success');
+        return isSaved();
+      } catch (e) {
+        markUnsaved();
+        if (!(e instanceof NotSaved)) {
+          say(`Not saved: ${message(e)}`, 'danger');
+          return false;
+        }
+        const f = e.file;
+        const answer = await ask(e);
+        if (answer.do === 'cancel') return false;
+        if (answer.do === 'elsewhere') {
+          await saveAsAt(answer.path);
+          return isSaved();
+        }
+        try {
+          if (answer.do === 'found') await goOnAt(answer.path);
+          if (answer.do === 'both' || answer.do === 'replace') {
+            // What is there now is what the person has answered about: if it changes again, they are asked again.
+            const theirs = await backend.read(f).catch((why: unknown) => {
+              if (answer.do === 'both') throw why;
+              return undefined;
+            });
+            if (answer.do === 'both') {
+              const name = besideName(f, await backend.files());
+              await backend.write(name, theirs!);
+              beside.push(name);
+              const files = await backend.files();
+              setDoc((d) => (d ? { ...d, files } : d));
+            }
+            const now = texts.current.get(f);
+            if (now) texts.current.set(f, { text: now.text, saved: now.saved, disk: theirs });
+          }
+        } catch (why) {
+          say(`Not saved: ${message(why)}`, 'danger');
+          return false;
+        }
+      }
+    }
+  }, [backend, writeAll, ask, saveAsAt, goOnAt, say]);
 
   const exportAs = useCallback(
     async (path: string, format: ExportFormat) => {
@@ -582,12 +665,17 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (changed: string[]) => {
       if (!doc) return;
       try {
+        // Fails when the folder itself has gone, and then what is held of its files is all there is.
+        await backend.files();
         const kept: string[] = [];
         for (const f of changed) {
           if (!texts.current.has(f)) continue;
           let fresh: string;
           try {
-            fresh = await backend.read(f);
+            // In turn with the saves, so that what was there before one is not taken for a change.
+            const reading = queue.current.then(() => backend.read(f));
+            queue.current = reading.then(() => undefined, () => undefined);
+            fresh = await reading;
           } catch {
             // Deleted or renamed: drop it; the file list below says so. Unsaved text is kept, so it can be saved again.
             if (texts.current.get(f)?.saved) texts.current.delete(f);
@@ -601,8 +689,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
             if (f === shownFile.current) setText(fresh);
             // The shell may hold text of its own for it, from before a save.
             queue.current = queue.current.then(() => backend.setSource(f, fresh)).catch(() => undefined);
-          } else if (fresh !== entry.disk) {
-            texts.current.set(f, { ...entry, disk: fresh });
+          } else if (fresh !== entry.disk && fresh !== entry.told) {
+            // `disk` stays as it was, so that saving asks which to keep.
+            texts.current.set(f, { ...entry, told: fresh });
             kept.push(f);
           }
         }
@@ -610,7 +699,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         const files = await backend.files();
         setDoc((d) => (d ? { ...d, files } : d));
         setDiskChanges((n) => n + 1);
-        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept; saving will replace the other version.`, 'neutral', true);
+        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept, and Quoin will ask what to do with the other version when you save.`, 'neutral', true);
         await queue.current;
         await compile();
       } catch (e) {
@@ -619,6 +708,26 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     },
     [backend, doc, compile, say],
   );
+
+  /**
+   * Reads the open files again when the window is come back to: a shared
+   * folder or a drive may change without a word to the shell.
+   */
+  const catchUp = useCallback(async () => {
+    await queue.current;
+    const changed: string[] = [];
+    for (const [f, t] of [...texts.current]) {
+      if (t.disk === undefined) continue;
+      const now = await backend.read(f).catch(() => null);
+      if (now !== null && now !== t.disk && now !== t.told && texts.current.get(f) === t) changed.push(f);
+    }
+    if (changed.length > 0) await changedOnDisk(changed);
+  }, [backend, changedOnDisk]);
+  useEffect(() => {
+    const look = () => void catchUp();
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, [catchUp]);
 
   const replaceOnDisk = useCallback(
     async <T extends { files: string[] }>(work: () => Promise<T>): Promise<T | null> => {
@@ -660,8 +769,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

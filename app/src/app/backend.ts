@@ -5,6 +5,8 @@
 // no shell and no compiler, so a sample document answers instead, with its
 // page as recorded when the app was built.
 
+import { NotSaved } from './notSaved.ts';
+import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange } from '../editor/visual/model.ts';
@@ -167,6 +169,8 @@ export interface DocumentInfo {
   main: string;
   name: string;
   files: string[];
+  /** Something to tell the person as it opens. */
+  note?: string;
 }
 
 /** The assistant connection as Preferences shows it (issue #50). */
@@ -280,12 +284,16 @@ export interface Backend {
   create(path: string, starter?: string): Promise<DocumentInfo>;
   /** Makes a new document at `path` from one written elsewhere (issue #26), and says what did not come across. */
   importDocument?(path: string, source: string | File): Promise<{ document: DocumentInfo; notes: string[] }>;
-  saveAs(path: string): Promise<DocumentInfo>;
+  /** `held` is the text of the files the page has, which the copy is made of when the document's folder has gone. */
+  saveAs(path: string, held: Record<string, string>): Promise<DocumentInfo>;
+  /** Opens the document where it has been moved to. `seen` is the text its files had when they were last read, to know it by. */
+  findAgain?(path: string, seen: Record<string, string>): Promise<DocumentInfo>;
   files(): Promise<string[]>;
   read(file: string): Promise<string>;
   /** The same, or null when there is no such file. */
   readIfThere?(file: string): Promise<string | null>;
-  write(file: string, text: string): Promise<void>;
+  /** Throws `NotSaved` rather than write over a file that is no longer `seen`, its text when it was last read or written. */
+  write(file: string, text: string, seen?: string): Promise<void>;
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
@@ -388,11 +396,12 @@ async function call<T>(command: string, args?: Record<string, unknown> | Uint8Ar
   try {
     return await invoke<T>(command, args, headers && { headers });
   } catch (e) {
-    // The shell answers errors as strings, or as { message, diagnostics } for exports
-    // and { message, why } for publishing.
+    // The shell answers errors as strings, or as { message, diagnostics } for exports,
+    // { message, why } for publishing and { message, trouble } for a save.
     const message = typeof e === 'string' ? e : e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e);
     if (e && typeof e === 'object' && 'diagnostics' in e && Array.isArray(e.diagnostics)) throw new ExportFailed(message, e.diagnostics as Diagnostic[]);
     if (e && typeof e === 'object' && 'why' in e) throw new NotPublished(message, e.why as Why);
+    if (e && typeof e === 'object' && 'trouble' in e && e.trouble !== 'other') throw new NotSaved(message, e.trouble as Trouble);
     throw new Error(message);
   }
 }
@@ -405,11 +414,12 @@ export const desktopBackend: Backend = {
     typeof source === 'string'
       ? call('import_document', { path, source })
       : call('import_dropped', new Uint8Array(await source.arrayBuffer()), { 'x-quoin-path': encodeURIComponent(path), 'x-quoin-name': encodeURIComponent(source.name) }),
-  saveAs: (path) => call('save_document_as', { path }),
+  saveAs: (path, held) => call('save_document_as', { path, held }),
+  findAgain: (path, seen) => call('find_again', { path, seen }),
   files: () => call('document_files'),
   read: (file) => call('read_file', { path: file }),
   readIfThere: (file) => call('read_file_if_there', { path: file }),
-  write: (file, text) => call('write_file', { path: file, text }),
+  write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
   exportDocument: (path, format) => call('export_document', { path, format }),
@@ -481,7 +491,7 @@ export const desktopBackend: Backend = {
     copy: (address, token, folder) => call('publish_copy', { address, token, folder }),
   },
   unsaved: {
-    keep: (root, files) => call('unsaved_keep', { root, files }),
+    keep: (root, files, disk) => call('unsaved_keep', { root, files, disk }),
     left: () => call('unsaved_left'),
     done: (id) => call('unsaved_done', { id }),
   },

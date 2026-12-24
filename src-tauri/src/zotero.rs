@@ -285,7 +285,7 @@ fn read_links(root: &Path) -> Result<Links, String> {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|_| format!("{LINKS} in the document’s folder is damaged.")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Links::default()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(crate::words::words(e)),
     }
 }
 
@@ -301,7 +301,7 @@ fn own_file(root: &Path) -> Result<String, String> {
             Ok(bytes) if !bytes.starts_with(OURS.as_bytes()) => {}
             Ok(_) => return Ok(name),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(name),
-            Err(e) => return Err(format!("{name} cannot be read: {e}")),
+            Err(e) => return Err(format!("{name} cannot be read: {}", crate::words::words(e))),
         }
     }
     unreachable!("the names do not end")
@@ -311,7 +311,7 @@ fn read_entries(root: &Path, file: &str) -> Result<Vec<WrittenEntry>, String> {
     match std::fs::read_to_string(root.join(file)) {
         Ok(text) => written_entries(&text, &[]).map_err(|e| format!("{file} cannot be read: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(crate::words::words(e)),
     }
 }
 
@@ -323,8 +323,9 @@ fn write_entries(root: &Path, file: &str, entries: &[WrittenEntry]) -> Result<()
     }
     text.truncate(text.trim_end().len());
     text.push('\n');
+    crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&root.join(file), text.as_bytes())
-        .map_err(|e| format!("{file} could not be written: {e}"))
+        .map_err(|e| format!("{file} could not be written: {}", crate::words::words(e)))
 }
 
 /// Puts `entry`, the item `link`, in the document's folder and answers its
@@ -363,7 +364,7 @@ fn keep(root: &Path, link: &Link, entry: &WrittenEntry) -> Result<(String, Strin
     links.entries.insert(key.clone(), link.clone());
     let json = serde_json::to_string_pretty(&links).map_err(|e| e.to_string())? + "\n";
     write_atomic(&root.join(LINKS), json.as_bytes())
-        .map_err(|e| format!("{LINKS} could not be written: {e}"))?;
+        .map_err(|e| format!("{LINKS} could not be written: {}", crate::words::words(e)))?;
     Ok((key, file))
 }
 
