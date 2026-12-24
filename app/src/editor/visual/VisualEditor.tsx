@@ -570,7 +570,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const last = from === to ? first : bb.blocks.findLast((x) => x.pmFrom < to);
         if (!first || !last || first.index < 0 || last.index < first.index) return [];
         const start = (first.editable ? toSource(bb, Math.max(from, first.pmFrom), 'after') : undefined) ?? first.src.start;
-        const end = state.selection.empty || !first.editable ? start : (toSource(bb, to) ?? last.src.end);
+        const end = state.selection.empty || !first.editable ? start : (toSource(bb, Math.min(to, last.pmTo)) ?? last.src.end);
         return [{ op: 'moveBlocks', first: first.index, last: last.index, up, from: start, to: end }];
       }).then(() => pm.current && pm.current.dispatch(pm.current.state.tr.scrollIntoView())),
     [run],

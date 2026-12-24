@@ -19,7 +19,7 @@ fn moved(source: &str, first: &str, last: &str, up: bool) -> Result<String, Edit
     let mut text = doc.source().to_string();
     doc.apply_locked(&back)?;
     assert_eq!(doc.source(), source);
-    text.insert(starts.strict_add_signed(by), '|');
+    text.insert(starts.checked_add_signed(by).unwrap(), '|');
     Ok(text)
 }
 
