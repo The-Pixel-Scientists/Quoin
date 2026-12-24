@@ -304,7 +304,7 @@ export type Edit =
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
   | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' }
-  | { op: 'makeLink'; from: number; to: number; url: string }
+  | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
   | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' }
   | { op: 'setLink'; from: number; to: number; url: string }
@@ -1608,4 +1608,43 @@ export function wordAt(doc: PMNode, pos: number): { word: string; from: number; 
   if (!hit) return null;
   const start = $pos.start();
   return { word: hit.word, from: start + hit.index, to: start + hit.index + hit.word.length };
+}
+
+/** A web or mail address written as plain words, and where it leads. */
+export interface Address {
+  from: number;
+  to: number;
+  url: string;
+}
+
+const MAIL = /^[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
+
+/** The address that `words` are, without what a sentence puts round one. */
+export function addressIn(words: string): Address | null {
+  const from = words.length - words.replace(/^[([{<"'“‘]+/, '').length;
+  let to = words.length;
+  for (; to > from; to--) {
+    const last = words[to - 1]!;
+    // A bracket belongs to the address when it opens in there.
+    const open = last === ')' && words.slice(from, to).split('(').length >= words.slice(from, to).split(')').length;
+    if (open || !'.,;:!?…"\'’”)]}>'.includes(last)) break;
+  }
+  const text = words.slice(from, to);
+  if (/^https?:\/\/[\p{L}\p{N}[]/iu.test(text)) return { from, to, url: text.replace(/^https?/i, (s) => s.toLowerCase()) };
+  if (/^www\.[\p{L}\p{N}-]+\.\p{L}/iu.test(text)) return { from, to, url: `https://${text}` };
+  return MAIL.test(text) ? { from, to, url: `mailto:${text}` } : null;
+}
+
+/** The address in plain words that ends at `pos`, or just before the mark that ends its sentence. */
+export function addressBefore(doc: PMNode, pos: number): Address | null {
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.inlineContent) return null;
+  // A character the source writes with a backslash is a chip that shows it.
+  const shown = (leaf: PMNode) => (leaf.attrs['kind'] === 'fixed-text' && String(leaf.attrs['label']).length === 1 ? String(leaf.attrs['label']) : '\ufffc');
+  const words = /[^\s\ufffc]*$/.exec($pos.parent.textBetween(0, $pos.parentOffset, undefined, shown))![0];
+  const found = addressIn(words);
+  if (!found) return null;
+  const start = pos - words.length;
+  const at = { ...found, from: start + found.from, to: start + found.to };
+  return doc.rangeHasMark(at.from, at.to, schema.marks['link']!) ? null : at;
 }

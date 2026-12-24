@@ -62,6 +62,8 @@ they will in the finished document.
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
+- A web or mail address becomes a link when you type a space or press Enter after
+  it, or paste it on its own. To keep it as plain words, undo once.
 - When you cite something, **Page or part** adds the place in it, such as `p. 14`.
   Click the citation to change that later.
 - You can also drop a file on the writing. A picture or a data file (CSV, TSV or

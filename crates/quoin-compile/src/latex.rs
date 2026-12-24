@@ -3,18 +3,21 @@
 //! LaTeX (#25), written from Typst's HTML document like the Word writer,
 //! so computed text (numbers, footnote marks, the outline) arrives as the
 //! reader sees it. Maths comes from Typst's MathML and becomes LaTeX
-//! maths, not a picture.
+//! maths, not a picture. Footnotes are LaTeX's own (#241), so it numbers
+//! them and puts each at the foot of its page.
 //!
 //! The result is a .zip with `main.tex` and a `pictures` folder, which
 //! Overleaf takes as it is ("Upload project") and any TeX setup can
 //! build. It is written for LuaLaTeX or XeLaTeX, since documents are
 //! Unicode throughout and fontspec takes that in its stride.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
+use crate::docx::leads_to;
 use crate::dom::{
     attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size, tag,
 };
@@ -24,19 +27,25 @@ use crate::drawn;
 pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
     let root = document.root();
     let mut w = Writer {
-        title: root.children.iter().find_map(|c| match c {
-            HtmlNode::Element(e) if tag(e) == "head" => find_title(e),
-            _ => None,
-        }),
+        title: root
+            .children
+            .iter()
+            .find_map(|c| match c {
+                HtmlNode::Element(e) if tag(e) == "head" => find_title(e),
+                _ => None,
+            })
+            .map(|title: String| escape(&title)),
         ..Writer::default()
     };
+    w.look_for_notes(root, false);
     w.children(root);
     w.package(attr(root, "lang"))
 }
 
 #[derive(Default)]
-struct Writer {
+struct Writer<'a> {
     out: String,
+    /// The document's title, as LaTeX.
     title: Option<String>,
     /// (file name in pictures/, bytes, or None for a stand-in).
     pictures: Vec<(String, Vec<u8>)>,
@@ -47,6 +56,27 @@ struct Writer {
     /// Inside a heading, bold words or a link, where LaTeX allows no
     /// paragraph to end.
     in_line: bool,
+    /// The footnotes' text, by the id their marks lead to.
+    notes: HashMap<&'a str, &'a HtmlElement>,
+    /// The first footnote's mark, which says how they count.
+    first_mark: Option<String>,
+    /// The number of each footnote written so far.
+    numbers: HashMap<&'a str, usize>,
+    /// Writing a footnote's text.
+    in_note: bool,
+    /// Writing the contents, which leave out the headings' footnotes.
+    in_contents: bool,
+    /// Inside a heading, where a command that does more than set words needs
+    /// `\protect`.
+    in_heading: bool,
+    /// Inside the document's title, whose footnotes are LaTeX's thanks.
+    in_title: bool,
+    /// Inside a figure, a table or underlined words, which lose footnotes:
+    /// they wait here until after it.
+    floating: bool,
+    waiting: Vec<(usize, String)>,
+    /// The footnotes being written, one inside another.
+    writing: Vec<&'a str>,
 }
 
 /// Text with LaTeX's special characters made ordinary.
@@ -76,6 +106,30 @@ fn escape_url(url: &str) -> String {
         .replace('#', "\\#")
 }
 
+/// `words` to go before a closing bracket, which a comment on their last line
+/// would hide.
+fn closed(words: &str) -> String {
+    let words = words.trim();
+    let last = words.rsplit('\n').next().unwrap_or("");
+    let comment = last
+        .match_indices('%')
+        .any(|(i, _)| !last[..i].ends_with('\\'));
+    format!("{words}{}", if comment { "\n" } else { "" })
+}
+
+/// The role of `el`, or of the link that is all a raised mark holds.
+fn note_role(el: &HtmlElement) -> Option<&str> {
+    attr(el, "role").or_else(|| match &el.children[..] {
+        [HtmlNode::Element(a)] if tag(el) == "sup" => attr(a, "role"),
+        _ => None,
+    })
+}
+
+/// The id of the footnote that `el` is a mark of.
+fn note_of(el: &HtmlElement) -> Option<&str> {
+    leads_to(el).filter(|_| note_role(el) == Some("doc-noteref"))
+}
+
 /// A name usable in `\label` and `\hyperref`.
 fn label(id: &str) -> String {
     id.chars()
@@ -83,7 +137,7 @@ fn label(id: &str) -> String {
         .collect()
 }
 
-impl Writer {
+impl<'a> Writer<'a> {
     fn paragraph_break(&mut self) {
         if self.in_cell {
             // Table cells are paragraph boxes, where \par is allowed anywhere.
@@ -109,15 +163,27 @@ impl Writer {
     }
 
     fn block(&mut self, el: &HtmlElement) {
+        // The footnotes went where their marks are.
+        if attr(el, "role") == Some("doc-endnotes") {
+            return;
+        }
+        if attr(el, "role") == Some("doc-toc") && !self.in_contents {
+            self.in_contents = true;
+            self.block(el);
+            self.in_contents = false;
+            return;
+        }
         let name = tag(el);
         let id = attr(el, "id").map(label).filter(|l| !l.is_empty());
         match name.as_str() {
             "head" => {}
             "h1" => {
                 // Typst writes the document's title as <h1>.
-                if self.title.is_none() {
-                    self.title = Some(crate::dom::text_of(el));
-                }
+                let out = std::mem::take(&mut self.out);
+                self.in_title = true;
+                self.line(el);
+                self.in_title = false;
+                self.title = Some(closed(&std::mem::replace(&mut self.out, out)));
                 self.paragraph_break();
                 self.out.push_str("\\maketitle\n\n");
             }
@@ -131,11 +197,14 @@ impl Writer {
                 };
                 self.paragraph_break();
                 let _ = write!(self.out, "\\{command}{{");
+                self.in_heading = true;
                 self.line(el);
+                self.in_heading = false;
                 self.out.push('}');
                 if let Some(id) = id {
                     let _ = write!(self.out, "\\label{{{id}}}");
                 }
+                self.land(self.floating, "\n");
                 self.out.push_str("\n\n");
             }
             "p" | "dt" | "dd" => {
@@ -169,11 +238,14 @@ impl Writer {
             }
             "table" => {
                 self.paragraph_break();
+                let outer = std::mem::replace(&mut self.floating, true);
                 self.table(el);
+                self.land(outer, "\n");
                 self.paragraph_break();
             }
             "figure" => {
                 self.paragraph_break();
+                let outer = std::mem::replace(&mut self.floating, true);
                 self.out.push_str("\\begin{figure}[htbp]\n\\centering\n");
                 self.anchor(id);
                 for child in &el.children {
@@ -190,6 +262,7 @@ impl Writer {
                 let trimmed = self.out.trim_end().len();
                 self.out.truncate(trimmed);
                 self.out.push_str("\n\\end{figure}");
+                self.land(outer, "\n");
                 self.paragraph_break();
                 self.figure_alt = None;
             }
@@ -277,6 +350,13 @@ impl Writer {
         self.out.push('}');
     }
 
+    /// Words with a line under or through them, which are set in boxes.
+    fn line_through(&mut self, command: &str, el: &HtmlElement) {
+        let outer = std::mem::replace(&mut self.floating, true);
+        self.wrap(command, el);
+        self.land(outer, "");
+    }
+
     /// What `el` holds, all on one line.
     fn line(&mut self, el: &HtmlElement) {
         let before = std::mem::replace(&mut self.in_line, true);
@@ -305,6 +385,13 @@ impl Writer {
             }
             HtmlNode::Element(el) => {
                 let name = tag(el);
+                if let Some(id) = note_of(el) {
+                    self.note(id);
+                    return;
+                }
+                if self.in_note && note_role(el) == Some("doc-backlink") {
+                    return;
+                }
                 if let Some(id) = attr(el, "id").map(label) {
                     self.anchor(Some(id));
                 }
@@ -314,8 +401,8 @@ impl Writer {
                     "code" | "kbd" | "samp" => self.wrap("texttt", el),
                     "sup" => self.wrap("textsuperscript", el),
                     "sub" => self.wrap("textsubscript", el),
-                    "s" | "del" => self.wrap("sout", el),
-                    "u" | "ins" => self.wrap("uline", el),
+                    "s" | "del" => self.line_through("sout", el),
+                    "u" | "ins" => self.line_through("uline", el),
                     // A line break only means something in the middle of a line.
                     "br" if !self.at_line_start() => self.out.push_str("\\newline "),
                     "br" => {}
@@ -345,6 +432,7 @@ impl Writer {
                     "span" => {
                         let css = attr(el, "style").unwrap_or("");
                         let mut close = 0;
+                        let outer = self.floating;
                         for (needle, command) in [
                             ("underline", "\\uline{"),
                             ("line-through", "\\sout{"),
@@ -355,12 +443,14 @@ impl Writer {
                             if css.contains(needle) {
                                 self.out.push_str(command);
                                 close += 1;
+                                self.floating |= !command.starts_with("\\text");
                             }
                         }
                         self.inlines(el);
                         for _ in 0..close {
                             self.out.push('}');
                         }
+                        self.land(outer, "");
                     }
                     "div" | "p" if self.in_line => {
                         if !self.out.ends_with(['{', ' ', '\n']) {
@@ -373,6 +463,93 @@ impl Writer {
                 }
             }
         }
+    }
+
+    fn look_for_notes(&mut self, el: &'a HtmlElement, inside: bool) {
+        for child in &el.children {
+            let HtmlNode::Element(e) = child else {
+                continue;
+            };
+            let inside = inside || attr(e, "role") == Some("doc-endnotes");
+            if inside && tag(e) == "li" {
+                self.notes.extend(attr(e, "id").map(|id| (id, e)));
+            }
+            if inside && attr(e, "role") == Some("doc-backlink") && self.first_mark.is_none() {
+                self.first_mark = Some(crate::dom::text_of(e).trim().to_owned());
+            }
+            self.look_for_notes(e, inside);
+        }
+    }
+
+    /// A footnote where its mark is. A second mark repeats the number.
+    fn note(&mut self, id: &str) {
+        if self.in_contents {
+            return;
+        }
+        let Some((&id, &el)) = self.notes.get_key_value(id) else {
+            return;
+        };
+        let protect = if self.in_heading || self.floating {
+            "\\protect"
+        } else {
+            ""
+        };
+        if let Some(n) = self.numbers.get(id) {
+            let _ = write!(self.out, "{protect}\\footnotemark[{n}]");
+            return;
+        }
+        // One inside itself has been written as far as it goes.
+        if self.writing.contains(&id) {
+            return;
+        }
+        self.writing.push(id);
+        let nested = self.in_note;
+        let n = self.numbers.len() + 1;
+        // LaTeX counts from the start again after the title.
+        if !nested && !self.in_title {
+            self.numbers.insert(id, n);
+        }
+        let out = std::mem::take(&mut self.out);
+        let cell = std::mem::replace(&mut self.in_cell, true);
+        self.in_note = true;
+        self.children(el);
+        self.in_note = nested;
+        self.in_cell = cell;
+        self.writing.pop();
+        let words = std::mem::replace(&mut self.out, out);
+        let words = words.trim();
+        let words = words.strip_prefix("\\par").unwrap_or(words);
+        let words = closed(words.strip_suffix("\\par").unwrap_or(words));
+        if nested {
+            // LaTeX has no footnote inside a footnote. Its words go on the
+            // line, so none are lost.
+            let _ = write!(self.out, " [{words}]");
+        } else if self.in_title {
+            let _ = write!(self.out, "\\thanks{{{words}}}");
+        } else if self.floating {
+            let _ = write!(self.out, "{protect}\\footnotemark[{n}]");
+            self.waiting.push((n, words));
+        } else {
+            let _ = write!(self.out, "{protect}\\footnote{{{words}}}");
+        }
+    }
+
+    /// After a figure, a table or underlined words: the footnotes it held,
+    /// each after `apart`, unless it is itself inside another or a heading.
+    fn land(&mut self, outer: bool, apart: &str) {
+        self.floating = outer;
+        if outer || self.in_heading || self.waiting.is_empty() {
+            return;
+        }
+        for (n, words) in std::mem::take(&mut self.waiting) {
+            let _ = write!(self.out, "{apart}\\footnotetext[{n}]{{{words}}}");
+        }
+        // A mark with a number of its own does not count.
+        let _ = write!(
+            self.out,
+            "{apart}\\setcounter{{footnote}}{{{}}}",
+            self.numbers.len()
+        );
     }
 
     fn picture(&mut self, el: &HtmlElement) {
@@ -453,10 +630,23 @@ impl Writer {
             let _ = writeln!(tex, "\\usepackage[{lang}]{{babel}}");
         }
         if let Some(title) = &self.title {
+            let _ = writeln!(tex, "\\title{{{}}}\n\\author{{}}\n\\date{{}}", title);
+        }
+        // LaTeX stops with an error past the last letter or symbol, so a
+        // document with more footnotes than that has numbers.
+        let count = self.numbers.len();
+        let counts = match self.first_mark.as_deref() {
+            Some("a") if count <= 26 => "alph",
+            Some("A") if count <= 26 => "Alph",
+            Some("i") => "roman",
+            Some("I") => "Roman",
+            Some("*") if count <= 9 => "fnsymbol",
+            _ => "",
+        };
+        if !counts.is_empty() {
             let _ = writeln!(
                 tex,
-                "\\title{{{}}}\n\\author{{}}\n\\date{{}}",
-                escape(title)
+                "\\renewcommand{{\\thefootnote}}{{\\{counts}{{footnote}}}}"
             );
         }
         tex.push_str("\n\\begin{document}\n\n");
