@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'underline' | 'superscript' | 'subscript' | 'quotation' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'underline' | 'superscript' | 'subscript' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -48,6 +48,10 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   superscript: { chord: 'Mod+Shift+P', does: 'Superscript, for the selection or what you type next', inEditor: true },
   subscript: { chord: 'Mod+Shift+B', does: 'Subscript, for the selection or what you type next', inEditor: true },
   quotation: { chord: 'Mod+Shift+9', does: 'Set the paragraph apart as a quotation, or back', inEditor: true },
+  'heading-1': { chord: 'Mod+Alt+1', does: 'Make the paragraph a heading', inEditor: true },
+  'heading-2': { chord: 'Mod+Alt+2', does: 'Make it a smaller heading', inEditor: true },
+  'heading-3': { chord: 'Mod+Alt+3', does: 'Make it the smallest heading', inEditor: true },
+  plain: { chord: 'Mod+Alt+0', does: 'Make it a plain paragraph again', inEditor: true },
   'find-text': { chord: 'Mod+F', does: 'Find and replace in the text', inEditor: true },
   footnote: { chord: 'Mod+Alt+F', does: 'Add a footnote', inEditor: true },
   reference: { chord: 'Mod+Alt+R', does: 'Add a cross-reference', inEditor: true },
@@ -92,13 +96,13 @@ const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'M
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'focus', 'preferences', 'shortcuts'] },
-  { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'superscript', 'subscript', 'quotation', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
+  { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'superscript', 'subscript', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 
 /** What Tab and Shift+Enter do in the visual editor. These are not commands, so they are only listed. */
 const TAB_KEYS = [
-  { keys: ['Tab'], does: 'Go to the next cell, or put a list item under the one above' },
+  { keys: ['Tab'], does: 'Go to the next cell or a new row, or put a list item under the one above' },
   { keys: ['Shift', 'Tab'], does: 'Go to the cell before, or bring a list item back out' },
   { keys: ['Shift', 'Enter'], does: 'Start a new line in the same paragraph' },
   { keys: ['Backspace'], does: 'At the start of a list item, bring it back out' },

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, chipText, columnCount, describeLocked, stringValue, toPm, toSource, toSourceRange } from './model.ts';
+import { blockAt, build, chipText, columnCount, describeLocked, reach, schema, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -261,5 +261,26 @@ describe('selections that start or end on locked Typst (#114)', () => {
     const first = built.blocks.find((b) => b.editable && b.role === 'block')!;
     const before = [...built.blocks].reverse().find((b) => b.editable && b.role === 'block' && b.pmTo <= set.pmFrom)!;
     expect(toSourceRange(built, first.pmFrom, set.pmFrom + 1)).toEqual({ from: toSource(built, first.pmFrom, 'after'), to: before.src.end });
+  });
+});
+
+describe('reach', () => {
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('Two  brown foxes, 👩‍🚒 end')])]);
+  const text = doc.textContent;
+  /** What goes, from just before or after `mark`. */
+  const gone = (at: number, back: boolean, word: boolean) => {
+    const to = reach(doc, at + 1, back, word) - 1;
+    return text.slice(Math.min(at, to), Math.max(at, to));
+  };
+  it('is one character as a person sees it', () => {
+    expect(gone(text.indexOf(' end'), true, false)).toBe('👩‍🚒');
+    expect(gone(text.indexOf('👩‍🚒'), false, false)).toBe('👩‍🚒');
+    expect(gone(3, true, false)).toBe('o');
+  });
+  it('is a word with the space beside it for Ctrl (issue #235)', () => {
+    const fox = text.indexOf('foxes');
+    expect([gone(fox, true, true), gone(fox + 2, true, true), gone(fox + 5, true, true)]).toEqual(['brown ', 'fo', 'foxes']);
+    expect([gone(5, false, true), gone(3, false, true), gone(fox + 5, false, true)]).toEqual(['brown ', '  brown', ', ']);
+    expect([gone(0, true, true), gone(text.length, false, true)]).toEqual(['', '']);
   });
 });
