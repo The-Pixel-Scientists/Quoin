@@ -56,7 +56,9 @@ team.
 
 - **Ubuntu or Debian:** `sudo apt install ./Quoin_<version>_amd64.deb`
 - **Fedora:** `sudo dnf install ./Quoin-<version>-1.x86_64.rpm`
-- **AppImage:** make it executable with `chmod +x`, then open it.
+- **AppImage:** make it executable with `chmod +x`, then open it. It uses the computer's
+  own graphics libraries, which every Linux desktop has. On a bare server, install
+  `libegl1` and `libgl1` (Debian and Ubuntu) or `mesa-libEGL` and `mesa-libGL` (Fedora).
 
 ## Updates
 

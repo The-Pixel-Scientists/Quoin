@@ -215,6 +215,15 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends xvfb xauth dbus-daemon
+      # An AppImage leaves these to the computer, because they belong with its
+      # graphics driver and its fonts. Every Linux desktop has them; this
+      # server does not.
+      - name: Get what a Linux desktop has
+        if: matrix.format == 'appimage'
+        run: |
+          sudo apt-get install --yes --no-install-recommends \
+            fontconfig libasound2t64 libdrm2 libegl1 libfribidi0 libgbm1 libgl1 libgles2 \
+            libharfbuzz0b libwayland-client0 libx11-xcb1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -258,7 +267,9 @@ jobs:
               appimage)
                 chmod +x "$1"/*.AppImage
                 (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$1"/*.AppImage --appimage-extract > /dev/null)
-                app="$RUNNER_TEMP/squashfs-root/AppRun" ;;
+                app="$RUNNER_TEMP/squashfs-root/AppRun"
+                # All that is missing at once, rather than one for each run.
+                if ldd "$RUNNER_TEMP/squashfs-root/usr/bin/quoin" | grep 'not found'; then exit 1; fi ;;
             esac
           }
           if [ -d older ]; then
