@@ -338,7 +338,7 @@ impl Styles {
             {
                 return Role::Heading(level.min(6));
             }
-            if s.name.starts_with("toc ") {
+            if s.name.starts_with("toc ") || s.name == "table of figures" {
                 return Role::Contents;
             }
             match s.name.as_str() {

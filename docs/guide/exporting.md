@@ -104,8 +104,8 @@ When someone has been through the Word file, open the document and choose
 - each tracked change, to tick or leave
 - differences that Word did not track. Some of these may be your own changes,
   made since you sent the copy
-- changes to make by hand, such as a new table row. These go in the Comments
-  panel too, unless you say not to
+- changes to make by hand, such as a new table row, or a figure that comes
+  from your data. These go in the Comments panel too, unless you say not to
 
 Nothing changes until you press the button, and then Undo takes it back. New
 words come in plain, so any bold or italic has to be put on again. You can bring

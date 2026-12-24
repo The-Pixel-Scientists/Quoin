@@ -40,7 +40,9 @@ struct Reader {
     ends: HashMap<usize, Spot>,
     looks: usize,
     /// The fields that are open, and whether each has come to what it shows.
-    fields: Vec<bool>,
+    /// One never does that shows the number of a page, which Word works out
+    /// for its own pages.
+    fields: Vec<Field>,
 }
 
 pub fn returned(bytes: Vec<u8>) -> Result<Returned, String> {
@@ -123,6 +125,14 @@ fn hand(node: Node) -> Hand {
     let get = |name: &str| attr(node, name).unwrap_or_default().to_owned();
     let by = Some(get("author")).filter(|a| !a.trim().is_empty());
     (by.unwrap_or_else(|| "Someone".into()), get("date"))
+}
+
+/// How far the reading of a field has come.
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Told,
+    Shows,
+    Page,
 }
 
 /// What a change does to the words in it.
@@ -263,6 +273,12 @@ impl Reader {
 
     fn paragraph(&mut self, node: Node, doing: Option<&Doing>, depth: usize) {
         let settings = child(node, "pPr");
+        // The document makes its lists of contents and figures itself.
+        let style = settings.and_then(|p| child(p, "pStyle"));
+        let style = style.and_then(|s| attr(s, "val"));
+        if style.is_some_and(|s| self.styles.role(s) == Role::Contents) {
+            return;
+        }
         self.looks += usize::from(settings.is_some_and(|s| child(s, "pPrChange").is_some()));
         let (kind, caption) = self.kind(settings);
         let mut p = self.open.take().unwrap_or_default();
@@ -347,10 +363,10 @@ impl Reader {
                 "noBreakHyphen" => self.words("\u{2011}", doing),
                 "softHyphen" => self.words("\u{ad}", doing),
                 "fldChar" => match attr(n, "fldCharType") {
-                    Some("begin") => self.fields.push(false),
+                    Some("begin") => self.fields.push(Field::Told),
                     Some("separate") => {
-                        if let Some(f) = self.fields.last_mut() {
-                            *f = true;
+                        if let Some(f @ Field::Told) = self.fields.last_mut() {
+                            *f = Field::Shows;
                         }
                     }
                     Some("end") => {
@@ -358,6 +374,16 @@ impl Reader {
                     }
                     _ => {}
                 },
+                "instrText" => {
+                    let what = n.text().unwrap_or_default();
+                    let page = matches!(
+                        what.split_whitespace().next(),
+                        Some("PAGE" | "PAGEREF" | "NUMPAGES")
+                    );
+                    if let Some(f) = self.fields.last_mut().filter(|_| page) {
+                        *f = Field::Page;
+                    }
+                }
                 "footnoteReference" | "endnoteReference" | "sym" | "oMath" | "oMathPara"
                 | "object" => self.words(&THING.to_string(), doing),
                 "drawing" | "pict" => {
@@ -386,7 +412,7 @@ impl Reader {
     }
 
     fn words(&mut self, text: &str, doing: Option<&Doing>) {
-        if self.fields.iter().any(|shows| !shows) {
+        if self.fields.iter().any(|f| *f != Field::Shows) {
             return;
         }
         // Word shows a line break inside words as a space too.
