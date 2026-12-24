@@ -628,15 +628,22 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       return e instanceof Error ? e.message : String(e);
     }
     const { from, to, block } = askedAt;
-    if (style.name === null) {
-      if (!style.paragraph && to > from) return applyHere({ op: 'setCharacterStyle', from, to, style: name });
-      if (style.paragraph && block !== null && styleable) return applyHere({ op: 'setParagraphStyle', block, style: name });
+    const use: Edit | null =
+      style.name !== null ? null
+      : !style.paragraph && to > from ? { op: 'setCharacterStyle', from, to, style: name }
+      : style.paragraph && block !== null && styleable ? { op: 'setParagraphStyle', block, style: name }
+      : null;
+    const why = use && (await applyHere(use));
+    if (!use || why) {
+      // The same writing, which may look different now or have one more style to choose.
+      const view = await backend.editorView(file, text);
+      setShown((s) => (s?.file === file && s.view.source === text ? { file, view } : s));
     }
-    // The same writing, which looks different now.
-    const view = await backend.editorView(file, text);
-    setShown((s) => (s?.file === file && s.view.source === text ? { file, view } : s));
-    void redraw();
-    if (style.name === null) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
+    // The file may be open in the Typst view, and is in the list from now on.
+    void changedOnDisk(['quoin-styles.typ']);
+    // It is made, so the window has done its work, wherever the style can go.
+    if (why) say(`Made ${style.label}, but it could not go on what was selected. ${why}`, 'danger', true);
+    else if (style.name === null && !use) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
     return null;
   };
   const doneAsking = useCallback(() => {

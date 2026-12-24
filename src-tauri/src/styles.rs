@@ -55,6 +55,13 @@ fn styles_in(root: &Path) -> Result<String, String> {
 fn save(open: &mut Open, style: &Wanted) -> Result<String, String> {
     let root = open.location.root.clone();
     let was = styles_in(&root)?;
+    // Written in the Typst view and not saved: the pages show that, and
+    // this would go under it.
+    if open.compiler.unsaved(STYLES_FILE).is_some_and(|t| t != was) {
+        return Err(format!(
+            "{STYLES_FILE} has changes that are not saved. Save them, then try again."
+        ));
+    }
     let name = match &style.name {
         Some(name) => {
             let there = own_styles(&was).into_iter().find(|s| s.name == *name);
@@ -90,7 +97,7 @@ fn save(open: &mut Open, style: &Wanted) -> Result<String, String> {
     write_atomic(&path, now.as_bytes())
         .map_err(|e| format!("{STYLES_FILE} could not be saved: {}", words(e)))?;
     open.note_own_write(&path, now.as_bytes());
-    open.compiler.refresh();
+    open.compiler.forget_source(STYLES_FILE);
     for doc in open.editors.values_mut() {
         doc.use_own_styles(&now);
     }
@@ -172,5 +179,19 @@ mod tests {
         let look = view.styles.paragraph[0].look.clone().unwrap();
         assert_eq!((look.bold, look.fill.as_deref()), (false, Some("#eef4fb")));
         assert!(save(&mut open, &wanted(Some("aside"), "", false, "{}")).is_err());
+
+        // The file is open in the Typst view, with nothing changed in it.
+        let there = std::fs::read_to_string(dir.path().join(STYLES_FILE)).unwrap();
+        open.compiler.set_source(STYLES_FILE, &there).unwrap();
+        save(&mut open, &wanted(None, "Late", false, "{}")).unwrap();
+        let read = open.compiler.source(STYLES_FILE).unwrap();
+        assert!(read.contains("#let late(body)"), "{read}");
+        // And with a change that is not saved yet, which stays.
+        open.compiler.set_source(STYLES_FILE, &there).unwrap();
+        let why = save(&mut open, &wanted(None, "Later", false, "{}")).unwrap_err();
+        assert!(why.contains("not saved"), "{why}");
+        assert_eq!(open.compiler.unsaved(STYLES_FILE), Some(&there[..]));
+        let disk = std::fs::read_to_string(dir.path().join(STYLES_FILE)).unwrap();
+        assert!(disk == read);
     }
 }

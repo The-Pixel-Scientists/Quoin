@@ -67,6 +67,28 @@ fn changing_one_leaves_the_rest_as_it_is() {
     assert!(with_style(file, "new", false, &look).starts_with(file.trim_end()));
 }
 
+/// Changing one of these would lose what the window has no box for.
+#[test]
+fn what_quoin_would_write_otherwise_is_left_alone() {
+    for body in [
+        "block(width: 60%, body)",
+        "block(fill: rgb(\"#eef4fb\"), body)",
+        "block(width: 100%, inset: 20pt, fill: rgb(\"#eef4fb\"), body)",
+        "block(width: 100%, inset: 8pt, stroke: (left: 5pt + rgb(\"#1f5fa8\")), body)",
+        "text(size: 12pt, /* as the board asked */ body)",
+        "text(size: 12pt, text(size: 14pt, body))",
+    ] {
+        let read = own_styles(&format!("#let mine(body) = {body}\n"));
+        assert!(read[0].look.is_none(), "{body}");
+    }
+    // Spaces, lines and capitals say nothing of how it looks.
+    let read = own_styles(
+        "#let mine(body) = block(\n  width: 100%, inset: 8pt,\n  fill: rgb(\"#EEF4FB\"), body)\n",
+    );
+    let look = read[0].look.as_ref().unwrap();
+    assert_eq!(look.fill.as_deref(), Some("#eef4fb"));
+}
+
 #[test]
 fn what_is_sent_never_becomes_other_typst() {
     let look = StyleLook {

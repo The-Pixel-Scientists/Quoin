@@ -9,7 +9,7 @@
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
-use typst_syntax::ast::{self, Expr};
+use typst_syntax::ast::{self, AstNode, Expr};
 use typst_syntax::{LinkedNode, is_ident, parse};
 
 use crate::styles::label;
@@ -269,6 +269,21 @@ fn left_line(expr: Expr) -> Option<String> {
     }
 }
 
+/// `expr` as it was written.
+fn text_of(expr: Expr) -> String {
+    expr.to_untyped().full_text().into()
+}
+
+/// Whether two pieces of Typst differ in nothing but spaces and capitals,
+/// which mean nothing in a colour or in a font's name.
+fn alike(a: &str, b: &str) -> bool {
+    let letters = |s: &str| -> String {
+        let kept = s.chars().filter(|c| !c.is_whitespace());
+        kept.flat_map(char::to_lowercase).collect()
+    };
+    letters(a) == letters(b)
+}
+
 /// The styles `source`, the text of a [`STYLES_FILE`], defines, and where.
 fn defined(source: &str) -> Vec<(OwnStyle, Range<usize>)> {
     let root = parse(source);
@@ -287,7 +302,10 @@ fn defined(source: &str) -> Vec<(OwnStyle, Range<usize>)> {
             continue;
         }
         let body = function.body();
-        let read = StyleLook::read(body);
+        // Only one that Quoin would write the same way, so that changing it
+        // loses nothing, such as a width or a comment.
+        let read = StyleLook::read(body)
+            .filter(|(paragraph, look)| alike(&look.typst(*paragraph), &text_of(body)));
         let style = OwnStyle {
             name: name.as_str().to_string(),
             paragraph: read.as_ref().map_or(is_block(body), |r| r.0),

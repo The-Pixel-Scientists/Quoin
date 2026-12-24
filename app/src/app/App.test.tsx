@@ -286,6 +286,34 @@ describe('the visual editor (issue #12)', () => {
     expect(await screen.findByText('Nothing to undo.', {}, { timeout: 4000 })).toBeTruthy();
   });
 
+  it('keeps a new style that cannot go where the cursor is, and says so (issue #305)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend } = visualBackend();
+    const made: string[] = [];
+    backend.saveStyle = async (style) => (made.push(style.label), 'aside');
+    backend.editorEdit = async () => Promise.reject(new Error('That cannot be done here.'));
+    // A click on the page lands in a paragraph.
+    const at = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('Some '))).length + 2;
+    backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: at });
+    const read = vi.spyOn(backend, 'files');
+    render(<App backend={backend} />);
+    await showPages();
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.click(await waitFor(() => document.querySelector<HTMLElement>('[data-page="0"]')!));
+    await user.click(await screen.findByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('button', { name: 'Styles' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Styles of your own' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Aside');
+    read.mockClear();
+    await user.click(within(dialog).getByRole('button', { name: 'Make it and use it here' }));
+    expect(await screen.findByText(/^Made Aside, but .* That cannot be done here\.$/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(made).toEqual(['Aside']);
+    // The styles' file has changed, for the list of files and wherever it is open.
+    expect(read).toHaveBeenCalled();
+  });
+
   it('asks for alt text on every picture and writes it through the mapper (issue #18)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();
