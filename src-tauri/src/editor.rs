@@ -81,6 +81,10 @@ pub enum Edit {
         /// at once (issue #227).
         #[serde(default)]
         then: bool,
+        /// Letters taken out one press at a time, though sent together. They
+        /// carry a run on, where a selection is a step of its own.
+        #[serde(default)]
+        pressed: bool,
     },
     SplitBlock {
         at: usize,
@@ -711,8 +715,9 @@ struct Run {
     typing: bool,
     /// Where the next letter has to be to carry the run on.
     at: usize,
-    /// The last letter was part of a word.
-    word: bool,
+    /// Whether its letters start, and end, inside a word.
+    starts_in_word: bool,
+    ends_in_word: bool,
     last: Instant,
 }
 
@@ -724,6 +729,7 @@ const PAUSE_IN_WORD: Duration = Duration::from_secs(5);
 impl Run {
     /// The run that `edit` on `source` would start.
     fn of(edit: &Edit, source: &str, caret: Option<usize>, now: Instant) -> Option<Self> {
+        let pressed = matches!(edit, Edit::DeleteRange { pressed: true, .. });
         let (typing, at, text) = match edit {
             Edit::InsertText { text, .. } | Edit::InsertMarked { text, .. } => {
                 (true, caret?, text.as_str())
@@ -732,13 +738,14 @@ impl Run {
             _ => return None,
         };
         // Deleting a selection is a step of its own.
-        if !typing && text.chars().count() != 1 {
+        if !typing && !pressed && text.chars().count() != 1 {
             return None;
         }
         Some(Self {
             typing,
             at,
-            word: text.chars().all(char::is_alphanumeric),
+            starts_in_word: text.starts_with(char::is_alphanumeric),
+            ends_in_word: text.ends_with(char::is_alphanumeric),
             last: now,
         })
     }
@@ -751,11 +758,14 @@ impl Run {
             Edit::DeleteRange { from, to, .. } => *to == self.at || *from == self.at,
             _ => false,
         };
-        let pause = if self.word && next.word {
-            PAUSE_IN_WORD
+        // The letters that meet: Backspace goes on in front of the last ones.
+        let back = matches!(edit, Edit::DeleteRange { to, .. } if *to == self.at);
+        let in_word = if back {
+            self.starts_in_word && next.ends_in_word
         } else {
-            PAUSE
+            self.ends_in_word && next.starts_in_word
         };
+        let pause = if in_word { PAUSE_IN_WORD } else { PAUSE };
         here && self.typing == next.typing && next.last.saturating_duration_since(self.last) < pause
     }
 }
@@ -2002,6 +2012,14 @@ mod tests {
         let mut doc = EditorDoc::open("One\n", None);
         type_out(&mut doc, 3, "ly", &mut now, Duration::from_secs(3));
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One\n");
+        // So do letters sent together after a word before them (issue #238).
+        let mut doc = EditorDoc::open("A \n", None);
+        for (at, text, pause) in [(2, "one tw", 0), (8, "o", 2)] {
+            now += Duration::from_secs(pause);
+            let text = text.into();
+            doc.edit_at(&Edit::InsertText { at, text }, now).unwrap();
+        }
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "A \n");
     }
 
     #[test]
@@ -2017,13 +2035,15 @@ mod tests {
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One twoab\n");
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One two\n");
 
-        // Backspace three times, then a letter in their place.
-        for from in [6, 5, 4] {
+        // Backspace three times, two of them sent together (issue #238), then
+        // a letter in their place.
+        for (from, to) in [(6, 7), (4, 6)] {
             now += quick;
             let e = Edit::DeleteRange {
                 from,
-                to: from + 1,
+                to,
                 then: false,
+                pressed: to - from > 1,
             };
             doc.edit_at(&e, now).unwrap();
         }
@@ -2264,6 +2284,7 @@ mod tests {
             from: 4,
             to: 13,
             then: true,
+            pressed: false,
         };
         edit(&mut doc, gone);
         let no = serde_json::json!({"op": "moveBlocks", "first": 0, "last": 0, "up": true, "from": 4, "to": 4});

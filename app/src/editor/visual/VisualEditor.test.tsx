@@ -2,13 +2,16 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
+import { EditorView as PMView } from 'prosemirror-view';
 import { createRef } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import type { Edit, EditorView } from './model.ts';
 import sample from './sample-view.json';
+
+afterEach(() => vi.restoreAllMocks());
 
 const view = sample as EditorView;
 /** The byte offset of `piece` in the sample's source. */
@@ -190,6 +193,45 @@ describe('the visual editor', () => {
     expect(box.querySelector('h1')?.textContent).toBe('Café notes intro');
   });
 
+  it('sends letters that wait for an edit together, and keeps the rest apart (issue #238)', async () => {
+    let release: () => void = () => {};
+    const { ref, box, edits } = setup((edit) => new Promise((resolve) => (edit.op === 'splitBlock' ? (release = () => resolve(view)) : resolve(view))));
+    // ProseMirror reads typed letters from the page, which jsdom does not write in.
+    let pane: PMView | undefined;
+    const update = PMView.prototype.updateState;
+    vi.spyOn(PMView.prototype, 'updateState').mockImplementation(function (this: PMView, state) {
+      pane = this;
+      update.call(this, state);
+    });
+    act(() => ref.current!.reveal(31));
+    const type = (text: string) => [...text].forEach((c) => pane!.someProp('handleTextInput', (f) => f(pane!, 0, 0, c, () => pane!.state.tr)));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    type('one 2 (b');
+    for (let n = 0; n < 3; n++) fireEvent.keyDown(box, { key: 'Backspace' });
+    type('c');
+    await waitFor(() => expect(edits).toHaveLength(1));
+    release();
+    await waitFor(() => expect(edits).toHaveLength(7));
+    expect(edits.map((e) => ('text' in e ? e.text : e.op))).toEqual(['splitBlock', 'one 2', ' ', '(', 'b', 'deleteRange', 'c']);
+    // All three presses, as one.
+    expect(edits[5]).toMatchObject({ op: 'deleteRange', to: 31 });
+  });
+
+  it('gives each waiting Backspace its turn, past the start of a paragraph too (issue #238)', async () => {
+    let release: () => void = () => {};
+    const { ref, box, edits } = setup((edit) => new Promise((resolve) => (edit.op === 'splitBlock' ? (release = () => resolve(view)) : resolve({ ...view, caret: edit.op === 'deleteRange' ? edit.from : at('Some') }))));
+    const start = at('Some');
+    act(() => ref.current!.reveal(start + 2));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    for (let n = 0; n < 4; n++) fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    release();
+    await waitFor(() => expect(edits).toHaveLength(4));
+    // Two letters, then one press for each of the rest.
+    expect(edits[1]).toEqual({ op: 'deleteRange', from: start, to: start + 2, pressed: true });
+    expect(edits.slice(2).map((e) => e.op)).toEqual(['joinWithNext', 'joinWithNext']);
+  });
+
   it('undoes and redoes through the shell', async () => {
     const { box, edits } = setup();
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true });
@@ -339,6 +381,19 @@ describe('the visual editor', () => {
     expect(ref.current!.source()).toContain('Outside');
     shows(second!);
     expect(ref.current!.source()).toBe(second!.source);
+  });
+
+  it('leaves what looks the same where it is on the page (issue #238)', () => {
+    const { ref, box, rerender, send, onView, onRefused } = setup();
+    const blocks = [...box.querySelectorAll('.q-block, .q-cell')];
+    const chips = box.querySelectorAll('.q-chip').length;
+    const moved = <T,>(v: T): T => (Array.isArray(v) ? v.map(moved) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'start' || k === 'end') && typeof x === 'number' ? x + 3 : moved(x)])) : v) as T;
+    rerender(<VisualEditor ref={ref} file="main.typ" view={{ ...moved(view), source: `// ${view.source}` }} send={send} onView={onView} onRefused={onRefused} />);
+    expect([...box.querySelectorAll('.q-block, .q-cell')].map((b, i) => b === blocks[i])).toEqual(blocks.map(() => true));
+    expect(box.querySelectorAll('.q-chip')).toHaveLength(chips);
+    // A place found on the page is the new one.
+    act(() => ref.current!.reveal(at('#mystery') + 3));
+    expect(ref.current!.selection()).toMatchObject({ from: at('#mystery') + 3 });
   });
 
   it('queues edits from the toolbar like any other', async () => {
