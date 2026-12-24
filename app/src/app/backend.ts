@@ -173,6 +173,34 @@ export interface DocumentInfo {
   note?: string;
 }
 
+/** A version of Quoin newer than this one (issue #35). */
+export interface NewVersion {
+  version: string;
+  notes: string | null;
+  date: string | null;
+}
+
+export interface UpdateStatus {
+  /** Quoin looks for a new version when it opens. */
+  enabled: boolean;
+  decided: 'on' | 'user' | 'policy' | 'unavailable';
+  currentVersion: string;
+  /** Quoin can put a new version in itself; a .deb or .rpm cannot. */
+  installs: boolean;
+}
+
+/** Where new versions come from. */
+export interface UpdateLink {
+  status(): Promise<UpdateStatus>;
+  setChecks(enabled: boolean): Promise<UpdateStatus>;
+  /** The newest version, or null when this is it. */
+  check(): Promise<NewVersion | null>;
+  /** Puts it in and restarts Quoin, so an answer is always a failure. */
+  install(): Promise<void>;
+  /** The look when Quoin opens found one. */
+  onFound(then: (found: NewVersion) => void): Promise<() => void>;
+}
+
 /** The assistant connection as Preferences shows it (issue #50). */
 export interface AssistantStatus {
   /** An assistant may connect. */
@@ -379,6 +407,10 @@ export interface Backend {
   samples?(): Promise<Sample[]>;
   /** Opens the person's own copy of a sample, made in Documents the first time. */
   openSample?(id: string): Promise<DocumentInfo>;
+  /** New versions of Quoin (issue #35). */
+  updates?: UpdateLink;
+  /** The licences of Quoin and of everything in it. */
+  licences?(): Promise<string>;
   /** The connection for an assistant the person brings, over MCP (issue #50). */
   assistant?: AssistantLink;
   /** Saved versions of the open document (issue #29). */
@@ -445,6 +477,17 @@ export const desktopBackend: Backend = {
   removeTemplate: (id) => call('remove_template_command', { id }),
   samples: () => call('samples'),
   openSample: (id) => call('open_sample', { id }),
+  updates: {
+    status: () => call('update_status'),
+    setChecks: (enabled) => call('set_update_checks', { enabled }),
+    check: () => call('check_for_updates'),
+    install: () => call('install_update'),
+    onFound: async (then) => {
+      const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+      return getCurrentWebviewWindow().listen<NewVersion>('update://available', (e) => then(e.payload));
+    },
+  },
+  licences: () => call('licences'),
   assistant: {
     status: () => call('assistant_status'),
     set: (change) => call('set_assistant', { enabled: change.enabled ?? null, changes: change.changes ?? null }),

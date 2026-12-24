@@ -35,7 +35,8 @@ pub const ENDPOINT: &str =
 /// The public key the updater checks signatures against, set at build time.
 pub const PUBKEY: Option<&str> = option_env!("QUOIN_UPDATER_PUBKEY");
 
-/// Emitted to every window with an [`UpdateInfo`] when a check finds one.
+/// Emitted to the front window with an [`UpdateInfo`] when the check after
+/// launch finds one.
 pub const AVAILABLE_EVENT: &str = "update://available";
 
 /// How long after launch the automatic check waits, so it never slows the
@@ -89,6 +90,9 @@ pub struct UpdateStatus {
     pub enabled: bool,
     pub decided: Decided,
     pub current_version: String,
+    /// Whether Quoin can put an update in itself. A .deb or .rpm belongs to
+    /// the system's package manager.
+    pub installs: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -158,6 +162,36 @@ fn linux_policy_disables(file: &Path) -> bool {
         .is_some_and(|p| p.disable_update_check)
 }
 
+fn installs() -> bool {
+    use tauri::utils::config::BundleType::{Deb, Pacman, Rpm};
+    !matches!(
+        tauri::utils::platform::bundle_type(),
+        Some(Deb | Rpm | Pacman)
+    )
+}
+
+/// What to tell the person when a check or an install does not work. The
+/// detail goes to the log.
+fn words(error: &tauri_plugin_updater::Error) -> String {
+    use tauri_plugin_updater::Error;
+    eprintln!("quoin: update: {error}");
+    match error {
+        Error::ReleaseNotFound
+        | Error::Network(_)
+        | Error::Reqwest(_)
+        | Error::Serialization(_) => {
+            "Quoin could not reach the place its updates come from. Check the internet connection, then try again."
+        }
+        Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
+            "The download does not carry Quoin’s signature, so it was not installed."
+        }
+        _ => {
+            "The update could not be installed. You can download it from github.com/The-Pixel-Scientists/Quoin/releases instead."
+        }
+    }
+    .into()
+}
+
 /// The shell's update state, managed by Tauri.
 pub struct Updates {
     settings: Mutex<Settings>,
@@ -191,6 +225,7 @@ impl Updates {
             enabled: decided == Decided::On,
             decided,
             current_version: app.package_info().version.to_string(),
+            installs: installs(),
         }
     }
 }
@@ -200,14 +235,13 @@ pub fn plugin<R: Runtime>() -> Option<tauri::plugin::TauriPlugin<R, tauri_plugin
     Some(tauri_plugin_updater::Builder::new().pubkey(PUBKEY?).build())
 }
 
-fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<tauri_plugin_updater::Updater, String> {
+fn updater<R: Runtime>(
+    app: &AppHandle<R>,
+) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
     use tauri_plugin_updater::UpdaterExt;
-    let endpoint = ENDPOINT.parse().map_err(|e| format!("{e}"))?;
     app.updater_builder()
-        .endpoints(vec![endpoint])
-        .map_err(|e| e.to_string())?
+        .endpoints(vec![ENDPOINT.parse()?])?
         .build()
-        .map_err(|e| e.to_string())
 }
 
 /// Checks once, a little after launch, if checks are on.
@@ -220,18 +254,19 @@ pub fn check_after_launch<R: Runtime>(app: &AppHandle<R>) {
         .name("update-check".into())
         .spawn(move || {
             std::thread::sleep(FIRST_CHECK_DELAY);
-            match tauri::async_runtime::block_on(check(&app)) {
-                Ok(Some(info)) => {
-                    let _ = app.emit(AVAILABLE_EVENT, info);
-                }
-                Ok(None) => {}
-                Err(e) => eprintln!("quoin: update check failed: {e}"),
+            // `check` has logged a failure. Nobody asked, so nobody is told.
+            if let Ok(Some(info)) = tauri::async_runtime::block_on(check(&app))
+                && let Some(window) = crate::menu::front_window(&app)
+            {
+                let _ = window.emit_to(window.label(), AVAILABLE_EVENT, info);
             }
         });
 }
 
 async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<Option<UpdateInfo>, String> {
-    let update = updater(app)?.check().await.map_err(|e| e.to_string())?;
+    let update = async { updater(app)?.check().await }
+        .await
+        .map_err(|e| words(&e))?;
     Ok(update.map(|u| UpdateInfo {
         version: u.version.clone(),
         notes: u.body.clone(),
@@ -270,36 +305,57 @@ pub fn set_update_checks<R: Runtime>(
     Ok(updates.status(&app))
 }
 
-/// Checks now, for a "Check for updates" button. Returns the update found,
-/// or nothing when Quoin is up to date.
+/// Whether the person may check or install by hand. Switching off the check
+/// at launch leaves them this; a policy does not.
+fn by_hand<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    match app.state::<Updates>().decided() {
+        Decided::On | Decided::User => Ok(()),
+        Decided::Policy => Err("Your organisation manages updates to Quoin.".into()),
+        Decided::Unavailable => Err("This build of Quoin cannot update itself.".into()),
+    }
+}
+
+/// Checks now, because the person asked. Returns the update found, or
+/// nothing when Quoin is up to date.
 #[tauri::command]
 pub async fn check_for_updates<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Option<UpdateInfo>, String> {
-    match app.state::<Updates>().decided() {
-        Decided::On => check(&app).await,
-        Decided::User => Err("Update checks are switched off in settings.".into()),
-        Decided::Policy => Err("Your organisation manages update checks.".into()),
-        Decided::Unavailable => Err("This build of Quoin cannot update itself.".into()),
+    by_hand(&app)?;
+    check(&app).await
+}
+
+/// Refuses while any window has writing that is not saved, since installing
+/// closes them all.
+fn all_saved<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    match app.try_state::<crate::guard::Guard>() {
+        Some(guard) if !guard.held(None).is_empty() => {
+            Err("Some of your writing is not saved yet. Save it in every window, then install the update.".into())
+        }
+        _ => Ok(()),
     }
 }
 
 /// Downloads, verifies and installs the update, then restarts Quoin.
 #[tauri::command]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    if app.state::<Updates>().decided() != Decided::On {
-        return Err("Update checks are off.".into());
+    by_hand(&app)?;
+    if !installs() {
+        return Err("This copy of Quoin is updated by your system’s package manager.".into());
     }
-    let update = updater(&app)?
-        .check()
+    all_saved(&app)?;
+    let update = async { updater(&app)?.check().await }
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| words(&e))?
         .ok_or("Quoin is up to date.")?;
-    // The signature is checked against the compiled-in key before install.
-    update
-        .download_and_install(|_, _| {}, || {})
+    // The signature is checked against the compiled-in key here.
+    let file = update
+        .download(|_, _| {}, || {})
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| words(&e))?;
+    // A download takes a while, and someone may have gone back to writing.
+    all_saved(&app)?;
+    update.install(file).map_err(|e| words(&e))?;
     app.restart()
 }
 
@@ -347,6 +403,13 @@ mod tests {
         fs::write(&file, b"nonsense").unwrap();
         assert!(!linux_policy_disables(&file));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_fault_is_told_in_plain_words() {
+        use tauri_plugin_updater::Error;
+        assert!(words(&Error::ReleaseNotFound).contains("Check the internet connection"));
+        assert!(words(&Error::UnsupportedOs).contains("releases"));
     }
 
     #[test]

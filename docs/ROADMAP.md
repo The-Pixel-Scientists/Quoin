@@ -43,8 +43,10 @@ No planned feature is waiting to be built. What is left is mostly not code:
 
 - Trying the app by hand on Windows and on a Mac. It is tried by hand on Linux
   as it is built, and the automatic tests run on all three.
-- Installers and updates from a tagged release, and whether they are signed
-  ([#35](https://github.com/The-Pixel-Scientists/Quoin/issues/35)).
+- A first release. The installers and updates are built and tried on clean
+  machines from a tag; the key that signs updates has to be made first
+  ([src-tauri/UPDATES.md](../src-tauri/UPDATES.md),
+  [#35](https://github.com/The-Pixel-Scientists/Quoin/issues/35)).
 - The search for the name Quoin among trademarks and domains
   ([#3](https://github.com/The-Pixel-Scientists/Quoin/issues/3)), and who the
   copyright line names

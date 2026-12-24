@@ -33,3 +33,6 @@ Thumbs.db
 src-tauri/gen/
 src-tauri/icons/source/build/
 __pycache__/
+
+# The licences gathered for the installers
+src-tauri/licences/

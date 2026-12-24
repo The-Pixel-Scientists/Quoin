@@ -45,6 +45,8 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("open-published", "Open Published…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
+    ("licences", "Licences"),
+    ("updates", "Check for Updates…"),
     ("save", "Save"),
     ("save-version", "Save Version…"),
     ("versions", "Versions"),
@@ -222,9 +224,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("find")?)
         .build()?;
 
-    let help = SubmenuBuilder::new(app, "Help").item(&keyed("shortcuts", "Keyboard Shortcuts")?);
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&keyed("shortcuts", "Keyboard Shortcuts")?)
+        .item(&action("licences")?)
+        .separator()
+        .item(&action("updates")?);
     #[cfg(not(target_os = "macos"))]
-    let help = help.separator().about(Some(about.clone()));
+    let help = help.about(Some(about.clone()));
 
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]

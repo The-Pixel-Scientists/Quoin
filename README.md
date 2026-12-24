@@ -15,13 +15,14 @@ A quoin (said "coin") is the wedge a printer uses to lock type into a page.
 ## Status
 
 Quoin is in active development and has no release yet. Most of what is planned
-for v1.0 is built and in `main`; what is left is mainly signed installers, the
+for v1.0 is built and in `main`; what is left is mainly a first release, the
 independent accessibility and security audits, and testing by people who did
 not write it. The [roadmap](docs/ROADMAP.md) has the detail, with a beta
 planned for 14 May 2027 and v1.0 for 10 September 2027.
 
 To try it now, [build it from source](CONTRIBUTING.md#build-and-run-quoin).
-Keep a copy of anything you care about: this is unreleased software.
+Keep a copy of anything you care about: this is unreleased software. Once there is
+a release, [Installing Quoin](docs/INSTALL.md) has the steps for each system.
 
 ## What it does
 
