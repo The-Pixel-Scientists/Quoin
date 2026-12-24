@@ -278,7 +278,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
         </Button>
       </div>
       {all && query && found.length > 0 && (
-        <div role="region" aria-label="Matches" className="max-h-56 overflow-y-auto border-t border-divider bg-canvas/40 px-7 py-2">
+        <div role="region" aria-label="Matches" className="max-h-[min(14rem,19vh)] overflow-y-auto border-t border-divider bg-canvas/40 px-7 py-2">
           {found.map((f) => (
             <section key={f.file} aria-label={nameOf(f.file)} className="mb-2 last:mb-0">
               <h2 className="text-xs font-semibold text-muted">
