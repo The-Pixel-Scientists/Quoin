@@ -317,6 +317,26 @@ export interface FoundIn {
   matches: { from: number; to: number; before: string; words: string; after: string }[];
 }
 
+/** What there is to send of a document as one file (issue #279). */
+export interface ParcelContents {
+  /** How many files it is made of. */
+  files: number;
+  /** An error keeps Quoin from telling which it needs, so that is all of them. */
+  unsure: boolean;
+  /** The other files in its folder. */
+  others: string[];
+  versions: boolean;
+  /** Fonts in it that are on this computer only. */
+  fonts: string[];
+}
+
+/** What the person chose to send with it. */
+export interface ParcelWith {
+  comments: boolean;
+  others: boolean;
+  versions: boolean;
+}
+
 export interface Backend {
   kind: 'desktop' | 'sample';
   open(path: string): Promise<DocumentInfo>;
@@ -339,6 +359,8 @@ export interface Backend {
   compile(known: string[]): Promise<Compiled>;
   /** Writes the document as `format` to `path`; answers the files written. A Word file takes `remarks` as its comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** Sending the document as one file (issue #279). */
+  parcel?: { contents(): Promise<ParcelContents>; send(path: string, chosen: ParcelWith): Promise<void> };
   /** What a reviewed Word file changes in the open document, and its comments (issue #278). */
   readReviewed?(path: string): Promise<Reviewed>;
   /** Where a click at a point on a page (in points) leads. */
@@ -472,6 +494,7 @@ export const desktopBackend: Backend = {
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
   exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
+  parcel: { contents: () => call('parcel_contents'), send: (path, chosen) => call('send_parcel', { path, with: chosen }) },
   readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),

@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { ExportFailed } from './backend.ts';
 import { useSearch } from './useSearch.ts';
 import type { Search } from './useSearch.ts';
-import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, Remark } from './backend.ts';
+import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, ParcelContents, ParcelWith, Remark } from './backend.ts';
 import { readComments, remarksOf } from '../comments/comments.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
 import { sidecar } from '../comments/useComments.ts';
@@ -145,6 +145,9 @@ interface Store {
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** The document's comments, as a Word file takes them (#278). */
   remarks: () => Promise<Remark[]>;
+  /** What there is to send of the document as one file. */
+  parcelContents: () => Promise<ParcelContents>;
+  sendAs: (path: string, chosen: ParcelWith) => Promise<void>;
   /** What a reviewed Word file brings, against the text as it is now (#278). */
   readReviewed: (path: string) => Promise<Reviewed>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
@@ -684,6 +687,23 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, remarks, say],
   );
 
+  const parcelContents = useCallback(async () => {
+    await queue.current;
+    return backend.parcel!.contents();
+  }, [backend]);
+  const sendAs = useCallback(
+    async (path: string, chosen: ParcelWith) => {
+      try {
+        await queue.current;
+        await backend.parcel!.send(path, chosen);
+        say(`Made ${path.split(/[\\/]/).pop()}. It is ready to send.`, 'success');
+      } catch (e) {
+        say(`Nothing was written: ${message(e)}`, 'danger', true);
+      }
+    },
+    [backend, say],
+  );
+
   const removeKept = useCallback(
     async (kept: string, of: string) => {
       const name = fileNames(doc!, chapters)(kept);
@@ -810,8 +830,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -36,11 +36,11 @@ mod stories;
 mod turns;
 mod web;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -662,6 +662,52 @@ impl Compiler {
         }
     }
 
+    /// The files in the document's folder that it is made of, sorted, and
+    /// the fonts in it that are on this computer only. Nothing when the
+    /// document has errors, since a file named after one is never read.
+    pub fn made_of(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let world = ExportWorld {
+            document: &self.world,
+            library: &self.world.library,
+            marked: None,
+            read: Some(Mutex::default()),
+        };
+        let document = typst::compile::<PagedDocument>(&world).output.ok()?;
+        let read = world.read?.into_inner().unwrap_or_else(|p| p.into_inner());
+        let mut files: Vec<String> = (read.into_iter())
+            .filter(|id| *id.root() == VirtualRoot::Project)
+            .map(file_name)
+            .collect();
+        files.sort();
+
+        fn walk<'a>(frame: &'a Frame, out: &mut BTreeSet<&'a str>) {
+            for (_, item) in frame.items() {
+                match item {
+                    FrameItem::Group(group) => walk(&group.frame, out),
+                    FrameItem::Text(text) => {
+                        out.insert(&text.font.info().family);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut used = BTreeSet::new();
+        for page in document.pages() {
+            walk(&page.frame, &mut used);
+        }
+        let shipped = shipped_families();
+        let book = self.world.fonts.book();
+        let own = |family: &str| {
+            let mut fonts = book.select_family(&family.to_lowercase());
+            fonts.any(|i| i < self.world.own_fonts)
+        };
+        let fonts = (used.into_iter())
+            .filter(|f| !shipped.contains(*f) && !own(f))
+            .map(str::to_owned)
+            .collect();
+        Some((files, fonts))
+    }
+
     /// The text of the file at `path` as it is compiled: what is being
     /// edited, or what is on disk.
     pub fn source(&self, path: &str) -> Option<String> {
@@ -747,6 +793,7 @@ impl Compiler {
                 _ => &self.world.html_library,
             },
             marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
+            read: None,
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
@@ -786,6 +833,7 @@ impl Compiler {
             document: &self.world,
             library: &self.world.library,
             marked: None,
+            read: None,
         };
         let warned = typst::compile::<PagedDocument>(&world);
         let document = warned
@@ -1145,6 +1193,16 @@ struct ExportWorld<'a> {
     library: &'a LazyHash<Library>,
     /// For a Word file, the sources with marks where the pages turn.
     marked: Option<turns::Marked>,
+    /// The files read, where they are to be known.
+    read: Option<Mutex<HashSet<FileId>>>,
+}
+
+impl ExportWorld<'_> {
+    fn note(&self, id: FileId) {
+        if let Some(read) = &self.read {
+            read.lock().unwrap_or_else(|p| p.into_inner()).insert(id);
+        }
+    }
 }
 
 impl World for ExportWorld<'_> {
@@ -1162,6 +1220,7 @@ impl World for ExportWorld<'_> {
 
     fn source(&self, id: FileId) -> FileResult<Source> {
         let source = self.document.source(id)?;
+        self.note(id);
         Ok(match &self.marked {
             Some(marked) if *id.root() == VirtualRoot::Project => {
                 marked.read(source, self.document.main())
@@ -1171,7 +1230,9 @@ impl World for ExportWorld<'_> {
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.document.file(id)
+        let file = self.document.file(id)?;
+        self.note(id);
+        Ok(file)
     }
 
     fn font(&self, index: usize) -> Option<Font> {

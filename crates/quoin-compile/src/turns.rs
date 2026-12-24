@@ -274,7 +274,7 @@ mod tests {
         assert!(main.contains("\n#metadata(\"q-side\") "), "{main}");
         assert!(main.contains("#metadata(\"q-up\")"), "{main}");
         let chapter = marked(text, false).unwrap();
-        assert!(chapter.starts_with(&"One.\n\n#metadata(\"q-side-in\")"));
+        assert!(chapter.starts_with("One.\n\n#metadata(\"q-side-in\")"));
         assert!(chapter.ends_with("\nThree.\n\n#metadata(\"q-back\")"));
 
         // The whole document's own, and words.

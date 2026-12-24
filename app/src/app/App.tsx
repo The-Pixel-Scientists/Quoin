@@ -17,6 +17,7 @@ import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
 import { ExportDialog } from '../shell/ExportDialog.tsx';
+import { SendDialog } from '../shell/SendDialog.tsx';
 import { SaveTemplateDialog, StarterDialog, starterFor, useStarters } from '../shell/StarterDialog.tsx';
 import type { ExportChoice } from '../shell/ExportDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
@@ -32,10 +33,10 @@ import { QuoinMark } from '../ui/QuoinMark.tsx';
 import { ZOOMS } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { desktopBackend, sampleBackend } from './backend.ts';
-import type { Backend, Sample } from './backend.ts';
+import type { Backend, ParcelWith, Sample } from './backend.ts';
 import { DocumentView } from './DocumentView.tsx';
 import type { TakeFiles } from './DocumentView.tsx';
-import { CAN_DROP, dropKind, filesIn, hasFiles, landShellDrop, takeShellDrops } from './drops.ts';
+import { CAN_DROP, dropKind, filesIn, hasFiles, isParcel, landShellDrop, takeShellDrops } from './drops.ts';
 import { presetFromToml } from '../layout/presetFile.ts';
 import { PANELS } from '../layout/presets.ts';
 import type { PanelId, Preset } from '../layout/presets.ts';
@@ -52,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, remarks, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -159,7 +160,6 @@ function Window() {
     );
     return () => askBeforeReplacing(null);
   }, [askBeforeReplacing]);
-  const open = useCallback(() => void pickDocument().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const openFolder = useCallback(() => void pickFolder().then((p) => (p ? openPath(p) : undefined), failed), [openPath, failed]);
   const [samples, setSamples] = useState<Sample[]>([]);
   useEffect(() => {
@@ -196,21 +196,37 @@ function Window() {
     [backend, refreshStarters, say, failed],
   );
   const [importNotes, setImportNotes] = useState<{ from: string; notes: string[] } | null>(null);
-  const importFile = useCallback(async (dropped?: File) => {
+  const importFile = useCallback(async (given?: File | string) => {
     try {
-      const source = dropped ?? (await pickImportFile());
+      const source = given ?? (await pickImportFile());
       if (!source) return;
       const from = typeof source === 'string' ? (source.split(/[\\/]/).pop() ?? source) : source.name;
-      const path = await pickNewFolder(`Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
+      const path = await pickNewFolder(isParcel(from) ? `Where to keep ${from}` : `Make a document from ${from}`, from.replace(/\.[^.]+$/, ''));
       if (!path) return;
       const notes = await importAt(path, source);
       if (!notes) return;
       if (notes.length > 0) setImportNotes({ from, notes });
+      else if (isParcel(from)) say(`This is your own copy of ${from}, in the folder you chose.`, 'success');
       else say(`Imported ${from}. The original is unchanged.`, 'success');
     } catch (e) {
       failed(e);
     }
   }, [importAt, say, failed]);
+  /** Opens what is there. A document sent as one file is unpacked first (issue #279). */
+  const openAt = useCallback(async (path: string) => (isParcel(path) ? importFile(path) : openPath(path)), [importFile, openPath]);
+  const open = useCallback(() => void pickDocument().then((p) => (p ? openAt(p) : undefined), failed), [openAt, failed]);
+  const [sending, setSending] = useState(false);
+  const send = useCallback(() => {
+    if (!doc) say('Open the document to send first.', 'neutral');
+    else setSending(true);
+  }, [doc, say]);
+  const sendChosen = useCallback(
+    (chosen: ParcelWith) => {
+      setSending(false);
+      void pickSavePath('Send a copy as one file', `${doc?.name ?? 'Document'}.quoin`, [{ name: 'Quoin documents', extensions: ['quoin'] }]).then((p) => (p ? sendAs(p, chosen) : undefined), failed);
+    },
+    [doc, sendAs, failed],
+  );
   const [reviewed, setReviewed] = useState<string | null>(null);
   const bringBack = useCallback(() => {
     if (!doc) say('Open the document that the Word file came from first.', 'neutral');
@@ -221,12 +237,16 @@ function Window() {
   const chooseStarterRef = useRef(chooseStarter);
   const importRef = useRef(importFile);
   const bringBackRef = useRef(bringBack);
+  const sendRef = useRef(send);
+  const openAtRef = useRef(openAt);
   useEffect(() => {
     usualStarterRef.current = usualStarter;
     chooseStarterRef.current = chooseStarter;
     importRef.current = importFile;
     bringBackRef.current = bringBack;
-  }, [usualStarter, chooseStarter, importFile, bringBack]);
+    sendRef.current = send;
+    openAtRef.current = openAt;
+  }, [usualStarter, chooseStarter, importFile, bringBack, send, openAt]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
   /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
@@ -267,10 +287,10 @@ function Window() {
     let live = true;
     // Documents the system asked to open (a double-clicked file, a second launch) wait in the shell.
     // A window shows one document; the first opens here and any more in new windows' own queues.
-    const openPending = () => void takePendingOpens().then((paths) => (paths[0] ? openPath(paths[0]) : undefined));
+    const openPending = () => void takePendingOpens().then((paths) => (paths[0] ? openAtRef.current(paths[0]) : undefined));
     openPending();
     void listenToShell({
-      open: (path) => void openPath(path),
+      open: (path) => void openAtRef.current(path),
       create: (path) => void createAt(path, usualStarterRef.current),
       saveAs: (path) => void saveAsAt(path),
       pending: openPending,
@@ -282,6 +302,7 @@ function Window() {
         else if (action === 'open-published') setOpeningPublished(true);
         else if (action === 'import') void importRef.current();
         else if (action === 'reviewed') bringBackRef.current();
+        else if (action === 'send') sendRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'licences') setLicences(true);
@@ -322,7 +343,7 @@ function Window() {
       live = false;
       stop?.();
     };
-  }, [desktop, openPath, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, changedOnDisk, toggle]);
+  }, [desktop, createAt, saveAsAt, save, exportAsPdf, print, zoomBy, changedOnDisk, toggle]);
 
   /** Shows a panel where it last sat, if it is hidden. */
   const showPanel = useCallback(
@@ -501,6 +522,7 @@ function Window() {
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf png svg picture archive accessible', run: exportAsPdf },
+          ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
         );
@@ -554,7 +576,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
 
   return (
     <>
@@ -601,6 +623,7 @@ function Window() {
         setExporting(false);
         if (!checkShown) toggle('check');
       }} />
+      {backend.parcel && <SendDialog open={sending} contents={parcelContents} remarks={remarks} onClose={() => setSending(false)} onChoose={sendChosen} />}
       <CloseAsk
         quitting={closing}
         files={unsaved}

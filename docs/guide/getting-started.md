@@ -21,8 +21,9 @@ A Quoin document is a folder. Its text is in `main.typ`, a plain text file in
 the [Typst](https://typst.app/docs/) language, with its pictures and other
 files beside it. You do not need to know Typst to write in Quoin.
 
-To give someone the document itself, send the whole folder. To give them
-something to read, [export it](exporting.md).
+To give someone the document itself, choose **File > Send a Copy as One File**
+([more](exporting.md#send-the-document-itself)). To give them something to read,
+[export it](exporting.md).
 
 If you would rather start with something finished, open one of the
 [samples](samples.md).
