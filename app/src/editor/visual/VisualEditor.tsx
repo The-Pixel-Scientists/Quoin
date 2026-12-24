@@ -134,6 +134,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
   colour?: string | null;
+  /** The character style the cursor is in, by its name in the source. */
+  wordStyle?: string | null;
   /** The cursor is in a link, or the selection is all of one. */
   link?: boolean;
 };
@@ -548,6 +550,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
       place.marks = [...here];
       place.colour = colourAt(state);
+      place.wordStyle = (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
     }

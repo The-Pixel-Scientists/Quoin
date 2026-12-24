@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use quoin_compile::{Compiler, Location, MAIN_FILE};
-use quoin_source::{DATA_FILE, FRAMES_FILE};
+use quoin_source::{DATA_FILE, FRAMES_FILE, STYLES_FILE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
@@ -440,9 +440,9 @@ fn put_together(
                 copy_tree(&own, &to.join(&folder), root).map_err(crate::words::words)?;
             }
         }
-        // The helpers of frames and live data go too: the main file may
-        // still import them.
-        for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE] {
+        // The helpers of frames and live data go too, and the document's own
+        // styles: the main file may still import them.
+        for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE, STYLES_FILE] {
             if root.join(file).is_file() {
                 fs::copy(root.join(file), to.join(file)).map_err(crate::words::words)?;
             }
@@ -571,11 +571,7 @@ fn toml_strings(text: &str) -> Vec<String> {
 /// The main file's text with every slot empty.
 fn emptied(from: &Location) -> Result<String, String> {
     let text = read(&from.root.join(&from.main))?;
-    let mut config = quoin_source::Config::default();
-    for toml in document::editor_declarations(&from.root) {
-        let _ = config.add_declarations(&toml);
-    }
-    quoin_source::Document::open(text, config)
+    quoin_source::Document::open(text, document::editor_config(&from.root))
         .with_empty_slots()
         .ok_or_else(|| {
             "This document’s template names no slots, so its writing cannot be told apart from the rest and would have gone into the new template. Nothing was saved. Save it with the writing instead, or put the slots in template/typst.toml right first.".into()

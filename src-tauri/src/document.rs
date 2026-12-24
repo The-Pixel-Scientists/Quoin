@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use quoin_compile::{
     Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Remark, Target,
 };
-use quoin_source::{Config, Document};
+use quoin_source::{Config, Document, STYLES_FILE};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
@@ -68,9 +68,9 @@ impl Open {
         folder_name(&self.location)
     }
 
-    /// The names its settings and its template declare, as TOML.
-    pub(crate) fn declarations(&self) -> Vec<String> {
-        editor_declarations(&self.location.root)
+    /// What the visual editor may own in it, and its styles.
+    pub(crate) fn config(&self) -> Config {
+        editor_config(&self.location.root)
     }
 
     /// The document in `root`, with no window.
@@ -1316,13 +1316,23 @@ mod tests {
 /// `typst.toml` whose `[tool.quoin]` names the template's slots and styles.
 pub const TEMPLATE_MANIFEST: &str = "template/typst.toml";
 
-/// The files that say what the visual editor may own: the document's
-/// settings, then its template's manifest.
-pub(crate) fn editor_declarations(root: &Path) -> Vec<String> {
-    [SETTINGS_FILE, TEMPLATE_MANIFEST]
-        .iter()
-        .filter_map(|f| fs::read_to_string(root.join(f)).ok())
-        .collect()
+/// What the visual editor may own, as the document's settings and then its
+/// template's manifest say, with the styles the document made for itself.
+pub(crate) fn editor_config(root: &Path) -> Config {
+    let mut config = Config::default();
+    let read = |file: &str| fs::read_to_string(root.join(file)).ok();
+    for toml in [SETTINGS_FILE, TEMPLATE_MANIFEST]
+        .into_iter()
+        .filter_map(read)
+    {
+        // A settings file the mapper cannot read leaves the defaults; the
+        // compiler reports what is wrong with it.
+        let _ = config.add_declarations(&toml);
+    }
+    if let Some(styles) = read(STYLES_FILE) {
+        config.add_own_styles(&styles);
+    }
+    config
 }
 
 /// The visual editor's view of `path`, opened from `text`, the file's text
@@ -1337,18 +1347,19 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let declarations = open.declarations();
-    let declared = || declarations.iter().map(String::as_str);
+    let config = open.config();
     let counting = crate::chapters::counting(&open, &path);
     let doc = open
         .editors
         .entry(path)
         .and_modify(|e| {
             if e.source() != text {
-                *e = EditorDoc::open(&text, declared());
+                *e = EditorDoc::with(&text, config.clone());
+            } else {
+                e.follow_styles(&config);
             }
         })
-        .or_insert_with(|| EditorDoc::open(&text, declared()));
+        .or_insert_with(|| EditorDoc::with(&text, config.clone()));
     doc.starts_counting(counting);
     Ok(doc.view(None))
 }

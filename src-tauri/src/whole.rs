@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use quoin_source::{DocSettings, Nameless, PageSets, Running, Target, reads};
+use quoin_source::{Config, DocSettings, Nameless, PageSets, Running, Target, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -75,16 +75,16 @@ fn design(parts: &[(String, String)], imported: &HashSet<String>) -> Option<Desi
 }
 
 /// The document around `writing`, whose main file is `main`. Each file is
-/// read with the names `declarations` hold, as it is when it is on screen, or
+/// read with the names `config` holds, as it is when it is on screen, or
 /// its words would count differently from there.
-fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, declarations: &[String]) -> Rest {
+fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, config: &Config) -> Rest {
     let imported = imported_only(parts.iter().map(|(f, s)| (f.as_str(), s.as_str())));
     let mut out = Rest {
         design: design(&parts, &imported),
         ..Rest::default()
     };
     for (file, source) in parts {
-        let opened = EditorDoc::open(&source, declarations.iter().map(String::as_str));
+        let opened = EditorDoc::with(&source, config.clone());
         let doc = opened.document();
         if !imported.contains(&file) && is_writing(&file) {
             out.nameless
@@ -128,7 +128,7 @@ pub async fn rest_of_document<R: Runtime>(
 ) -> Result<Rest, String> {
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (main, parts, declarations) = {
+        let (main, parts, config) = {
             let open = open.lock().map_err(|e| e.to_string())?;
             let main = open.location.main.clone();
             let text = |file: &str| open.compiler.source(file);
@@ -137,10 +137,10 @@ pub async fn rest_of_document<R: Runtime>(
                 // A document of its own beside the open one.
                 parts = made_of(&path, &text);
             }
-            (main, parts, open.declarations())
+            (main, parts, open.config())
         };
         // Read with the document let go, so that nobody's typing waits.
-        Ok(rest(&main, &path, parts, &declarations))
+        Ok(rest(&main, &path, parts, &config))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -157,7 +157,12 @@ mod tests {
                 .find(|(name, _)| *name == f)
                 .map(|(_, s)| s.to_string())
         };
-        rest("main.typ", writing, made_of("main.typ", &text), &[])
+        rest(
+            "main.typ",
+            writing,
+            made_of("main.typ", &text),
+            &Config::default(),
+        )
     }
 
     const BOOK: &[(&str, &str)] = &[
@@ -192,7 +197,7 @@ mod tests {
             let two = "= Two\n\n$ x $\n".to_string();
             let main = main.to_string();
             let parts = vec![("main.typ".into(), main), ("two.typ".into(), two)];
-            let made = super::rest("main.typ", "two.typ", parts, &[]).nameless;
+            let made = super::rest("main.typ", "two.typ", parts, &Config::default()).nameless;
             made.into_iter()
                 .map(|n| (n.file, n.part.kind, n.part.block))
                 .collect::<Vec<_>>()
@@ -214,12 +219,15 @@ mod tests {
     #[test]
     fn words_in_a_declared_function_count_from_everywhere() {
         let source = "#import \"/template/lib.typ\": *\n\n#aside[Four words in here.]\n";
-        let settings = "[editor]\nfunctions = [\"aside\"]\n".to_string();
+        let mut config = Config::default();
+        config
+            .add_declarations("[editor]\nfunctions = [\"aside\"]\n")
+            .unwrap();
         let parts = || vec![("one.typ".to_string(), source.to_string())];
-        let words = |declared: &[String]| rest("main.typ", "main.typ", parts(), declared).words;
-        let on_screen = EditorDoc::open(source, [settings.as_str()]);
+        let words = |config: &Config| rest("main.typ", "main.typ", parts(), config).words;
+        let on_screen = EditorDoc::with(source, config.clone());
         assert_eq!(on_screen.document().counts().words, 4);
-        assert_eq!((words(&[settings]), words(&[])), (4, 0));
+        assert_eq!((words(&config), words(&Config::default())), (4, 0));
     }
 
     #[test]

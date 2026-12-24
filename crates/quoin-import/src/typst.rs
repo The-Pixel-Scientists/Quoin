@@ -8,6 +8,8 @@
 
 use std::fmt::Write as _;
 
+use quoin_source::STYLES_FILE;
+
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Inline, Mark, Numbered, Page, PageSize, Picture, Reference,
     Table, Width, plain,
@@ -79,10 +81,8 @@ pub fn write(doc: &Doc) -> String {
         );
     }
     if !doc.styles.is_empty() {
-        out.push('\n');
-        for s in &doc.styles {
-            let _ = writeln!(out, "#let {}(body) = {}", s.name, s.definition);
-        }
+        let names: Vec<&str> = doc.styles.iter().map(|s| s.name.as_str()).collect();
+        let _ = writeln!(out, "\n#import \"/{STYLES_FILE}\": {}", names.join(", "));
     }
 
     if let Some(title) = &doc.title {

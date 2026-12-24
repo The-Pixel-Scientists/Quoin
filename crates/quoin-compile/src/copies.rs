@@ -93,6 +93,7 @@ impl Compiler {
             document: &self.world,
             library: &library,
             marked: None,
+            styles: None,
             read: None,
         };
         let made = typst::compile::<PagedDocument>(&world).output;

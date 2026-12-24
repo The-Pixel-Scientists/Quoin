@@ -35,6 +35,7 @@ use crate::laid_out;
 use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
+use crate::own_styles;
 use crate::remarks::{self, Remark, Remarks};
 use crate::turns::{self, Paper, Turn};
 
@@ -90,6 +91,8 @@ pub(crate) fn docx(
         title: None,
         pre: false,
         pending_style: None,
+        own: None,
+        look,
         side: None,
         pictures: 0,
         figure_alt: None,
@@ -98,7 +101,7 @@ pub(crate) fn docx(
     };
     w.block(document.root());
     w.finish_paragraph();
-    w.package(look)
+    w.package()
 }
 
 /// What has to be known before the writing starts.
@@ -267,6 +270,8 @@ pub(crate) struct RunStyle {
     underline: bool,
     highlight: bool,
     colour: Option<[u8; 6]>,
+    /// The document's own style they are in, if any.
+    own: Option<usize>,
 }
 
 /// The class of what a page break leaves in the HTML that a Word document is
@@ -289,6 +294,8 @@ pub(crate) fn library(row: Option<usize>) -> Library {
 
 pub(crate) struct Paragraph {
     style: Option<&'static str>,
+    /// One of the document's own styles, where it has none of those.
+    own: Option<usize>,
     /// List numbering instance and level.
     number: Option<(usize, usize)>,
     /// It starts a page.
@@ -336,6 +343,9 @@ pub(crate) struct Writer<'a> {
     pre: bool,
     /// The style for paragraphs started here, such as inside a figure.
     pending_style: Option<&'static str>,
+    /// The document's own style that paragraphs started here are in.
+    own: Option<usize>,
+    look: &'a Look,
     /// The side the paragraphs started here are set to.
     side: Option<&'static str>,
     pictures: usize,
@@ -406,6 +416,7 @@ impl Writer<'_> {
         };
         self.paragraph = Some(Paragraph {
             style,
+            own: self.own.filter(|_| style.is_none()),
             number,
             new_page: !self.in_note && std::mem::take(&mut self.new_page),
             side: self.side.filter(|_| !self.in_note),
@@ -422,9 +433,11 @@ impl Writer<'_> {
         let start = self.body.len();
         let mut settings = None;
         self.body.push_str("<w:p>");
-        if p.style.is_some() || p.number.is_some() || p.new_page || p.side.is_some() {
+        let own = p.own.map(|i| own_styles::word_id(&self.look.own[i].name));
+        let named = p.style.map(str::to_owned).or(own);
+        if named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() {
             self.body.push_str("<w:pPr>");
-            if let Some(style) = p.style {
+            if let Some(style) = named {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
             }
             if p.new_page {
@@ -537,6 +550,13 @@ impl Writer<'_> {
             return;
         }
         let mut props = String::new();
+        // Word takes one of these for a run, and wants it first.
+        if style.code {
+            props.push_str("<w:rStyle w:val=\"Code\"/>");
+        } else if let Some(own) = style.own {
+            let id = own_styles::word_id(&self.look.own[own].name);
+            let _ = write!(props, "<w:rStyle w:val=\"{id}\"/>");
+        }
         if style.bold {
             props.push_str("<w:b/>");
         }
@@ -554,9 +574,6 @@ impl Writer<'_> {
         }
         if style.underline {
             props.push_str("<w:u w:val=\"single\"/>");
-        }
-        if style.code {
-            props.push_str("<w:rStyle w:val=\"Code\"/>");
         }
         if style.sup {
             props.push_str("<w:vertAlign w:val=\"superscript\"/>");
@@ -741,6 +758,13 @@ impl Writer<'_> {
                 self.finish_paragraph();
                 self.side = before;
             }
+            "div" if own_styles::of(el, &self.look.own).is_some() => {
+                self.finish_paragraph();
+                let before = std::mem::replace(&mut self.own, own_styles::of(el, &self.look.own));
+                self.children(el);
+                self.finish_paragraph();
+                self.own = before;
+            }
             "hr" => {
                 self.start_paragraph(Some("Rule"));
                 self.finish_paragraph();
@@ -874,6 +898,7 @@ impl Writer<'_> {
                             css.contains("font-weight: bold") || css.contains("font-weight: 700");
                         s.italic |= css.contains("font-style: italic");
                         s.colour = colours::of(el).or(s.colour);
+                        s.own = own_styles::of(el, &self.look.own).or(s.own);
                     }
                     "br" => {
                         let p = self.paragraph();
@@ -919,6 +944,7 @@ impl Writer<'_> {
             let outer = self.paragraph.take();
             self.paragraph = Some(Paragraph {
                 style: None,
+                own: None,
                 number: None,
                 new_page: false,
                 side: self.side,
@@ -1214,7 +1240,8 @@ impl Writer<'_> {
         self.body.push_str("<w:p/>");
     }
 
-    fn package(mut self, look: &Look) -> Result<Vec<u8>, String> {
+    fn package(mut self) -> Result<Vec<u8>, String> {
+        let look = self.look;
         use zip::write::SimpleFileOptions;
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options =
@@ -1340,7 +1367,7 @@ impl Writer<'_> {
         };
         put(
             "word/styles.xml",
-            look.in_word(STYLES)
+            own_styles::in_word(&look.in_word(STYLES), &look.own)
                 .replace("{language}", &language)
                 .as_bytes(),
         )?;

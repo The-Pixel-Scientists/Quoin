@@ -9,6 +9,8 @@ How to do things in Quoin, one page for each.
 - [Sample documents](samples.md): finished documents to open and change.
 - [Templates](templates.md): start from a report, letter, poster and more, fill in
   its slots, and keep your own.
+- [Styles of your own](styles.md): give a look a name, use it wherever you want,
+  and change it everywhere at once.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so
   they change when it does.

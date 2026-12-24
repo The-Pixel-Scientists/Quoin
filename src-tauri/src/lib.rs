@@ -27,6 +27,7 @@ pub mod samples;
 pub mod search;
 pub mod spell;
 pub mod starters;
+mod styles;
 pub mod tally;
 pub mod unsaved;
 pub mod update;
@@ -128,6 +129,7 @@ pub fn run() {
             copies::copies,
             copies::show_copy,
             copies::export_copies,
+            styles::save_style,
             data::draw_data,
             data::draw_equations,
             files::add_file,

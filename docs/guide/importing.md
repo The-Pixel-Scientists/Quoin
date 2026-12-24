@@ -23,8 +23,8 @@ These come across:
 - headings, lists, tables, captions, cross-references and links
 - pictures, with their alt text
 - footnotes and equations. Endnotes become footnotes
-- styles the document made for itself, which the visual editor then offers by
-  name
+- styles the document made for itself, as [styles of your own](styles.md) that
+  you can use and change
 - page size, margins, page numbers, text size and language
 - comments, with their answers, on the words they were on
 

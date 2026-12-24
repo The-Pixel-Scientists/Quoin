@@ -6,6 +6,7 @@
 // page as recorded when the app was built.
 
 import { NotSaved } from './notSaved.ts';
+import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
@@ -496,6 +497,8 @@ export interface Backend {
   };
   /** The font families the document can use, for the template editor (issue #32). */
   fontFamilies?(): Promise<FontFamily[]>;
+  /** Keeps a style the person makes, new or changed, and answers its name in the source (#305). */
+  saveStyle?(style: WantedStyle): Promise<string>;
   /** Spelling with the bundled dictionaries (issue #22). */
   spelling?: {
     /** The words, of these, to underline. */
@@ -696,6 +699,7 @@ export const desktopBackend: Backend = {
     refresh: () => call('zotero_refresh'),
   },
   fontFamilies: () => call('font_families'),
+  saveStyle: (style) => call('save_style', { style }),
   spelling: {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),

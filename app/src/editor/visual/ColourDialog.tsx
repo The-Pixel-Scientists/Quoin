@@ -115,7 +115,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
           className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm"
         />
         {colour && (
-          <span aria-hidden className="rounded-md border border-divider bg-white px-2.5 py-1.5 text-sm whitespace-nowrap" style={{ color: colour }}>
+          <span aria-hidden className="rounded-md border border-divider px-2.5 py-1.5 text-sm whitespace-nowrap" style={{ color: colour, background: '#fff' }}>
             Like this
           </span>
         )}

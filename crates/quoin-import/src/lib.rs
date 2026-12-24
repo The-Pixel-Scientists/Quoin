@@ -24,6 +24,8 @@ pub use docx::{Remark, Returned, Said, returned};
 
 use std::path::Path;
 
+use quoin_source::{STYLES_FILE, with_style};
+
 /// Blocks as Typst, without a document's settings, for putting into one.
 pub fn markup(blocks: &[model::Block]) -> String {
     typst::blocks(blocks)
@@ -48,12 +50,9 @@ const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
 pub struct Imported {
     /// The text of `main.typ`.
     pub main: String,
-    /// Other files, by path relative to the folder.
+    /// Other files, by path relative to the folder: its pictures, and the
+    /// styles it made for itself.
     pub files: Vec<(String, Vec<u8>)>,
-    /// Styles `main` defines, for the visual editor to offer: those for
-    /// paragraphs, then those for words.
-    pub paragraph_styles: Vec<String>,
-    pub character_styles: Vec<String>,
     /// The comments in it, each on its words in `main`.
     pub comments: Vec<Remark>,
     /// What did not come across, in sentences for the person.
@@ -102,16 +101,16 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     if numbers::number_lists(&mut doc.blocks) {
         notes.add(notes::Kind::ListNumbers, "");
     }
-    let styles = |character: bool| {
-        doc.styles
-            .iter()
-            .filter(|s| s.character == character)
-            .map(|s| s.name.clone())
-            .collect()
-    };
+    let mut styles = String::new();
+    for s in &doc.styles {
+        styles = with_style(&styles, &s.name, !s.character, &s.look);
+    }
+    if !styles.is_empty() {
+        pictures
+            .files
+            .push((STYLES_FILE.into(), styles.into_bytes()));
+    }
     Ok(Imported {
-        paragraph_styles: styles(false),
-        character_styles: styles(true),
         main: typst::write(&doc),
         files: pictures.files,
         comments,
