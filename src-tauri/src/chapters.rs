@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use quoin_source::{BlockKind, Config, Document};
+use quoin_source::{BlockKind, Config, Document, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -53,21 +53,29 @@ pub(crate) fn imported_only<'a>(
     let mut imported = HashSet::new();
     let mut printed = HashSet::new();
     for (file, source) in files {
-        let mut reads = quoin_source::reads(source);
-        for module in &reads.imports {
-            if let Some(at) = reads.modules.iter().position(|m| m == module) {
-                reads.modules.remove(at);
-            }
-            imported.extend(from_root(file, module));
-        }
-        printed.extend(reads.modules.iter().filter_map(|m| from_root(file, m)));
+        let reads = reads(source);
+        imported.extend(reads.imports.iter().filter_map(|m| from_root(file, m)));
+        printed.extend(reads.includes.iter().filter_map(|m| from_root(file, m)));
     }
     &imported - &printed
 }
 
 /// Puts files in the order the document prints them, the rest after them.
 pub(crate) fn in_order(files: &mut [String], main: &str, text: &impl Fn(&str) -> Option<String>) {
-    let order: Vec<String> = made_of(main, text).into_iter().map(|(f, _)| f).collect();
+    /// Follows what is included, since what is imported prints nothing.
+    fn follow(file: &str, text: &impl Fn(&str) -> Option<String>, out: &mut Vec<String>) {
+        if out.iter().any(|f| f == file) {
+            return;
+        }
+        out.push(file.to_string());
+        for chapter in text(file).map_or(Vec::new(), |t| reads(&t).includes) {
+            if let Some(chapter) = from_root(file, &chapter) {
+                follow(&chapter, text, out);
+            }
+        }
+    }
+    let mut order = Vec::new();
+    follow(main, text, &mut order);
     files.sort_by_key(|f| order.iter().position(|o| o == f).unwrap_or(usize::MAX));
 }
 
@@ -309,7 +317,7 @@ mod tests {
             ("look.typ", "#let look(body) = body\n"),
             (
                 "main.typ",
-                "#import \"look.typ\": look\n#import \"chapters/two.typ\": tide\n#show: look\n\n#include \"chapters/two.typ\"\n\n#include \"chapters/one.typ\"\n",
+                "#import \"look.typ\": look\n#import \"chapters/two.typ\": tide\n#show: look\n\n#include \"chapters/one.typ\"\n\n#include \"chapters/two.typ\"\n",
             ),
             ("quoin-data.typ", "#let data = 1\n"),
             ("template/lib.typ", "#let slot(body) = body\n"),
@@ -321,8 +329,8 @@ mod tests {
             files,
             [
                 "main.typ",
-                "chapters/two.typ",
                 "chapters/one.typ",
+                "chapters/two.typ",
                 "a-note.typ"
             ]
         );

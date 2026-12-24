@@ -28,15 +28,16 @@ One press of Ctrl+Z takes back one move.
 
 ## Put a picture in
 
-Choose an empty frame, then **Add picture** above the pages. Say what the
-picture shows, for people who cannot see it. The picture keeps to the frame
-when you size it. **Show all of it** leaves space where the shapes differ, and
+Choose an empty frame, then **Colour and shape** above the pages, then **Add
+picture**. Say what the picture shows, for people who cannot see it. The
+picture keeps to the frame when you size it. **Show all of it** leaves space where the shapes differ, and
 **Fill the frame** cuts off what is outside. **Change picture** opens the same
 questions again.
 
 ## Colours, lines and shapes
 
-With a frame chosen, the row above the pages sets how it is drawn:
+With a frame chosen, **Colour and shape** above the pages opens a second row,
+which sets how the frame is drawn:
 
 - **Shape** makes it a rectangle or an ellipse.
 - **Fill** and **Line** take a colour such as `#12263a`. Empty the box for none.

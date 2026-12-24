@@ -38,6 +38,8 @@ pub struct Reads {
     pub modules: Vec<String>,
     /// Those of them it imports: for what they define, not to print them.
     pub imports: Vec<String>,
+    /// Those of them it includes, which print where it does.
+    pub includes: Vec<String>,
     /// What it sets for the pages, anywhere in it.
     pub pages: PageSets,
     /// It includes a file that code chooses, so there are more modules than
@@ -67,9 +69,11 @@ pub fn reads(source: &str) -> Reads {
         match from {
             Some(Expr::Str(s)) => {
                 out.modules.push(s.get().to_string());
-                if node.kind() == SyntaxKind::ModuleImport {
-                    out.imports.push(s.get().to_string());
+                match node.kind() {
+                    SyntaxKind::ModuleImport => &mut out.imports,
+                    _ => &mut out.includes,
                 }
+                .push(s.get().to_string());
             }
             // A name is most often a module that was imported before.
             None | Some(Expr::Ident(_) | Expr::FieldAccess(_)) => {}

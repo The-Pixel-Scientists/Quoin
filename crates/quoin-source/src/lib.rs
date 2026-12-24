@@ -778,7 +778,14 @@ impl Document {
         let text = if inner == url {
             format!("#link(\"{quoted}\")")
         } else {
-            format!("#link(\"{quoted}\")[{inner}]")
+            // At the start of the brackets, "1. Tides" would be a list.
+            let (lead, rest) = inner.split_at(mark_at_start(inner).unwrap_or_default());
+            let mark = if mark_at_start(inner).is_some() {
+                "\\"
+            } else {
+                ""
+            };
+            format!("#link(\"{quoted}\")[{lead}{mark}{rest}]")
         };
         Ok(Patch { range, text })
     }
@@ -789,20 +796,19 @@ impl Document {
         if !notes::address_ok(url) {
             return Err(EditError::WrongKind);
         }
-        let words = if words.is_empty() { url } else { words };
-        let mut patch = self.insert_plain(at, words)?;
-        let inner = patch.text.trim_end_matches('\n');
-        let tail = &patch.text[inner.len()..];
-        let end = marks::call_end(&self.src.text()[at..]);
-        patch.text = match words == url {
-            true => format!(
-                "#link({}){}{tail}",
-                string_literal(url),
-                end.trim_start_matches(']')
-            ),
-            false => format!("#link({})[{inner}{end}{tail}", string_literal(url)),
-        };
-        Ok(patch)
+        if words.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        self.insert_in_line(at, |_, after| {
+            let end = marks::call_end(after);
+            let url = string_literal(url);
+            Ok(if words.is_empty() {
+                format!("#link({url}){}", end.trim_start_matches(']'))
+            } else {
+                let words = escape_text(words, Some('['), Some(']'));
+                format!("#link({url})[{words}{end}")
+            })
+        })
     }
 
     /// Patch to add a footnote at `at` holding `text` (plain, one line).
@@ -1978,7 +1984,8 @@ fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String 
             || c == '-'
             // "..." is an ellipsis.
             || (c == '.' && (prev == Some('.') || next == Some('.')))
-            // "1." at the start of a line is a numbered list item.
+            // "1." at the start of a line, or of what is in brackets, is a
+            // numbered list item.
             || (c == '.' && prev.is_some_and(|p| p.is_ascii_digit()) && i > 0 && at_line_start(&chars[..i], before))
             // "'" and '"' stay as they are: Typst shows them as smart quotes.
             ;
@@ -2032,7 +2039,7 @@ fn at_line_start(prefix: &[char], before: Option<char>) -> bool {
         .rev()
         .take_while(|c| c.is_ascii_digit())
         .count();
-    digits == prefix.len() && before.is_none_or(|b| b == '\n')
+    digits == prefix.len() && before.is_none_or(|b| ['\n', '['].contains(&b))
 }
 
 fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {

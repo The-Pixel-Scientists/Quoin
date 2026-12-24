@@ -1101,3 +1101,16 @@ fn brackets_after_a_link_or_a_note_stay_words() {
     let refused = doc.insert_link(2, "x", "javascript:alert(1)");
     assert_eq!(refused.unwrap_err(), EditError::WrongKind);
 }
+
+#[test]
+fn a_number_at_the_start_of_a_link_or_a_note_starts_no_list() {
+    let doc = Document::open("See 1. Tides now.\n", Config::default());
+    let text = |patch: Result<Patch, EditError>| patch.unwrap().text;
+    assert_eq!(
+        text(doc.insert_footnote(4, "1. Tides")),
+        "#footnote[1\\. Tides]"
+    );
+    let link = "#link(\"https://a.org\")[1\\. Tides]";
+    assert_eq!(text(doc.insert_link(4, "1. Tides", "https://a.org")), link);
+    assert_eq!(text(doc.make_link(4..12, "https://a.org")), link);
+}

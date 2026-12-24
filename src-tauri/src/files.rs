@@ -489,11 +489,18 @@ fn take_back(open: &mut Open, path: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let name = path.rsplit('/').next().unwrap_or(path);
-    let used = open.editors.values().any(|e| e.source().contains(name))
+    // In a Typst string, a quotation mark in the name is written otherwise.
+    let names = |source: &str| {
+        source.contains(name)
+            || quoin_source::strings_in(source)
+                .iter()
+                .any(|s| s.contains(name))
+    };
+    let used = open.editors.values().any(|e| names(e.source()))
         || crate::document::list_files(&open.location.root)
             .iter()
             .filter(|f| f.ends_with(".typ"))
-            .any(|f| open.compiler.source(f).is_none_or(|s| s.contains(name)));
+            .any(|f| open.compiler.source(f).is_none_or(|s| names(&s)));
     if used {
         return Ok(false);
     }
@@ -598,6 +605,18 @@ mod tests {
             .unwrap();
         assert_eq!(take_back(&mut open, &used), Ok(false));
         assert!(there(&used));
+        #[cfg(unix)]
+        {
+            let used = add(&mut open, "the \"big\" crane.png", "used");
+            open.compiler
+                .set_source(
+                    "main.typ",
+                    "#image(\"/assets/the \\\"big\\\" crane.png\")\n",
+                )
+                .unwrap();
+            assert_eq!(take_back(&mut open, &used), Ok(false));
+            assert!(there(&used));
+        }
     }
 
     #[test]
