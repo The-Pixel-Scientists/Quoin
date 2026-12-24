@@ -421,8 +421,8 @@ export const schema = new Schema({
     item: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, depth: { default: 0 }, marker: { default: 'bullet' } },
-      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-depth': String(n.attrs['depth']), style: `margin-left: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
+      attrs: { ...blockAttrs, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
+      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': n.attrs['number'] === null ? undefined : `${String(n.attrs['number'])}.`, 'data-depth': String(n.attrs['depth']), style: `margin-left: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
     },
     fixed: {
       group: 'block',
@@ -958,6 +958,30 @@ const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
 export const NO_TARGETS: readonly RefTarget[] = [];
 
+/** The number of each numbered item, by its block, as Typst counts them on the pages (issue #246). */
+function itemNumbers(view: EditorView, source: Uint8Array): Map<number, number> {
+  const out = new Map<number, number>();
+  /** The last number of the list open at each depth, or null where it has none. */
+  let open: (number | null)[] = [];
+  for (const { index, kind, depth, range } of view.blocks) {
+    // Empty lines and comments do not end a list.
+    if (kind.type === 'break' || kind.type === 'comment') continue;
+    if (kind.type !== 'enum_item' && kind.type !== 'list_item' && kind.type !== 'term_item') {
+      open = [];
+      continue;
+    }
+    open.length = Math.min(open.length, depth + 1);
+    let number: number | null = null;
+    if (kind.type === 'enum_item') {
+      const written = /^\s*(\d+)\./.exec(new TextDecoder().decode(source.subarray(range.start, range.start + 24)));
+      number = written ? Number(written[1]) : (open[depth] ?? 0) + 1;
+      out.set(index, number);
+    }
+    open[depth] = number;
+  }
+  return out;
+}
+
 /** Builds the ProseMirror document and the position map from the shell's view. */
 export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS): Built {
   const nodes: PMNode[] = [];
@@ -965,6 +989,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
+  const numbers = itemNumbers(view, sourceBytes);
   const pageFrame = pageFrameName(view.source);
   const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
@@ -1205,7 +1230,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const styled = b.style ? paragraphBody(b) : null;
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet' } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index) ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,

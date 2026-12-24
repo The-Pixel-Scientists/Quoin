@@ -115,7 +115,6 @@
   outline: none;
   white-space: pre-wrap;
   word-wrap: break-word;
-  counter-reset: q-enum;
 }
 .q-visual .q-block {
   margin-block: 0 0.75em;
@@ -146,15 +145,8 @@
 .q-visual .q-bullet::before {
   content: '•';
 }
-/* Numbers count a run of numbered items; anything else starts afresh. */
-.q-visual .q-block:not(.q-enum) {
-  counter-reset: q-enum;
-}
-.q-visual .q-enum {
-  counter-increment: q-enum;
-}
 .q-visual .q-enum::before {
-  content: counter(q-enum) '.';
+  content: attr(data-number);
 }
 .q-visual .q-term::before {
   content: '/';
