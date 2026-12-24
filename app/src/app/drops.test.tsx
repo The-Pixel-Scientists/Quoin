@@ -53,6 +53,7 @@ describe('dropping files on a document', () => {
     const view = sample as EditorView;
     const info: DocumentInfo = { root: '/docs/report', main: 'main.typ', name: 'report', files: ['main.typ'] };
     const added = vi.fn(async (kind: string, f: File) => (kind === 'bibliography' ? f.name : `${kind === 'data' ? 'data' : 'assets'}/${f.name}`));
+    const back = vi.fn(async (_path: string) => true);
     const imported = vi.fn(async (_path: string, _source: string | File) => ({ document: info, notes: [] }));
     const backend: Backend = {
       kind: 'desktop',
@@ -73,11 +74,12 @@ describe('dropping files on a document', () => {
       jumpFromClick: async () => null,
       jumpFromCursor: async () => [],
       addDropped: added,
+      takeBack: back,
       data: { files: async () => ['data/a.csv', 'data/b.csv'].map((f) => ({ file: f, tables: [], values: [{ at: ['x'], text: f }] }) as never), draw: async () => [], add: async () => null },
     };
     render(<App backend={backend} />);
     const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
-    return { edits, added, imported, writing, user: userEvent.setup() };
+    return { back, edits, added, imported, writing, user: userEvent.setup() };
   }
   const header = () => document.querySelector('header')!;
 
@@ -85,7 +87,7 @@ describe('dropping files on a document', () => {
     const { edits, user } = await setup();
     fireEvent.drop(header(), { dataTransfer: carried(file('one.png'), file('two.jpg')) });
     for (const [path, alt] of [['assets/one.png', 'A crane'], ['assets/two.jpg', 'A quay']] as const) {
-      await screen.findByText(`The picture is in the document's folder as ${path}.`);
+      await screen.findByText(`It goes into the document's folder as ${path}.`);
       await user.type(screen.getAllByRole('textbox').find((b) => b.closest('[role=dialog]'))!, `${alt}{Enter}`);
       await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'insertPicture', path, alt }));
     }
@@ -133,6 +135,20 @@ describe('dropping files on a document', () => {
     } finally {
       at.mockRestore();
     }
+  });
+
+  it('takes a picture out of the folder again when it is not wanted (issue #219)', async () => {
+    const { back, added, edits } = await setup();
+    added.mockImplementation(async (_kind, f) => `assets/${f.name}`);
+    fireEvent.drop(header(), { dataTransfer: carried(file('cat.png'), file('dog.png')) });
+    await screen.findByText(/assets\/cat\.png/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText(/assets\/dog\.png/);
+    expect(back.mock.calls).toEqual([['assets/cat.png']]);
+    // One that is put in stays.
+    fireEvent.click(screen.getByRole('button', { name: 'Add picture' }));
+    await waitFor(() => expect(edits).toHaveLength(1));
+    expect(back).toHaveBeenCalledTimes(1);
   });
 
   it('says what it leaves out beside a document', async () => {

@@ -25,6 +25,13 @@ interface Spot {
   from: number;
 }
 
+/** What was looked for, kept while the document is open (#221). */
+export interface LastFind {
+  query: string;
+  matchCase: boolean;
+  everywhere: boolean;
+}
+
 export interface FindBarProps {
   editor: () => VisualEditorHandle | null;
   /** The file in the editor, and whether it is drawn there yet. */
@@ -40,14 +47,15 @@ export interface FindBarProps {
   onOpen: (file: string) => Promise<boolean>;
   onClose: () => void;
   say: (text: string) => void;
+  last?: { current: LastFind };
 }
 
-export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onClose, say }: FindBarProps) {
-  const [query, setQuery] = useState('');
+export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onClose, say, last }: FindBarProps) {
+  const [query, setQuery] = useState(last?.current.query ?? '');
   const [replacement, setReplacement] = useState('');
-  const [matchCase, setMatchCase] = useState(false);
+  const [matchCase, setMatchCase] = useState(last?.current.matchCase ?? false);
   const [at, setAt] = useState<{ count: number; index: number }>({ count: 0, index: 0 });
-  const [everywhere, setEverywhere] = useState(false);
+  const [everywhere, setEverywhere] = useState(last?.current.everywhere ?? false);
   const [found, setFound] = useState<FoundIn[]>([]);
   /** The match gone to last. */
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -68,6 +76,17 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
     },
     [editor, file, query, matchCase],
   );
+
+  useEffect(() => {
+    if (last) last.current = { query, matchCase, everywhere };
+  }, [last, query, matchCase, everywhere]);
+  // The words from last time are looked for as if they were typed again.
+  const again = useRef(query !== '');
+  useEffect(() => {
+    if (!again.current || !ready) return;
+    again.current = false;
+    go('cursor');
+  }, [ready, go]);
 
   // Looked for again as the words or the writing change, after a pause.
   useEffect(() => {
@@ -278,7 +297,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
         </Button>
       </div>
       {all && query && found.length > 0 && (
-        <div role="region" aria-label="Matches" className="max-h-56 overflow-y-auto border-t border-divider bg-canvas/40 px-7 py-2">
+        <div role="region" aria-label="Matches" className="max-h-[min(14rem,19vh)] overflow-y-auto border-t border-divider bg-canvas/40 px-7 py-2">
           {found.map((f) => (
             <section key={f.file} aria-label={nameOf(f.file)} className="mb-2 last:mb-0">
               <h2 className="text-xs font-semibold text-muted">

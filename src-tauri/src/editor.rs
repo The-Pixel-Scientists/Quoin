@@ -221,6 +221,12 @@ pub enum Edit {
         #[serde(default)]
         alt: String,
     },
+    /// Adds `text` at `at` as a link to `url` (issue #221).
+    InsertLink {
+        at: usize,
+        text: String,
+        url: String,
+    },
     /// Adds a footnote holding `text` at `at`.
     InsertFootnote {
         at: usize,
@@ -969,6 +975,7 @@ impl EditorDoc {
                 }
                 made => made,
             },
+            Edit::InsertLink { at, text, url } => d.insert_link(*at, text, url),
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
             Edit::ReplaceMath {
                 from,
@@ -1223,12 +1230,16 @@ impl EditorDoc {
             {
                 Some(patch.range.start + 1)
             }
-            Edit::ReplaceText { .. }
-            | Edit::SplitBlock { .. }
-            | Edit::InsertFootnote { .. }
+            // On an empty line, what keeps the next paragraph off comes after.
+            Edit::InsertFootnote { .. }
+            | Edit::InsertLink { .. }
             | Edit::InsertMath { .. }
-            | Edit::InsertReference { .. }
-            | Edit::MakeLink { .. } => Some(patch.range.start + before_rest(&patch.text).len()),
+            | Edit::InsertReference { .. } => {
+                Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            Edit::ReplaceText { .. } | Edit::SplitBlock { .. } | Edit::MakeLink { .. } => {
+                Some(patch.range.start + before_rest(&patch.text).len())
+            }
             Edit::SetNote { to, .. }
             | Edit::PointReference { to, .. }
             | Edit::SetLink { to, .. }

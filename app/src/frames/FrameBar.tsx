@@ -8,6 +8,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
 import { Icon } from '../ui/icons.tsx';
 import type { FrameLook } from '../app/backend.ts';
 import type { Arranged } from './ArrangeLayer.tsx';
@@ -45,6 +46,8 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts
   onUnlink: () => void;
 }) {
   const movable = chosen?.frame.movable ?? false;
+  /** The boxes for how it is drawn stay away until asked for, so the page keeps its height (#218). */
+  const [dressing, setDressing] = useState(false);
   const box = movable ? chosen!.box : null;
   const look = movable ? (chosen!.frame.look ?? PLAIN) : null;
   const lineSet = chosen?.frame.plainLine === false;
@@ -112,27 +115,33 @@ export function FrameBar({ on, setOn, snap, setSnap, chosen, layers, next, nexts
                 <Small onClick={onRemove} disabled={!movable}>
                   Delete frame
                 </Small>
+                <Small onClick={() => setDressing(!dressing)} pressed={dressing}>
+                  Colour and shape
+                </Small>
               </span>
-              <span role="group" aria-label="How it is drawn" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
-                <label className="flex items-center gap-1 text-sm">
-                  <span className="text-muted">Shape</span>
-                  <select value={look?.ellipse ? 'ellipse' : 'rectangle'} disabled={!look} onChange={(e) => onDress({ ellipse: e.target.value === 'ellipse' })} className="rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50">
-                    <option value="rectangle">Rectangle</option>
-                    <option value="ellipse">Ellipse</option>
-                  </select>
-                </label>
-                <ColourBox label="Fill" value={look && (look.fill ?? '')} onSet={(fill) => onDress({ fill: fill ?? 'none' })} />
-                {/* Only the half that changes is sent, and the shell gives a new line the other. */}
-                <ColourBox label="Line" locked={lineSet} value={look && (look.border ?? '')} onSet={(colour) => onDress({ border: colour ? { colour } : { width: 0 } })} />
-                <Measure label="Line width" unit="pt" least={0} locked={lineSet} value={look && String(Math.round(look.borderWidth * 100) / 100)} onSet={(width) => onDress({ border: { width } })} />
-                <Measure label="Round corners" unit="mm" least={0} locked={cornersSet} value={look && !look.ellipse ? mmText(look.radius) : null} onSet={(v) => onDress({ radius: toPt(v) })} />
-                <Measure label="Space inside" unit="mm" least={0} value={look && mmText(look.inset)} onSet={(v) => onDress({ inset: toPt(v) })} />
-                {onPicture && (
-                  <Small onClick={onPicture} disabled={busy || !look || !(chosen!.frame.picture || (chosen!.frame.empty && !chosen!.chain))}>
-                    {chosen?.frame.picture ? 'Change picture' : 'Add picture'}
-                  </Small>
-                )}
+              {dressing && (
+                <span role="group" aria-label="How it is drawn" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1.5">
+                  <label className="flex items-center gap-1 text-sm">
+                    <span className="text-muted">Shape</span>
+                    <select value={look?.ellipse ? 'ellipse' : 'rectangle'} disabled={!look} onChange={(e) => onDress({ ellipse: e.target.value === 'ellipse' })} className="rounded-md border border-divider bg-surface px-1.5 py-1 disabled:opacity-50">
+                      <option value="rectangle">Rectangle</option>
+                      <option value="ellipse">Ellipse</option>
+                    </select>
+                  </label>
+                  <ColourBox label="Fill" value={look && (look.fill ?? '')} onSet={(fill) => onDress({ fill: fill ?? 'none' })} />
+                  {/* Only the half that changes is sent, and the shell gives a new line the other. */}
+                  <ColourBox label="Line" locked={lineSet} value={look && (look.border ?? '')} onSet={(colour) => onDress({ border: colour ? { colour } : { width: 0 } })} />
+                  <Measure label="Line width" unit="pt" least={0} locked={lineSet} value={look && String(Math.round(look.borderWidth * 100) / 100)} onSet={(width) => onDress({ border: { width } })} />
+                  <Measure label="Round corners" unit="mm" least={0} locked={cornersSet} value={look && !look.ellipse ? mmText(look.radius) : null} onSet={(v) => onDress({ radius: toPt(v) })} />
+                  <Measure label="Space inside" unit="mm" least={0} value={look && mmText(look.inset)} onSet={(v) => onDress({ inset: toPt(v) })} />
+                  {onPicture && (
+                    <Small onClick={onPicture} disabled={busy || !look || !(chosen!.frame.picture || (chosen!.frame.empty && !chosen!.chain))}>
+                      {chosen?.frame.picture ? 'Change picture' : 'Add picture'}
+                    </Small>
+  
+              )}
               </span>
+              )}
               <p role="status" className="basis-full text-sm text-muted">
                 {!chosen
                   ? 'Choose a frame, or drag on an empty part of a page to draw one.'
@@ -233,9 +242,9 @@ function ColourBox({ label, value: given, locked = false, onSet }: { label: stri
   );
 }
 
-function Small({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function Small({ onClick, disabled, pressed, children }: { onClick: () => void; disabled?: boolean; /** For one that opens something. */ pressed?: boolean; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="min-h-6 rounded-sm px-2 py-1 text-sm text-accent hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50">
+    <button type="button" onClick={onClick} disabled={disabled} aria-expanded={pressed} className={cx('min-h-6 rounded-sm px-2 py-1 text-sm text-accent hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50', pressed && 'bg-accent-soft')}>
       {children}
     </button>
   );

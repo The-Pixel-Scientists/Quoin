@@ -11,7 +11,7 @@ use std::ops::Range;
 use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 
 mod bibliography;
-pub use bibliography::{Listing, Reads, names_file, reads};
+pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 mod clip;
 pub use clip::is_plain_equation;
 mod data;
@@ -778,9 +778,37 @@ impl Document {
         let text = if inner == url {
             format!("#link(\"{quoted}\")")
         } else {
-            format!("#link(\"{quoted}\")[{inner}]")
+            // At the start of the brackets, "1. Tides" would be a list.
+            let (lead, rest) = inner.split_at(mark_at_start(inner).unwrap_or_default());
+            let mark = if mark_at_start(inner).is_some() {
+                "\\"
+            } else {
+                ""
+            };
+            format!("#link(\"{quoted}\")[{lead}{mark}{rest}]")
         };
         Ok(Patch { range, text })
+    }
+
+    /// Patch to add `words` at `at` as a link to `url` (issue #221). Without
+    /// words, the address itself is what the page says.
+    pub fn insert_link(&self, at: usize, words: &str, url: &str) -> Result<Patch, EditError> {
+        if !notes::address_ok(url) {
+            return Err(EditError::WrongKind);
+        }
+        if words.contains(['\n', '\r']) {
+            return Err(EditError::LineBreak);
+        }
+        self.insert_in_line(at, |_, after| {
+            let end = marks::call_end(after);
+            let url = string_literal(url);
+            Ok(if words.is_empty() {
+                format!("#link({url}){}", end.trim_start_matches(']'))
+            } else {
+                let words = escape_text(words, Some('['), Some(']'));
+                format!("#link({url})[{words}{end}")
+            })
+        })
     }
 
     /// Patch to add a footnote at `at` holding `text` (plain, one line).
@@ -788,17 +816,34 @@ impl Document {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
+        self.insert_in_line(at, |_, after| {
+            let words = escape_text(text, Some('['), Some(']'));
+            Ok(format!("#footnote[{words}{}", marks::call_end(after)))
+        })
+    }
+
+    /// Patch to add the markup `write` makes at `at`, in a line of words or
+    /// on the empty line of a new paragraph. It is told what is written
+    /// before `at` and after it.
+    fn insert_in_line(
+        &self,
+        at: usize,
+        write: impl FnOnce(&str, &str) -> Result<String, EditError>,
+    ) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
-        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
-            return Err(EditError::WrongKind);
-        }
-        if !self.src.text().is_char_boundary(at) {
+        let s = self.src.text();
+        if !s.is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        Ok(Patch {
-            range: at..at,
-            text: format!("#footnote[{}]", escape_text(text, Some('['), Some(']'))),
-        })
+        let text = write(&s[..at], &s[at..])?;
+        match block.kind {
+            BlockKind::Comment => Err(EditError::WrongKind),
+            BlockKind::Break => self.write_in_blank(block.range.clone(), at, text),
+            _ => Ok(Patch {
+                range: at..at,
+                text,
+            }),
+        }
     }
 
     /// Patch to add a reference to `label` at `at`: `@label`, or
@@ -813,17 +858,8 @@ impl Document {
         if !notes::is_label(label) {
             return Err(EditError::WrongKind);
         }
-        let block = self.owned_block_for(&(at..at))?;
-        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
-            return Err(EditError::WrongKind);
-        }
-        let s = self.src.text();
-        if !s.is_char_boundary(at) {
-            return Err(EditError::OutOfBounds);
-        }
-        Ok(Patch {
-            range: at..at,
-            text: notes::reference(label, words, &s[..at], &s[at..]),
+        self.insert_in_line(at, |before, after| {
+            Ok(notes::reference(label, words, before, after))
         })
     }
 
@@ -1354,16 +1390,8 @@ impl Document {
     /// own line has them, `$ x $`. `alt` is what a screen reader says for it,
     /// or empty.
     pub fn insert_math(&self, at: usize, math: &str, alt: &str) -> Result<Patch, EditError> {
-        let block = self.owned_block_for(&(at..at))?;
-        if matches!(block.kind, BlockKind::Break | BlockKind::Comment) {
-            return Err(EditError::WrongKind);
-        }
-        if !self.src.text().is_char_boundary(at) {
-            return Err(EditError::OutOfBounds);
-        }
-        Ok(Patch {
-            range: at..at,
-            text: math_markup(math, alt, MathPlace::Words(&self.src.text()[at..]))?,
+        self.insert_in_line(at, |_, after| {
+            math_markup(math, alt, MathPlace::Words(after))
         })
     }
 
@@ -1956,7 +1984,8 @@ fn escape_text(text: &str, before: Option<char>, after: Option<char>) -> String 
             || c == '-'
             // "..." is an ellipsis.
             || (c == '.' && (prev == Some('.') || next == Some('.')))
-            // "1." at the start of a line is a numbered list item.
+            // "1." at the start of a line, or of what is in brackets, is a
+            // numbered list item.
             || (c == '.' && prev.is_some_and(|p| p.is_ascii_digit()) && i > 0 && at_line_start(&chars[..i], before))
             // "'" and '"' stay as they are: Typst shows them as smart quotes.
             ;
@@ -2010,7 +2039,7 @@ fn at_line_start(prefix: &[char], before: Option<char>) -> bool {
         .rev()
         .take_while(|c| c.is_ascii_digit())
         .count();
-    digits == prefix.len() && before.is_none_or(|b| b == '\n')
+    digits == prefix.len() && before.is_none_or(|b| ['\n', '['].contains(&b))
 }
 
 fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {

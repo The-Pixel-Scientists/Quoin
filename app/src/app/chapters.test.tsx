@@ -55,7 +55,8 @@ function shell(texts: Record<string, string>) {
       texts['chapters/tides.typ'] = `= ${edit.chapter}\n\n\n`;
       return view((texts[f] += '\n#include "chapters/tides.typ"\n'));
     },
-    chapters: async () => names().map((file) => ({ file, title: /^= (.*)$/m.exec(texts[file]!)?.[1] ?? null })),
+    // As the shell answers: the design and the files Quoin writes are left out.
+    chapters: async () => names().filter((f) => !/^(look|quoin-\w+)\.typ$/.test(f)).map((file) => ({ file, title: /^= (.*)$/m.exec(texts[file]!)?.[1] ?? null })),
   };
   return { backend, edits, slow };
 }
@@ -79,7 +80,7 @@ it('adds a chapter, names it by its heading, opens it and comes back', async () 
   await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Tides{Enter}');
   await waitFor(() => expect(boxes()).toEqual(['The old harbour', 'gone.typ', 'Tides']));
   expect(edits.at(-1)).toMatchObject(['main.typ', { op: 'addChapter', chapter: 'Tides', new: true }]);
-  expect(await screen.findByRole('button', { name: /chapters\/tides\.typ/ })).toBeTruthy();
+  expect(await within(screen.getByRole('list', { name: 'Files' })).findByRole('button', { name: 'Tides' })).toBeTruthy();
 
   // jsdom has no layout, so it is told what is under the pointer.
   const under = vi.spyOn(Writing.prototype, 'posAtCoords');
@@ -154,7 +155,7 @@ describe('from inside a chapter (issue #212)', () => {
     const user = userEvent.setup();
     await editor('main.typ');
     await screen.findByText('6 words');
-    await user.click(screen.getByRole('button', { name: /chapters\/one\.typ/ }));
+    await user.click(within(screen.getByRole('list', { name: 'Files' })).getByRole('button', { name: 'The old harbour' }));
     await editor('chapters/one.typ');
     await screen.findByText('5 words, 1,505 in the whole document');
     return { edits, user };
@@ -193,7 +194,7 @@ describe('from inside a chapter (issue #212)', () => {
     render(<App backend={backend} />);
     const user = userEvent.setup();
     await editor('main.typ');
-    await user.click(screen.getByRole('button', { name: /chapters\/one\.typ/ }));
+    await user.click(within(screen.getByRole('list', { name: 'Files' })).getByRole('button', { name: 'The old harbour' }));
     await editor('chapters/one.typ');
     await user.click(screen.getByRole('button', { name: 'Back to Book' }));
     await editor('main.typ');
@@ -218,6 +219,35 @@ describe('from inside a chapter (issue #212)', () => {
       expect(screen.queryAllByRole('option', { name: /quoin-(data|frames)/ })).toHaveLength(n);
       unmount();
     }
+  });
+
+  it('calls the files by their names in Basic, in the order they print, without the design (issue #220)', async () => {
+    const texts = { ...BOOK, 'chapters/two.typ': '= The old harbour\n', 'look.typ': '' };
+    for (const [mode, names] of [
+      ['basic', ['Book', 'The old harbour (chapters/two)', 'The old harbour (chapters/one)']],
+      ['expert', ['chapters/one.typ', 'chapters/two.typ', 'look.typ', 'main.typ']],
+    ] as const) {
+      localStorage.setItem('quoin.mode', mode);
+      const { backend } = shell(texts);
+      backend.chapters = async () => ['main.typ', 'chapters/two.typ', 'chapters/one.typ'].map((file) => ({ file, title: 'The old harbour' }));
+      const { unmount } = render(<App backend={backend} />);
+      await editor('main.typ');
+      const list = screen.getByRole('list', { name: 'Files' });
+      await waitFor(() => expect(within(list).getAllByRole('button').map((b) => b.textContent)).toEqual(names));
+      unmount();
+    }
+  });
+
+  it('says where the design sets the page numbers (issue #221)', async () => {
+    const { user } = await inChapter((backend) => {
+      const running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false, look: 'look' } as const;
+      backend.restOfDocument = async (f) => (f === 'main.typ' ? { ...REST, words: 5, main: null } : { ...REST, main: { ...REST.main!, running }, design: { file: 'look.typ', header: false, footer: false, numbers: true } });
+    });
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const pages = await screen.findByRole('group', { name: 'On every page' });
+    expect(within(within(pages).getByRole('combobox', { name: 'Page numbers' })).getByRole('option', { name: 'Set by the design' })).toBeTruthy();
+    expect((within(pages).getByRole('textbox', { name: 'Header' }) as HTMLInputElement).placeholder).toBe('None');
+    expect(pages.textContent).toContain('make it in look.typ, which Expert opens.');
   });
 
   it('points at a heading in another chapter', async () => {

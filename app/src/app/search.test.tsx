@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { FindBar } from '../editor/visual/FindBar.tsx';
+import { FindBar, type LastFind } from '../editor/visual/FindBar.tsx';
 import type { VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 import { Toasts } from '../shell/Toasts.tsx';
@@ -104,7 +104,7 @@ describe('replacing in every file', () => {
 
 describe('the find bar in every file', () => {
   /** An editor whose cursor is a number, over the shell's text. */
-  function Bar({ s, one = false, hidden, missing, find }: { s: ReturnType<typeof shell>; /** The document has one file. */ one?: boolean; /** A place the editor cannot select words, as in a footnote. */ hidden?: [string, number]; missing?: string; find?: (q: string) => Promise<FoundIn[]> }) {
+  function Bar({ s, one = false, hidden, missing, find, last }: { s: ReturnType<typeof shell>; /** The document has one file. */ one?: boolean; /** A place the editor cannot select words, as in a footnote. */ hidden?: [string, number]; missing?: string; last?: { current: LastFind }; find?: (q: string) => Promise<FoundIn[]> }) {
     const [file, setFile] = useState('main.typ');
     const [text, setText] = useState(s.now[file]!);
     const [editor] = useState(() => {
@@ -154,12 +154,26 @@ describe('the find bar in every file', () => {
           }}
           onClose={() => {}}
           say={() => {}}
+          {...(last ? { last } : {})}
         />
       </>
     );
   }
   const files = { 'main.typ': 'A port. A port.', 'one.typ': 'The port.', 'two.typ': 'port' };
   const status = (words: string) => waitFor(() => expect(screen.getByRole('search').querySelector('[aria-live]')?.textContent).toBe(words));
+
+  it('looks for the same words in the same files when it is opened again (issue #221)', async () => {
+    const user = userEvent.setup();
+    const last = { current: { query: '', matchCase: false, everywhere: false } };
+    const first = render(<Bar s={shell(files)} last={last} />);
+    await user.click(screen.getByRole('checkbox', { name: 'Every file' }));
+    await user.type(screen.getByRole('textbox', { name: 'Find' }), 'port');
+    await status('1 of 4 in 3 files');
+    first.unmount();
+    render(<Bar s={shell(files)} last={last} />);
+    await status('1 of 4 in 3 files');
+    expect((screen.getByRole('textbox', { name: 'Find' }) as HTMLInputElement).value).toBe('port');
+  });
 
   it('lists the matches of each, and goes from one file to the next and round again', async () => {
     const user = userEvent.setup();

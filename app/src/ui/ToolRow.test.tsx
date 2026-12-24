@@ -1,0 +1,55 @@
+// @vitest-environment jsdom
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { ToolRow, folded } from './ToolRow.tsx';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('folds the tools used least first, and only as many as it must', () => {
+  const tools = [{ id: 'bold', node: null }, { id: 'table', fold: 1, node: null }, { id: 'data', fold: 3, node: null }, { id: 'link', fold: 2, node: null }];
+  const at = (room: number) => folded(tools, () => 50, room, 40);
+  // Four of 50 with a gap of 4 between them.
+  expect(at(212)).toEqual([]);
+  expect(at(211)).toEqual(['data']);
+  expect(at(201)).toEqual(['data', 'link']);
+  // One that always stays does, whatever the room.
+  expect(at(10)).toEqual(['data', 'link', 'table']);
+});
+
+it('keeps one row as the window narrows, with the rest under More (issue #218)', async () => {
+  let room = 400;
+  let resized = () => {};
+  vi.stubGlobal('ResizeObserver', class { constructor(then: () => void) { resized = then; } observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+  const pressed = vi.fn();
+  const names = ['Bold', 'Table', 'Data', 'Link'];
+  render(<ToolRow label="Writing tools" tools={names.map((n, i) => ({ id: n, ...(i ? { fold: i } : {}), node: <button onClick={() => pressed(n)}>{n}</button> }))} />);
+  const user = userEvent.setup();
+  const shown = () => screen.getAllByRole('button').map((b) => b.textContent);
+  expect(shown()).toEqual(['Bold', 'Table', 'More']);
+
+  await user.click(screen.getByRole('button', { name: 'More' }));
+  const more = within(screen.getByRole('group', { name: 'More tools' }));
+  expect(more.getAllByRole('button').map((b) => b.textContent)).toEqual(['Data', 'Link']);
+  await user.click(more.getByRole('button', { name: 'Link' }));
+  expect(pressed).toHaveBeenCalledWith('Link');
+  expect(screen.queryByRole('group')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'More' }));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('group')).toBeNull();
+  expect(document.activeElement?.textContent).toBe('More');
+
+  room = 500;
+  act(() => resized());
+  expect(shown()).toEqual(names);
+});

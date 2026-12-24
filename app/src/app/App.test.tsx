@@ -399,7 +399,7 @@ describe('the visual editor (issue #12)', () => {
     // The cursor goes to the heading's first word, after "= ".
     await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 2]));
     await waitFor(() => expect(document.activeElement).toBe(box));
-    const bar = within(screen.getByRole('toolbar', { name: 'Insert' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Writing tools' }));
     await user.click(bar.getByRole('button', { name: 'Cross-reference' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add a cross-reference' }));
     await user.click(dialog.getByRole('radio', { name: /A small dot/ }));
@@ -620,7 +620,7 @@ describe('the visual editor (issue #12)', () => {
     render(<App backend={backend} />);
     const user = userEvent.setup();
     const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
-    const bar = () => within(screen.getByRole('toolbar', { name: 'Insert' }));
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Writing tools' }));
     expect(bar().getByRole('button', { name: 'Footnote' })).toBeTruthy();
     expect(bar().queryByRole('button', { name: 'Snippet' })).toBeNull();
 
@@ -646,7 +646,7 @@ describe('the visual editor (issue #12)', () => {
     render(<App backend={backend} />);
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
-    await user.click(within(screen.getByRole('toolbar', { name: 'Insert' })).getByRole('button', { name: 'Cross-reference' }));
+    await user.click(within(screen.getByRole('toolbar', { name: 'Writing tools' })).getByRole('button', { name: 'Cross-reference' }));
     await screen.findByRole('dialog', { name: 'Add a cross-reference' });
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
@@ -1169,7 +1169,7 @@ describe('workspace presets and fixed panel places (issues #42 and #45)', () => 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Pages', pressed: false }));
     expect(order()).toEqual(['preview']);
-    expect(screen.queryByRole('toolbar', { name: 'Insert' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Writing tools' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Pages', pressed: true }));
     expect(order()).toEqual(['source']);
     expect(screen.queryByRole('combobox', { name: 'Workspace' })).toBeNull();
@@ -1188,7 +1188,8 @@ describe('Basic and Expert', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const basic = render(<App backend={fakeBackend(files).backend} />);
     await screen.findByRole('textbox', { name: 'Text of main.typ' });
-    const inBasic = controls();
+    // Basic calls the document by its name.
+    const inBasic = controls().map((c) => (c === 'report' ? 'main.typ' : c));
     basic.unmount();
 
     localStorage.setItem('quoin.mode', 'expert');

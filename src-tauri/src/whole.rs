@@ -2,10 +2,13 @@
 //! What a file needs to know of the rest of the document (issue #212). The
 //! visual editor holds one file; a book is written in several.
 
-use quoin_source::{DocSettings, Running, Target, reads};
+use std::collections::HashSet;
+
+use quoin_source::{DocSettings, PageSets, Running, Target, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
+use crate::chapters::imported_only;
 use crate::document::Documents;
 use crate::editor::EditorDoc;
 use crate::search::is_writing;
@@ -26,6 +29,14 @@ pub struct Main {
     pub running: Running,
 }
 
+/// A file of the document's design, with what it sets for every page.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Design {
+    pub file: String,
+    #[serde(flatten)]
+    pub pages: PageSets,
+}
+
 /// The document around one of its files.
 #[derive(Debug, Default, Serialize, PartialEq)]
 pub struct Rest {
@@ -39,13 +50,29 @@ pub struct Rest {
     pub bibliography: Option<String>,
     /// Missing in the main file itself, and in one the document does not use.
     pub main: Option<Main>,
+    /// The first file it imports that sets something for every page.
+    pub design: Option<Design>,
+}
+
+fn design(parts: &[(String, String)], imported: &HashSet<String>) -> Option<Design> {
+    parts.iter().find_map(|(file, source)| {
+        let pages = reads(source).pages;
+        (imported.contains(file) && pages != PageSets::default()).then(|| Design {
+            file: file.clone(),
+            pages,
+        })
+    })
 }
 
 /// The document around `writing`, whose main file is `main`. Each file is
 /// read with the names `declarations` hold, as it is when it is on screen, or
 /// its words would count differently from there.
 fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, declarations: &[String]) -> Rest {
-    let mut out = Rest::default();
+    let imported = imported_only(parts.iter().map(|(f, s)| (f.as_str(), s.as_str())));
+    let mut out = Rest {
+        design: design(&parts, &imported),
+        ..Rest::default()
+    };
     for (file, source) in parts {
         if file == writing {
             continue;
@@ -61,7 +88,7 @@ fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, declarations: &
         if reads(&source).bibliography {
             out.bibliography.get_or_insert_with(|| file.clone());
         }
-        if !is_writing(&file) {
+        if !is_writing(&file) || imported.contains(&file) {
             continue;
         }
         out.files += 1;
@@ -171,5 +198,39 @@ mod tests {
             around("main.typ", &[("main.typ", "Words.")]),
             Rest::default()
         );
+    }
+
+    #[test]
+    fn what_the_design_sets_for_the_pages_is_known_and_its_words_are_not_counted() {
+        let rest = around(
+            "main.typ",
+            &[
+                (
+                    "main.typ",
+                    "#import \"look.typ\": look\n#show: look\n\nWords.\n",
+                ),
+                (
+                    "look.typ",
+                    "Not printed.\n\n#let look(body) = {\n  set page(paper: \"a5\", header: none, footer: context counter(page).display())\n  body\n}\n",
+                ),
+            ],
+        );
+        let design = rest.design.unwrap();
+        assert_eq!(design.file, "look.typ");
+        let pages = PageSets {
+            header: false,
+            footer: true,
+            numbers: true,
+        };
+        assert_eq!((design.pages, rest.files, rest.words), (pages, 0, 0));
+        // One that only sets the paper has nothing to say here.
+        let plain = &[
+            ("main.typ", "#import \"look.typ\": look\n\nWords.\n"),
+            (
+                "look.typ",
+                "#let look(body) = {\n  set page(paper: \"a5\")\n  body\n}\n",
+            ),
+        ];
+        assert_eq!(around("main.typ", plain).design, None);
     }
 }

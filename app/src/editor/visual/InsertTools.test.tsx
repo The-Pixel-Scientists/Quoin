@@ -64,16 +64,18 @@ describe('the insert dialogs (issue #19)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('links the selected words, and asks for a selection first', async () => {
+  it('links the selected words', async () => {
     const { edits, user } = setup('link', { from: 10, to: 15, block: 2 });
     await user.type(screen.getByRole('textbox', { name: 'Web or email address' }), 'example.org{Enter}');
     await waitFor(() => expect(edits).toEqual([{ op: 'makeLink', from: 10, to: 15, url: 'https://example.org' }]));
   });
 
-  it('asks for a selection before making a link', () => {
-    setup('link', { from: 10, to: 10, block: 2 });
-    expect(screen.getByText('Select the words to link first, then ask again.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Make link' })).toBeNull();
+  it('asks for the words too where none are selected (issue #221)', async () => {
+    const { edits, user } = setup('link', { from: 10, to: 10, block: 2 });
+    expect(screen.getByRole('button', { name: 'Make link' })).toHaveProperty('disabled', true);
+    await user.type(screen.getByRole('textbox', { name: 'Words to show' }), 'the site');
+    await user.type(screen.getByRole('textbox', { name: 'Web or email address' }), 'example.org{Enter}');
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertLink', at: 10, text: 'the site', url: 'https://example.org' }]));
   });
 
   it('names a heading, refusing a name that is taken', async () => {

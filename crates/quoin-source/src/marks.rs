@@ -78,7 +78,7 @@ impl Dressing {
 }
 
 /// How a call that ends in `]` closes ahead of `after`.
-fn call_end(after: &str) -> String {
+pub(crate) fn call_end(after: &str) -> String {
     if joins_call(after) { "];" } else { "]" }.into()
 }
 

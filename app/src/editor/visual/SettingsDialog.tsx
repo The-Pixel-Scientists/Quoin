@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
+import type { Design } from '../../app/backend.ts';
 import type { DocSettings, Edit, Running } from './model.ts';
 
 const PAPERS = [
@@ -28,6 +29,7 @@ const MARGINS = [
 
 /** Language and region pairs, as Typst writes them. */
 const LANGUAGES = [
+  ['en', 'English'],
   ['en-gb', 'English (UK)'],
   ['en-us', 'English (US)'],
   ['cy', 'Welsh'],
@@ -139,7 +141,9 @@ function Choice({ label, value, onChange, options, none = null }: { label: strin
 }
 
 /** The header, footer and page numbers. */
-function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; expert: boolean }) {
+function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean }) {
+  /** What a thing nobody has chosen here comes to. */
+  const unset = (byDesign: boolean | undefined) => (running.look && byDesign ? 'Set by the design' : 'None');
   const byHand = (place: string) => (place.startsWith('top') ? running.headerByHand : running.footerByHand);
   const places = PLACES.filter(([p]) => !byHand(p));
   // A number that a header or footer of the document's own may well print.
@@ -153,16 +157,13 @@ function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof 
     ) : (
       <label className="flex flex-col gap-1 text-sm font-semibold">
         {label}
-        <input value={form[k]} onChange={(e) => put(k)(e.target.value)} className={field} placeholder="None" />
+        <input value={form[k]} onChange={(e) => put(k)(e.target.value)} className={field} placeholder={unset(design?.[k])} />
       </label>
     );
   return (
     <fieldset className="mt-5 border-t border-divider pt-4">
-      <legend className="sr-only">On every page</legend>
-      <h3 aria-hidden className="mb-3 text-sm font-semibold">
-        On every page
-      </h3>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <legend className="float-left mb-3 w-full text-sm font-semibold">On every page</legend>
+      <div className="clear-both grid gap-4 sm:grid-cols-2">
         {words('header', 'Header', running.headerByHand)}
         {words('footer', 'Footer', running.footerByHand)}
         {!inside && (
@@ -174,7 +175,7 @@ function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof 
               if (byHand(form.place)) put('place')(places[0]![0]);
             }}
             options={NUMBERS}
-            none="None"
+            none={unset(design?.numbers)}
           />
         )}
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
@@ -184,19 +185,20 @@ function EveryPage({ form, put, running, expert }: { form: Form; put: (k: keyof 
         <p className="mt-3 text-sm text-muted">
           {expert ? (
             <>
-              <code>{running.look}</code> lays out this document, and may set these itself.
+              <code>{running.look}</code> lays out this document, and {design ? 'sets' : 'may set'} some of these itself.
             </>
           ) : (
-            'This document has a design of its own, which may set these itself.'
+            `This document has a design of its own, which ${design ? 'sets' : 'may set'} some of these itself.`
           )}{' '}
-          If a change here does not show on the pages, that is where to make it.
+          If a change here does not show on the pages, make it in {design ? <code>{design.file}</code> : 'the design'}
+          {expert ? '.' : ', which Expert opens.'}
         </p>
       )}
     </fieldset>
   );
 }
 
-export function SettingsDialog({ open, settings, running = NOTHING_RUNS, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design = null, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings, running));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -262,7 +264,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, expert 
           {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
         </div>
         <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
-        {!templated && <EveryPage form={form} put={put} running={running} expert={expert} />}
+        {!templated && <EveryPage form={form} put={put} running={running} design={design} expert={expert} />}
       </DialogBody>
       {refused && (
         <p role="alert" className="text-sm text-danger">

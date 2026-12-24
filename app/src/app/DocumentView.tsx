@@ -15,7 +15,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
-import { FindBar } from '../editor/visual/FindBar.tsx';
+import { FindBar, type LastFind } from '../editor/visual/FindBar.tsx';
 import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
@@ -30,6 +30,8 @@ import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, build, chapterFile, chaptersIn, fileFrom, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
+import { ToolRow } from '../ui/ToolRow.tsx';
+import type { Tool } from '../ui/ToolRow.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
 import { DataDialog } from '../editor/visual/DataDialog.tsx';
@@ -67,8 +69,8 @@ import { keysOf, matches, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
-import { useStore } from './store.tsx';
-import type { Chapter, Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
+import { fileNames, useStore } from './store.tsx';
+import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 import { useRest } from './useRest.ts';
 
@@ -122,6 +124,8 @@ function sayWords(here: number, rest: Rest | null, main: boolean): string {
   if (!rest?.files || main) return say(all);
   return `${say(here)}, ${all.toLocaleString()} in the whole document`;
 }
+/** In a narrow window the buttons with a picture are only that, so that the bar stays on one row (#218). */
+const WORD = '@max-4xl:sr-only';
 const NO_CITATIONS: Citation[] = [];
 const NO_WORDS: ReadonlySet<string> = new Set();
 
@@ -151,7 +155,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk } = useStore();
+  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -215,6 +219,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   }, [doc, file]);
   /** Find and replace, under the Insert bar (#125). */
   const [finding, setFinding] = useState(false);
+  /** What was last looked for, for the next time. */
+  const lastFind = useRef<LastFind>({ query: '', matchCase: false, everywhere: false });
   const findPane = useCallback(() => pane.current, []);
   /** The document settings form (#124). */
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -321,15 +327,6 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
-  /** What each of the document's files is called (#207), read again on coming back from one. */
-  const [titles, setTitles] = useState<readonly Chapter[]>([]);
-  useEffect(() => {
-    let live = true;
-    if (root) backend.chapters?.().then((all) => live && setTitles(all), () => {});
-    return () => {
-      live = false;
-    };
-  }, [backend, root, file, diskChanges]);
   /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
   const [chapterFiles, chapterNames] = useMemo(() => {
     const files = new Map<number, string | null>();
@@ -458,6 +455,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [backend, say],
   );
+  /** Someone who thinks better of a picture does not find it in the folder later (#219). */
+  const takeBack = useCallback((path: string | null | undefined) => void (path && backend.takeBack?.(path).catch(() => {})), [backend]);
   /** A package Typst stopped at, while Quoin asks whether to fetch it (#190). */
   const [packageWanted, setPackageWanted] = useState<string | null>(null);
   /** The picture going into the chosen frame, while Quoin asks about it (#189). */
@@ -468,14 +467,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       try {
         const path = await backend.addPicture?.();
         // Words about the old picture may not be true of a new one.
-        if (path) setFramePicture({ path, alt: '', crop: now?.crop ?? false });
+        if (!path) return;
+        if (now && now.path !== path) takeBack(now.path);
+        setFramePicture({ path, alt: '', crop: now?.crop ?? false });
       } catch (e) {
         say(`The picture could not be copied into the folder: ${String(e)}`, 'danger');
       } finally {
         choosing.current = false;
       }
     },
-    [backend, say],
+    [backend, say, takeBack],
   );
   /** What waits for the open dialog to close: the next of several dropped files. */
   const afterDialog = useRef<(() => void) | null>(null);
@@ -762,7 +763,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     };
     const place = async (name: string, file: string) => {
       altWanted.current = file;
-      if (!(await put({ op: 'pictureToSlot', name, file }, `Added ${file.split('/').pop()} to ${labelOf(name)}.`))) altWanted.current = null;
+      if (!(await put({ op: 'pictureToSlot', name, file }, `Added ${file.split('/').pop()} to ${labelOf(name)}.`))) {
+        altWanted.current = null;
+        takeBack(file);
+      }
     };
     const failed = (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
     return {
@@ -787,7 +791,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         })().catch(failed);
       },
     };
-  }, [shown, say, openSlot, backend]);
+  }, [shown, say, openSlot, backend, takeBack]);
   /** Files dropped on the window go in one after another, each after the dialog of the one before (#187). */
   const taking = useRef<Promise<void>>(Promise.resolve());
   const takeFiles = useCallback<TakeFiles>(
@@ -992,7 +996,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // its file's name where it has none (#173, #212).
   const first = shown?.file === file ? shown.view.blocks.find((b) => b.kind.type === 'heading') : undefined;
   const heading = first && wordsOf(first.inlines.filter((i) => i.type !== 'label')).trim();
-  const nameOf = (f: string) => (expert ? f : f === doc.main ? doc.name : ((f === file && heading ? heading : titles.find((t) => t.file === f)?.title) || f.replace(/\.typ$/, '')));
+  const named = fileNames(doc, titles);
+  const nameOf = (f: string) => (expert ? f : f === file && f !== doc.main && heading ? heading : named(f));
   const title = nameOf(file);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
@@ -1006,261 +1011,273 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
   ) : null;
 
+  const styles = shown?.view.styles;
+  const tip = (name: string, command: ShortcutCommand) => `${name} (${keysOf(command).join('+')})`;
+  /** Bold and Italic come first, showing whether the cursor is in them (#123). The tools with the highest numbers go under More first. */
+  const writingTools: (Tool | false | undefined)[] = [
+    { id: 'bold', node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('strong') ?? false} onClick={() => pane.current?.toggleMark('strong')} aria-keyshortcuts="Control+B Meta+B" title={tip('Bold', 'bold')}>
+          <span className="font-bold">Bold</span>
+        </Button>
+      ) },
+    { id: 'italic', node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('emph') ?? false} onClick={() => pane.current?.toggleMark('emph')} aria-keyshortcuts="Control+I Meta+I" title={tip('Italic', 'italic')}>
+          <span className="italic">Italic</span>
+        </Button>
+      ) },
+    onBar('underline') && { id: 'underline', fold: 1, node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('underline') ?? false} onClick={() => pane.current?.toggleMark('underline')} aria-keyshortcuts="Control+U Meta+U" title={tip('Underline', 'underline')}>
+          <span className="underline">Underline</span>
+        </Button>
+      ) },
+    onBar('superscript') && { id: 'superscript', fold: 17, node: (
+        <Button variant="quiet" aria-label="Superscript" aria-pressed={place?.marks?.includes('super') ?? false} onClick={() => pane.current?.toggleMark('super')} aria-keyshortcuts="Control+Shift+P Meta+Shift+P" title={tip('Superscript', 'superscript')}>
+          <span aria-hidden>
+            x<sup>2</sup>
+          </span>
+        </Button>
+      ) },
+    onBar('subscript') && { id: 'subscript', fold: 18, node: (
+        <Button variant="quiet" aria-label="Subscript" aria-pressed={place?.marks?.includes('sub') ?? false} onClick={() => pane.current?.toggleMark('sub')} aria-keyshortcuts="Control+Shift+B Meta+Shift+B" title={tip('Subscript', 'subscript')}>
+          <span aria-hidden>
+            x<sub>2</sub>
+          </span>
+        </Button>
+      ) },
+    onBar('quotation') && { id: 'quotation', fold: 10, node: (
+        <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={tip('Quotation', 'quotation')}>
+          Quotation
+        </Button>
+      ) },
+    { id: 'rule', node: <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" /> },
+    onBar('picture') && backend.addPicture && { id: 'picture', fold: 2, node: (
+        <Button variant="quiet" onClick={() => void add('picture')}>
+          Picture
+        </Button>
+      ) },
+    onBar('table') && { id: 'table', fold: 3, node: (
+        <Button variant="quiet" onClick={() => void add('table')}>
+          Table
+        </Button>
+      ) },
+    onBar('contents') && { id: 'contents', fold: 14, node: (
+        <Button variant="quiet" onClick={addContents}>
+          Contents
+        </Button>
+      ) },
+    onBar('pagebreak') && { id: 'pagebreak', fold: 9, node: (
+        <Button variant="quiet" onClick={addPageBreak} aria-keyshortcuts="Control+Enter Meta+Enter" title={`Page break (${pageBreakKeys().join('+')})`}>
+          Page break
+        </Button>
+      ) },
+    onBar('chapter') && backend.chapters && { id: 'chapter', fold: 15, node: (
+        <Button variant="quiet" onClick={addChapter}>
+          Chapter
+        </Button>
+      ) },
+    onBar('footnote') && { id: 'footnote', fold: 6, node: (
+        <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F" title={tip('Footnote', 'footnote')}>
+          Footnote
+        </Button>
+      ) },
+    onBar('reference') && { id: 'reference', fold: 12, node: (
+        <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R" title={tip('Cross-reference', 'reference')}>
+          Cross-reference
+        </Button>
+      ) },
+    onBar('citation') && { id: 'citation', fold: 7, node: (
+        <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C" title={tip('Citation', 'citation')}>
+          Citation
+        </Button>
+      ) },
+    onBar('math') && { id: 'math', fold: 13, node: (
+        <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M" title={tip('Equation', 'math')}>
+          Equation
+        </Button>
+      ) },
+    backend.data && onBar('data') && { id: 'data', fold: 16, node: (
+        <Button variant="quiet" onClick={() => ask('data')}>
+          Data
+        </Button>
+      ) },
+    onBar('link') && { id: 'link', fold: 4, node: (
+        <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L" title={tip('Link', 'link')}>
+          {place?.link ? 'Change link' : 'Link'}
+        </Button>
+      ) },
+    onBar('comment') && { id: 'comment', fold: 5, node: (
+        <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K" title={tip('Comment', 'comment')}>
+          Comment
+        </Button>
+      ) },
+    onBar('name') && { id: 'name', fold: 19, node: (
+        <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
+          Name it
+        </Button>
+      ) },
+    onBar('snippet') && snippets.some((sn) => sn.text) && { id: 'snippet', fold: 11, node: (
+        <Button
+          variant="quiet"
+          onClick={() => {
+            pane.current?.focus();
+            setChoosingSnippet(true);
+          }}
+        >
+          Snippet
+        </Button>
+      ) },
+    onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', fold: 8, node: (
+        <>
+          <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
+          <StyleTools
+            styles={styles}
+            place={place}
+            selection={() => pane.current?.selection() ?? null}
+            apply={(e) => {
+              void pane.current?.apply(e);
+              requestAnimationFrame(() => pane.current?.focus());
+            }}
+          />
+        </>
+      ) },
+  ];
+
   const goTo = (d: Diagnostic) => {
     if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);
   };
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-divider px-7 py-3">
-        <div className="flex min-w-0 flex-col">
-          {/* The mark keeps its place while there is nothing to say, so the
-              first letter typed cannot push the buttons onto another line. */}
-          <p className="flex items-baseline gap-2 text-xs text-muted">
-            {file !== doc.main ? (
-              <button type="button" onClick={() => void back()} className="truncate rounded-sm underline underline-offset-2 hover:text-ink">
-                Back to {doc.name}
-              </button>
-            ) : (
-              title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
-            )}
-            {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
-          </p>
-          <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {backend.visual && (
-            <div role="group" aria-label="Editor" className="flex rounded-md border border-divider p-0.5">
-              {(['visual', 'typst'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={mode === m}
-                  onClick={() => choose(m)}
-                  className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
-                >
-                  {m === 'visual' ? 'Visual' : 'Typst'}
+      <header className="@container border-b border-divider px-7 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 @max-4xl:gap-x-3">
+          <div className="flex min-w-0 flex-1 basis-20 flex-col">
+            {/* The mark keeps its place while there is nothing to say, so the
+                first letter typed cannot push the buttons onto another line. */}
+            <p className="flex items-baseline gap-2 text-xs text-muted">
+              {file !== doc.main ? (
+                <button type="button" onClick={() => void back()} className="truncate rounded-sm underline underline-offset-2 hover:text-ink">
+                  Back to {doc.name}
                 </button>
-              ))}
-            </div>
-          )}
-          {writing && (
-            <select
-              aria-label="Kind of block"
-              value={kindId(block) ?? ''}
-              disabled={kindId(block) === null}
-              onChange={(e) => {
-                const k = KINDS.find((x) => x.id === e.target.value);
-                if (k) pane.current?.setKind(k.kind);
-                requestAnimationFrame(() => pane.current?.focus());
-              }}
-              className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60"
-            >
-              {kindId(block) === null && <option value="">{thing}</option>}
-              {KINDS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-          )}
-          {writing && shown?.file === file && (
-            <Button onClick={() => void openSettings()} title="Title, paper, margins, language and text size">
-              Settings
-            </Button>
-          )}
-          {onToggleSlots && !pagesOnly && (shown?.view.slots?.length ?? 0) > 0 && (
-            <Button aria-pressed={layout.slots !== 'hidden'} className={layout.slots !== 'hidden' ? PRESSED : undefined} onClick={onToggleSlots} title="The places this document’s template has for writing and pictures">
-              Slots
-            </Button>
-          )}
-          {onToggleTemplate && hasLook && (
-            <Button aria-pressed={layout.template !== 'hidden'} className={layout.template !== 'hidden' ? PRESSED : undefined} onClick={toggleTemplate} title="Colours, fonts, margins and grid">
-              Template
-            </Button>
-          )}
-          {onTogglePreview && (
+              ) : (
+                title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+              )}
+              {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
+            </p>
+            <h1 title={title} className="truncate text-xl font-semibold tracking-tight">{title}</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {backend.visual && (
+              <div role="group" aria-label="Editor" className="flex rounded-md border border-divider p-0.5">
+                {(['visual', 'typst'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={mode === m}
+                    onClick={() => choose(m)}
+                    className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
+                  >
+                    {m === 'visual' ? 'Visual' : 'Typst'}
+                  </button>
+                ))}
+              </div>
+            )}
+            {writing && (
+              <select
+                aria-label="Kind of block"
+                value={kindId(block) ?? ''}
+                disabled={kindId(block) === null}
+                onChange={(e) => {
+                  const k = KINDS.find((x) => x.id === e.target.value);
+                  if (k) pane.current?.setKind(k.kind);
+                  requestAnimationFrame(() => pane.current?.focus());
+                }}
+                className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60 @max-3xl:w-28"
+              >
+                {kindId(block) === null && <option value="">{thing}</option>}
+                {KINDS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {writing && shown?.file === file && (
+              <Button onClick={() => void openSettings()} title="Title, paper, margins, language and text size">
+                Settings
+              </Button>
+            )}
+            {onToggleSlots && !pagesOnly && (shown?.view.slots?.length ?? 0) > 0 && (
+              <Button aria-pressed={layout.slots !== 'hidden'} className={layout.slots !== 'hidden' ? PRESSED : undefined} onClick={onToggleSlots} title="The places this document’s template has for writing and pictures">
+                Slots
+              </Button>
+            )}
+            {onToggleTemplate && hasLook && (
+              <Button aria-pressed={layout.template !== 'hidden'} className={layout.template !== 'hidden' ? PRESSED : undefined} onClick={toggleTemplate} title="Colours, fonts, margins and grid">
+                Template
+              </Button>
+            )}
+            {onTogglePreview && (
+              <Button
+                aria-pressed={pagesShown}
+                className={pagesShown ? PRESSED : undefined}
+                onClick={(e) => {
+                  hintAfterClick('preview', e);
+                  // Clicked, not pressed: the keyboard goes with the view.
+                  if (e.detail > 0) e.currentTarget.blur();
+                  if (turns) setNarrowPages((p) => !p);
+                  else onTogglePreview();
+                }}
+                aria-keyshortcuts="Control+Backslash Meta+Backslash"
+                title={
+                  expert && !narrow
+                    ? !pagesShown
+                      ? 'Show the pages exactly as they print, beside what you write'
+                      : 'Hide the pages and write on one page'
+                    : !pagesShown
+                      ? 'Show the pages exactly as they print'
+                      : 'Back to writing'
+                }
+              >
+                <Icon name="page" />
+                <span className={WORD}>Pages</span>
+              </Button>
+            )}
             <Button
-              aria-pressed={pagesShown}
-              className={pagesShown ? PRESSED : undefined}
               onClick={(e) => {
-                hintAfterClick('preview', e);
-                // Clicked, not pressed: the keyboard goes with the view.
-                if (e.detail > 0) e.currentTarget.blur();
-                if (turns) setNarrowPages((p) => !p);
-                else onTogglePreview();
+                hintAfterClick('save', e);
+                void save();
               }}
-              aria-keyshortcuts="Control+Backslash Meta+Backslash"
-              title={
-                expert && !narrow
-                  ? !pagesShown
-                    ? 'Show the pages exactly as they print, beside what you write'
-                    : 'Hide the pages and write on one page'
-                  : !pagesShown
-                    ? 'Show the pages exactly as they print'
-                    : 'Back to writing'
-              }
+              aria-keyshortcuts="Control+S Meta+S"
+              title={tip('Save', 'save')}
             >
-              <Icon name="page" />
-              Pages
+              <Icon name="save" />
+              <span className={WORD}>Save</span>
             </Button>
-          )}
-          <Button
-            onClick={(e) => {
-              hintAfterClick('save', e);
-              void save();
-            }}
-            aria-keyshortcuts="Control+S Meta+S"
-          >
-            <Icon name="save" />
-            Save
-          </Button>
-          {versions && (
-            <Button onClick={versions.onToggle} aria-pressed={expert ? versions.shown : undefined}>
-              <Icon name="history" />
-              Versions
-            </Button>
-          )}
-          {canExport && (
-            <Button
-              onClick={(e) => {
-                hintAfterClick('export', e);
-                onExport();
-              }}
-              aria-keyshortcuts="Control+E Meta+E"
-            >
-              <Icon name="export" />
-              Export
-            </Button>
-          )}
+            {versions && (
+              <Button onClick={versions.onToggle} aria-pressed={expert ? versions.shown : undefined} title="Versions you have saved, to compare or go back to">
+                <Icon name="history" />
+                <span className={WORD}>Versions</span>
+              </Button>
+            )}
+            {canExport && (
+              <Button
+                onClick={(e) => {
+                  hintAfterClick('export', e);
+                  onExport();
+                }}
+                aria-keyshortcuts="Control+E Meta+E"
+                title={tip('Export', 'export')}
+              >
+                <Icon name="export" />
+                <span className={WORD}>Export</span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 
       {writing && shown?.file === file && (
-        <div role="toolbar" aria-label="Insert" className="flex flex-wrap items-center gap-1 border-b border-divider px-7 py-1.5">
-          {/* Bold and Italic come first, showing whether the cursor is in them (#123). */}
-          <Button variant="quiet" aria-pressed={place?.marks?.includes('strong') ?? false} onClick={() => pane.current?.toggleMark('strong')} aria-keyshortcuts="Control+B Meta+B" title="Bold (Ctrl+B)">
-            <span className="font-bold">Bold</span>
-          </Button>
-          <Button variant="quiet" aria-pressed={place?.marks?.includes('emph') ?? false} onClick={() => pane.current?.toggleMark('emph')} aria-keyshortcuts="Control+I Meta+I" title="Italic (Ctrl+I)">
-            <span className="italic">Italic</span>
-          </Button>
-          {onBar('underline') && (
-            <Button variant="quiet" aria-pressed={place?.marks?.includes('underline') ?? false} onClick={() => pane.current?.toggleMark('underline')} aria-keyshortcuts="Control+U Meta+U" title={`Underline (${keysOf('underline').join('+')})`}>
-              <span className="underline">Underline</span>
-            </Button>
-          )}
-          {onBar('superscript') && (
-            <Button variant="quiet" aria-label="Superscript" aria-pressed={place?.marks?.includes('super') ?? false} onClick={() => pane.current?.toggleMark('super')} aria-keyshortcuts="Control+Shift+P Meta+Shift+P" title={`Superscript (${keysOf('superscript').join('+')})`}>
-              <span aria-hidden>
-                x<sup>2</sup>
-              </span>
-            </Button>
-          )}
-          {onBar('subscript') && (
-            <Button variant="quiet" aria-label="Subscript" aria-pressed={place?.marks?.includes('sub') ?? false} onClick={() => pane.current?.toggleMark('sub')} aria-keyshortcuts="Control+Shift+B Meta+Shift+B" title={`Subscript (${keysOf('subscript').join('+')})`}>
-              <span aria-hidden>
-                x<sub>2</sub>
-              </span>
-            </Button>
-          )}
-          {onBar('quotation') && (
-            <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={`Quotation (${keysOf('quotation').join('+')})`}>
-              Quotation
-            </Button>
-          )}
-          <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" />
-          {onBar('picture') && backend.addPicture && (
-            <Button variant="quiet" onClick={() => void add('picture')}>
-              Picture
-            </Button>
-          )}
-          {onBar('table') && (
-            <Button variant="quiet" onClick={() => void add('table')}>
-              Table
-            </Button>
-          )}
-          {onBar('contents') && (
-            <Button variant="quiet" onClick={addContents}>
-              Contents
-            </Button>
-          )}
-          {onBar('pagebreak') && (
-            <Button variant="quiet" onClick={addPageBreak} aria-keyshortcuts="Control+Enter Meta+Enter" title={`Page break (${pageBreakKeys().join('+')})`}>
-              Page break
-            </Button>
-          )}
-          {onBar('chapter') && backend.chapters && (
-            <Button variant="quiet" onClick={addChapter}>
-              Chapter
-            </Button>
-          )}
-          {onBar('footnote') && (
-            <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
-              Footnote
-            </Button>
-          )}
-          {onBar('reference') && (
-            <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R">
-              Cross-reference
-            </Button>
-          )}
-          {onBar('citation') && (
-            <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C">
-              Citation
-            </Button>
-          )}
-          {onBar('math') && (
-            <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M">
-              Equation
-            </Button>
-          )}
-          {backend.data && onBar('data') && (
-            <Button variant="quiet" onClick={() => ask('data')}>
-              Data
-            </Button>
-          )}
-          {onBar('link') && (
-            <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L">
-              {place?.link ? 'Change link' : 'Link'}
-            </Button>
-          )}
-          {onBar('comment') && (
-            <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K">
-              Comment
-            </Button>
-          )}
-          {onBar('name') && (
-            <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
-              Name it
-            </Button>
-          )}
-          {onBar('snippet') && snippets.some((sn) => sn.text) && (
-            <Button
-              variant="quiet"
-              onClick={() => {
-                pane.current?.focus();
-                setChoosingSnippet(true);
-              }}
-            >
-              Snippet
-            </Button>
-          )}
-          {onBar('styles') && shown.view.styles && (shown.view.styles.paragraph.length > 0 || shown.view.styles.character.length > 0) && (
-            <>
-              <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
-              <StyleTools
-                styles={shown.view.styles}
-                place={place}
-                selection={() => pane.current?.selection() ?? null}
-                apply={(e) => {
-                  void pane.current?.apply(e);
-                  requestAnimationFrame(() => pane.current?.focus());
-                }}
-              />
-            </>
-          )}
-        </div>
+        <ToolRow label="Writing tools" tools={writingTools.filter((t) => t !== false && t !== undefined)} />
       )}
       <MathDialog target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
       <SpellingDialog
@@ -1324,7 +1341,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
-      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
+        takeBack(adding?.path);
+        doneAdding();
+      }} />
       {backend.packages && (
         <PackagesDialog
           first={packageWanted}
@@ -1346,7 +1366,10 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           setFramePicture(null);
           arrange.fill(picture);
         }}
-        onClose={() => setFramePicture(null)}
+        onClose={() => {
+          takeBack(framePicture?.path);
+          setFramePicture(null);
+        }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={applyReference} onClose={doneAsking} />
@@ -1361,6 +1384,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           onOpen={openFile}
           onClose={() => setFinding(false)}
           say={(t) => say(t, 'success')}
+          last={lastFind}
         />
       )}
       {shown?.file === file && rest && (
@@ -1368,6 +1392,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           open={settingsOpen}
           settings={(rest.main ?? shown.view).settings ?? {}}
           running={(rest.main ?? shown.view).running}
+          design={rest.design ?? null}
           expert={expert}
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}

@@ -250,6 +250,7 @@ describe('arranging frames', () => {
     const look = { fill: '#dde8f5', border: 'other', borderWidth: 2, radius: 0, inset: toPt(3), ellipse: true };
     const { user, edits } = await arranging([a!, { ...b!, look, plainLine: false }]);
     await user.click(await frame(/^Frame 1/));
+    await user.click(screen.getByRole('button', { name: 'Colour and shape' }));
     const bar = within(screen.getByRole('group', { name: 'How it is drawn' }));
     const call = { op: 'setFrameLook', from: a!.from, to: a!.to };
     const said = async (n: number, change: object) => {
@@ -292,6 +293,7 @@ describe('arranging frames', () => {
     const [a, b] = two();
     const { user, edits } = await arranging([a!, b!]);
     await user.click(await frame(/^Frame 1/));
+    await user.click(screen.getByRole('button', { name: 'Colour and shape' }));
     const box = (name: RegExp) => screen.getByRole('textbox', { name }) as HTMLInputElement;
     // The frames have the same look, and not the same place.
     await user.type(box(/^Fill/), '#12263a');
@@ -314,6 +316,7 @@ describe('arranging frames', () => {
     const picture = { path: 'assets/quay.png', alt: 'A quay', crop: true };
     const { user, edits } = await arranging([a!, { ...b!, empty: true }, placed(400, SECOND, 10, 10, { picture })]);
     await user.click(await frame(/^Frame 1/));
+    await user.click(screen.getByRole('button', { name: 'Colour and shape' }));
     const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
     // Its words would be lost.
     expect(button('Add picture').disabled).toBe(true);

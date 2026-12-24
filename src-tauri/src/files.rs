@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::dialogs::{self, Pick, Start};
+use crate::document::Open;
 
 /// How many recent documents the File menu lists.
 pub const RECENT_LIMIT: usize = 10;
@@ -268,11 +269,20 @@ impl FileKind {
     }
 }
 
+/// A file brought into a document's folder.
+#[derive(Debug)]
+pub struct Kept {
+    /// Its path there, with forward slashes.
+    pub path: String,
+    /// Whether it was written now, and not there already.
+    pub new: bool,
+}
+
 /// Brings `source` into the document folder `root`, in `folder`, and
 /// answers its path there with forward slashes. A file already in the
 /// folder stays where it is, and nothing is ever written over: a second
 /// `a.csv` with other contents becomes `a-2.csv`.
-pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, String> {
+pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<Kept, String> {
     let full = |p: &Path| fs::canonicalize(p).map_err(|e| e.to_string());
     let (root, source) = (full(root)?, full(source)?);
     let relative = |p: &Path| {
@@ -284,7 +294,10 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, Strin
         })
     };
     if let Some(inside) = relative(&source) {
-        return Ok(inside);
+        return Ok(Kept {
+            path: inside,
+            new: false,
+        });
     }
     let bytes = fs::read(&source).map_err(|e| e.to_string())?;
     let name = source.file_name().unwrap_or_default();
@@ -299,7 +312,7 @@ pub(crate) fn keep_in(
     folder: &str,
     name: &Path,
     bytes: &[u8],
-) -> Result<String, String> {
+) -> Result<Kept, String> {
     let text = |part: Option<&std::ffi::OsStr>| {
         part.map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -332,12 +345,18 @@ pub(crate) fn keep_in(
         if target.exists() {
             // The same file brought in twice is one file.
             if fs::read(&target).is_ok_and(|b| b == bytes) {
-                return Ok(answer);
+                return Ok(Kept {
+                    path: answer,
+                    new: false,
+                });
             }
             continue;
         }
         crate::document::write_atomic(&target, bytes).map_err(|e| e.to_string())?;
-        return Ok(answer);
+        return Ok(Kept {
+            path: answer,
+            new: true,
+        });
     }
     Err(format!("There are too many files called {stem} already."))
 }
@@ -366,9 +385,7 @@ pub async fn add_file<R: Runtime>(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let mut open = open.lock().map_err(|e| e.to_string())?;
-        let added = copy_in(&open.location.root, &source, kind.folder())?;
-        open.compiler.refresh();
-        Ok(Some(added))
+        bring(&mut open, |root| copy_in(root, &source, kind.folder())).map(Some)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -443,9 +460,67 @@ pub async fn add_dropped_file<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let name = dropped_name(kind, &name)?;
         let mut open = open.lock().map_err(|e| e.to_string())?;
-        let added = keep_in(&open.location.root, kind.folder(), name, &bytes)?;
-        open.compiler.refresh();
-        Ok(added)
+        bring(&mut open, |root| keep_in(root, kind.folder(), name, &bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Copies a file into the open document with `copy`, and remembers whether
+/// it is one that was not there before.
+fn bring(
+    open: &mut Open,
+    copy: impl FnOnce(&Path) -> Result<Kept, String>,
+) -> Result<String, String> {
+    let Kept { path, new } = copy(&open.location.root)?;
+    if new {
+        open.fresh.insert(path.clone());
+    } else {
+        open.fresh.remove(&path);
+    }
+    open.compiler.refresh();
+    Ok(path)
+}
+
+/// Takes `path` out of the folder again, when Quoin has just copied it there
+/// and nothing in the document names it (#219). Any other file stays.
+fn take_back(open: &mut Open, path: &str) -> Result<bool, String> {
+    if !open.fresh.remove(path) {
+        return Ok(false);
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    // In a Typst string, a quotation mark in the name is written otherwise.
+    let names = |source: &str| {
+        source.contains(name)
+            || quoin_source::strings_in(source)
+                .iter()
+                .any(|s| s.contains(name))
+    };
+    let used = open.editors.values().any(|e| names(e.source()))
+        || crate::document::list_files(&open.location.root)
+            .iter()
+            .filter(|f| f.ends_with(".typ"))
+            .any(|f| open.compiler.source(f).is_none_or(|s| names(&s)));
+    if used {
+        return Ok(false);
+    }
+    fs::remove_file(open.location.root.join(path)).map_err(|e| e.to_string())?;
+    open.compiler.refresh();
+    Ok(true)
+}
+
+/// Takes a file that was just added out of the folder, for someone who then
+/// chose Cancel. Answers whether it went.
+#[tauri::command]
+pub async fn take_back_file<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, crate::document::Documents>,
+    path: String,
+) -> Result<bool, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut open = open.lock().map_err(|e| e.to_string())?;
+        take_back(&mut open, &path)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -486,6 +561,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_decided_against_leaves_the_folder_and_no_other_does() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        fs::write(root.join("main.typ"), "Words.\n").unwrap();
+        fs::create_dir(root.join("assets")).unwrap();
+        fs::write(root.join("assets/mine.png"), "mine").unwrap();
+        let mut open = Open::for_test(root);
+        let add = |open: &mut Open, name: &str, bytes: &str| {
+            bring(open, |root| {
+                keep_in(root, "assets", Path::new(name), bytes.as_bytes())
+            })
+            .unwrap()
+        };
+        let there = |path: &str| root.join(path).exists();
+
+        let new = add(&mut open, "new.png", "new");
+        assert!(there(&new));
+        assert_eq!(take_back(&mut open, &new), Ok(true));
+        assert!(!there(&new));
+
+        // One that was there, brought in again or only named, stays.
+        assert_eq!(add(&mut open, "mine.png", "mine"), "assets/mine.png");
+        fs::create_dir(root.join("pictures")).unwrap();
+        let elsewhere = root.join("pictures/quay.png");
+        fs::write(&elsewhere, "quay").unwrap();
+        let chosen = bring(&mut open, |root| copy_in(root, &elsewhere, "assets"));
+        assert_eq!(chosen.as_deref(), Ok("pictures/quay.png"));
+        for path in [
+            "assets/mine.png",
+            "pictures/quay.png",
+            "main.typ",
+            "../main.typ",
+        ] {
+            assert_eq!(take_back(&mut open, path), Ok(false), "{path}");
+        }
+        assert!(elsewhere.exists() && there("assets/mine.png") && there("main.typ"));
+
+        // So does one the writing uses, saved or not.
+        let used = add(&mut open, "used.png", "used");
+        open.compiler
+            .set_source("main.typ", "#image(\"/assets/used.png\")\n")
+            .unwrap();
+        assert_eq!(take_back(&mut open, &used), Ok(false));
+        assert!(there(&used));
+        #[cfg(unix)]
+        {
+            let used = add(&mut open, "the \"big\" crane.png", "used");
+            open.compiler
+                .set_source(
+                    "main.typ",
+                    "#image(\"/assets/the \\\"big\\\" crane.png\")\n",
+                )
+                .unwrap();
+            assert_eq!(take_back(&mut open, &used), Ok(false));
+            assert!(there(&used));
+        }
+    }
+
+    #[test]
     fn a_dropped_file_has_a_plain_name_of_its_kind() {
         let ok = |k, n| dropped_name(k, n).is_ok();
         assert!(ok(FileKind::Picture, "Cat photo.JPG"));
@@ -511,20 +645,27 @@ mod tests {
             p
         };
         let a = from("a.csv", "one");
-        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a.csv");
-        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a.csv");
+        assert_eq!(copy_in(&root, &a, "data").unwrap().path, "data/a.csv");
+        assert_eq!(copy_in(&root, &a, "data").unwrap().path, "data/a.csv");
         let a = from("a.csv", "two");
-        assert_eq!(copy_in(&root, &a, "data").unwrap(), "data/a-2.csv");
+        assert_eq!(copy_in(&root, &a, "data").unwrap().path, "data/a-2.csv");
         assert_eq!(fs::read_to_string(root.join("data/a.csv")).unwrap(), "one");
         let hidden = from(".secret.csv", "x");
-        assert_eq!(copy_in(&root, &hidden, "data").unwrap(), "data/secret.csv");
+        assert_eq!(
+            copy_in(&root, &hidden, "data").unwrap().path,
+            "data/secret.csv"
+        );
         // One already in the folder is used where it is.
         fs::write(root.join("chapters/b.csv"), "b").unwrap();
         let b = root.join("chapters/../chapters/b.csv");
-        assert_eq!(copy_in(&root, &b, "data").unwrap(), "chapters/b.csv");
+        assert_eq!(copy_in(&root, &b, "data").unwrap().path, "chapters/b.csv");
         assert!(copy_in(&root, &base.join("gone.csv"), "data").is_err());
         // A bibliography goes beside the text.
-        let refs = |text: &[u8]| keep_in(&root, "", Path::new("refs.bib"), text).unwrap();
+        let refs = |text: &[u8]| {
+            keep_in(&root, "", Path::new("refs.bib"), text)
+                .unwrap()
+                .path
+        };
         assert_eq!(refs(b"one"), "refs.bib");
         assert_eq!(refs(b"two"), "refs-2.bib");
         assert_eq!(refs(b"one"), "refs.bib");

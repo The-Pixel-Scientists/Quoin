@@ -2,10 +2,11 @@
 //! Chapters (issue #207): the files a document is made of. Each is a file
 //! under `chapters/`, brought in where it goes with `#include`.
 
+use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::Path;
-use std::{collections::HashMap, fs};
 
-use quoin_source::{BlockKind, Config, Document};
+use quoin_source::{BlockKind, Config, Document, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -13,7 +14,7 @@ use crate::document::{Documents, Open, inside, list_files, make_edit};
 use crate::editor::{Edit, View};
 use crate::files::keep_in;
 use crate::search::is_writing;
-use crate::zotero::made_of;
+use crate::zotero::{from_root, made_of};
 
 const FOLDER: &str = "chapters";
 
@@ -25,7 +26,7 @@ pub struct Chapter {
 }
 
 /// The document's files as they stand, unsaved text included.
-fn texts(open: &Open) -> impl Fn(&str) -> Option<String> {
+pub(crate) fn texts(open: &Open) -> impl Fn(&str) -> Option<String> {
     let root = open.location.root.clone();
     let unsaved: HashMap<String, String> = open.compiler.all_unsaved().into_iter().collect();
     move |file| match unsaved.get(file) {
@@ -44,11 +45,60 @@ fn title(source: &str) -> Option<String> {
     Some(words.trim().to_string()).filter(|w| !w.is_empty())
 }
 
+/// Of these files and their text, those that others import and none includes:
+/// a look, or functions, which would print nothing as a chapter (issue #220).
+pub(crate) fn imported_only<'a>(
+    files: impl Iterator<Item = (&'a str, &'a str)>,
+) -> HashSet<String> {
+    let mut imported = HashSet::new();
+    let mut printed = HashSet::new();
+    for (file, source) in files {
+        let reads = reads(source);
+        imported.extend(reads.imports.iter().filter_map(|m| from_root(file, m)));
+        printed.extend(reads.includes.iter().filter_map(|m| from_root(file, m)));
+    }
+    &imported - &printed
+}
+
+/// Puts files in the order the document prints them, the rest after them.
+pub(crate) fn in_order(files: &mut [String], main: &str, text: &impl Fn(&str) -> Option<String>) {
+    /// Follows what is included, since what is imported prints nothing.
+    fn follow(file: &str, text: &impl Fn(&str) -> Option<String>, out: &mut Vec<String>) {
+        if out.iter().any(|f| f == file) {
+            return;
+        }
+        out.push(file.to_string());
+        for chapter in text(file).map_or(Vec::new(), |t| reads(&t).includes) {
+            if let Some(chapter) = from_root(file, &chapter) {
+                follow(&chapter, text, out);
+            }
+        }
+    }
+    let mut order = Vec::new();
+    follow(main, text, &mut order);
+    files.sort_by_key(|f| order.iter().position(|o| o == f).unwrap_or(usize::MAX));
+}
+
+/// The files a person writes in: the main one, those it is made of in the
+/// order they print, and then the ones it does not use.
 fn all(open: &Open) -> Vec<Chapter> {
     let text = texts(open);
-    list_files(&open.location.root)
+    let main = &open.location.main;
+    let files = list_files(&open.location.root);
+    let sources: Vec<(&str, String)> = files
+        .iter()
+        .filter(|f| f.ends_with(".typ"))
+        .filter_map(|f| Some((f.as_str(), text(f)?)))
+        .collect();
+    let design = imported_only(sources.iter().map(|(f, s)| (*f, s.as_str())));
+    let mut files: Vec<String> = files
+        .iter()
+        .filter(|f| *f == main || (is_writing(f) && !design.contains(*f)))
+        .cloned()
+        .collect();
+    in_order(&mut files, main, &text);
+    files
         .into_iter()
-        .filter(|f| is_writing(f))
         .map(|file| Chapter {
             title: text(&file).as_deref().and_then(title),
             file,
@@ -113,7 +163,7 @@ pub(crate) fn add(
             })
             .find(|f| !root.join(FOLDER).join(f).exists())
             .ok_or("There are too many chapters of that name already.")?;
-        keep_in(&root, FOLDER, Path::new(&free), text.as_bytes())?
+        keep_in(&root, FOLDER, Path::new(&free), text.as_bytes())?.path
     } else {
         if !is_writing(chapter) || texts(open)(chapter).is_none() {
             return Err(format!("There is no chapter at {chapter}."));
@@ -190,12 +240,12 @@ mod tests {
             all(&open),
             [
                 Chapter {
-                    file: "chapters/the-1-tide.typ".into(),
-                    title: Some("The #1 tide".into())
-                },
-                Chapter {
                     file: "main.typ".into(),
                     title: Some("Book".into())
+                },
+                Chapter {
+                    file: "chapters/the-1-tide.typ".into(),
+                    title: Some("The #1 tide".into())
                 },
             ]
         );
@@ -253,5 +303,36 @@ mod tests {
         ] {
             assert_eq!(named_from(from, file), named);
         }
+    }
+
+    #[test]
+    fn only_files_to_write_in_are_chapters_in_the_order_they_print() {
+        let (_dir, open) = folder(&[
+            ("a-note.typ", "= A note\n"),
+            ("chapters/one.typ", "= One\n"),
+            (
+                "chapters/two.typ",
+                "#import \"../words.typ\": place\n\n= Two\n\n#let tide = [high]\n",
+            ),
+            ("look.typ", "#let look(body) = body\n"),
+            (
+                "main.typ",
+                "#import \"look.typ\": look\n#import \"chapters/two.typ\": tide\n#show: look\n\n#include \"chapters/one.typ\"\n\n#include \"chapters/two.typ\"\n",
+            ),
+            ("quoin-data.typ", "#let data = 1\n"),
+            ("template/lib.typ", "#let slot(body) = body\n"),
+            ("words.typ", "#let place = [Whitby]\n"),
+        ]);
+        let files: Vec<String> = all(&open).into_iter().map(|c| c.file).collect();
+        // Chapter two is imported from as well as printed.
+        assert_eq!(
+            files,
+            [
+                "main.typ",
+                "chapters/one.typ",
+                "chapters/two.typ",
+                "a-note.typ"
+            ]
+        );
     }
 }

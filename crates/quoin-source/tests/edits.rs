@@ -1052,3 +1052,65 @@ fn an_equation_with_more_to_it_is_left_alone() {
         assert!(doc.replace_math(2..2 + call.len(), "$y$", None).is_err());
     }
 }
+
+/// What each thing that goes in a line of words comes to at `at`.
+fn put_in(source: &str, at: usize) -> Vec<String> {
+    let doc = Document::open(source, Config::default());
+    [
+        doc.insert_link(at, "the *site*", "https://a.org"),
+        doc.insert_link(at, "", "https://a.org"),
+        doc.insert_footnote(at, "hi"),
+        doc.insert_reference(at, "x", ""),
+        doc.insert_math(at, "$x$", ""),
+    ]
+    .into_iter()
+    .map(|patch| {
+        let mut doc = doc.clone();
+        doc.apply(&patch.unwrap()).unwrap();
+        doc.source().to_string()
+    })
+    .collect()
+}
+
+#[test]
+fn a_new_paragraph_can_start_with_a_link_a_note_or_a_citation() {
+    // Return leaves an empty line, which is no paragraph yet (issue #221).
+    assert_eq!(
+        put_in("A\n\n\nB\n", 3),
+        [
+            "A\n\n#link(\"https://a.org\")[the \\*site\\*]\n\nB\n",
+            "A\n\n#link(\"https://a.org\")\n\nB\n",
+            "A\n\n#footnote[hi]\n\nB\n",
+            "A\n\n@x\n\nB\n",
+            "A\n\n$x$\n\nB\n",
+        ]
+    );
+}
+
+#[test]
+fn brackets_after_a_link_or_a_note_stay_words() {
+    assert_eq!(
+        put_in("Go (here).\n", 3)[..3],
+        [
+            "Go #link(\"https://a.org\")[the \\*site\\*];(here).\n",
+            "Go #link(\"https://a.org\");(here).\n",
+            "Go #footnote[hi];(here).\n",
+        ]
+    );
+    let doc = Document::open("Go.\n", Config::default());
+    let refused = doc.insert_link(2, "x", "javascript:alert(1)");
+    assert_eq!(refused.unwrap_err(), EditError::WrongKind);
+}
+
+#[test]
+fn a_number_at_the_start_of_a_link_or_a_note_starts_no_list() {
+    let doc = Document::open("See 1. Tides now.\n", Config::default());
+    let text = |patch: Result<Patch, EditError>| patch.unwrap().text;
+    assert_eq!(
+        text(doc.insert_footnote(4, "1. Tides")),
+        "#footnote[1\\. Tides]"
+    );
+    let link = "#link(\"https://a.org\")[1\\. Tides]";
+    assert_eq!(text(doc.insert_link(4, "1. Tides", "https://a.org")), link);
+    assert_eq!(text(doc.make_link(4..12, "https://a.org")), link);
+}
