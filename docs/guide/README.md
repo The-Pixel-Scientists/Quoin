@@ -2,6 +2,8 @@
 
 How to do things in Quoin, one page for each.
 
+- [Installing Quoin](../INSTALL.md): the file for your computer, and what to
+  do about the warning on Windows or a Mac.
 - [Getting started](getting-started.md): make a document, write in it, see
   its pages and save it.
 - [Sample documents](samples.md): finished documents to open and change.

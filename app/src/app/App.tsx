@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { LicencesDialog } from '../shell/LicencesDialog.tsx';
+import { UpdateDialog, useUpdateNotice } from '../shell/updates.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import type { Command } from '../shell/CommandPalette.tsx';
@@ -116,6 +118,9 @@ function Window() {
   }, [desktop, isUnsaved, say]);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [licences, setLicences] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  useUpdateNotice(() => setUpdating(true));
   const [preferences, setPreferences] = useState(false);
   const [focus, setFocus] = useState(false);
   const [zoom, setZoom] = useState<Zoom>(null);
@@ -269,6 +274,8 @@ function Window() {
         else if (action === 'import') void importRef.current();
         else if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
+        else if (action === 'licences') setLicences(true);
+        else if (action === 'updates') setUpdating(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
@@ -504,6 +511,12 @@ function Window() {
       { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling ai assistant connect mcp workspace', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
+    if (desktop) {
+      all.push(
+        { id: 'updates', group: 'Actions', title: 'Check for updates…', icon: 'chevron', words: 'new version upgrade about', run: () => setUpdating(true) },
+        { id: 'licences', group: 'Actions', title: 'Licences', icon: 'chevron', words: 'about legal open source copyright agpl', run: () => setLicences(true) },
+      );
+    }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
   }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
@@ -521,6 +534,8 @@ function Window() {
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
+      <LicencesDialog open={licences} onClose={() => setLicences(false)} />
+      <UpdateDialog open={updating} onClose={() => setUpdating(false)} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} workspace={workspace} starters={starters} />
       <StarterDialog
         open={choosingStarter}

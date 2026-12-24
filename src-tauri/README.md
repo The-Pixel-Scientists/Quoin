@@ -33,7 +33,7 @@ associated with Quoin as an alternate editor, so Quoin appears in Open With
 without taking over a default the person already chose.
 
 Folders open from the file manager too (#89), again without Quoin becoming
-the default for them: "Open with Quoin" on a folder, or inside one, in
+the default for them: "Open with Fairfold Quoin" on a folder, or inside one, in
 File Explorer (written by both Windows installers from `windows/`, removed
 on uninstall); a folder dropped on the Dock icon on macOS
 (`public.folder`, as a viewer of alternate rank); and Open With on Linux

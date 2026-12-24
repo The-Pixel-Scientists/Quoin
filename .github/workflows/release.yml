@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Makes a release (issue #35). Push a tag such as v0.1.0, or press "Run
+# workflow" for main, which makes the tag from the version in
+# src-tauri/tauri.conf.json and refuses one that is there already.
+#
+# The Installers workflow builds with release: true, so the app can update
+# itself and the files for that are signed (src-tauri/UPDATES.md), and every
+# installer is put on a clean machine and used. Then a draft release is made
+# with the installers, their signatures, latest.json, SHA256SUMS and the
+# lists of what is inside.
+#
+# It stays a draft until a maintainer publishes it. Copies of Quoin only see
+# it then: they read releases/latest/download/latest.json, and a draft is
+# never "latest".
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Check the tag is the app's version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version, or look whether it is free
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(jq --raw-output .version src-tauri/tauri.conf.json)
+          tag="v$version"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$REF_NAME" != main ]; then
+              echo "Run this for main." >&2
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+              echo "$tag is there already. Raise the version in src-tauri/tauri.conf.json and Cargo.toml first." >&2
+              exit 1
+            fi
+          elif [ "$REF_NAME" != "$tag" ]; then
+            echo "The tag is $REF_NAME, and src-tauri/tauri.conf.json says $version." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  installers:
+    name: Installers
+    needs: version
+    uses: ./.github/workflows/installers.yml
+    with:
+      release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  draft:
+    name: Draft the release
+    needs: [version, installers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # to make the tag and the draft
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release_manifest.py
+            .github/release-notes.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-records
+          path: dist
+      - name: Write latest.json and SHA256SUMS
+        run: |
+          python3 scripts/release_manifest.py --dir dist --tag "$TAG" --repo "$REPO" \
+            --notes "What is new: https://github.com/$REPO/releases/tag/$TAG" --out dist/latest.json
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          ls -l dist
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Only now that every installer works, so a failed run leaves no tag.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          fi
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "Fairfold Quoin ${TAG#v}" \
+            --notes-file .github/release-notes.md --generate-notes dist/*

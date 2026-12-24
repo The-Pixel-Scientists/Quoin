@@ -419,9 +419,13 @@ its empty slots; exports leave it out.
 
 | System | Installer | Signing |
 | --- | --- | --- |
-| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | Authenticode |
-| macOS 12 and later | `.dmg` per architecture | Developer ID, notarised |
-| Linux | AppImage, `.deb`, `.rpm` | Signed checksums |
+| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | None |
+| macOS 12 and later | `.dmg` per architecture | A seal of its own, which is not a certificate |
+| Linux | AppImage, `.deb`, `.rpm` | None |
+
+There is no paid certificate, so Windows and macOS warn people the first time and
+[Installing Fairfold Quoin](INSTALL.md) says what to press. Updates inside the app
+carry a signature of their own, and a release lists its files' checksums.
 
 Every release carries a software bill of materials, a licence inventory and
 its lockfiles.

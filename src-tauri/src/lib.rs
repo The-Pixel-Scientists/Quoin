@@ -14,6 +14,7 @@ pub mod files;
 pub mod frames;
 pub mod guard;
 pub mod import;
+mod licences;
 pub mod menu;
 pub mod packages;
 pub mod presets;
@@ -192,6 +193,7 @@ pub fn run() {
             unsaved::unsaved_keep,
             unsaved::unsaved_left,
             unsaved::unsaved_done,
+            licences::licences,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

@@ -29,6 +29,7 @@ import type { Snippet } from './toolbar.ts';
 import { CUSTOMISABLE, SHORTCUTS, checkShortcut, chordKeys, chordOf } from './shortcuts.ts';
 import type { ShortcutCommand } from './shortcuts.ts';
 import { ModeChoice } from './ModeChoice.tsx';
+import { UpdateSettings } from './updates.tsx';
 
 /** Asked once, on first open, before anything else. */
 export function FirstOpen() {
@@ -195,6 +196,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
           {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
           <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
           <AssistantSettings />
+          <UpdateSettings />
         </div>
       </DialogBody>
     </Dialog>

@@ -1,22 +1,23 @@
 # Updates
 
-Quoin checks for a new version once, ten seconds after it starts, and the
-interface can ask for a check at any time. The check fetches a signed
+Quoin checks for a new version once, ten seconds after it starts, and again
+when the user chooses Help, Check for Updates. The check fetches a signed
 manifest from GitHub Releases:
 
     https://github.com/The-Pixel-Scientists/Quoin/releases/latest/download/latest.json
 
-It is the only network call Quoin makes. An update is installed only if its
+It is the only network call Quoin makes without being asked. An update is installed only if its
 signature matches the public key built into Quoin, and only when the user
 says so.
 
 ## Switching the check off
 
-**For yourself:** in Quoin's Preferences (once the settings panel offers it; see the commands below). The choice is kept in
+**For yourself:** clear "Look for a new version when Quoin opens" in
+Preferences. Help, Check for Updates still works. The choice is kept in
 `settings.json` in Quoin's config folder as `"checkForUpdates": false`.
 
-**For an organisation:** a policy wins over the user's choice, and the
-setting shows as managed.
+**For an organisation:** a policy wins over the user's choice, stops the check
+from the menu too, and Preferences says who decides.
 
 | System | Policy |
 | --- | --- |
@@ -40,8 +41,12 @@ To set signing up once:
    contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 3. Add a repository variable `QUOIN_UPDATER_PUBKEY` with the contents of
    `quoin-updater.key.pub`. The public key is not secret.
-4. The release workflow builds with `bundle.createUpdaterArtifacts` on, and
-   uploads each installer's `.sig` file and a `latest.json` to the release.
+4. Raise the version in `Cargo.toml` and `src-tauri/tauri.conf.json`, merge
+   that, then push a tag such as `v0.1.0` or run the Release workflow for
+   `main`. It builds with `bundle.createUpdaterArtifacts` on, tries every
+   installer on a clean machine, and makes a draft release with each `.sig`
+   file and a `latest.json`.
+5. Read the draft and publish it. Installed copies see it from then on.
 
 Losing the private key means installed copies can no longer update
 themselves: users would have to download the next version by hand.
@@ -50,11 +55,11 @@ themselves: users would have to download the next version by hand.
 
 | Call | Returns |
 | --- | --- |
-| `invoke("update_status")` | `{ enabled, decided, currentVersion }`; `decided` is `on`, `user`, `policy` or `unavailable` |
+| `invoke("update_status")` | `{ enabled, decided, currentVersion, installs }`; `decided` is `on`, `user`, `policy` or `unavailable`, and `installs` is false for a `.deb` or `.rpm` |
 | `invoke("set_update_checks", { enabled })` | The new status, or an error when a policy decides or the build has no updater |
 | `invoke("check_for_updates")` | `{ version, notes, date }`, or `null` when up to date |
-| `invoke("install_update")` | Downloads, checks the signature, installs and restarts |
-| Event `update://available` | `{ version, notes, date }`, after the automatic check finds one |
+| `invoke("install_update")` | Downloads, checks the signature, installs and restarts. Refused while any window has unsaved writing |
+| Event `update://available` | `{ version, notes, date }`, to the front window, after the automatic check finds one |
 
 ## Installing over an older version
 
