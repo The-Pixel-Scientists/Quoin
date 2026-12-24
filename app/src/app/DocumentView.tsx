@@ -1373,6 +1373,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             // The pages are drawn again with them.
             void changedOnDisk([]);
           }}
+          onSome={() => void changedOnDisk([])}
           onFailed={(why) => say(why, 'danger')}
           onClose={() => setPackageWanted(null)}
         />
