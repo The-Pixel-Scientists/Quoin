@@ -592,7 +592,7 @@ mod export {
         let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
         let folder = Folder::new("export-html", &[("main.typ", text), ("dot.svg", dot)]);
         let mut compiler = open(&folder);
-        let pages = compiler.export(&ExportFormat::Html).unwrap();
+        let pages = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
         assert_eq!(pages.len(), 1);
         let html = std::str::from_utf8(&pages[0]).unwrap();
         assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
@@ -1190,4 +1190,35 @@ fn a_picture_is_found_as_typst_finds_it_and_never_outside_the_folder() {
     for path in ["../secret.svg", "/../secret.svg", "gone.svg", "assets", ""] {
         assert_eq!(got("main.typ", path), None, "{path}");
     }
+}
+
+/// Issue #215: Typst stops at a reference to a heading or an equation that
+/// has no number, so the document gets a rule for them.
+#[test]
+fn references_to_things_without_numbers_are_drawn() {
+    let written = "= Tides _and_ winds <tides>\n\nSee @tides and @sum.\n\n$ 1 + 1 $ <sum>\n";
+    let mut doc = quoin_source::Document::open(written, quoin_source::Config::default());
+    for kind in ["heading", "equation"] {
+        let patch = doc.ready_references(kind).unwrap();
+        doc.apply_locked(&patch).unwrap();
+    }
+    let folder = Folder::new("plain-references", &[("main.typ", written)]);
+    let mut compiler = open(&folder);
+    assert!(compiler.compile(&HashSet::new()).pages.is_none());
+    compiler.set_source("main.typ", doc.source()).unwrap();
+    let out = compiler.compile(&HashSet::new());
+    assert!(out.pages.is_some(), "{:?}", out.diagnostics);
+    // The cursor after one is where the words before it end (#213).
+    let at = doc.source().find("@tides").unwrap() + "@tides".len();
+    assert_eq!(compiler.jump_from_cursor("main.typ", at - 3), []);
+    let near = compiler.jump_near_cursor("main.typ", at - 3);
+    let see = compiler.jump_from_cursor("main.typ", at - "See @tides".len());
+    assert_eq!((near.len(), see.len()), (1, 1));
+    assert!(near[0].y == see[0].y && near[0].x > see[0].x, "{near:?}");
+    let html = compiler
+        .export(&quoin_compile::ExportFormat::Html)
+        .unwrap()
+        .remove(0);
+    let html = String::from_utf8(html).unwrap();
+    assert!(html.contains("winds</a> and"), "{html}");
 }

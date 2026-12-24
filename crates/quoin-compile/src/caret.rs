@@ -114,8 +114,25 @@ pub(crate) fn on_pages(document: &PagedDocument, source: &Source, offset: usize)
         .unwrap_or_default()
 }
 
-/// How many pieces of text after a cursor are looked at for one drawn once.
+/// How many pieces of text around a cursor are looked at for one drawn once.
 const LOOK_ON: usize = 12;
+
+/// The end of the nearest words before `offset` that are drawn once.
+pub(crate) fn before(
+    document: &PagedDocument,
+    source: &Source,
+    offset: usize,
+) -> Option<PagePoint> {
+    let root = LinkedNode::new(source.root());
+    let first = root.leaf_at(offset, Side::Before)?;
+    std::iter::successors(Some(first), LinkedNode::prev_leaf)
+        .filter(|n| n.kind() == SyntaxKind::Text)
+        .take(LOOK_ON)
+        .find_map(|n| match places(document, n.span(), n.range().len())[..] {
+            [only] => Some(only),
+            _ => None,
+        })
+}
 
 /// Puts first the one of `points` that belongs to the writing: the last one
 /// before the next words that are drawn only once.

@@ -29,7 +29,17 @@ pub struct DocSettings {
     pub region: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    /// How headings are numbered, as a Typst value such as `"1.1"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headings: Option<String>,
 }
+
+/// Lets a reference to a heading that has no number read as the heading's
+/// words (#215). Typst itself stops there.
+const PLAIN_REFERENCES: &str = "#show ref: it => if it.form == \"normal\" and it.element != none and it.element.func() == heading and it.element.numbering == none { link(it.target, it.element.body) } else { it }\n";
+
+/// Typst also stops at a reference to an equation without a number.
+const NUMBER_EQUATIONS: &str = "#set math.equation(numbering: \"(1)\")\n";
 
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
@@ -40,6 +50,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("text", "lang"),
     ("text", "region"),
     ("text", "size"),
+    ("heading", "numbering"),
 ];
 
 /// A top-level set rule: where it is, its function, and its arguments.
@@ -129,6 +140,9 @@ impl Document {
                     ("text", "lang") => (&mut d.lang, text),
                     ("text", "region") => (&mut d.region, text),
                     ("text", "size") => (&mut d.size, Some(raw.to_string())),
+                    ("heading", "numbering") if raw != "none" => {
+                        (&mut d.headings, Some(raw.to_string()))
+                    }
                     _ => continue,
                 };
                 if slot.0.is_none() {
@@ -251,8 +265,43 @@ impl Document {
                 text: format!("{sep}{name}: {v}"),
             });
         }
-        // A new rule, after the last one before the words, or at the start.
         let line = format!("#set {func}({name}: {v})\n");
+        Ok(self.rule_patch(&rules, line))
+    }
+
+    /// Patch for what a reference to a `kind` of thing needs before Typst
+    /// can print it, or nothing where the document has it.
+    pub fn ready_references(&self, kind: &str) -> Option<Patch> {
+        let rules = self.top_rules();
+        let line = match kind {
+            "heading" => {
+                let numbered = self.argument("heading", "numbering");
+                // A function may leave some of them without a number.
+                if numbered.is_some_and(|v| v.starts_with('"')) || self.shows_references() {
+                    return None;
+                }
+                PLAIN_REFERENCES
+            }
+            "equation" if self.argument("math.equation", "numbering").is_none() => NUMBER_EQUATIONS,
+            _ => return None,
+        };
+        Some(self.rule_patch(&rules, line.to_string()))
+    }
+
+    /// Whether the document says itself how references are shown.
+    fn shows_references(&self) -> bool {
+        self.src.root().children().any(|n| {
+            n.kind() == SyntaxKind::ShowRule
+                && n.children()
+                    .find(|c| c.kind() != SyntaxKind::Show && !c.kind().is_trivia())
+                    .is_some_and(|c| c.leaf_text() == "ref")
+        })
+    }
+
+    /// Patch that adds the rule `line` after the last one before the words,
+    /// or at the start.
+    fn rule_patch(&self, rules: &[Rule], line: String) -> Patch {
+        let s = self.src.text();
         match rules.iter().rfind(|r| r.leading) {
             Some(last) => {
                 let end = s[last.range.end..]
@@ -263,15 +312,15 @@ impl Document {
                 } else {
                     line
                 };
-                Ok(Patch {
+                Patch {
                     range: end..end,
                     text,
-                })
+                }
             }
-            None => Ok(Patch {
+            None => Patch {
                 range: 0..0,
                 text: format!("{line}\n"),
-            }),
+            },
         }
     }
 }
@@ -285,6 +334,9 @@ fn read_rule(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
         at += child.len();
         match child.kind() {
             SyntaxKind::Ident if func.is_none() => func = Some(child.leaf_text().to_string()),
+            SyntaxKind::FieldAccess if func.is_none() => {
+                func = Some(child.full_text().to_string());
+            }
             SyntaxKind::Args => {
                 let mut open = None;
                 let mut close = None;

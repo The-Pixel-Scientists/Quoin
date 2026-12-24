@@ -197,7 +197,7 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the cross-reference' : 'Add a cross-reference'}
-      description="Point at a named heading, figure, table or equation. The page shows its number, which follows any change."
+      description="Point at a named heading, figure, table or equation. The page shows its number, or a heading’s own words when it has none, and follows any change."
       wide
       actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >

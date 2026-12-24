@@ -244,6 +244,9 @@ pub enum Edit {
         /// As for `InsertReference`.
         #[serde(default)]
         file: Option<String>,
+        /// As for `InsertReference`.
+        #[serde(default)]
+        ready: Option<String>,
     },
     /// Sends the link at `from..to` to `url`.
     SetLink {
@@ -267,6 +270,15 @@ pub enum Edit {
         /// found; it is added to the document's bibliography.
         #[serde(default)]
         file: Option<String>,
+        /// What kind of thing it points at, where this file must have what a
+        /// reference to one needs ([`Document::ready_references`]).
+        #[serde(default)]
+        ready: Option<String>,
+    },
+    /// Has the document ready for references to a `kind` of thing in its
+    /// other files (#215).
+    ReadyReferences {
+        kind: String,
     },
     /// Has the document's bibliography read `file`, adding one at the end
     /// when there is none (#212).
@@ -884,6 +896,10 @@ impl EditorDoc {
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
             }
+            Edit::ReadyReferences { kind } => match d.ready_references(kind) {
+                Some(patch) => Ok(patch),
+                None => return Ok(self.view(None)),
+            },
             Edit::ListBibliography { file } => match d.list_bibliography(file) {
                 Listing::Add(patch) => Ok(patch),
                 Listing::Listed => return Err("The list of references reads that file already.".into()),
@@ -1245,6 +1261,7 @@ impl EditorDoc {
                 | Edit::SetDocSetting { .. }
                 | Edit::SetRunning { .. }
                 | Edit::ListBibliography { .. }
+                | Edit::ReadyReferences { .. }
                 | Edit::MoveToSlot { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
@@ -1269,6 +1286,12 @@ impl EditorDoc {
                     ));
                 }
             },
+            Edit::InsertReference {
+                ready: Some(kind), ..
+            }
+            | Edit::PointReference {
+                ready: Some(kind), ..
+            } => self.doc.ready_references(kind),
             _ if edit.uses_data() => self.doc.import_data(),
             _ => None,
         };
@@ -2100,6 +2123,7 @@ mod tests {
                 label: "ada".into(),
                 words: String::new(),
                 file: Some("zotero.bib".into()),
+                ready: None,
             },
         );
         assert_eq!(
@@ -2118,10 +2142,37 @@ mod tests {
                 label: "ada".into(),
                 words: String::new(),
                 file: Some("zotero.bib".into()),
+                ready: None,
             })
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
         assert_eq!(doc.source(), source);
+    }
+
+    #[test]
+    fn a_reference_to_a_heading_without_a_number_gets_what_it_needs() {
+        let point = |at: usize| Edit::InsertReference {
+            at,
+            label: "tides".into(),
+            words: String::new(),
+            file: None,
+            ready: Some("heading".into()),
+        };
+        let source = "= Tides <tides>\n\nSee.\n";
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(&mut doc, point(20));
+        assert!(v.source.starts_with("#show ref: it => "), "{}", v.source);
+        assert!(
+            v.source
+                .ends_with("\n\n= Tides <tides>\n\nSee#ref(<tides>).\n")
+        );
+        assert_eq!(v.caret, Some(v.source.len() - 2));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+        // For one in another file, once.
+        let ready = |kind: &str| Edit::ReadyReferences { kind: kind.into() };
+        let once = edit(&mut doc, ready("heading")).source;
+        assert_eq!(edit(&mut doc, ready("heading")).source, once);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
     }
 
     #[test]
@@ -2162,6 +2213,7 @@ mod tests {
                 label: "b".into(),
                 words: None,
                 file: None,
+                ready: None,
             },
         );
         assert!(v.source.contains("and @b.#foot"));
@@ -2206,6 +2258,7 @@ mod tests {
                 label: "method".into(),
                 words: String::new(),
                 file: None,
+                ready: None,
             },
         );
         assert!(

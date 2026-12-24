@@ -411,6 +411,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   /** Takes new text for any file of the document that the shell already has. */
   const adopt = useCallback(
     (target: string, next: string) => {
+      if (texts.current.get(target)?.text === next) return;
       hold(target, next);
       markUnsaved();
       // Not waited for, so that files changed one after another are drawn together.

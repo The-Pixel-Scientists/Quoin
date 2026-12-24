@@ -303,6 +303,23 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     if (file !== doc?.main) await askRest();
     setSettingsOpen(true);
   };
+  /** Sends an edit to the writing on screen. */
+  const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
+  /** The same, with what Typst needs to print a reference to a heading or an equation that has no number (#215). */
+  const applyReference = async (e: Edit) => {
+    const to = e.op === 'insertReference' || e.op === 'pointReference' ? targets.find((t) => t.name === e.label)?.kind : undefined;
+    if (to !== 'heading' && to !== 'equation') return applyHere(e);
+    if (!rest?.main || !doc) return applyHere({ ...e, ready: to } as Edit);
+    return (await editIn(doc.main, { op: 'readyReferences', kind: to })) ?? applyHere(e);
+  };
+  /** Changes a setting of the whole document, which another file may hold. */
+  const applySetting = async (e: Edit) => {
+    const send = (x: Edit) => (rest?.main && doc ? editIn(doc.main, x) : applyHere(x));
+    const why = await send(e);
+    // References to headings that lose their numbers go on as words.
+    const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
+    return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
+  };
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** What each of the document's files is called (#207), read again on coming back from one. */
   const [titles, setTitles] = useState<readonly Chapter[]>([]);
@@ -1332,7 +1349,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => setFramePicture(null)}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}
@@ -1355,7 +1372,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}
           // From a chapter, they are still the whole document's.
-          apply={(e) => (rest.main ? editIn(doc.main, e) : (pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')))}
+          apply={applySetting}
         />
       )}
       <AltTextDialog picture={altFor} onSave={(e) => void pane.current?.apply(e)} onClose={() => setAltFor(null)} />

@@ -80,7 +80,9 @@ are written in Typst. Click one to see what it says and change it.
 **Settings** at the top changes the whole document: its title, paper, margins,
 language and text size. It also sets the header, the footer and the page
 numbers, which print on every page and go into a Word document. A document made
-from a template has its page numbers under **Template**.
+from a template has its page numbers under **Template**. **Heading numbers** there
+numbers the headings, and cross-references then show the number. Without it they
+read as the heading's words.
 
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.

@@ -831,6 +831,21 @@ impl Compiler {
         points
     }
 
+    /// Like [`Compiler::jump_from_cursor`], and where that is nothing, as in
+    /// a reference or a setting, the end of the words before it.
+    pub fn jump_near_cursor(&self, file: &str, offset: usize) -> Vec<PagePoint> {
+        let points = self.jump_from_cursor(file, offset);
+        let source = project_file(file).and_then(|id| self.world.source(id));
+        match (self.last.as_ref(), source) {
+            (Some(document), Ok(source)) if points.is_empty() => {
+                caret::before(document, &source, offset)
+                    .into_iter()
+                    .collect()
+            }
+            _ => points,
+        }
+    }
+
     fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
         // A problem found inside the live data functions is with the call
         // that used them: show the person that, not the function's code.

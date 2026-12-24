@@ -709,7 +709,8 @@ pub fn jump_from_click<R: Runtime>(
     Ok(open.compiler.jump_from_click(page, x, y))
 }
 
-/// Where the text at byte `offset` of `path` appears on the pages.
+/// Where the text at byte `offset` of `path` appears on the pages, or the
+/// words before it.
 #[tauri::command]
 pub fn jump_from_cursor<R: Runtime>(
     window: WebviewWindow<R>,
@@ -720,7 +721,7 @@ pub fn jump_from_cursor<R: Runtime>(
     let open = documents.get(window.label())?;
     let open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    Ok(open.compiler.jump_from_cursor(&path, offset))
+    Ok(open.compiler.jump_near_cursor(&path, offset))
 }
 
 /// Why an export could not be written.

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', numbers: '', place: 'bottom center', header: '', footer: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', headings: '', numbers: '', place: 'bottom center', header: '', footer: '' };
 
   it('changes only what changed, one argument each', () => {
     expect(settingEdits(was, { ...was, title: 'Annual "report"', paper: 'us-letter', size: '12pt' })).toEqual([
