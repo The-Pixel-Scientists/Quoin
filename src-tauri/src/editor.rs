@@ -81,6 +81,10 @@ pub enum Edit {
         /// at once (issue #227).
         #[serde(default)]
         then: bool,
+        /// Letters taken out one press at a time, though sent together. They
+        /// carry a run on, where a selection is a step of its own.
+        #[serde(default)]
+        pressed: bool,
     },
     SplitBlock {
         at: usize,
@@ -724,6 +728,7 @@ const PAUSE_IN_WORD: Duration = Duration::from_secs(5);
 impl Run {
     /// The run that `edit` on `source` would start.
     fn of(edit: &Edit, source: &str, caret: Option<usize>, now: Instant) -> Option<Self> {
+        let pressed = matches!(edit, Edit::DeleteRange { pressed: true, .. });
         let (typing, at, text) = match edit {
             Edit::InsertText { text, .. } | Edit::InsertMarked { text, .. } => {
                 (true, caret?, text.as_str())
@@ -732,7 +737,7 @@ impl Run {
             _ => return None,
         };
         // Deleting a selection is a step of its own.
-        if !typing && text.chars().count() != 1 {
+        if !typing && !pressed && text.chars().count() != 1 {
             return None;
         }
         Some(Self {
@@ -2017,13 +2022,15 @@ mod tests {
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One twoab\n");
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One two\n");
 
-        // Backspace three times, then a letter in their place.
-        for from in [6, 5, 4] {
+        // Backspace three times, two of them sent together (issue #238), then
+        // a letter in their place.
+        for (from, to) in [(6, 7), (4, 6)] {
             now += quick;
             let e = Edit::DeleteRange {
                 from,
-                to: from + 1,
+                to,
                 then: false,
+                pressed: to - from > 1,
             };
             doc.edit_at(&e, now).unwrap();
         }
@@ -2264,6 +2271,7 @@ mod tests {
             from: 4,
             to: 13,
             then: true,
+            pressed: false,
         };
         edit(&mut doc, gone);
         let no = serde_json::json!({"op": "moveBlocks", "first": 0, "last": 0, "up": true, "from": 4, "to": 4});

@@ -251,7 +251,7 @@ export type Edit =
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
-  | { op: 'deleteRange'; from: number; to: number; then?: boolean }
+  | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
   | { op: 'breakLine'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */

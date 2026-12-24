@@ -26,6 +26,7 @@ import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
+import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
 import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, RefTarget, SourceRange } from './model.ts';
 
@@ -234,6 +235,9 @@ type Intent = (built: Built, state: EditorState) => Edit[];
 
 const NO_CITATIONS: readonly Citation[] = [];
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
+
+/** Whether a letter typed after `before` can go in with it: only plain words, so that nothing Quoin does at a mark or a space is missed. */
+const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before) && (/^[\p{L}\p{N}]$/u.test(next) || (next === ' ' && /\p{L}$/u.test(before)));
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
@@ -458,9 +462,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [tellCaret],
   );
 
+  /**
+   * Letters typed, or presses of Backspace or Delete, that still wait for an
+   * edit before them. The next of the same kind joins them, so that typing
+   * keeps up in a very long file (issue #238). Null once they are taken, or
+   * something else comes after them.
+   */
+  const waiting = useRef<{ text: string } | { key: string; times: number } | null>(null);
+
   /** Queues an intent: it runs after the edits before it, against their answer. */
   const run = useCallback(
     (intent: Intent, quiet = false): Promise<string | null> => {
+      waiting.current = null;
       const done = queue.current.then(async (): Promise<string | null> => {
         const v = pm.current;
         if (!v) return null;
@@ -630,6 +643,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       // Quoin checks spelling itself, with the dictionary the person chose.
       attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'false' },
       nodeViews: {
+        ...STAYING,
         picture: (node) => {
           const one = new PictureView(node, (path) => pics.current.get(path));
           shownPictures.current.add(one);
@@ -653,6 +667,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
         if (skip) next = next.apply(next.tr.setSelection(skip));
         v.updateState(next);
+        // What is typed next goes in the new place, not with what waits.
+        if (tr.selectionSet) waiting.current = null;
         if (tr.selectionSet) tellCaret(v.state);
       },
       handleTextInput(view, _from, _to, text) {
@@ -668,7 +684,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
-        run(replaceSelection(text));
+        const last = waiting.current;
+        if (last && 'text' in last && goesWith(last.text, text)) {
+          last.text += text;
+          return true;
+        }
+        const typed = { text };
+        void run((bb, state) => {
+          if (waiting.current === typed) waiting.current = null;
+          return replaceSelection(typed.text)(bb, state);
+        });
+        waiting.current = typed;
         return true;
       },
       clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n\n', (leaf) => (leaf.type.name === 'chip' ? chipText(leaf) : '')),
@@ -940,7 +966,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Backspace' || key === 'Delete') {
           // Option on a Mac, Ctrl elsewhere (issue #235).
           const byWord = isMac ? e.altKey : e.ctrlKey;
-          run((bb, state) => {
+          const last = waiting.current;
+          if (last && 'key' in last && last.key === key && !byWord) {
+            last.times += 1;
+            return true;
+          }
+          const pressed = { key, times: 1 };
+          void run((bb, state) => {
+            if (waiting.current === pressed) waiting.current = null;
             const sel = state.selection;
             // A piece the editor can write anew can also go.
             if (sel instanceof NodeSelection && sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(bb, state);
@@ -980,10 +1013,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
             if (key === 'Delete' && sel.head === block.pmTo) return takeBlank(bb.blocks[bb.blocks.indexOf(block) + 1]) ?? [{ op: 'joinWithNext', block: block.index }];
-            const other = reach(state.doc, sel.head, key === 'Backspace', byWord);
+            let other = sel.head;
+            for (let n = 0; n < pressed.times; n++) other = reach(state.doc, other, key === 'Backspace', byWord);
             const gone = toSourceRange(bb, Math.min(other, sel.head), Math.max(other, sel.head));
-            return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to }] : [];
+            return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to, ...(pressed.times > 1 ? { pressed: true } : {}) }] : [];
           });
+          if (!byWord) waiting.current = pressed;
           return true;
         }
         // AltGr types, so matches() never counts it.
