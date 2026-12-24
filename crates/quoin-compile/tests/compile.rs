@@ -1064,6 +1064,27 @@ mod export {
     }
 
     #[test]
+    fn a_latex_file_has_footnotes_of_its_own() {
+        let text = "#set footnote(numbering: \"a\")\n#outline()\n= Plan#footnote[In a heading.]\nText#footnote[Twice, 5% off.#footnote[Inside.]]<twice> and @twice.\n\n#figure(table(columns: 2, table.header[Name][Count], [Ash#footnote[In a cell.]], [3]), caption: [Trees#footnote[In a caption.]])\n\nLast#footnote[One.\n\nTwo.].\n";
+        let folder = Folder::new("export-latex-notes", &[("main.typ", text)]);
+        let files = open(&folder).export(&ExportFormat::Latex).unwrap();
+        let tex = docx_part(&files[0], "main.tex");
+        for part in [
+            "\\renewcommand{\\thefootnote}{\\alph{footnote}}",
+            "\\section{Plan\\protect\\footnote{In a heading.}}",
+            "Text\\footnote{Twice, 5\\% off. [Inside.]} and\\footnotemark[2].",
+            "Ash\\protect\\footnotemark[3]",
+            "\\caption*{Table 1: Trees\\protect\\footnotemark[4]}",
+            "\\end{figure}\n\\footnotetext[3]{In a cell.}\n\\footnotetext[4]{In a caption.}\n\\setcounter{footnote}{4}",
+            "Last\\footnote{One.\\par Two.}.",
+        ] {
+            assert!(tex.contains(part), "{part} is not in {tex}");
+        }
+        assert_eq!(tex.matches("In a heading").count(), 1, "{tex}");
+        assert!(tex.trim_end().ends_with(".\n\n\\end{document}"), "{tex}");
+    }
+
+    #[test]
     fn a_book_has_a_file_for_each_chapter_and_links_between_them() {
         let text = "#set document(title: [Tea & time], author: \"A. Writer\", keywords: (\"tea\",))\n#set text(lang: \"en\", region: \"GB\")\n#set heading(numbering: \"1.\")\n#title()\n= First <first>\nSee @second.#footnote[A note.] $x^2$ #link(\"notes.pdf\")[beside] #link(\"https://example.org/a b\")[site]\n== Part\n#image(\"dot.svg\", alt: \"A dot\")\n#image(\"dot.svg\", alt: \"A dot\")\n= Second <second>\nBack to @first.\n#html.elem(\"script\")[alert(1)]\n#html.frame(circle(radius: 4pt))\n";
         let dot = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>";
