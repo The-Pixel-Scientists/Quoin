@@ -4,10 +4,12 @@
 //! here they are written as Typst by the same code that writes an import,
 //! and the source mapper puts that where the cursor is.
 
-use quoin_import::model::{Block, Cell, Inline, Mark, Table};
+use quoin_import::model::{Align, Block, Cell, Inline, Mark, Table};
 use quoin_import::{markup, words};
 use quoin_source::{Document, EditError, Patch};
 use serde::Deserialize;
+
+use crate::editor::SideName;
 
 /// The most pieces of text and blocks taken with their formatting. A larger
 /// paste, such as a whole spreadsheet, is pasted as plain words.
@@ -33,6 +35,11 @@ pub enum Rich {
         items: Vec<Vec<Rich>>,
     },
     Quote {
+        blocks: Vec<Rich>,
+    },
+    /// Paragraphs in the middle or on the right.
+    Aligned {
+        side: SideName,
         blocks: Vec<Rich>,
     },
     Code {
@@ -138,7 +145,7 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
         match block {
             Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
             Rich::List { items, .. } => items.iter_mut().for_each(|i| settle(i, known)),
-            Rich::Quote { blocks } => settle(blocks, known),
+            Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => settle(blocks, known),
             Rich::Table { rows, .. } => {
                 let cells = rows.iter_mut().flatten();
                 cells.for_each(|c| settle(&mut c.blocks, known));
@@ -154,7 +161,7 @@ pub fn refers(blocks: &[Rich]) -> bool {
     blocks.iter().any(|b| match b {
         Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
         Rich::List { items, .. } => items.iter().any(|i| refers(i)),
-        Rich::Quote { blocks } => refers(blocks),
+        Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => refers(blocks),
         Rich::Table { rows, .. } => rows.iter().flatten().any(|c| refers(&c.blocks)),
         Rich::Code { .. } | Rich::Rule => false,
     })
@@ -165,6 +172,7 @@ pub fn refers(blocks: &[Rich]) -> bool {
 fn alone(rich: &[Rich]) -> Option<&[Run]> {
     match rich {
         [Rich::Paragraph { runs } | Rich::Heading { runs, .. }] => Some(runs),
+        [Rich::Aligned { blocks, .. }] => alone(blocks),
         [Rich::List { items, .. }] => match items.as_slice() {
             [item] => match item.as_slice() {
                 [Rich::Paragraph { runs }] => Some(runs),
@@ -219,7 +227,7 @@ fn size(blocks: &[Rich]) -> usize {
     let one = |b: &Rich| match b {
         Rich::Paragraph { runs } | Rich::Heading { runs, .. } => runs.len(),
         Rich::List { items, .. } => items.iter().map(|i| size(i)).sum(),
-        Rich::Quote { blocks } => size(blocks),
+        Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => size(blocks),
         Rich::Table { rows, .. } => rows.iter().flatten().map(|c| 1 + size(&c.blocks)).sum(),
         Rich::Code { .. } | Rich::Rule => 0,
     };
@@ -241,6 +249,13 @@ fn written(blocks: &[Rich]) -> Vec<Block> {
             items: items.iter().map(|i| written(i)).collect(),
         },
         Rich::Quote { blocks } => Block::Quote(written(blocks)),
+        Rich::Aligned { side, blocks } => {
+            let side = match side {
+                SideName::Center => Align::Centre,
+                SideName::Right => Align::Right,
+            };
+            Block::Aligned(side, written(blocks))
+        }
         Rich::Code { text } => Block::Code {
             language: None,
             text: text.clone(),
@@ -395,6 +410,25 @@ mod tests {
         doc.apply(&patch).unwrap();
         assert_eq!(doc.error_count(), 0);
         doc.source().to_string()
+    }
+
+    #[test]
+    fn paragraphs_in_the_middle_stay_there() {
+        let line = |text: &str| serde_json::json!({"type": "paragraph", "runs": [{"text": text}]});
+        let one =
+            serde_json::json!([{"type": "aligned", "side": "center", "blocks": [line("Two")]}]);
+        assert_eq!(
+            pasted("One.\n\n|\n", one.clone(), "Two"),
+            "One.\n\n#align(center)[Two]\n"
+        );
+        // Among other words it is only words.
+        assert_eq!(pasted("One |more.\n", one, "Two "), "One Two more.\n");
+        let both = serde_json::json!([
+            {"type": "aligned", "side": "right", "blocks": [line("Two"), line("Three")]}, line("Four"),
+        ]);
+        let text = pasted("One.\n\n|\n", both, "Two\n\nThree\n\nFour");
+        assert!(text.starts_with("One.\n\n#align(right)["), "{text}");
+        assert!(text.ends_with("]\n\nFour\n"), "{text}");
     }
 
     #[test]

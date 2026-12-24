@@ -32,6 +32,8 @@ If you would rather start with something finished, open one of the
 Click on the page and type. Paragraphs, headings and lists look roughly as
 they will in the finished document.
 
+- Enter starts a new paragraph. Shift+Enter starts a new line in the same one, as in
+  an address or a verse.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
@@ -39,6 +41,8 @@ they will in the finished document.
   H₂O. The same keys take it off again, and there are buttons for all of them.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
+- **Centre** and **Right** set the paragraph you are in, or all you have selected, in
+  the middle or on the right. Choose the same one again to put it back.
 - **Contents** adds a table of contents, with the title and the depth of heading
   you choose. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.

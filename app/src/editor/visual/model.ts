@@ -250,8 +250,10 @@ export type Edit =
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
-  | { op: 'deleteRange'; from: number; to: number }
+  /** With `then`, the next edit takes its place, and one Undo takes back both. */
+  | { op: 'deleteRange'; from: number; to: number; then?: boolean }
   | { op: 'splitBlock'; at: number }
+  | { op: 'breakLine'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */
   | { op: 'startAfter'; block: number }
   | { op: 'joinWithNext'; block: number }
@@ -262,6 +264,8 @@ export type Edit =
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
   | { op: 'startQuotation'; at: number }
+  | { op: 'setSide'; first: number; last: number; side: 'center' | 'right' | null; /** Where the cursor is. */ at: number }
+  | { op: 'startSide'; at: number; side: 'center' | 'right' }
   | { op: 'setQuotationSource'; block: number; words: string }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
@@ -359,7 +363,17 @@ export interface FramePlace {
   call: SourceRange;
   callee: string;
   settings: FrameSetting[];
+  /** Whole paragraphs set to one side or in the middle, which `#align` with nothing more to it does (issue #226). */
+  side?: Side;
 }
+
+/** Where paragraphs are set. */
+export type Side = 'left' | 'center' | 'right';
+export const SIDE_WORDS: Record<Side, string> = { left: 'On the left', center: 'Centred', right: 'On the right' };
+const SIDES: Record<string, Side> = { left: 'left', start: 'left', center: 'center', right: 'right', end: 'right' };
+
+/** Whether a frame holds paragraphs that read as part of the text: a quotation, or some set to one side. */
+export const inText = (frame: FramePlace | undefined) => frame?.callee === 'quote' || frame?.side !== undefined;
 
 /** What a frame's tag calls each layout call. */
 const FRAME_WORDS: Record<string, string> = { block: 'Block', box: 'Box', grid: 'Grid', columns: 'Columns', place: 'Placed', stack: 'Stack', pad: 'Padding', align: 'Aligned', frame: 'Frame on the page', quote: 'Quotation' };
@@ -383,7 +397,7 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
 export function chipText(chip: PMNode): string {
   const { kind, label } = chip.attrs as Record<string, string>;
   if (kind === 'linebreak') return '\n';
-  return ['raw', 'link', 'math', 'ref', 'cite', 'data'].includes(kind!) ? label! : '';
+  return ['raw', 'link', 'math', 'ref', 'cite', 'data', 'fixed-text'].includes(kind!) ? label! : '';
 }
 
 export const schema = new Schema({
@@ -540,11 +554,11 @@ export const schema = new Schema({
     frame: {
       group: 'block',
       content: 'part+',
-      attrs: { ...blockAttrs, callee: { default: 'block' }, columns: { default: 1 }, filled: { default: false } },
+      attrs: { ...blockAttrs, callee: { default: 'block' }, columns: { default: 1 }, filled: { default: false }, side: { default: null } },
       toDOM: (n) => [
         'div',
-        { class: `q-block q-frame q-frame-${n.attrs['callee'] as string}` },
-        ['div', { class: 'q-frame-tag', contenteditable: 'false' }, `${FRAME_WORDS[n.attrs['callee'] as string] ?? (n.attrs['callee'] as string)}${n.attrs['filled'] ? ', filled with text from another frame' : ''}`],
+        { class: `q-block q-frame q-frame-${n.attrs['callee'] as string}${n.attrs['side'] ? ` q-side q-side-${n.attrs['side'] as string}` : ''}` },
+        ['div', { class: 'q-frame-tag', contenteditable: 'false' }, `${SIDE_WORDS[n.attrs['side'] as Side] ?? FRAME_WORDS[n.attrs['callee'] as string] ?? (n.attrs['callee'] as string)}${n.attrs['filled'] ? ', filled with text from another frame' : ''}`],
         ['div', { class: 'q-frame-parts', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(0, 1fr))` }, 0],
       ],
     },
@@ -710,7 +724,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'link':
       return { label: i.url, kind: 'link', target: i.url, title: 'A web address. Click to change it.' };
     case 'linebreak':
-      return { label: '↵', kind: 'linebreak' };
+      return { label: '↵', kind: 'linebreak', title: 'A new line in the same paragraph.' };
     case 'call':
       if (i.name === 'data-value' && ctx) {
         // The view's range has the `#`; the use's has not.
@@ -889,7 +903,9 @@ function frameOf(b: BlockView, source: Uint8Array, pageFrame: string | null): { 
   const cols = first.name === 'grid' || first.name === 'columns' ? named(args, 'columns') : undefined;
   const fromPositional = first.name === 'columns' ? positional(args).find((a) => a.type === 'value') : undefined;
   const count = cols?.type === 'value' ? columnCount(cols.source) : fromPositional?.type === 'value' ? columnCount(fromPositional.source) : 1;
-  return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings }, columns: first.name === 'grid' ? count : 1, from: (quote && from?.type === 'content' ? from : null) };
+  const [where] = positional(args);
+  const side = first.name === 'align' && args.length === 2 && where?.type === 'value' ? SIDES[where.source.trim()] : undefined;
+  return { call: first, parts: contents, frame: { call: first.range, callee: onPage ? 'frame' : first.name, settings, ...(side ? { side } : {}) }, columns: first.name === 'grid' ? count : 1, from: (quote && from?.type === 'content' ? from : null) };
 }
 
 /** One paragraph of the words in a frame on the page (issue #39). */
@@ -1056,7 +1072,8 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         pos += 1;
         continue;
       }
-      const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
+      const title = /^#title\(\s*\)$/.test(text.trim()) && view.settings?.title;
+      const label = title ? `Title: ${title}` : describeLocked(text) ?? (first ? chipLabel(first).label : '');
       // Settings, rules, names and what brings in the template (#31) or live
       // data print nothing of their own, so Basic hides them (#124, #215).
       const setting = /^#(set|show|import|let)(?![\w-])/.test(text.trim());
@@ -1168,7 +1185,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       // <frame> opens at pos; each part opens one further in.
       let at = pos + 1;
       const parts: PMNode[] = [];
-      const flows = frame.frame.callee === 'frame' || frame.frame.callee === 'quote';
+      const flows = frame.frame.callee === 'frame' || inText(frame.frame);
       const pieces: FrameParagraph[] = flows ? frame.parts.flatMap((part) => frameParagraphs(part, raw)) : frame.parts.map((part) => ({ inlines: part.inlines, src: part.range, empty: part.range.start + 1 }));
       if (frame.from) pieces.push({ inlines: frame.from.inlines, src: frame.from.range, empty: frame.from.range.start + 1, source: true });
       for (const { inlines, src, empty, breakBefore, source } of pieces) {
@@ -1179,7 +1196,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       }
       // A linked frame with no words of its own shows another one's (issue #39).
       const filled = frame.frame.callee === 'frame' && frame.frame.settings.some((s) => s.name === 'link') && pieces.every((p) => p.inlines.length === 0);
-      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.frame.callee, columns: frame.columns, filled }, parts));
+      nodes.push(schema.nodes['frame']!.create({ ...attrs, callee: frame.frame.callee, columns: frame.columns, filled, side: frame.frame.side ?? null }, parts));
       pos = at + 1;
       continue;
     }

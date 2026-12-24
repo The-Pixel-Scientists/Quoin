@@ -39,6 +39,23 @@ describe('what was copied (issue #206)', () => {
     ]);
   });
 
+  it('from any of them: paragraphs in the middle or on the right (issue #226)', () => {
+    const html = `<p align="center" style="text-align: center">A</p><p style="text-align: center">B</p><div style="text-align: right"><p>C</p><ul><li>D</li></ul><p style="text-align: left">E</p></div>
+      <div class="q-block q-side q-side-center" style="text-align: start"><div class="q-frame-tag" contenteditable="false">Centred</div><div class="q-frame-parts"><div class="q-part">F</div><div class="q-part">G</div></div></div>`;
+    expect(readClipboard(html)).toEqual([
+      { type: 'aligned', side: 'center', blocks: [p('A'), p('B')] },
+      { type: 'aligned', side: 'right', blocks: [p('C')] },
+      { type: 'list', items: [[p('D')]] },
+      p('E'),
+      { type: 'aligned', side: 'center', blocks: [p('F'), p('G')] },
+    ]);
+  });
+
+  it('from Quoin, with the characters that Typst has to escape', () => {
+    const html = '<p class="q-block q-paragraph">5 <span class="q-chip q-chip-fixed-text" contenteditable="false">*</span> 3 <strong><span class="q-chip q-chip-fixed-text" contenteditable="false">#</span>1</strong></p>';
+    expect(readClipboard(html)).toEqual([p('5 * 3 ', strong('#1'))]);
+  });
+
   it('from Google Docs, whose whole copy sits in a <b> that is not bold', () => {
     const html = '<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400;font-style:normal;text-decoration:none;vertical-align:baseline;">Plain and </span><span style="font-weight:700;">bold</span><span style="font-style:italic;text-decoration:underline;">both</span></p><ul><li dir="ltr"><p dir="ltr"><span style="font-weight:400">Item</span></p></li></ul></b>';
     expect(readClipboard(html)).toEqual([p('Plain and ', strong('bold'), { text: 'both', marks: ['emph', 'underline'] }), { type: 'list', items: [[p('Item')]] }]);

@@ -44,6 +44,9 @@ struct Writer {
     figure_alt: Option<String>,
     /// Inside a table cell, where paragraphs must not break the row.
     in_cell: bool,
+    /// Inside a heading, bold words or a link, where LaTeX allows no
+    /// paragraph to end.
+    in_line: bool,
 }
 
 /// Text with LaTeX's special characters made ordinary.
@@ -128,7 +131,7 @@ impl Writer {
                 };
                 self.paragraph_break();
                 let _ = write!(self.out, "\\{command}{{");
-                self.inlines(el);
+                self.line(el);
                 self.out.push('}');
                 if let Some(id) = id {
                     let _ = write!(self.out, "\\label{{{id}}}");
@@ -222,6 +225,20 @@ impl Writer {
                 );
                 self.paragraph_break();
             }
+            "div" if crate::laid_out::side(el).is_some() => {
+                let env = match crate::laid_out::side(el) {
+                    Some("center") => "center",
+                    Some("left") => "flushleft",
+                    _ => "flushright",
+                };
+                self.paragraph_break();
+                let _ = writeln!(self.out, "\\begin{{{env}}}");
+                self.children(el);
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                let _ = write!(self.out, "\n\\end{{{env}}}");
+                self.paragraph_break();
+            }
             "hr" => {
                 self.paragraph_break();
                 self.out.push_str("\\noindent\\rule{\\linewidth}{0.4pt}");
@@ -256,8 +273,15 @@ impl Writer {
 
     fn wrap(&mut self, command: &str, el: &HtmlElement) {
         let _ = write!(self.out, "\\{command}{{");
-        self.inlines(el);
+        self.line(el);
         self.out.push('}');
+    }
+
+    /// What `el` holds, all on one line.
+    fn line(&mut self, el: &HtmlElement) {
+        let before = std::mem::replace(&mut self.in_line, true);
+        self.inlines(el);
+        self.in_line = before;
     }
 
     fn inline(&mut self, node: &HtmlNode) {
@@ -308,7 +332,7 @@ impl Writer {
                         let href = attr(el, "href").unwrap_or("");
                         if let Some(target) = href.strip_prefix('#') {
                             let _ = write!(self.out, "\\hyperref[{}]{{", label(target));
-                            self.inlines(el);
+                            self.line(el);
                             self.out.push('}');
                         } else if href.contains("://") || href.starts_with("mailto:") {
                             let _ = write!(self.out, "\\href{{{}}}{{", escape_url(href));
@@ -337,6 +361,12 @@ impl Writer {
                         for _ in 0..close {
                             self.out.push('}');
                         }
+                    }
+                    "div" | "p" if self.in_line => {
+                        if !self.out.ends_with(['{', ' ', '\n']) {
+                            self.out.push(' ');
+                        }
+                        self.inlines(el);
                     }
                     _ if is_block(el) => self.block(el),
                     _ => self.inlines(el),
@@ -399,11 +429,9 @@ impl Writer {
                     self.out.push_str(" & ");
                 }
                 if *head {
-                    self.out.push_str("\\textbf{");
-                }
-                self.children(cell);
-                if *head {
-                    self.out.push('}');
+                    self.wrap("textbf", cell);
+                } else {
+                    self.children(cell);
                 }
             }
             for _ in row.len()..columns {

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Paragraphs set in the middle or to the right (issue #226).
+
+use quoin_source::{Across, BlockKind, Config, Document, EditError};
+
+/// Sets the paragraphs from the one with `|` in it to the one with `last` in
+/// it to `side`, and answers the source with `|` where the cursor is then.
+fn set(source: &str, last: &str, side: Option<Across>) -> Result<String, EditError> {
+    let at = source.find('|').expect("a cursor");
+    let source = source.replacen('|', "", 1);
+    let mut doc = Document::open(&source, Config::default());
+    let block = |at: usize| {
+        let there = |b: &quoin_source::Block| b.range.contains(&at) && b.kind != BlockKind::Break;
+        doc.blocks().iter().position(there).expect("a block")
+    };
+    let (first, last) = (block(at), block(source.find(last).expect(last)));
+    let (patch, caret) = doc.set_side(first, last, side, at)?;
+    let back = doc.apply(&patch)?;
+    let mut text = doc.source().to_string();
+    doc.apply(&back)?;
+    assert_eq!(doc.source(), source);
+    text.insert(caret, '|');
+    Ok(text)
+}
+
+#[test]
+fn a_list_and_a_label_keep_their_place() {
+    let list = "- Before\n\n#align(center)[\n  - One\n    - Un|der\n  - Two\n]\n\nAfter.\n";
+    assert_eq!(
+        set(list, "One", None).unwrap(),
+        "- Before\n\n- One\n  - Un|der\n- Two\n\nAfter.\n"
+    );
+    assert_eq!(
+        set(list, "One", Some(Across::Right)).unwrap(),
+        "- Before\n\n#align(right)[\n- One\n  - Un|der\n- Two\n]\n\nAfter.\n"
+    );
+    let named = "#align(center)[Wo|rds] <note>\n\nMore.\n";
+    let right = "#align(right)[Wo|rds] <note>\n\nMore.\n";
+    assert_eq!(set(named, "ds", Some(Across::Right)).unwrap(), right);
+    assert_eq!(set(named, "ds", None).unwrap(), "Wo|rds <note>\n\nMore.\n");
+    assert_eq!(
+        set(named, "More", Some(Across::Right)).unwrap(),
+        "#align(right)[Wo|rds <note>\n\nMore.]\n"
+    );
+    // With other words after the call it is no more than words.
+    assert_eq!(
+        set("#align(center)[Wo|rds] and\n", "and", None).unwrap(),
+        "#align(center)[Wo|rds] and\n"
+    );
+}
+
+#[test]
+fn a_paragraph_goes_to_the_middle_the_right_and_back() {
+    let plain = "One.\n\nTo |my *cat*.\n\nThree.\n";
+    let centred = "One.\n\n#align(center)[To |my *cat*.]\n\nThree.\n";
+    let right = "One.\n\n#align(right)[To |my *cat*.]\n\nThree.\n";
+    assert_eq!(set(plain, "To", Some(Across::Centre)).unwrap(), centred);
+    assert_eq!(set(centred, "To", Some(Across::Right)).unwrap(), right);
+    assert_eq!(set(right, "To", None).unwrap(), plain);
+    assert_eq!(set(plain, "To", None).unwrap(), plain);
+    // Written another way, and with a semicolon of its own.
+    let other = "#align( center, [ To |her ]);\n";
+    assert_eq!(set(other, "her", None).unwrap(), "To |her\n");
+}
+
+#[test]
+fn several_paragraphs_go_together() {
+    let plain = "O|ne.\n\nTwo.\n\nThree.\n";
+    let both = "#align(center)[O|ne.\n\nTwo.]\n\nThree.\n";
+    assert_eq!(set(plain, "Two", Some(Across::Centre)).unwrap(), both);
+    assert_eq!(set(both, "Two", None).unwrap(), plain);
+    // One that is there already does not end up in another.
+    let mixed = "O|ne.\n\n#align(right)[Two.]\n\nThree.\n";
+    assert_eq!(set(mixed, "Two", Some(Across::Centre)).unwrap(), both);
+}
+
+#[test]
+fn only_paragraphs_do() {
+    for text in [
+        "= Hea|ding\n",
+        "- It|em\n",
+        "#quote(block: true)[Wo|rds]\n",
+        "#pagebreak(|)\n",
+    ] {
+        let last = &text[..3];
+        assert_eq!(
+            set(text, last, Some(Across::Centre)),
+            Err(EditError::WrongKind),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn one_starts_on_an_empty_line() {
+    let doc = Document::open("One.\n\n\n", Config::default());
+    let (patch, caret) = doc.start_side(6, Across::Right).unwrap();
+    let mut doc = doc;
+    doc.apply(&patch).unwrap();
+    assert_eq!(&doc.source()[..caret], "One.\n\n#align(right)[");
+    assert!(doc.source()[caret..].starts_with(']'));
+}

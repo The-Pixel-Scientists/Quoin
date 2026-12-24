@@ -22,6 +22,7 @@ mod dom;
 mod drawn;
 mod epub;
 pub mod frames;
+mod laid_out;
 mod latex;
 mod maths;
 mod pptx;
@@ -1004,9 +1005,11 @@ struct QuoinWorld {
 }
 
 fn html_library() -> Library {
-    Library::builder()
+    let mut library = Library::builder()
         .with_features([Feature::Html].into_iter().collect())
-        .build()
+        .build();
+    laid_out::keep_words(&mut library);
+    library
 }
 
 /// What `sys.inputs` holds in the page preview: `quoin: "preview"`. A

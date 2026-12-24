@@ -1,0 +1,319 @@
+{
+  "source": "Before it.\n\n#align(center)[For *my* mother.\n\nAnd father.]\n\n#align(right)[]\n\n#align(center + horizon)[Middle of the page.]\n\nAfter.\n",
+  "blocks": [
+    {
+      "index": 0,
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "start": 0,
+        "end": 10
+      },
+      "depth": 0,
+      "inlines": [
+        {
+          "type": "text",
+          "text": "Before it.",
+          "range": {
+            "start": 0,
+            "end": 10
+          },
+          "exact": true,
+          "marks": []
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "start": 10,
+        "end": 12
+      },
+      "depth": 0,
+      "inlines": []
+    },
+    {
+      "index": 2,
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "start": 12,
+        "end": 57
+      },
+      "depth": 0,
+      "inlines": [
+        {
+          "type": "call",
+          "name": "align",
+          "args": [
+            {
+              "type": "value",
+              "name": null,
+              "source": "center",
+              "range": {
+                "start": 19,
+                "end": 25
+              }
+            },
+            {
+              "type": "content",
+              "name": null,
+              "inlines": [
+                {
+                  "type": "text",
+                  "text": "For ",
+                  "range": {
+                    "start": 27,
+                    "end": 31
+                  },
+                  "exact": true,
+                  "marks": []
+                },
+                {
+                  "type": "text",
+                  "text": "my",
+                  "range": {
+                    "start": 32,
+                    "end": 34
+                  },
+                  "exact": true,
+                  "marks": [
+                    "strong"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " mother.",
+                  "range": {
+                    "start": 35,
+                    "end": 43
+                  },
+                  "exact": true,
+                  "marks": []
+                },
+                {
+                  "type": "text",
+                  "text": "\n\n",
+                  "range": {
+                    "start": 43,
+                    "end": 45
+                  },
+                  "exact": false,
+                  "marks": []
+                },
+                {
+                  "type": "text",
+                  "text": "And father.",
+                  "range": {
+                    "start": 45,
+                    "end": 56
+                  },
+                  "exact": true,
+                  "marks": []
+                }
+              ],
+              "range": {
+                "start": 26,
+                "end": 57
+              }
+            }
+          ],
+          "range": {
+            "start": 12,
+            "end": 57
+          },
+          "marks": []
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "start": 57,
+        "end": 59
+      },
+      "depth": 0,
+      "inlines": []
+    },
+    {
+      "index": 4,
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "start": 59,
+        "end": 74
+      },
+      "depth": 0,
+      "inlines": [
+        {
+          "type": "call",
+          "name": "align",
+          "args": [
+            {
+              "type": "value",
+              "name": null,
+              "source": "right",
+              "range": {
+                "start": 66,
+                "end": 71
+              }
+            },
+            {
+              "type": "content",
+              "name": null,
+              "inlines": [],
+              "range": {
+                "start": 72,
+                "end": 74
+              }
+            }
+          ],
+          "range": {
+            "start": 59,
+            "end": 74
+          },
+          "marks": []
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "start": 74,
+        "end": 76
+      },
+      "depth": 0,
+      "inlines": []
+    },
+    {
+      "index": 6,
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "start": 76,
+        "end": 121
+      },
+      "depth": 0,
+      "inlines": [
+        {
+          "type": "call",
+          "name": "align",
+          "args": [
+            {
+              "type": "value",
+              "name": null,
+              "source": "center + horizon",
+              "range": {
+                "start": 83,
+                "end": 99
+              }
+            },
+            {
+              "type": "content",
+              "name": null,
+              "inlines": [
+                {
+                  "type": "text",
+                  "text": "Middle of the page.",
+                  "range": {
+                    "start": 101,
+                    "end": 120
+                  },
+                  "exact": true,
+                  "marks": []
+                }
+              ],
+              "range": {
+                "start": 100,
+                "end": 121
+              }
+            }
+          ],
+          "range": {
+            "start": 76,
+            "end": 121
+          },
+          "marks": []
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "start": 121,
+        "end": 123
+      },
+      "depth": 0,
+      "inlines": []
+    },
+    {
+      "index": 8,
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "start": 123,
+        "end": 130
+      },
+      "depth": 0,
+      "inlines": [
+        {
+          "type": "text",
+          "text": "After.",
+          "range": {
+            "start": 123,
+            "end": 129
+          },
+          "exact": true,
+          "marks": []
+        },
+        {
+          "type": "text",
+          "text": " ",
+          "range": {
+            "start": 129,
+            "end": 130
+          },
+          "exact": false,
+          "marks": []
+        }
+      ]
+    }
+  ],
+  "targets": [],
+  "styles": {
+    "paragraph": [],
+    "character": []
+  },
+  "settings": {},
+  "running": {
+    "top": false,
+    "side": "center",
+    "header": "",
+    "footer": "",
+    "headerByHand": false,
+    "footerByHand": false,
+    "later": false
+  },
+  "counts": {
+    "words": 12,
+    "characters": 62,
+    "blocks": 5
+  }
+}

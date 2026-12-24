@@ -18,7 +18,7 @@ import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
-import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -71,6 +71,8 @@ export interface VisualEditorHandle {
   toggleMark: (mark: Dressing) => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
+  /** Sets the paragraphs of the selection in the middle or on the right, or back. */
+  toggleSide: (side: 'center' | 'right') => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
   move: (up: boolean) => void;
   /** Puts the cursor in a slot of the template, making a line there if it is empty. */
@@ -263,6 +265,7 @@ function thingAt(state: EditorState, block: BlockMap | undefined | null): string
   if (block?.role === 'cell') return 'Table';
   if (block?.role === 'caption') return 'Caption';
   if (block?.frame?.callee === 'quote') return 'Quotation';
+  if (block?.frame?.side) return SIDE_WORDS[block.frame.side];
   if (block?.role === 'part') return 'Frame';
   if (block?.kind.type === 'heading') return `Heading ${block.kind.level}`;
   if (block?.kind.type === 'term_item') return 'Term';
@@ -344,6 +347,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
   const shownView = useRef(view);
+  /** The views handed out since the last one from outside: the page gives each back, late when typing is fast. */
+  const handedOut = useRef(new WeakSet<EditorView>());
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
@@ -471,7 +476,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // Deleting all of a link's words takes the link too, so what
           // replaces them goes where the shell left the cursor.
           const last = edits[n - 1];
-          const edit = last?.op === 'deleteRange' && 'at' in each && each.at === last.from ? { ...each, at: answer?.caret ?? each.at } : each;
+          let edit = last?.op === 'deleteRange' && 'at' in each && each.at === last.from ? { ...each, at: answer?.caret ?? each.at } : each;
+          if (edit.op === 'deleteRange' && n < edits.length - 1) edit = { ...edit, then: true };
           try {
             answer = await latest.current.send(edit);
           } catch (e) {
@@ -487,6 +493,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           show(answer, { ...movedWith(before, answer.source, keep), whole });
+          handedOut.current.add(answer);
           latest.current.onView(answer);
         }
         return refused;
@@ -556,6 +563,24 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return [];
         }
         return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, at }];
+      }),
+    [run],
+  );
+
+  /** The paragraphs of the selection in the middle or on the right, or back from there (issue #226). */
+  const toggleSide = useCallback(
+    (side: 'center' | 'right') =>
+      void run((bb, state) => {
+        const { from, to, head } = state.selection;
+        const first = blockAt(bb, from);
+        const last = blockAt(bb, to);
+        if (!first || !last) return [];
+        if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
+        if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
+          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to the right.');
+          return [];
+        }
+        return [{ op: 'setSide', first: first.index, last: last.index, side: first.frame?.side === side ? null : side, at: toSource(bb, head) ?? first.src.start }];
       }),
     [run],
   );
@@ -825,6 +850,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
+        if (key === 'Enter' && e.shiftKey && !isMod(e) && !e.altKey) {
+          run((bb, state) => {
+            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            const here = blockAt(bb, state.selection.head);
+            // On an empty line there is nothing to stay with.
+            if (!r || !here?.editable || here.blank) return [];
+            const add: Edit = { op: 'breakLine', at: r.from };
+            return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
+          });
+          return true;
+        }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
@@ -846,8 +882,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (here?.blank) return true;
           // A frame on the page holds as many paragraphs as fit (issue #39).
           const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
-          // A quotation ends where its words do; in the middle of them it gets another paragraph.
-          const quote = here?.role === 'part' && here.frame?.callee === 'quote';
+          // A quotation, or words in the middle, end where the words do; in the middle of them they get another paragraph.
+          const quote = here?.role === 'part' && inText(here.frame);
           const next = here && built.current.blocks[built.current.blocks.indexOf(here) + 1];
           const more = quote && next?.index === here.index && !next.source;
           if (quote && (here.source || (!more && sel.empty && sel.head === here.pmTo))) {
@@ -902,7 +938,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // Paragraphs in a frame on the page join by losing the break between them.
             const joint = key === 'Backspace' && sel.head === block.pmFrom ? block : key === 'Delete' && sel.head === block.pmTo ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
             if (block.role === 'part' && joint?.breakBefore && joint.index === block.index) return [{ op: 'deleteRange', from: joint.breakBefore.start, to: joint.breakBefore.end }];
-            // The start of a quotation's words: they are plain again.
+            // The start of a quotation's words, or of those in the middle: they are plain again.
+            if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.side) return [{ op: 'setSide', first: block.index, last: block.index, side: null, at: block.runs[0]?.src.start ?? block.empty }];
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // A page break goes in one press, as it came. A table of contents
@@ -1028,6 +1065,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const v = pm.current;
     const was = shownSource.current;
     if (!v || view.source === was) return;
+    // One of this editor's own, from before the letters typed since. Drawing
+    // it again would put the cursor back among them.
+    if (handedOut.current.has(view)) return;
+    handedOut.current = new WeakSet();
     const at = spotIn(built.current, v.state.selection);
     show(view, at ? { ...movedWith(was, view.source, at), whole: at.whole === true } : { from: 0, to: 0 });
   }, [view, show]);
@@ -1111,6 +1152,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       toggleQuotation: () => {
         toggleQuotation();
+        pm.current?.focus();
+      },
+      toggleSide: (side) => {
+        toggleSide(side);
         pm.current?.focus();
       },
       move: (up) => {

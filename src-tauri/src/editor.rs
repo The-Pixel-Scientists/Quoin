@@ -11,9 +11,9 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing, EditError,
-    FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError, Running,
-    Side, Slot, Styles, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing,
+    EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError,
+    Running, Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -77,8 +77,16 @@ pub enum Edit {
     DeleteRange {
         from: usize,
         to: usize,
+        /// The next edit puts something in its place. Undo takes back both
+        /// at once (issue #227).
+        #[serde(default)]
+        then: bool,
     },
     SplitBlock {
+        at: usize,
+    },
+    /// A new line in the same paragraph (issue #232).
+    BreakLine {
         at: usize,
     },
     /// An empty paragraph after `block`, a figure or a frame, with the
@@ -119,6 +127,19 @@ pub enum Edit {
     /// Starts a quotation on an empty line.
     StartQuotation {
         at: usize,
+    },
+    /// Sets the paragraphs from block `first` to `last` in the middle or to
+    /// the right, or back (#226). `at` is the cursor.
+    SetSide {
+        first: usize,
+        last: usize,
+        side: Option<SideName>,
+        at: usize,
+    },
+    /// Starts one of those on an empty line.
+    StartSide {
+        at: usize,
+        side: SideName,
     },
     /// Who or what a quotation is from; no words take it away.
     SetQuotationSource {
@@ -656,6 +677,23 @@ impl From<MarkKind> for Dressing {
     }
 }
 
+/// A [`Across`], as the interface names it.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SideName {
+    Center,
+    Right,
+}
+
+impl From<SideName> for Across {
+    fn from(side: SideName) -> Self {
+        match side {
+            SideName::Center => Across::Centre,
+            SideName::Right => Across::Right,
+        }
+    }
+}
+
 /// One file open in the visual editor.
 pub struct EditorDoc {
     doc: Document,
@@ -664,6 +702,8 @@ pub struct EditorDoc {
     /// The run of typing or deleting that the last undo step holds, while
     /// the next letter may still join it.
     run: Option<Run>,
+    /// The next edit is one step with the last.
+    joining: bool,
 }
 
 /// Letters typed or deleted one after another, which undo as one (#170).
@@ -688,7 +728,7 @@ impl Run {
             Edit::InsertText { text, .. } | Edit::InsertMarked { text, .. } => {
                 (true, caret?, text.as_str())
             }
-            Edit::DeleteRange { from, to } => (false, *from, source.get(*from..*to)?),
+            Edit::DeleteRange { from, to, .. } => (false, *from, source.get(*from..*to)?),
             _ => return None,
         };
         // Deleting a selection is a step of its own.
@@ -708,7 +748,7 @@ impl Run {
         let here = match edit {
             Edit::InsertText { at, .. } => *at == self.at,
             // Backspace takes what is before the last one, Delete what is after.
-            Edit::DeleteRange { from, to } => *to == self.at || *from == self.at,
+            Edit::DeleteRange { from, to, .. } => *to == self.at || *from == self.at,
             _ => false,
         };
         let pause = if self.word && next.word {
@@ -754,6 +794,7 @@ impl EditorDoc {
             undo: Vec::new(),
             redo: Vec::new(),
             run: None,
+            joining: false,
         }
     }
 
@@ -819,9 +860,10 @@ impl EditorDoc {
     }
 
     /// Keeps the step that undoes `edit`, in the step before it when both
-    /// are part of one run.
-    fn keep_run(&mut self, mut step: Step, edit: &Edit, next: Option<Run>) {
-        let joins = matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
+    /// are part of one run, or `joining` says so.
+    fn keep_run(&mut self, mut step: Step, edit: &Edit, next: Option<Run>, joining: bool) {
+        let joins =
+            joining || matches!((&self.run, &next), (Some(run), Some(n)) if run.goes_on(n, edit));
         match self.undo.last_mut() {
             Some(before) if joins => {
                 // One change for the whole run, however long it gets: each is
@@ -847,6 +889,7 @@ impl EditorDoc {
             _ => self.keep(step),
         }
         self.run = next;
+        self.joining = matches!(edit, Edit::DeleteRange { then: true, .. });
     }
 
     /// Applies an edit. On error nothing changes.
@@ -855,6 +898,7 @@ impl EditorDoc {
     }
 
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
+        let joining = std::mem::take(&mut self.joining);
         let d = &self.doc;
         let mut set_caret = None;
         let mut moved = None;
@@ -949,8 +993,9 @@ impl EditorDoc {
                 text,
                 match_case,
             } => d.replace_all(query, text, *match_case),
-            Edit::DeleteRange { from, to } => d.delete_range(*from..*to),
+            Edit::DeleteRange { from, to, .. } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
+            Edit::BreakLine { at } => d.break_line(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
                 Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
@@ -1002,6 +1047,23 @@ impl EditorDoc {
                 }),
             },
             Edit::StartQuotation { at } => with_caret(d.start_quotation(*at), &mut set_caret),
+            Edit::SetSide {
+                first,
+                last,
+                side,
+                at,
+            } => match d.set_side(*first, *last, side.map(Across::from), *at) {
+                Err(EditError::WrongKind) => {
+                    return Err(
+                        "Only paragraphs can go in the middle or to the right. The document’s design sets the rest."
+                            .into(),
+                    );
+                }
+                made => with_caret(made, &mut set_caret),
+            },
+            Edit::StartSide { at, side } => {
+                with_caret(d.start_side(*at, Across::from(*side)), &mut set_caret)
+            }
             Edit::SetQuotationSource { block, words } => d.set_quotation_source(*block, words),
             Edit::MakeStrong { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Strong), &mut marked),
             Edit::MakeEmph { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Emph), &mut marked),
@@ -1263,7 +1325,9 @@ impl EditorDoc {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
-            Edit::JoinWithNext { .. } => Some(patch.range.start + patch.text.len()),
+            Edit::JoinWithNext { .. } | Edit::BreakLine { .. } => {
+                Some(patch.range.start + patch.text.len())
+            }
             // An empty item that ended its list leaves the cursor on the
             // empty line, after the second line break.
             Edit::SplitBlock { .. }
@@ -1278,6 +1342,10 @@ impl EditorDoc {
             | Edit::InsertMath { .. }
             | Edit::InsertReference { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            // At the end of the file, on the empty line before its line end.
+            Edit::SplitBlock { .. } if patch.text.ends_with("\n\n\n") => {
+                Some(patch.range.start + patch.text.len() - 1)
             }
             Edit::ReplaceText { .. } | Edit::SplitBlock { .. } | Edit::MakeLink { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).len())
@@ -1366,7 +1434,7 @@ impl EditorDoc {
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
-        self.keep_run(back, edit, run);
+        self.keep_run(back, edit, run, joining);
         let mut view = self.view(caret);
         view.frame = frame;
         view.selection = selection;
@@ -1585,6 +1653,28 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn enter_at_the_end_of_a_file_without_a_line_end_starts_a_paragraph() {
+        for (source, written) in [
+            ("One.", "One.\n\nTwo\n"),
+            ("*One*", "*One*\n\nTwo\n"),
+            ("One \\ x", "One \\ x\n\nTwo\n"),
+            ("One.\n", "One.\n\nTwo\n"),
+        ] {
+            let mut doc = EditorDoc::open(source, []);
+            let at = source.trim_end().len();
+            let caret = edit(&mut doc, Edit::SplitBlock { at }).caret.unwrap();
+            let v = edit(
+                &mut doc,
+                Edit::InsertText {
+                    at: caret,
+                    text: "Two".into(),
+                },
+            );
+            assert_eq!(v.source.trim_end(), written.trim_end(), "{source:?}");
+        }
     }
 
     #[test]
@@ -1930,7 +2020,11 @@ mod tests {
         // Backspace three times, then a letter in their place.
         for from in [6, 5, 4] {
             now += quick;
-            let e = Edit::DeleteRange { from, to: from + 1 };
+            let e = Edit::DeleteRange {
+                from,
+                to: from + 1,
+                then: false,
+            };
             doc.edit_at(&e, now).unwrap();
         }
         type_out(&mut doc, 4, "x", &mut now, quick);
@@ -2144,6 +2238,42 @@ mod tests {
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));
+    }
+
+    #[test]
+    fn what_takes_the_place_of_a_selection_undoes_with_it() {
+        let text = "One two three.\n\nFour.\n";
+        let nexts = [
+            serde_json::json!({"op": "insertText", "at": 4, "text": "x"}),
+            serde_json::json!({"op": "splitBlock", "at": 4}),
+            serde_json::json!({"op": "insertPageBreak", "at": 4}),
+        ];
+        for next in nexts {
+            let mut doc = EditorDoc::open(text, None);
+            let gone = serde_json::json!({"op": "deleteRange", "from": 4, "to": 13, "then": true});
+            edit(&mut doc, serde_json::from_value(gone).unwrap());
+            let v = edit(&mut doc, serde_json::from_value(next).unwrap());
+            let made = v.source;
+            assert_eq!(edit(&mut doc, Edit::Undo).source, text);
+            assert_eq!(edit(&mut doc, Edit::Redo).source, made);
+            assert_eq!(edit(&mut doc, Edit::Undo).source, text);
+        }
+        // One that is refused leaves the next edit a step of its own.
+        let mut doc = EditorDoc::open(text, None);
+        let gone = Edit::DeleteRange {
+            from: 4,
+            to: 13,
+            then: true,
+        };
+        edit(&mut doc, gone);
+        let no = serde_json::json!({"op": "moveBlocks", "first": 0, "last": 0, "up": true, "from": 4, "to": 4});
+        doc.edit(&serde_json::from_value(no).unwrap()).unwrap_err();
+        let add = |at, text: &str| Edit::InsertText {
+            at,
+            text: text.into(),
+        };
+        edit(&mut doc, add(0, "A"));
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "One .\n\nFour.\n");
     }
 
     #[test]

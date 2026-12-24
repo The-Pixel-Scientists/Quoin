@@ -107,7 +107,7 @@ describe('opening what is there to change it', () => {
     fireEvent(box, paste);
     await waitFor(() =>
       expect(edits).toEqual([
-        { op: 'deleteRange', from: at('above]'), to: at('] #link("https://c') },
+        { op: 'deleteRange', from: at('above]'), to: at('] #link("https://c'), then: true },
         { op: 'pasteText', at: at('#link(<start>)'), text: 'it' },
       ]),
     );

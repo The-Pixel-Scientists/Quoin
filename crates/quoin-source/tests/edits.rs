@@ -718,7 +718,7 @@ fn bold_and_italic_twice_turn_off_again() {
 fn enter_in_or_after_bold_text_splits_cleanly() {
     // #120.
     let cases = [
-        ("One two *four*", "four", 4, "One two *four*\n\n"),
+        ("One two *four*", "four", 4, "One two *four*\n\n\n"),
         (
             "One two *four* more",
             "four",

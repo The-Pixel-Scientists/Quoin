@@ -46,6 +46,10 @@ impl Document {
         })
     }
 
+    pub(crate) fn is_quotation(&self, block: usize) -> bool {
+        self.quote_in(block).is_some()
+    }
+
     /// The value of the quotation's `attribution`, and the whole argument.
     fn attribution<'a>(&self, quote: &Quote<'a>) -> Option<(LinkedNode<'a>, LinkedNode<'a>)> {
         let named = |a: &LinkedNode<'a>| {

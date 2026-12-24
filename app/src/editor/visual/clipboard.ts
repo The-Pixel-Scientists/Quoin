@@ -20,6 +20,8 @@ export type Rich =
   | { type: 'heading'; level: number; runs: RichRun[] }
   | { type: 'list'; start?: number; items: Rich[][] }
   | { type: 'quote'; blocks: Rich[] }
+  /** Paragraphs in the middle or on the right (issue #226). */
+  | { type: 'aligned'; side: 'center' | 'right'; blocks: Rich[] }
   | { type: 'code'; text: string }
   | { type: 'table'; header: number; rows: RichCell[][] }
   | { type: 'rule' };
@@ -50,6 +52,8 @@ interface Around {
   link?: string;
   /** In a heading, whose words are bold already. */
   heading?: boolean;
+  /** The side its paragraphs are set to, where they can keep it. */
+  side?: 'center' | 'right' | undefined;
   /** In a cell or an item, where a heading is only bold words and a table only its words. */
   small?: boolean;
 }
@@ -72,15 +76,29 @@ function marksOf(el: HTMLElement, around: Around): ReadonlySet<RichMark> {
   return marks;
 }
 
+/** The side `el` sets its words to, from its own style, or from around it. */
+function sideOf(el: HTMLElement, around: Around): Around['side'] {
+  if (around.small) return undefined;
+  if (el.classList.contains('q-side')) return el.classList.contains('q-side-center') ? 'center' : el.classList.contains('q-side-right') ? 'right' : undefined;
+  const set = el.style.textAlign || el.getAttribute('align') || (el.tagName === 'CENTER' ? 'center' : '');
+  if (!set) return around.side;
+  return /center$/i.test(set) ? 'center' : /^(right|end)$/i.test(set) ? 'right' : undefined;
+}
+
 class Reader {
   blocks: (Rich | Item)[] = [];
   runs: RichRun[] = [];
 
   /** Ends the paragraph being read, as `made` of its words. */
-  flush(made: (runs: RichRun[]) => Rich | Item = (runs) => ({ type: 'paragraph', runs })) {
+  flush(made: (runs: RichRun[]) => Rich | Item = (runs) => ({ type: 'paragraph', runs }), side?: 'center' | 'right') {
     const runs = trimmed(this.runs);
     this.runs = [];
-    if (runs.length > 0) this.blocks.push(made(runs));
+    if (runs.length === 0) return;
+    const block = made(runs);
+    const last = this.blocks.at(-1);
+    if (!side) this.blocks.push(block);
+    else if (last?.type === 'aligned' && last.side === side) last.blocks.push(block as Rich);
+    else this.blocks.push({ type: 'aligned', side, blocks: [block as Rich] });
   }
 
   text(words: string, { marks, link }: Around) {
@@ -102,7 +120,7 @@ class Reader {
     else if (is('math')) this.runs.push({ math: shown });
     else if (is('linebreak')) this.runs.push({ break: true });
     else if (is('footnote') && words) this.runs.push({ footnote: words });
-    else if (is('data')) this.text(shown, around);
+    else if (is('data') || is('fixed-text')) this.text(shown, around);
   }
 
   within(node: Node, around: Around) {
@@ -159,7 +177,7 @@ class Reader {
       const items: Rich[][] = [];
       for (const child of el.children) {
         const reader = new Reader();
-        reader.read(child, { ...inner, small: true });
+        reader.read(child, { ...inner, small: true, side: undefined });
         reader.flush();
         const blocks = reader.done();
         // A list straight inside a list belongs to the item before it.
@@ -192,9 +210,12 @@ class Reader {
       return this.flush((runs) => ({ type: 'item', level, numbered, runs: word?.left ? without(runs, word.left) : runs }));
     }
     const block = BLOCKS.has(tag);
-    if (block) this.flush();
+    if (block) {
+      this.flush(undefined, around.side);
+      inner.side = sideOf(el, around);
+    }
     this.within(el, inner);
-    if (block) this.flush();
+    if (block) this.flush(undefined, inner.side);
   }
 
   /** What was read, with each run of items put together as a list. */
@@ -278,7 +299,7 @@ function tableOf(el: HTMLElement, around: Around): Rich | null {
   const cell = (c: HTMLElement): RichCell => {
     const reader = new Reader();
     const header = c.tagName === 'TH' || c.classList.contains('q-cell-header');
-    reader.within(c, { ...around, marks: marksOf(c, around), small: true, heading: header });
+    reader.within(c, { ...around, marks: marksOf(c, around), small: true, side: undefined, heading: header });
     reader.flush();
     const span = (name: string) => Math.max(1, whole(c.getAttribute(name)));
     return { blocks: reader.done(), columns: Number(/span (\d+)/.exec(c.style.gridColumn)?.[1]) || span('colspan'), rows: span('rowspan') };

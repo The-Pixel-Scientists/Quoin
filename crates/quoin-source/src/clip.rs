@@ -104,7 +104,7 @@ impl Document {
         self.tried(patch, markup)
     }
 
-    fn block_for_words(&self, at: usize) -> Result<&crate::Block, EditError> {
+    pub(crate) fn block_for_words(&self, at: usize) -> Result<&crate::Block, EditError> {
         let block = self.owned_block_for(&(at..at))?;
         if matches!(block.kind, BlockKind::Comment | BlockKind::Locked)
             || !self.source().is_char_boundary(at)

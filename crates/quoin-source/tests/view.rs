@@ -241,3 +241,51 @@ fn new_pictures_and_tables_are_figures() {
         .collect();
     assert_eq!(callees, ["image", "table"], "{v:#?}");
 }
+
+/// Issues #232 and #233: a line break holds the space after it, and a space
+/// typed after bold words at the end of a paragraph is shown there.
+#[test]
+fn spaces_at_the_end_and_after_a_line_break() {
+    let inlines = |src: &str| -> Vec<String> {
+        let shown = open(src).view().swap_remove(0).inlines;
+        let part = |i: &Inline| match i {
+            Inline::Text { text, marks, .. } => format!("{text}{}", marks.len()),
+            Inline::Linebreak { range } => format!("break {range:?}"),
+            _ => String::new(),
+        };
+        shown.iter().map(part).collect()
+    };
+    assert_eq!(inlines("A *b* \n\nC\n"), ["A 0", "b1", " 0"]);
+    assert_eq!(inlines("A \\ b"), ["A 0", "break 2..4", "b0"]);
+    assert_eq!(inlines("A \\\n  b"), ["A 0", "break 2..6", "b0"]);
+    assert_eq!(inlines("A \\ \n\nB"), ["A 0", "break 2..4"]);
+    assert_eq!(inlines("A \\ \n"), ["A 0", "break 2..4"]);
+}
+
+/// Issue #232.
+#[test]
+fn a_new_line_in_the_same_paragraph() {
+    let broken = |src: &str| {
+        let at = src.find('|').unwrap();
+        let mut doc = open(&src.replace('|', ""));
+        let p = doc.break_line(at)?;
+        doc.apply(&p).unwrap();
+        assert_eq!(doc.error_count(), 0);
+        let mut text = doc.source().to_string();
+        text.insert(p.range.start + p.text.len(), '|');
+        Ok::<_, quoin_source::EditError>(text)
+    };
+    for (from, to) in [
+        ("Quay Street|Hull\n", "Quay Street \\ |Hull\n"),
+        ("Quay Street | Hull\n", "Quay Street \\ |Hull\n"),
+        ("Quay Street|\n\nHull\n", "Quay Street \\ |\n\nHull\n"),
+        ("One \\ |\n", "One \\ \\ |\n"),
+        ("- One|\n- Two\n", "- One \\ |\n- Two\n"),
+        ("= One| two\n", "= One \\ |two\n"),
+        ("*bo|ld*\n", "*bo \\ |ld*\n"),
+        ("#align(right)[A|- b]\n", "#align(right)[A \\ |- b]\n"),
+    ] {
+        assert_eq!(broken(from).unwrap(), to);
+    }
+    assert!(broken("A\n\n|\n\nB\n").is_err());
+}
