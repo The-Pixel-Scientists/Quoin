@@ -347,6 +347,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
   const shownView = useRef(view);
+  /** The views handed out since the last one from outside: the page gives each back, late when typing is fast. */
+  const handedOut = useRef(new WeakSet<EditorView>());
   /** Where an input method's composition began, in source bytes (issue #84). */
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
@@ -491,6 +493,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           show(answer, { ...movedWith(before, answer.source, keep), whole });
+          handedOut.current.add(answer);
           latest.current.onView(answer);
         }
         return refused;
@@ -847,6 +850,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
+        if (key === 'Enter' && e.shiftKey && !isMod(e) && !e.altKey) {
+          run((bb, state) => {
+            const r = toSourceRange(bb, state.selection.from, state.selection.to);
+            const here = blockAt(bb, state.selection.head);
+            // On an empty line there is nothing to stay with.
+            if (!r || !here?.editable || here.blank) return [];
+            const add: Edit = { op: 'breakLine', at: r.from };
+            return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
+          });
+          return true;
+        }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
@@ -1051,6 +1065,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const v = pm.current;
     const was = shownSource.current;
     if (!v || view.source === was) return;
+    // One of this editor's own, from before the letters typed since. Drawing
+    // it again would put the cursor back among them.
+    if (handedOut.current.has(view)) return;
+    handedOut.current = new WeakSet();
     const at = spotIn(built.current, v.state.selection);
     show(view, at ? { ...movedWith(was, view.source, at), whole: at.whole === true } : { from: 0, to: 0 });
   }, [view, show]);

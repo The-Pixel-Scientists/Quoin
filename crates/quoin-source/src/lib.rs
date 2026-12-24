@@ -825,6 +825,23 @@ impl Document {
         })
     }
 
+    /// Patch to start a new line at `at` in the same paragraph (issue #232).
+    /// The cursor goes to its end. The break stays on the source's line, so
+    /// nothing after it can be read as a heading or an item.
+    pub fn break_line(&self, at: usize) -> Result<Patch, EditError> {
+        let block = self.block_for_words(at)?;
+        if block.kind == BlockKind::Break {
+            return Err(EditError::WrongKind);
+        }
+        let s = self.src.text();
+        let spaces = s[at..].len() - s[at..].trim_start_matches([' ', '\t']).len();
+        let apart = at == block.range.start || s[..at].ends_with(char::is_whitespace);
+        Ok(Patch {
+            range: at..at + spaces,
+            text: if apart { "\\ " } else { " \\ " }.to_string(),
+        })
+    }
+
     /// Patch to add the markup `write` makes at `at`, in a line of words or
     /// on the empty line of a new paragraph. It is told what is written
     /// before `at` and after it.
@@ -1063,6 +1080,10 @@ impl Document {
         let rest = &self.src.text()[end..block.range.end.max(end)];
         let mark = mark_at_start(rest).filter(|_| opens.is_empty());
         let kept = mark.map_or(String::new(), |at| format!("{}\\", &rest[..at]));
+        // A file may end without a line end. The new paragraph needs one
+        // after it, or there is no empty line to write on.
+        let last = text == "\n\n" && end == src.len() && opens.is_empty();
+        let text = if last { "\n\n\n" } else { &text };
         Ok(Patch {
             range: start..end + mark.unwrap_or(0),
             text: format!("{closes}{text}{opens}{kept}"),

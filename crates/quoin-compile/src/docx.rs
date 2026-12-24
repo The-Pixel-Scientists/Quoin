@@ -58,6 +58,7 @@ pub(crate) fn docx(
         note_format: found.series.first().map_or("decimal", |m| note_format(m)),
         series: found.series,
         in_note: false,
+        in_heading: false,
         in_contents: false,
         headings: found.headings,
         pages,
@@ -311,6 +312,8 @@ pub(crate) struct Writer<'a> {
     series: Vec<String>,
     /// Writing a footnote's text.
     in_note: bool,
+    /// Inside a heading, whose words all go on one line.
+    in_heading: bool,
     /// Writing the contents, which leave out the headings' footnotes.
     in_contents: bool,
     /// The footnotes, for footnotes.xml, and their own relationships.
@@ -491,7 +494,9 @@ impl Writer<'_> {
                     _ => "Heading5",
                 };
                 self.start_paragraph(Some(style));
+                self.in_heading = true;
                 self.inlines(el, RunStyle::default());
+                self.in_heading = false;
                 self.finish_paragraph();
             }
             "p" | "dt" | "dd" => {
@@ -705,6 +710,13 @@ impl Writer<'_> {
                     "math" => {
                         self.equation(el);
                         return;
+                    }
+                    "div" if self.in_heading => {
+                        let p = self.paragraph();
+                        p.side = laid_out::side(el).or(p.side);
+                        if !p.xml.is_empty() {
+                            self.text(" ", s);
+                        }
                     }
                     _ if is_block(el) => {
                         self.finish_paragraph();

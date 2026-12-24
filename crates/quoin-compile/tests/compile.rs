@@ -896,6 +896,32 @@ mod export {
     }
 
     #[test]
+    fn a_heading_laid_out_on_the_page_stays_a_heading() {
+        let text = "= #align(center)[Title *one*]\n#align(center)[Middle #align(left)[Edge]]\n\n*#align(right)[Bold]*\n\n#table(table.header[#align(center)[Head]], [Cell])\n";
+        let folder = Folder::new("export-laid-out-heading", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        let latex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        let heading = word
+            .split("<w:p>")
+            .find(|p| p.contains("Heading1"))
+            .unwrap();
+        for part in ["Title ", ">one<", "<w:jc w:val=\"center\"/>"] {
+            assert!(heading.contains(part), "{word}");
+        }
+        assert_eq!(word.matches("<w:jc w:val=\"left\"/>").count(), 1, "{word}");
+        for part in [
+            "\\section{Title \\textbf{one}}",
+            "\\begin{flushleft}\nEdge\n\\end{flushleft}",
+            "\\textbf{Bold}",
+            "\\textbf{Head}",
+        ] {
+            assert!(latex.contains(part), "{part} is not in {latex}");
+        }
+    }
+
+    #[test]
     fn the_contents_are_a_table_of_contents_to_word() {
         let text = "#outline()\n#outline(title: none, target: figure)\n= Tides#footnote[A note.] and *winds*\n#pagebreak()\n== High water\n#figure(rect(), caption: [A quay])\n#pagebreak()\n= Repairs\n";
         let word = |text: &str| {

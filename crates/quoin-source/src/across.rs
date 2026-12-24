@@ -24,10 +24,36 @@ impl Across {
     }
 }
 
+/// What stands in an `#align`.
+struct Aligned {
+    /// Its words, trimmed.
+    words: Range<usize>,
+    /// How far in the lines are written, when the words start on a line of
+    /// their own.
+    indent: Option<usize>,
+    /// The label after the call, with the space before it.
+    label: Range<usize>,
+}
+
+/// `words` with every line after the first `indent` further out, so that the
+/// items of a list still line up, and where the place `at` in them is then.
+fn further_out(words: &str, indent: usize, at: usize) -> (String, usize) {
+    let mut out = String::with_capacity(words.len());
+    let (mut from, mut caret) = (0, at);
+    for (n, line) in words.split_inclusive('\n').enumerate() {
+        let spaces = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let cut = if n == 0 { 0 } else { spaces.min(indent) };
+        out.push_str(&line[cut..]);
+        caret -= cut.min(at.saturating_sub(from));
+        from += line.len();
+    }
+    (out, caret)
+}
+
 impl Document {
-    /// The words inside the `#align` that block `i` is, trimmed, when it
-    /// says no more than a side.
-    fn aligned(&self, i: usize) -> Option<Range<usize>> {
+    /// What the `#align` that block `i` is holds, when it says no more than
+    /// a side.
+    fn aligned(&self, i: usize) -> Option<Aligned> {
         let b = self
             .blocks
             .get(i)
@@ -36,11 +62,23 @@ impl Document {
         let call = root
             .children()
             .find(|n| n.range().start == b.range.start + 1 && n.kind() == SyntaxKind::FuncCall)?;
-        let after = &self.source()[call.range().end..b.range.end.max(call.range().end)];
-        if call.children().next()?.leaf_text() != "align"
-            || !after.trim_start_matches(';').trim().is_empty()
-        {
+        if call.children().next()?.leaf_text() != "align" {
             return None;
+        }
+        let close = call.range().end;
+        let mut label = close..close;
+        for n in root.children().filter(|n| n.range().start >= close) {
+            if n.range().start >= b.range.end {
+                break;
+            }
+            match n.kind() {
+                SyntaxKind::Semicolon if label.is_empty() => {
+                    label = n.range().end..n.range().end;
+                }
+                SyntaxKind::Label => label.end = n.range().end,
+                SyntaxKind::Space => {}
+                _ => return None,
+            }
         }
         let args = call.children().find(|n| n.kind() == SyntaxKind::Args)?;
         let mut said = args.children().filter(|a| {
@@ -64,7 +102,12 @@ impl Document {
         let inside = body.range().start + 1..body.range().end - 1;
         let words = &self.source()[inside.clone()];
         let lead = words.len() - words.trim_start().len();
-        Some(inside.start + lead..(inside.start + words.trim_end().len()).max(inside.start + lead))
+        let start = inside.start + lead;
+        Some(Aligned {
+            words: start..(inside.start + words.trim_end().len()).max(start),
+            indent: words[..lead].rfind('\n').map(|n| lead - n - 1),
+            label,
+        })
     }
 
     /// Patch to set the paragraphs from block `first` to block `last` in the
@@ -87,6 +130,8 @@ impl Document {
         let mut text = open.to_string();
         let mut caret = start + open.len();
         let mut done = start;
+        let mut own_line = false;
+        let mut after = "";
         for (i, b) in (first..=last).zip(blocks) {
             match b.kind {
                 BlockKind::Break if i != first && i != last => continue,
@@ -94,16 +139,43 @@ impl Document {
                 _ => return Err(EditError::WrongKind),
             }
             let end = b.range.start + s[b.range.clone()].trim_end().len();
-            let words = self.aligned(i).unwrap_or(b.range.start..end);
+            let held = self.aligned(i).unwrap_or(Aligned {
+                words: b.range.start..end,
+                indent: None,
+                label: end..end,
+            });
+            let words = held.words;
             text.push_str(&s[done..b.range.start]);
-            if at >= b.range.start {
-                caret = start + text.len() + at.clamp(words.start, words.end) - words.start;
+            // A list keeps its shape only on lines of its own.
+            if i == first
+                && side.is_some()
+                && held.indent.is_some()
+                && s[words.clone()].contains('\n')
+            {
+                text.push('\n');
+                own_line = true;
             }
-            text.push_str(&s[words]);
+            let place = at.clamp(words.start, words.end) - words.start;
+            let (words, place) = further_out(&s[words], held.indent.unwrap_or(0), place);
+            if at >= b.range.start {
+                caret = start + text.len() + place;
+            }
+            text.push_str(&words);
+            // The label of the only paragraph stays after the call.
+            let label = &s[held.label];
+            if first == last && side.is_some() {
+                after = label;
+            } else {
+                text.push_str(label);
+            }
             done = end;
         }
         if side.is_some() {
-            text.push_str(if joins_call(&s[done..]) { "];" } else { "]" });
+            text.push_str(if own_line { "\n]" } else { "]" });
+            text.push_str(after);
+            if after.is_empty() && joins_call(&s[done..]) {
+                text.push(';');
+            }
         }
         let range = start..done;
         Ok((Patch { range, text }, caret))

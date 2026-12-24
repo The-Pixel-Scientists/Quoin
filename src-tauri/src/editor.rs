@@ -85,6 +85,10 @@ pub enum Edit {
     SplitBlock {
         at: usize,
     },
+    /// A new line in the same paragraph (issue #232).
+    BreakLine {
+        at: usize,
+    },
     /// An empty paragraph after `block`, a figure or a frame, with the
     /// cursor in it (#178).
     StartAfter {
@@ -991,6 +995,7 @@ impl EditorDoc {
             } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to, .. } => d.delete_range(*from..*to),
             Edit::SplitBlock { at } => d.split_block(*at),
+            Edit::BreakLine { at } => d.break_line(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
                 Err(EditError::NoNeighbour) => return Err("Those two cannot be joined.".into()),
@@ -1320,7 +1325,9 @@ impl EditorDoc {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
-            Edit::JoinWithNext { .. } => Some(patch.range.start + patch.text.len()),
+            Edit::JoinWithNext { .. } | Edit::BreakLine { .. } => {
+                Some(patch.range.start + patch.text.len())
+            }
             // An empty item that ended its list leaves the cursor on the
             // empty line, after the second line break.
             Edit::SplitBlock { .. }
@@ -1335,6 +1342,10 @@ impl EditorDoc {
             | Edit::InsertMath { .. }
             | Edit::InsertReference { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            // At the end of the file, on the empty line before its line end.
+            Edit::SplitBlock { .. } if patch.text.ends_with("\n\n\n") => {
+                Some(patch.range.start + patch.text.len() - 1)
             }
             Edit::ReplaceText { .. } | Edit::SplitBlock { .. } | Edit::MakeLink { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).len())
@@ -1642,6 +1653,28 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn enter_at_the_end_of_a_file_without_a_line_end_starts_a_paragraph() {
+        for (source, written) in [
+            ("One.", "One.\n\nTwo\n"),
+            ("*One*", "*One*\n\nTwo\n"),
+            ("One \\ x", "One \\ x\n\nTwo\n"),
+            ("One.\n", "One.\n\nTwo\n"),
+        ] {
+            let mut doc = EditorDoc::open(source, []);
+            let at = source.trim_end().len();
+            let caret = edit(&mut doc, Edit::SplitBlock { at }).caret.unwrap();
+            let v = edit(
+                &mut doc,
+                Edit::InsertText {
+                    at: caret,
+                    text: "Two".into(),
+                },
+            );
+            assert_eq!(v.source.trim_end(), written.trim_end(), "{source:?}");
+        }
     }
 
     #[test]

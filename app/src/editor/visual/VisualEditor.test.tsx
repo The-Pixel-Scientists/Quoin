@@ -56,6 +56,13 @@ describe('the visual editor', () => {
     expect(edits).toEqual([{ op: 'splitBlock', at: 31 }]);
   });
 
+  it('sends Shift+Enter as a new line in the same paragraph (issue #232)', async () => {
+    const { ref, box, edits } = setup();
+    act(() => ref.current!.reveal(31));
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'breakLine', at: 31 }]));
+  });
+
   it('runs edits one after another, each against the answer before it', async () => {
     let release: () => void = () => {};
     const { ref, box, edits } = setup(
@@ -301,6 +308,27 @@ describe('the visual editor', () => {
     const shift = <T,>(v: T): T => (Array.isArray(v) ? v.map(shift) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'start' || k === 'end') && typeof x === 'number' ? x + more.length : shift(x)])) : v) as T;
     rerender(<VisualEditor ref={ref} file="main.typ" view={{ ...shift(view), source: more + view.source }} send={send} onView={onView} onRefused={onRefused} />);
     expect(ref.current!.selection()).toMatchObject({ from: place + more.length, to: place + more.length });
+  });
+
+  it('is not put back by its own answer coming round late, as in fast typing (issue #231)', async () => {
+    const { ref, rerender, send, onView, onRefused } = setup((edit) => {
+      const n = 'at' in edit ? edit.at : 0;
+      return Promise.resolve({ ...view, source: `${view.source}${'x'.repeat(n - 30)}`, caret: n + 1 });
+    });
+    const shows = (v: EditorView) => rerender(<VisualEditor ref={ref} file="main.typ" view={v} send={send} onView={onView} onRefused={onRefused} />);
+    await act(async () => {
+      await ref.current!.apply({ op: 'insertText', at: 31, text: 'a' });
+      await ref.current!.apply({ op: 'insertText', at: 32, text: 'b' });
+    });
+    const [first, second] = onView.mock.calls.map(([v]) => v as EditorView);
+    shows(first!);
+    expect(ref.current!.source()).toBe(second!.source);
+    expect(ref.current!.selection()).toMatchObject({ from: 33 });
+    // One from outside is drawn, and so is going back to this one after it.
+    shows({ ...view, source: `${view.source}// Outside.` });
+    expect(ref.current!.source()).toContain('Outside');
+    shows(second!);
+    expect(ref.current!.source()).toBe(second!.source);
   });
 
   it('queues edits from the toolbar like any other', async () => {

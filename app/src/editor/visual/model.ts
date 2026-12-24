@@ -253,6 +253,7 @@ export type Edit =
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean }
   | { op: 'splitBlock'; at: number }
+  | { op: 'breakLine'; at: number }
   /** An empty paragraph after a figure or a frame, with the cursor in it. */
   | { op: 'startAfter'; block: number }
   | { op: 'joinWithNext'; block: number }
@@ -723,7 +724,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'link':
       return { label: i.url, kind: 'link', target: i.url, title: 'A web address. Click to change it.' };
     case 'linebreak':
-      return { label: '↵', kind: 'linebreak' };
+      return { label: '↵', kind: 'linebreak', title: 'A new line in the same paragraph.' };
     case 'call':
       if (i.name === 'data-value' && ctx) {
         // The view's range has the `#`; the use's has not.

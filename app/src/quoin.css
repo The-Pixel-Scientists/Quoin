@@ -613,6 +613,19 @@
   border-radius: 0.3em;
   background: var(--color-sunken);
 }
+/* The next line starts after it. */
+.q-visual .q-chip-linebreak {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  opacity: 0.6;
+}
+.q-visual .q-chip-linebreak::after {
+  content: '\A';
+  white-space: pre;
+}
 .q-visual .q-chip-parbreak {
   font-family: inherit;
 }

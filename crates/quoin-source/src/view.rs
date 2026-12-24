@@ -234,12 +234,10 @@ impl Document {
                     // Spaces typed at the end of the line belong to the block
                     // (see give_trailing_spaces) but to no node in it.
                     let shown = v.iter().map(Inline::end).max().unwrap_or(b.range.start);
-                    let tail = shown.max(b.range.start)..b.range.end;
-                    if !tail.is_empty()
-                        && self.source()[tail.clone()]
-                            .bytes()
-                            .all(|c| c == b' ' || c == b'\t')
-                    {
+                    // The last of them may be bold, so end before its `*`.
+                    let words = self.source()[b.range.clone()].trim_end_matches([' ', '\t']);
+                    let tail = shown.max(b.range.start + words.len())..b.range.end;
+                    if !tail.is_empty() && !after_break(&mut v, &tail, self.source()) {
                         w.text(
                             self.source()[tail.clone()].to_string(),
                             tail,
@@ -262,6 +260,23 @@ impl Document {
             });
         }
         out
+    }
+}
+
+/// Whether the space at `range` follows a line break. It is then part of the
+/// break, so that the next line starts with its first word. The line end
+/// that closes the file `source` stays out of it.
+fn after_break(out: &mut [Inline], range: &Range<usize>, source: &str) -> bool {
+    match out.last_mut() {
+        Some(Inline::Linebreak { range: before }) if before.end == range.start => {
+            let space = &source[range.clone()];
+            let line = space
+                .find(['\r', '\n'])
+                .filter(|_| range.end == source.len());
+            before.end = range.start + line.unwrap_or(space.len());
+            true
+        }
+        _ => false,
     }
 }
 
@@ -491,6 +506,9 @@ impl Walker<'_> {
             SyntaxKind::Space => {
                 // Spaces on one line keep their source text so offsets map
                 // exactly; a line break inside a paragraph shows as a space.
+                if after_break(out, &range, self.doc.source()) {
+                    return;
+                }
                 let t = n.leaf_text();
                 let exact = !t.contains(['\n', '\r']);
                 let shown = if exact {

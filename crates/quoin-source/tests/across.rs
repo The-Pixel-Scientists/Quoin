@@ -24,6 +24,32 @@ fn set(source: &str, last: &str, side: Option<Across>) -> Result<String, EditErr
 }
 
 #[test]
+fn a_list_and_a_label_keep_their_place() {
+    let list = "- Before\n\n#align(center)[\n  - One\n    - Un|der\n  - Two\n]\n\nAfter.\n";
+    assert_eq!(
+        set(list, "One", None).unwrap(),
+        "- Before\n\n- One\n  - Un|der\n- Two\n\nAfter.\n"
+    );
+    assert_eq!(
+        set(list, "One", Some(Across::Right)).unwrap(),
+        "- Before\n\n#align(right)[\n- One\n  - Un|der\n- Two\n]\n\nAfter.\n"
+    );
+    let named = "#align(center)[Wo|rds] <note>\n\nMore.\n";
+    let right = "#align(right)[Wo|rds] <note>\n\nMore.\n";
+    assert_eq!(set(named, "ds", Some(Across::Right)).unwrap(), right);
+    assert_eq!(set(named, "ds", None).unwrap(), "Wo|rds <note>\n\nMore.\n");
+    assert_eq!(
+        set(named, "More", Some(Across::Right)).unwrap(),
+        "#align(right)[Wo|rds <note>\n\nMore.]\n"
+    );
+    // With other words after the call it is no more than words.
+    assert_eq!(
+        set("#align(center)[Wo|rds] and\n", "and", None).unwrap(),
+        "#align(center)[Wo|rds] and\n"
+    );
+}
+
+#[test]
 fn a_paragraph_goes_to_the_middle_the_right_and_back() {
     let plain = "One.\n\nTo |my *cat*.\n\nThree.\n";
     let centred = "One.\n\n#align(center)[To |my *cat*.]\n\nThree.\n";

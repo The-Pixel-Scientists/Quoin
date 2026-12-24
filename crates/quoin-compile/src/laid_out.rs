@@ -24,6 +24,7 @@ use crate::dom::attr;
 
 const CENTRED: &str = "text-align: center";
 const RIGHT: &str = "text-align: right";
+const LEFT: &str = "text-align: left";
 
 /// Adds a rule for each of them to `library`.
 pub(crate) fn keep_words(library: &mut Library) {
@@ -53,11 +54,12 @@ pub(crate) fn keep_words(library: &mut Library) {
     }
 }
 
-/// `center` or `right` for a block that [`keep_words`] made of an `align`.
+/// `center`, `right` or `left` for a block that [`keep_words`] made of an `align`.
 pub(crate) fn side(el: &HtmlElement) -> Option<&'static str> {
     match attr(el, "style")? {
         CENTRED => Some("center"),
         RIGHT => Some("right"),
+        LEFT => Some("left"),
         _ => None,
     }
 }
@@ -135,7 +137,7 @@ fn held_by(it: &Content) -> Option<Content> {
         match align.alignment.get(StyleChain::default()).x()? {
             HAlignment::Center => Some(CENTRED),
             HAlignment::Right | HAlignment::End => Some(RIGHT),
-            _ => None,
+            HAlignment::Left | HAlignment::Start => Some(LEFT),
         }
     });
     let made = block(body);

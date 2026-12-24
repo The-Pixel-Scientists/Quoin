@@ -96,10 +96,11 @@ const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 
-/** What Tab does in the visual editor. These are not commands, so they are only listed. */
+/** What Tab and Shift+Enter do in the visual editor. These are not commands, so they are only listed. */
 const TAB_KEYS = [
   { keys: ['Tab'], does: 'Go to the next cell, or put a list item under the one above' },
   { keys: ['Shift', 'Tab'], does: 'Go to the cell before, or bring a list item back out' },
+  { keys: ['Shift', 'Enter'], does: 'Start a new line in the same paragraph' },
   { keys: ['Backspace'], does: 'At the start of a list item, bring it back out' },
 ];
 
