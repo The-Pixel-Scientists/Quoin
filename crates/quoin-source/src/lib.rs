@@ -778,7 +778,7 @@ impl Document {
         self.owned_block_for(&range)?;
         let inner = &self.src.text()[range.clone()];
         let quoted = url.replace('\\', "\\\\").replace('"', "\\\"");
-        let text = if inner == url {
+        let text = if inner == url || inner == escape_markup(url) {
             format!("#link(\"{quoted}\")")
         } else {
             // At the start of the brackets, "1. Tides" would be a list.

@@ -321,6 +321,10 @@ pub enum Edit {
         from: usize,
         to: usize,
         url: String,
+        /// An address just typed: the cursor is past it and stays on its
+        /// words (issue #242).
+        #[serde(default)]
+        typed: bool,
     },
     /// Names block `block`, so that cross-references can point at it.
     AddLabel {
@@ -1099,7 +1103,7 @@ impl EditorDoc {
             } => d.replace_math(range(*from, *to), math, alt.as_deref()),
             Edit::InsertMath { at, math, alt } => d.insert_math(*at, math, alt),
             Edit::InsertReference { at, label, words, .. } => d.insert_reference(*at, label, words),
-            Edit::MakeLink { from, to, url } => d.make_link(range(*from, *to), url),
+            Edit::MakeLink { from, to, url, .. } => d.make_link(range(*from, *to), url),
             Edit::SetNote { from, to, text } => match d.set_note(range(*from, *to), text) {
                 Err(PhraseError::Same) => return Ok(self.view(Some(*to))),
                 Err(PhraseError::Edit(e)) => Err(e),
@@ -1357,6 +1361,7 @@ impl EditorDoc {
             Edit::SplitBlock { .. } if patch.text.ends_with("\n\n\n") => {
                 Some(patch.range.start + patch.text.len() - 1)
             }
+            Edit::MakeLink { typed: true, .. } => None,
             Edit::ReplaceText { .. } | Edit::SplitBlock { .. } | Edit::MakeLink { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).len())
             }
@@ -2533,6 +2538,7 @@ mod tests {
                 from: at,
                 to: at + 3,
                 url: "https://example.org".into(),
+                typed: false,
             },
         );
         assert!(
@@ -2540,6 +2546,32 @@ mod tests {
             "{:?}",
             v.source
         );
+        assert!(v.caret.is_some());
+
+        // One made of what was typed leaves the cursor where the page had
+        // it, and one Undo takes it off (issue #242).
+        let end = v.source.len() - 1;
+        let was = edit(
+            &mut doc,
+            Edit::InsertText {
+                at: end,
+                text: " https://a.org/b ".into(),
+            },
+        );
+        let from = was.source.rfind("https:").unwrap();
+        let v = edit(
+            &mut doc,
+            Edit::MakeLink {
+                from,
+                to: from + was.source[from..].find(' ').unwrap(),
+                url: "https://a.org/b".into(),
+                typed: true,
+            },
+        );
+        assert!(v.source.contains(" #link(\"https://a.org/b\") "));
+        assert_eq!(v.caret, None);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, was.source);
+        edit(&mut doc, Edit::Undo);
 
         let taken = doc.edit(&Edit::AddLabel {
             block: 0,

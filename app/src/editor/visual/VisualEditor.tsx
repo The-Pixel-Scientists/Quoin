@@ -19,7 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readClipboard } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -28,7 +28,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, RefTarget, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Link, Picture, RefTarget, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -524,6 +524,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [show],
   );
 
+  /**
+   * Makes a link of an address that a space or Enter has just ended (issue
+   * 242). It is a step of its own, so one Undo makes it words again.
+   */
+  const linkAddress = useCallback(
+    (b: Built, address: Address | null) => {
+      const r = address && toSourceRange(b, address.from, address.to);
+      if (!r) return;
+      const written = () => new TextDecoder().decode(new TextEncoder().encode(shownSource.current).subarray(r.from, r.to));
+      const was = written();
+      // Only while it is still there: other edits may have gone before this one.
+      void run(() => (written() === was ? [{ op: 'makeLink', from: r.from, to: r.to, url: address.url, typed: true }] : []), true);
+    },
+    [run],
+  );
+
   // Edits at the selection: what is selected goes first, then the new text.
   const replaceSelection = useCallback(
     (text: string | null, paste: boolean | Rich[] = false): Intent =>
@@ -699,6 +715,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         void run((bb, state) => {
           if (waiting.current === typed) waiting.current = null;
           return replaceSelection(typed.text)(bb, state);
+        }).then((refused) => {
+          if (refused !== null || view.isDestroyed) return;
+          const { doc, selection } = view.state;
+          const start = selection.head - typed.text.length;
+          for (const space of typed.text.matchAll(/\s/g)) if (start + space.index > 0) linkAddress(built.current, addressBefore(doc, start + space.index));
         });
         waiting.current = typed;
         return true;
@@ -716,6 +737,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         const blocks = plain ? null : readClipboard(data?.getData('text/html') ?? '');
+        // An address on its own is a link, unless it goes into another's words.
+        const alone = text.trim();
+        const address = plain || blocks || /\s/.test(alone) ? null : addressIn(alone);
+        if (address && address.to - address.from === alone.length && !linkAt(view.state.doc, view.state.selection.from, view.state.selection.to)) {
+          run((bb, state) => replaceSelection(alone)(bb, state).map((e) => (e.op === 'insertText' ? { op: 'insertLink', at: e.at, text: address.url === alone ? '' : alone, url: address.url } : e)));
+          return true;
+        }
         if (text || blocks) run(replaceSelection(text, blocks ?? true));
         // Nothing the page can see. On Linux that may be a picture.
         else void latest.current.pastedPicture?.().then((png) => png.byteLength > 0 && !view.isDestroyed && picture(asDropped([new File([png], 'image.png', { type: 'image/png' })])), latest.current.onRefused);
@@ -953,12 +981,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (here && here.role !== 'block' && !onPage && !quote) return true;
           // An empty paragraph there is already the new line, too.
           if ((onPage || quote) && here.runs.length === 0) return true;
-          run((bb, state) => {
+          let ended: () => void = () => {};
+          void run((bb, state) => {
             const r = toSourceRange(bb, state.selection.from, state.selection.to);
             if (!r) return [];
             const { from: at, to: end } = r;
+            const address = addressBefore(state.doc, state.selection.from);
+            ended = () => linkAddress(bb, address);
             return end > at ? [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }] : [{ op: 'splitBlock', at }];
-          });
+          }).then((refused) => refused === null && ended());
           return true;
         }
         // Down from a figure with nothing under it starts a paragraph there.

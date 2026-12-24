@@ -479,6 +479,17 @@ fn pasted_text_becomes_paragraphs_or_items() {
 }
 
 #[test]
+fn an_address_as_it_is_typed_becomes_a_bare_link() {
+    let url = "https://a-b.org/c_d?e=1";
+    let mut doc = open("See \n");
+    let typed = doc.insert_text(4, url).unwrap();
+    doc.apply(&typed).unwrap();
+    let p = doc.make_link(4..4 + typed.text.len(), url).unwrap();
+    doc.apply(&p).unwrap();
+    assert_eq!(doc.source(), format!("See #link(\"{url}\")\n"));
+}
+
+#[test]
 fn links_footnotes_and_references() {
     let mut doc = open("See the site for more.\n\n#figure([x], caption: [A])<fig:a>\n");
     let at = doc.source().find("the site").unwrap();

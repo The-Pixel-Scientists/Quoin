@@ -5,6 +5,7 @@
 // mapper answers for a document with each of them.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { EditorView as PMView } from 'prosemirror-view';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CitationDialog } from './CitationDialog.tsx';
 import { InsertDialogs } from './InsertTools.tsx';
 import type { Asking, Changing } from './InsertTools.tsx';
-import { build, linkAt, toPm, toSourceRange, wordsInView } from './model.ts';
+import { addressBefore, addressIn, build, linkAt, toPm, toSourceRange, wordsInView } from './model.ts';
 import type { Edit, EditorView, RefTarget } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -202,5 +203,96 @@ describe('the dialogs that change them', () => {
         { op: 'deleteRange', from: 5, to: 9 },
       ]),
     );
+  });
+});
+
+describe('addresses in plain words (issue #242)', () => {
+  it('knows an address from the marks round it', () => {
+    const of = (words: string) => {
+      const a = addressIn(words);
+      return a && [words.slice(a.from, a.to), a.url];
+    };
+    expect(of('https://example.org/a-b?x=1.')).toEqual(['https://example.org/a-b?x=1', 'https://example.org/a-b?x=1']);
+    expect(of('(www.example.org/tea),')).toEqual(['www.example.org/tea', 'https://www.example.org/tea']);
+    expect(of('https://example.org/Tea_(meal))')).toEqual(['https://example.org/Tea_(meal)', 'https://example.org/Tea_(meal)']);
+    expect(of('<Jo.Bloggs@mail.example.org>')).toEqual(['Jo.Bloggs@mail.example.org', 'mailto:Jo.Bloggs@mail.example.org']);
+    expect(of('Https://example.org')).toEqual(['Https://example.org', 'https://example.org']);
+    for (const words of ['', '.', 'https://', 'www.', 'www.example', 'jo@example', '@smith', 'example.org', 'and/or', 'mailto:']) expect(of(words)).toBeNull();
+  });
+
+  /** A paragraph of `words`, as the shell gives it. */
+  const saying = (words: string): EditorView => ({
+    source: `${words}\n`,
+    blocks: [{ index: 0, depth: 0, kind: { type: 'paragraph' }, range: { start: 0, end: words.length }, inlines: [{ type: 'text', text: words, exact: true, marks: [], range: { start: 0, end: words.length } }] }],
+  }) as unknown as EditorView;
+
+  const open = (words: string) => {
+    let now = saying(words);
+    const edits: Edit[] = [];
+    let pane: PMView | undefined;
+    const update = PMView.prototype.updateState;
+    const spy = vi.spyOn(PMView.prototype, 'updateState').mockImplementation(function (this: PMView, state) {
+      pane = this;
+      update.call(this, state);
+    });
+    const ref = createRef<VisualEditorHandle>();
+    const send = async (e: Edit) => {
+      edits.push(e);
+      if (e.op === 'insertText') now = { ...saying(now.source.slice(0, e.at) + e.text + now.source.slice(e.at, -1)), caret: e.at + e.text.length };
+      return now;
+    };
+    render(<VisualEditor ref={ref} file="main.typ" view={now} send={send} onView={() => {}} onRefused={() => {}} />);
+    act(() => ref.current!.reveal(words.length));
+    const type = (text: string) => pane!.someProp('handleTextInput', (f) => f(pane!, 0, 0, text, () => pane!.state.tr));
+    spy.mockRestore();
+    return { edits, type, box: screen.getByRole('textbox') };
+  };
+
+  it('links one that a space or Enter ends, and no other', async () => {
+    const one = open('See https://a.org.');
+    one.type(' ');
+    await waitFor(() => expect(one.edits).toHaveLength(2));
+    expect(one.edits[1]).toEqual({ op: 'makeLink', from: 4, to: 17, url: 'https://a.org', typed: true });
+    // The space after it is no longer new.
+    one.type('x');
+    one.type(' ');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(one.edits.slice(2)).toEqual([{ op: 'insertText', at: 19, text: 'x ' }]);
+  });
+
+  it('links one before a new paragraph', async () => {
+    const two = open('Ask jo@a.org');
+    fireEvent.keyDown(two.box, { key: 'Enter' });
+    await waitFor(() => expect(two.edits).toHaveLength(2));
+    expect(two.edits).toEqual([{ op: 'splitBlock', at: 12 }, { op: 'makeLink', from: 4, to: 12, url: 'mailto:jo@a.org', typed: true }]);
+  });
+
+  it('links one that is pasted alone', async () => {
+    const paste = (box: HTMLElement, text: string) => fireEvent.paste(box, { clipboardData: { getData: (t: string) => (t === 'text/plain' ? text : ''), files: [], types: ['text/plain'], items: [] } });
+    const three = open('See ');
+    paste(three.box, 'https://a.org/b\n');
+    paste(three.box, 'www.a.org');
+    paste(three.box, 'See www.a.org');
+    await waitFor(() => expect(three.edits).toHaveLength(3));
+    expect(three.edits).toEqual([
+      { op: 'insertLink', at: 4, text: '', url: 'https://a.org/b' },
+      { op: 'insertLink', at: 4, text: 'www.a.org', url: 'https://www.a.org' },
+      { op: 'pasteText', at: 4, text: 'See www.a.org' },
+    ]);
+  });
+
+  it('reads through the characters that the source writes with a backslash', () => {
+    const source = 'https:\\/\\/a.org ';
+    const text = (text: string, start: number, exact = true) => ({ type: 'text', text, exact, marks: [], range: { start, end: start + text.length + (exact ? 0 : 1) } });
+    const escaped = { source, blocks: [{ index: 0, depth: 0, kind: { type: 'paragraph' }, range: { start: 0, end: 16 }, inlines: [text('https:', 0), text('/', 6, false), text('/', 8, false), text('a.org ', 10)] }] } as unknown as EditorView;
+    const b = build(escaped);
+    const a = addressBefore(b.doc, toPm(b, 15))!;
+    expect(a.url).toBe('https://a.org');
+    expect(toSourceRange(b, a.from, a.to)).toEqual({ from: 0, to: 15 });
+  });
+
+  it('leaves the words of a link alone', () => {
+    const { doc } = build(view);
+    expect(addressBefore(doc, doc.content.size - 1)).toBeNull();
   });
 });
