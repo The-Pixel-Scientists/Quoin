@@ -13,6 +13,7 @@ Quoin keeps no versions until you ask it to.
 3. After that, say what changed if you want to, and choose **Save version**.
 
 Tick **Save a version every time I save this document** to have it done for you.
+When Quoin saves by itself, it does so as you leave the window.
 
 ## See what changed
 

@@ -93,7 +93,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
         </div>
       )}
       <div className="flex items-center gap-2">
-        <label htmlFor={id} className="text-sm font-semibold">
+        <label htmlFor={id} className="text-sm font-semibold whitespace-nowrap">
           {own.length > 0 ? 'Another colour' : 'Colour'}
         </label>
         <input type="color" aria-label="Pick a colour" value={colour ?? '#000000'} onChange={(e) => setTyped(e.target.value)} className="size-9 cursor-pointer rounded-md border border-edge bg-surface p-0.5" />
@@ -115,8 +115,8 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
           className="min-h-control w-28 rounded-md border border-divider bg-surface px-2 font-mono text-sm"
         />
         {colour && (
-          <span aria-hidden className="rounded-md border border-divider bg-white px-2.5 py-1.5 text-sm" style={{ color: colour }}>
-            Words in this colour
+          <span aria-hidden className="rounded-md border border-divider bg-white px-2.5 py-1.5 text-sm whitespace-nowrap" style={{ color: colour }}>
+            Like this
           </span>
         )}
       </div>

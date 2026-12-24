@@ -180,6 +180,12 @@ Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
 menu makes a copy of the whole document and opens it. To keep earlier copies to
 go back to, use [versions](versions.md).
 
+To have it done for you, tick **Save by itself** in Preferences (Ctrl+,). Quoin then
+saves a few seconds after you stop typing, and when you leave the window or close it,
+and **Saved** stands above the title. When it cannot, because the disk is full or
+the file has changed elsewhere, it stops and tells you once. Press Ctrl+S to
+choose what to do, and it goes on from there.
+
 If someone else changed the file meanwhile, Quoin asks. **Keep both** puts the other
 version beside yours, listed as "(other version)". Open it to see what differs, and to
 remove it when you have what you want from it.

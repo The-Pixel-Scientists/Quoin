@@ -21,6 +21,7 @@ import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
 import { NotSaved, besideName, otherOf, useStopped } from './notSaved.ts';
 import type { Answer, Stopped } from './notSaved.ts';
+import { useSavingByItself } from './bySelf.ts';
 import { useUnsavedCopy } from './unsaved.ts';
 import type { Left } from './unsaved.ts';
 
@@ -140,6 +141,8 @@ interface Store {
   search: Search | null;
   /** Writes every unsaved file. True when nothing is left unsaved. `quiet` for a save that is part of something else: no message, and no version of its own. */
   save: (quiet?: boolean) => Promise<boolean>;
+  /** Saves without asking anything, for a person who has Quoin save by itself. True when nothing is left unsaved. */
+  saveQuietly: () => Promise<boolean>;
   /** Counts the person's own saves, so a version can follow each (issue #29). */
   saves: number;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
@@ -363,6 +366,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, load, present, compile, look, say],
   );
 
+  const quietly = useRef(() => Promise.resolve(true));
   const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);
   const askBeforeReplacing = useCallback((ask: (() => Promise<boolean>) | null) => {
     replaceAsk.current = ask;
@@ -371,7 +375,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (task: () => Promise<DocumentInfo>, failure: string) => {
       // Every way of opening another document comes through here, so this
       // is where unsaved writing is kept from being thrown away (#160).
-      if ([...texts.current.values()].some((t) => !t.saved)) {
+      if (!(await quietly.current())) {
         const ask = replaceAsk.current;
         if (!ask || !(await ask())) return;
       }
@@ -554,6 +558,18 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend]);
 
   const { stopped, ask, answerStopped } = useStopped();
+
+  const saveQuietly = useSavingByItself({
+    prefs,
+    root: doc?.root,
+    unsaved,
+    texts,
+    busy: loading || changing || stopped !== null || left !== null,
+    write: () => writeAll().finally(markUnsaved),
+    onLeft: () => setSaves((n) => n + 1),
+    say,
+  });
+  quietly.current = saveQuietly;
 
   const saveAsAt = useCallback(
     async (path: string) => {
@@ -830,8 +846,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, saves, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

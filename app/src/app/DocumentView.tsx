@@ -1274,7 +1274,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               ) : (
                 title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
               )}
-              {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
+              {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : prefs.bySelf ? <span className="shrink-0">Saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
             </p>
             <h1 title={title} className="truncate text-xl font-semibold tracking-tight">{title}</h1>
           </div>
