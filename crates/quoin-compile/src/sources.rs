@@ -29,6 +29,28 @@ pub struct Name {
     pub given: String,
 }
 
+impl Source {
+    /// Whether the box for `part` holds the same in both.
+    fn same(&self, other: &Self, part: Part) -> bool {
+        let text = |a: &str, b: &str| tidy(a) == tidy(b);
+        match part {
+            Part::Title => text(&self.title, &other.title),
+            Part::Authors => people(&self.authors) == people(&other.authors),
+            Part::Editors => people(&self.editors) == people(&other.editors),
+            Part::Within => text(&self.within, &other.within),
+            Part::Publisher => text(&self.publisher, &other.publisher),
+            Part::Date => text(&self.date, &other.date),
+            Part::Volume => text(&self.volume, &other.volume),
+            Part::Number => text(&self.number, &other.number),
+            Part::Pages => text(&self.pages, &other.pages),
+            Part::Edition => text(&self.edition, &other.edition),
+            Part::Doi => text(&self.doi, &other.doi),
+            Part::Url => text(&self.url, &other.url),
+            Part::Read => text(&self.read, &other.read),
+        }
+    }
+}
+
 /// A source as the form shows it. What it does not know is empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,7 +58,7 @@ pub struct Source {
     pub kind: Kind,
     pub title: String,
     pub authors: Vec<Name>,
-    /// The editors of the book a chapter is in.
+    /// The editors of a book, or of the one a chapter is in.
     pub editors: Vec<Name>,
     /// The journal, book or website it is in.
     pub within: String,
@@ -55,30 +77,43 @@ pub struct Source {
     pub read: String,
 }
 
-/// The fields the form answers for. `year` and the others that say the same
-/// as one of them in older files would argue with it.
-const ANSWERED: &[&str] = &[
-    "title",
-    "author",
-    "editor",
-    "journaltitle",
-    "journal",
-    "booktitle",
-    "organization",
-    "institution",
-    "school",
-    "publisher",
-    "date",
-    "year",
-    "month",
-    "day",
-    "volume",
-    "number",
-    "pages",
-    "edition",
-    "doi",
-    "url",
-    "urldate",
+/// A box of the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Title,
+    Authors,
+    Editors,
+    Within,
+    Publisher,
+    Date,
+    Volume,
+    Number,
+    Pages,
+    Edition,
+    Doi,
+    Url,
+    Read,
+}
+
+/// Every box, with the fields that hold what it does. `year` and the others
+/// that say the same as one of them in older files would argue with it.
+const PARTS: &[(Part, &[&str])] = &[
+    (Part::Title, &["title"]),
+    (Part::Authors, &["author"]),
+    (Part::Editors, &["editor"]),
+    (Part::Within, &["journaltitle", "journal", "booktitle"]),
+    (
+        Part::Publisher,
+        &["publisher", "institution", "organization", "school"],
+    ),
+    (Part::Date, &["date", "year", "month", "day"]),
+    (Part::Volume, &["volume"]),
+    (Part::Number, &["number"]),
+    (Part::Pages, &["pages"]),
+    (Part::Edition, &["edition"]),
+    (Part::Doi, &["doi"]),
+    (Part::Url, &["url"]),
+    (Part::Read, &["urldate"]),
 ];
 
 const MONTHS: [&str; 12] = [
@@ -129,6 +164,21 @@ impl Kind {
             Self::Chapter => (Some("booktitle"), Some("publisher")),
             Self::Report => (None, Some("publisher")),
             Self::Web => (Some("publisher"), None),
+        }
+    }
+
+    /// Whether the form asks for `part` of this kind.
+    fn asks(self, part: Part) -> bool {
+        match part {
+            Part::Title | Part::Authors | Part::Date | Part::Doi => true,
+            Part::Editors => matches!(self, Self::Book | Self::Chapter),
+            Part::Within => self.fields().0.is_some(),
+            Part::Publisher => self.fields().1.is_some(),
+            Part::Volume => self == Self::Article,
+            Part::Number => matches!(self, Self::Article | Self::Report),
+            Part::Pages => matches!(self, Self::Article | Self::Chapter),
+            Part::Edition => self == Self::Book,
+            Part::Url | Part::Read => matches!(self, Self::Report | Self::Web | Self::Other),
         }
     }
 }
@@ -301,44 +351,57 @@ pub fn doi(text: &str) -> Option<String> {
     (known && sound).then(|| doi.to_string())
 }
 
-/// `source` in `entry`, or why it cannot be.
-fn fill(entry: &mut Entry, source: &Source) -> Result<(), String> {
+/// `source` in `entry`, or why it cannot be. `before` is what the form showed
+/// of an entry that is there and stays the kind it was: a box that still says
+/// the same leaves its fields as they are written, and what has no box is kept.
+fn fill(entry: &mut Entry, source: &Source, before: Option<&Source>) -> Result<(), String> {
     let kind = source.kind;
     let name = tidy(&source.title);
     if name.is_empty() {
         return Err("Give the title.".into());
     }
-    for field in ANSWERED {
-        entry.remove(field);
+    let writes = |part: Part| match before {
+        Some(before) => kind.asks(part) && !source.same(before, part),
+        // An address is worth having of any kind.
+        None => kind.asks(part) || matches!(part, Part::Url | Part::Read),
+    };
+    for (part, fields) in PARTS {
+        if before.is_none() || writes(*part) {
+            fields.iter().for_each(|field| drop(entry.remove(field)));
+        }
     }
-    entry.set("title", title(&name));
-    for (field, names) in [("author", &source.authors), ("editor", &source.editors)] {
+    if writes(Part::Title) {
+        entry.set("title", title(&name));
+    }
+    for (part, field, names) in [
+        (Part::Authors, "author", &source.authors),
+        (Part::Editors, "editor", &source.editors),
+    ] {
         let names = people(names);
-        if !names.is_empty() && (field == "author" || kind == Kind::Chapter) {
+        if writes(part) && !names.is_empty() {
             entry.set(field, names);
         }
     }
     let (within, publisher) = kind.fields();
-    let mut put = |field: Option<&str>, text: String| {
-        if let Some(field) = field.filter(|_| !text.is_empty()) {
+    let mut put = |field: &str, text: String| {
+        if !text.is_empty() {
             entry.set(field, plain(&text));
         }
     };
-    let only = |kinds: &[Kind], text: &str| match kinds.contains(&kind) {
+    let only = |part: Part, text: &str| match writes(part) {
         true => tidy(text),
         false => String::new(),
     };
-    put(Some("volume"), only(&[Kind::Article], &source.volume));
-    let numbered = [Kind::Article, Kind::Report];
-    put(Some("number"), only(&numbered, &source.number));
-    let pages = only(&[Kind::Article, Kind::Chapter], &source.pages);
+    put("volume", only(Part::Volume, &source.volume));
+    put("number", only(Part::Number, &source.number));
+    let pages = only(Part::Pages, &source.pages);
     let pages: Vec<&str> = pages
         .split(['-', '\u{2013}', '\u{2014}'])
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .collect();
-    put(Some("pages"), pages.join("--"));
-    let edition = only(&[Kind::Book], &source.edition);
+    put("pages", pages.join("--"));
+    let edition = only(Part::Edition, &source.edition);
     // 2nd edition is 2: the style writes the rest.
     let edition = edition
         .trim_end_matches(" edition")
@@ -350,16 +413,26 @@ fn fill(entry: &mut Entry, source: &Source) -> Result<(), String> {
         true => edition[..edition.len() - 2].to_string(),
         false => edition.to_string(),
     };
-    put(Some("edition"), edition);
+    put("edition", edition);
     // Names of journals, publishers and the like are printed as they are.
-    for (field, text) in [(within, &source.within), (publisher, &source.publisher)] {
+    for (part, field, text) in [
+        (Part::Within, within, &source.within),
+        (Part::Publisher, publisher, &source.publisher),
+    ] {
         let text = tidy(text);
+        if !writes(part) {
+            continue;
+        }
         if let Some(field) = field.filter(|_| !text.is_empty()) {
             entry.set(field, kept(&text));
         }
     }
-    for (field, text) in [("date", &source.date), ("urldate", &source.read)] {
-        if text.trim().is_empty() || (field == "urldate" && source.url.trim().is_empty()) {
+    for (part, field, text) in [
+        (Part::Date, "date", &source.date),
+        (Part::Read, "urldate", &source.read),
+    ] {
+        let of_nothing = part == Part::Read && source.url.trim().is_empty();
+        if !writes(part) || text.trim().is_empty() || of_nothing {
             continue;
         }
         let date = date(text).ok_or_else(|| {
@@ -370,12 +443,12 @@ fn fill(entry: &mut Entry, source: &Source) -> Result<(), String> {
         })?;
         entry.set(field, plain(&date));
     }
-    if !source.doi.trim().is_empty() {
+    if writes(Part::Doi) && !source.doi.trim().is_empty() {
         let doi = doi(&source.doi).ok_or(NOT_A_DOI)?;
         entry.set("doi", plain(&doi));
     }
     let url = source.url.trim();
-    if !url.is_empty() {
+    if writes(Part::Url) && !url.is_empty() {
         let url = match url.contains("://") {
             true => url.to_string(),
             false => format!("https://{url}"),
@@ -431,10 +504,12 @@ pub fn write_source(text: &str, key: &str, source: &Source) -> Result<String, St
         None => Entry::new(key.into(), source.kind.entry()),
     };
     // One of a kind the form has no name for, such as a thesis, stays that.
-    if Kind::of(&entry.entry_type) != source.kind {
+    let same = there.is_some() && Kind::of(&entry.entry_type) == source.kind;
+    if !same {
         entry.entry_type = source.kind.entry();
     }
-    fill(&mut entry, source)?;
+    let before = same.then(|| read_source(text, key)).transpose()?;
+    fill(&mut entry, source, before.as_ref())?;
     let written = entry.to_biblatex_string();
     Ok(match there {
         Some(at) => format!("{}{written}{}", &text[..at.start], &text[at.end..]),
@@ -725,6 +800,34 @@ mod tests {
             "{after}"
         );
         assert!(!after.contains("year"), "{after}");
+    }
+
+    #[test]
+    fn a_change_keeps_what_the_form_does_not_ask_for() {
+        let text = "@book{a, title = {One}, editor = {Jones, Ann}, volume = 2, number = 7, pages = {3--9}, publisher = {OUP}, year = 1999, month = may, url = {no address}}\n@phdthesis{b, title = {Two}, school = {Kent}, institution = {Dover}, year = 2001}\n";
+        let mut a = read_source(text, "a").unwrap();
+        assert_eq!(a.editors, [name("Jones", "Ann")]);
+        a.publisher = "Taylor".into();
+        let after = write_source(text, "a", &a).unwrap();
+        for kept in ["Jones", "volume", "number", "pages", "month", "no address"] {
+            assert!(after.contains(kept), "{kept} in {after}");
+        }
+        assert!(
+            after.contains("Taylor") && !after.contains("OUP"),
+            "{after}"
+        );
+        let mut b = read_source(text, "b").unwrap();
+        b.title = "Three".into();
+        let after = write_source(text, "b", &b).unwrap();
+        assert!(after.contains("Kent") && after.contains("Dover"), "{after}");
+        // A book is no longer one: what was of the book goes, but not its address.
+        a.kind = Kind::Web;
+        a.url = "https://example.org/a".into();
+        let after = write_source(text, "a", &a).unwrap();
+        assert!(
+            !after.contains("volume") && after.contains("example.org"),
+            "{after}"
+        );
     }
 
     #[test]

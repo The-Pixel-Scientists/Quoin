@@ -5,7 +5,7 @@ use std::io::{Cursor, Read};
 
 use quoin_compile::{Compiler, ExportFormat, Location};
 
-const TEXT: &str = "= Late #text(fill: red)[news]\n\nA #highlight[marked] and #strike[gone] word, #text(fill: rgb(\"#b00020\"))[red, *bold* and #link(\"https://example.org\")[linked]], then #text(fill: luma(90), size: 9pt)[grey].\n\n#let accent = rgb(\"#123456\")\n#show heading.where(level: 2): set text(fill: accent)\n\n== By the template\n\n#text(fill: accent)[Worked out.]\n";
+const TEXT: &str = "= Late #text(fill: red)[news]\n\nA #highlight[marked] and #strike[gone] word, #text(fill: rgb(\"#b00020\"))[red, *bold* and #link(\"https://example.org\")[linked]], then #text(fill: luma(90), size: 9pt)[grey].\n\n#let accent = rgb(\"#123456\")\n#show heading.where(level: 2): set text(fill: accent)\n\n== By the template\n\n#text(fill: accent)[Worked out.] #text(fill: red)[Outer #text(fill: accent)[inner].]\n";
 
 /// The file as `format`, or `part` of one that is a zip.
 fn made(format: &ExportFormat, part: Option<&str>) -> String {
@@ -35,6 +35,8 @@ fn a_web_page_shows_them() {
         "Late <span style=\"color: #ff4136\">news</span>",
         "<span style=\"color: #b00020\">red, </span><strong><span style=\"color: #b00020\">bold</span></strong>",
         "<span style=\"color: #5a5a5a\">grey</span>",
+        // One that cannot be read here is not the colour of the words round it.
+        "<span style=\"color: #ff4136\">Outer </span>inner<span style=\"color: #ff4136\">.</span>",
     ] {
         assert!(html.contains(words), "{words} in {html}");
     }

@@ -6,7 +6,7 @@
 // elsewhere, stops it, and it says so once. It goes on after the next save by
 // hand.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 import { shortcut } from '../ui/icons.tsx';
@@ -17,7 +17,7 @@ export const PAUSE = 3000;
 
 const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
 
-export function useSavingByItself({ prefs, root, unsaved, texts, busy, write, onLeft, say }: {
+export function useSavingByItself({ prefs, root, unsaved, texts, busy, write, version, say }: {
   prefs: Prefs;
   root: string | undefined;
   /** A new list each time something unsaved changes. */
@@ -27,19 +27,31 @@ export function useSavingByItself({ prefs, root, unsaved, texts, busy, write, on
   busy: boolean;
   /** Writes everything unsaved, or says why not by throwing. */
   write: () => Promise<unknown>;
-  /** The window was left and what it holds is saved. */
-  onLeft: () => void;
+  /** Saves a version of what is saved, for those who keep one of every save. */
+  version: () => Promise<void>;
   say: (text: string, tone?: 'neutral', urgent?: boolean) => void;
 }) {
   const on = prefs.bySelf;
   const stopped = useRef(false);
-  /** Something was saved since the window was last left. */
+  /** Something was saved by itself since the last version. */
+  const [owed, setOwed] = useState(false);
   const wrote = useRef(false);
-  const latest = useRef({ on, busy, write, onLeft, say });
-  latest.current = { on, busy, write, onLeft, say };
+  const latest = useRef({ on, busy, write, version, say });
+  latest.current = { on, busy, write, version, say };
+  const owe = useCallback((more: boolean) => {
+    wrote.current = more;
+    setOwed(more);
+  }, []);
+
+  /** Saves the version that is owed. A save by hand always has one. */
+  const settle = useCallback(async (byHand = false) => {
+    if (!wrote.current && !byHand) return;
+    owe(false);
+    await latest.current.version();
+  }, [owe]);
 
   /** Saves without a question. True when nothing is left unsaved. */
-  const saveQuietly = useCallback(async (): Promise<boolean> => {
+  const writeQuietly = useCallback(async (): Promise<boolean> => {
     const waiting = () => [...texts.current.values()].filter((t) => !t.saved);
     if (waiting().length === 0) return true;
     const { on, busy, write, say } = latest.current;
@@ -49,15 +61,22 @@ export function useSavingByItself({ prefs, root, unsaved, texts, busy, write, on
       stopped.current = true;
       return false;
     }
+    // Before the write, so that the window is held until both are done.
+    owe(true);
     try {
       await write();
-      wrote.current = true;
     } catch (e) {
       if (!stopped.current) say(`Quoin has stopped saving by itself: ${sentence(e instanceof Error ? e.message : String(e))} Press ${shortcut('S')} to choose what to do.`, 'neutral', true);
       stopped.current = true;
     }
     return waiting().length === 0;
-  }, [texts]);
+  }, [texts, owe]);
+  /** The same as the person leaves, which is when a version of it is kept. */
+  const saveQuietly = useCallback(async () => {
+    const all = await writeQuietly();
+    if (all) await settle();
+    return all;
+  }, [writeQuietly, settle]);
 
   useEffect(() => {
     if (unsaved.length === 0) {
@@ -65,23 +84,19 @@ export function useSavingByItself({ prefs, root, unsaved, texts, busy, write, on
       return;
     }
     if (!on || busy) return;
-    const timer = setTimeout(() => void saveQuietly(), PAUSE);
+    const timer = setTimeout(() => void writeQuietly(), PAUSE);
     return () => clearTimeout(timer);
-  }, [unsaved, on, busy, saveQuietly]);
+  }, [unsaved, on, busy, writeQuietly]);
   useEffect(() => void (stopped.current = false), [root, on]);
+  useEffect(() => owe(false), [root, owe]);
 
   useEffect(() => {
     const left = () => {
-      if (!latest.current.on) return;
-      void saveQuietly().then((all) => {
-        if (!all || !wrote.current) return;
-        wrote.current = false;
-        latest.current.onLeft();
-      });
+      if (latest.current.on) void saveQuietly();
     };
     window.addEventListener('blur', left);
     return () => window.removeEventListener('blur', left);
   }, [saveQuietly]);
 
-  return saveQuietly;
+  return { saveQuietly, settle, owed };
 }

@@ -110,7 +110,7 @@ export function SourceForm({ source, onChange, lookUp, onEnter }: Props) {
       </label>
       {box('title', 'Title')}
       <Names label="Who wrote it" one="author" names={source.authors} onChange={(authors) => set({ authors })} onEnter={onEnter} />
-      {source.kind === 'chapter' && <Names label="Who edited the book" one="editor" names={source.editors} onChange={(editors) => set({ editors })} onEnter={onEnter} />}
+      {(source.kind === 'chapter' || source.kind === 'book') && <Names label={source.kind === 'book' ? 'Who edited it, if it has editors' : 'Who edited the book'} one="editor" names={source.editors} onChange={(editors) => set({ editors })} onEnter={onEnter} />}
       <div className="grid gap-4 sm:grid-cols-2">{kind.boxes.map(([name, label]) => box(name, label))}</div>
     </div>
   );
@@ -135,7 +135,7 @@ function Names({ label, one, names, onChange, onEnter }: { label: string; one: s
     <fieldset ref={list} className="flex flex-col gap-1.5 text-sm">
       <legend className="mb-1.5 font-semibold">{label}</legend>
       {names.map((name, n) => {
-        const which = names.length > 1 ? `, ${one} ${n + 1}` : '';
+        const which = names.length > 1 ? `, ${one} ${n + 1}` : one === 'editor' ? ', editor' : '';
         return (
           <div key={n} className="flex items-center gap-2">
             <input type="text" value={name.family} placeholder="Family name, or organisation" aria-label={`Family name, or organisation${which}`} onChange={(e) => set(n, { family: e.target.value })} onKeyDown={enter} className={field} />

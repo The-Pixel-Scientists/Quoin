@@ -36,6 +36,7 @@ async function open(on: boolean) {
     store = useStore();
     return null;
   }
+  const version = vi.fn(async () => {});
   render(
     <StoreProvider backend={backend}>
       <Probe />
@@ -43,9 +44,10 @@ async function open(on: boolean) {
     </StoreProvider>,
   );
   await act(() => store.openPath('/a'));
+  store.followSaves(version);
   const type = (text: string) => act(async () => store.edit(text));
   const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-  return { disk, writes, type, wait, now: () => store, fail: (why: NotSaved | null) => void (trouble = why) };
+  return { disk, writes, version, type, wait, now: () => store, fail: (why: NotSaved | null) => void (trouble = why) };
 }
 
 beforeEach(() => {
@@ -67,7 +69,7 @@ it('is off to start with', async () => {
 });
 
 it('saves once the typing stops, without a word or a version', async () => {
-  const { disk, writes, type, wait, now } = await open(true);
+  const { disk, writes, version, type, wait, now } = await open(true);
   await type('O');
   await wait(PAUSE - 100);
   await type('On');
@@ -78,11 +80,11 @@ it('saves once the typing stops, without a word or a version', async () => {
   expect(disk['main.typ']).toBe('On');
   expect(now().unsaved).toEqual([]);
   expect(now().toasts).toEqual([]);
-  expect(now().saves).toBe(0);
+  expect(version).not.toHaveBeenCalled();
 });
 
 it('saves when the window is left, which is when a version may follow', async () => {
-  const { writes, type, wait, now } = await open(true);
+  const { writes, version, type, wait } = await open(true);
   const leave = async () => {
     act(() => void window.dispatchEvent(new Event('blur')));
     await wait(0);
@@ -90,10 +92,22 @@ it('saves when the window is left, which is when a version may follow', async ()
   await type('Off to lunch');
   await leave();
   expect(writes).toEqual(['Off to lunch']);
-  expect(now().saves).toBe(1);
+  expect(version).toHaveBeenCalledTimes(1);
   // Nothing was written since.
   await leave();
-  expect(now().saves).toBe(1);
+  expect(version).toHaveBeenCalledTimes(1);
+});
+
+it('gives a save by hand its version, though all was saved already', async () => {
+  const { version, type, wait, now } = await open(true);
+  await type('Done');
+  await wait(PAUSE + 100);
+  expect(now().owed).toBe(true);
+  await act(() => now().save());
+  expect(version).toHaveBeenCalledTimes(1);
+  expect(now().owed).toBe(false);
+  await act(() => now().save());
+  expect(version).toHaveBeenCalledTimes(1);
 });
 
 it('stops when it cannot, says so once, and goes on after a save by hand', async () => {
@@ -130,12 +144,14 @@ it('never writes over a change made elsewhere', async () => {
 });
 
 it('saves before another document takes the place of this one', async () => {
-  const { disk, type, now } = await open(true);
+  const { disk, version, type, now } = await open(true);
   const ask = vi.fn(async () => false);
   now().askBeforeReplacing(ask);
   await type('Last words');
   await act(() => now().openPath('/b'));
   expect(ask).not.toHaveBeenCalled();
   expect(disk['main.typ']).toBe('Last words');
+  // The version is of the document that is going, so it comes first.
+  expect(version).toHaveBeenCalledTimes(1);
   expect(now().doc?.root).toBe('/b');
 });

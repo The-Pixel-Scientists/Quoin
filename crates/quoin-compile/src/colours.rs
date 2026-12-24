@@ -94,7 +94,8 @@ impl Colours<'_> {
             .as_ref()?;
         let leaf = source.find(span)?;
         let mut above = std::iter::successors(Some(leaf), |n: &LinkedNode| n.parent().cloned());
-        above.find_map(|node| {
+        // The nearest one says, also when it cannot be read here.
+        let nearest = above.find_map(|node| {
             let call = node.cast::<ast::FuncCall>()?;
             let ast::Expr::Ident(name) = call.callee() else {
                 return None;
@@ -104,11 +105,12 @@ impl Colours<'_> {
             }
             call.args().items().find_map(|arg| match arg {
                 ast::Arg::Named(named) if named.name().as_str() == "fill" => {
-                    self::colour(named.expr(), world)
+                    Some(self::colour(named.expr(), world))
                 }
                 _ => None,
             })
-        })
+        });
+        nearest.flatten()
     }
 }
 

@@ -53,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -119,8 +119,8 @@ function Window() {
   const saveQuietlyRef = useRef(saveQuietly);
   saveQuietlyRef.current = saveQuietly;
   useEffect(() => {
-    if (desktop) void setWindowUnsaved(isUnsaved).catch(report(say));
-  }, [desktop, isUnsaved, say]);
+    if (desktop) void setWindowUnsaved(isUnsaved || owed).catch(report(say));
+  }, [desktop, isUnsaved, owed, say]);
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [licences, setLicences] = useState(false);
