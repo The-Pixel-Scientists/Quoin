@@ -39,6 +39,8 @@ they will in the finished document.
   H₂O. The same keys take it off again, and there are buttons for all of them.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
+- **Centre** and **Right** set the paragraph you are in, or all you have selected, in
+  the middle or on the right. Choose the same one again to put it back.
 - **Contents** adds a table of contents, with the title and the depth of heading
   you choose. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.

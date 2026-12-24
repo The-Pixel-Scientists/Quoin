@@ -10,6 +10,8 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'superscript', title: 'Superscript' },
   { id: 'subscript', title: 'Subscript' },
   { id: 'quotation', title: 'Quotation' },
+  { id: 'center', title: 'Centre' },
+  { id: 'right', title: 'Right' },
   { id: 'picture', title: 'Picture' },
   { id: 'table', title: 'Table' },
   { id: 'contents', title: 'Table of contents' },

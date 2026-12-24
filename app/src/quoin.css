@@ -577,6 +577,27 @@
 .q-visual .q-frame-quote .q-frame-parts {
   gap: 0.6em;
 }
+/* Paragraphs in the middle or on the right read as part of the text. */
+.q-visual .q-side {
+  padding: 0;
+  border: 0;
+}
+.q-visual .q-side > .q-frame-tag {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.q-visual .q-side .q-frame-parts {
+  gap: 0.6em;
+}
+.q-visual .q-side-center {
+  text-align: center;
+}
+.q-visual .q-side-right {
+  text-align: right;
+}
 .q-visual .q-quote-source {
   text-align: end;
 }

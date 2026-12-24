@@ -11,9 +11,9 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing, EditError,
-    FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError, Running,
-    Side, Slot, Styles, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing,
+    EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError,
+    Running, Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -123,6 +123,19 @@ pub enum Edit {
     /// Starts a quotation on an empty line.
     StartQuotation {
         at: usize,
+    },
+    /// Sets the paragraphs from block `first` to `last` in the middle or to
+    /// the right, or back (#226). `at` is the cursor.
+    SetSide {
+        first: usize,
+        last: usize,
+        side: Option<SideName>,
+        at: usize,
+    },
+    /// Starts one of those on an empty line.
+    StartSide {
+        at: usize,
+        side: SideName,
     },
     /// Who or what a quotation is from; no words take it away.
     SetQuotationSource {
@@ -660,6 +673,23 @@ impl From<MarkKind> for Dressing {
     }
 }
 
+/// A [`Across`], as the interface names it.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SideName {
+    Center,
+    Right,
+}
+
+impl From<SideName> for Across {
+    fn from(side: SideName) -> Self {
+        match side {
+            SideName::Center => Across::Centre,
+            SideName::Right => Across::Right,
+        }
+    }
+}
+
 /// One file open in the visual editor.
 pub struct EditorDoc {
     doc: Document,
@@ -1012,6 +1042,23 @@ impl EditorDoc {
                 }),
             },
             Edit::StartQuotation { at } => with_caret(d.start_quotation(*at), &mut set_caret),
+            Edit::SetSide {
+                first,
+                last,
+                side,
+                at,
+            } => match d.set_side(*first, *last, side.map(Across::from), *at) {
+                Err(EditError::WrongKind) => {
+                    return Err(
+                        "Only paragraphs can go in the middle or to the right. The document’s design sets the rest."
+                            .into(),
+                    );
+                }
+                made => with_caret(made, &mut set_caret),
+            },
+            Edit::StartSide { at, side } => {
+                with_caret(d.start_side(*at, Across::from(*side)), &mut set_caret)
+            }
             Edit::SetQuotationSource { block, words } => d.set_quotation_source(*block, words),
             Edit::MakeStrong { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Strong), &mut marked),
             Edit::MakeEmph { from, to } => selecting(d.make_marked(range(*from, *to), Dressing::Emph), &mut marked),

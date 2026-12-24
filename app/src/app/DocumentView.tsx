@@ -1024,7 +1024,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** What can be done to the table or frame the cursor is in. */
   const tools = !writing ? null : place?.role === 'part' && place.frame?.callee === 'quote' && shown ? (
     <QuoteTools from={quotationSource(shown.view, place.index)} block={place.index} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
-  ) : place?.role === 'part' && place.frame ? (
+  ) : place?.role === 'part' && place.frame && !place.frame.side ? (
     <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
   ) : place?.role === 'cell' && place.cell ? (
     <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
@@ -1068,6 +1068,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           Quotation
         </Button>
       ) },
+    ...(['center', 'right'] as const).map(
+      (side) =>
+        onBar(side) && { id: side, fold: 12, node: (
+            <Button variant="quiet" aria-pressed={place?.frame?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : 'Set the paragraph on the right, or back'}>
+              {side === 'center' ? 'Centre' : 'Right'}
+            </Button>
+          ) },
+    ),
     { id: 'rule', node: <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" /> },
     onBar('picture') && backend.addPicture && { id: 'picture', fold: 2, node: (
         <Button variant="quiet" onClick={() => void add('picture')}>

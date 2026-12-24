@@ -134,6 +134,7 @@ every file in `tests/corpus`.
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
 | Underline, superscript, subscript | `#underline[...]`, `#super[...]`, `#sub[...]` |
 | Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |
+| Paragraphs in the middle or on the right | `#align(center)[...]` or `#align(right)[...]` around whole paragraphs. Taken away again, they are plain paragraphs |
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |

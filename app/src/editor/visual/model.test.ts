@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { blockAt, build, columnCount, describeLocked, stringValue, toPm, toSource, toSourceRange } from './model.ts';
+import { blockAt, build, chipText, columnCount, describeLocked, stringValue, toPm, toSource, toSourceRange } from './model.ts';
 import type { EditorView } from './model.ts';
 import sample from './sample-view.json';
 
@@ -220,9 +220,18 @@ describe('naming locked blocks in plain words', () => {
     expect(describeLocked('#mystery(1)')).toBeUndefined();
   });
 
+  it('copies the characters Typst has to escape as plain words too (issue #229)', () => {
+    const source = '5 \\* 3';
+    const range = (start: number, end: number) => ({ start, end });
+    const text = (t: string, r: { start: number; end: number }, exact: boolean) => ({ type: 'text', text: t, range: r, exact, marks: [] });
+    const block = { index: 0, kind: { type: 'paragraph' }, range: range(0, 6), depth: 0, inlines: [text('5 ', range(0, 2), true), text('*', range(2, 4), false), text(' 3', range(4, 6), true)] };
+    const { doc } = build({ source, blocks: [block] } as unknown as EditorView);
+    expect(doc.textBetween(0, doc.content.size, '', (leaf) => chipText(leaf))).toBe('5 * 3');
+  });
+
   it('shows the title a document prints, not only that it has one (issue #227)', () => {
     const source = '#title()';
-    const block = { index: 0, kind: { type: 'paragraph' }, range: { start: 0, end: 8 }, content: { start: 0, end: 8 }, editable: false, inlines: [{ type: 'call', range: { start: 0, end: 8 }, name: 'title', args: [] }] };
+    const block = { index: 0, kind: { type: 'locked' }, range: { start: 0, end: 8 }, depth: 0, inlines: [{ type: 'call', range: { start: 0, end: 8 }, name: 'title', args: [] }] };
     const shown = (settings: unknown) => build({ source, blocks: [block], settings } as unknown as EditorView).doc.firstChild?.attrs['label'] as string;
     expect(shown({ title: 'Harbours of the north' })).toBe('Title: Harbours of the north');
     expect(shown({ title: '' })).toBe('title');
