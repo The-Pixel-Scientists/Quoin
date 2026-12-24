@@ -12,6 +12,7 @@ import type { RefObject } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
+import { KeptNotice } from '../shell/KeptVersion.tsx';
 import { byteOffset, charRange, SourceEditor } from '../editor/SourceEditor.tsx';
 import { toBox } from '../editor/lineEndings.ts';
 import { VisualEditor } from '../editor/visual/VisualEditor.tsx';
@@ -29,8 +30,9 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
+import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
 import type { Tool } from '../ui/ToolRow.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
@@ -41,7 +43,7 @@ import { usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -166,8 +168,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const expert = prefs.mode === 'expert';
 
   // Comments on this file, kept beside the document (issue #28).
+  // Signed as the versions are, so that nobody is "Someone" in one and not the other (#274).
+  const [gitAuthor, setGitAuthor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!doc?.root || prefs.author.trim()) return;
+    let live = true;
+    backend.versions?.status().then((s) => live && setGitAuthor(s.gitAuthor), () => {});
+    return () => {
+      live = false;
+    };
+  }, [backend, doc?.root, prefs.author]);
   const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
-  const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author, warn: warnComments });
+  const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author.trim() || (gitAuthor ?? ''), warn: warnComments });
   const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
   /** Whether the preset shows this Insert bar button; all show when it names none. */
   const onBar = (id: string) => !toolbar || toolbar.includes(id);
@@ -313,8 +325,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Sends an edit to the writing on screen. */
   const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
   /** The same, with what Typst needs to print a reference to a heading or an equation that has no number (#215). */
-  const applyReference = async (e: Edit) => {
-    const to = e.op === 'insertReference' || e.op === 'pointReference' ? targets.find((t) => t.name === e.label)?.kind : undefined;
+  const applyReference = async (asked: Edit, names?: Unnamed) => {
+    let e = asked;
+    if (names && (e.op === 'insertReference' || e.op === 'pointReference')) {
+      if (names.file === file) e = { ...e, names: names.block };
+      else {
+        const why = await editIn(names.file, { op: 'addLabel', block: names.block, name: e.label });
+        if (why !== null) return why;
+      }
+    }
+    const to = e.op === 'insertReference' || e.op === 'pointReference' ? (names?.kind ?? targets.find((t) => t.name === e.label)?.kind) : undefined;
     if (to !== 'heading' && to !== 'equation') return applyHere(e);
     if (!rest?.main || !doc) return applyHere({ ...e, ready: to } as Edit);
     return (await editIn(doc.main, { op: 'readyReferences', kind: to })) ?? applyHere(e);
@@ -327,6 +347,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
+  const inOrder = useMemo(() => titles.map((t) => t.file), [titles]);
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
   const [chapterFiles, chapterNames] = useMemo(() => {
@@ -594,6 +615,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [file, openFile, visual, shown, textOf],
   );
+
+  // The button for the other way of writing leaves the keyboard in it, with
+  // the cursor where it was (#273).
+  const turning = useRef<number | null>(null);
+  const turnTo = (next: EditorMode) => {
+    turning.current = caretWas.current?.file === file ? caretWas.current.offset : 0;
+    if (next === mode) return landed();
+    choose(next);
+  };
+  const landed = useCallback(() => {
+    const at = turning.current;
+    turning.current = null;
+    if (at !== null && file) void select(file, at, at);
+  }, [file, select]);
+  useEffect(landed, [visual, landed]);
 
   /** Goes to the words of a comment in another file. */
   const openThread = useCallback(
@@ -1188,15 +1224,16 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
-      <header className="@container border-b border-divider px-7 py-3">
+      <header data-part="document" className="@container border-b border-divider px-7 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 @max-4xl:gap-x-3">
           <div className="flex min-w-0 flex-1 basis-20 flex-col">
             {/* The mark keeps its place while there is nothing to say, so the
                 first letter typed cannot push the buttons onto another line. */}
             <p className="flex items-baseline gap-2 text-xs text-muted">
               {file !== doc.main ? (
-                <button type="button" onClick={() => void back()} className="truncate rounded-sm underline underline-offset-2 hover:text-ink">
-                  Back to {doc.name}
+                // Short enough to be read whole beside "Not saved".
+                <button type="button" aria-label={`Back to ${doc.name}`} title={`Back to ${doc.name}`} onClick={() => void back()} className="truncate rounded-sm underline underline-offset-2 hover:text-ink">
+                  ← {doc.name}
                 </button>
               ) : (
                 title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
@@ -1213,7 +1250,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                     key={m}
                     type="button"
                     aria-pressed={mode === m}
-                    onClick={() => choose(m)}
+                    onClick={() => turnTo(m)}
                     className={cx('rounded-sm px-2.5 py-1 text-sm', mode === m ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:text-ink')}
                   >
                     {m === 'visual' ? 'Visual' : 'Typst'}
@@ -1369,8 +1406,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <AddComment
         quote={commentOn ? text.slice(commentOn.from, commentOn.to) : null}
-        onAdd={async (body) => {
-          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body))) return false;
+        known={gitAuthor}
+        onAdd={async (body, by) => {
+          if (!commentOn || !(await comments.add(commentOn.from, commentOn.to, body, by))) return false;
           showPanel?.('comments');
           return true;
         }}
@@ -1379,7 +1417,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
-      {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
+      {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
         takeBack(adding?.path);
@@ -1413,7 +1451,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} apply={applyReference} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} files={inOrder} file={file} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}
@@ -1449,6 +1487,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => setLockedAt(null)}
       />
 
+      <KeptNotice />
       {backend.kind === 'sample' && (
         <Notice tone="info" title="This is a sample" className="mx-7 mt-3">
           In a browser there is no compiler, so the page stays as it was recorded. Open Quoin on your computer to see every change drawn at once.
@@ -1466,7 +1505,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   // moves the text under the pointer (#144), and over nothing
                   // beside it.
                   <div className="relative z-10 h-0">
-                    <div className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">{tools}</div>
+                    <div data-part="here" className="absolute inset-x-0 top-0 border-b border-divider bg-surface px-7 py-2 shadow-sm">{tools}</div>
                   </div>
                 )}
                 <div data-page-mode={expert ? undefined : ''} className={cx('quoin-writing flex min-h-0 flex-1 flex-col text-ink', expert ? 'bg-surface' : 'bg-canvas')}>
@@ -1589,8 +1628,9 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         })}
       </div>
 
-      <footer className="flex max-h-40 min-h-9 flex-col gap-1 overflow-y-auto border-t border-divider px-7 py-2 text-sm">
-        <p role="status" className="flex flex-wrap items-center gap-x-4 text-muted">
+      <footer data-part="status" className="flex max-h-40 min-h-9 flex-col gap-1 overflow-y-auto border-t border-divider px-7 py-2 text-sm">
+        <SaidProblems problems={errors} />
+        <p className="flex flex-wrap items-center gap-x-4 text-muted">
           <span>
             {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}

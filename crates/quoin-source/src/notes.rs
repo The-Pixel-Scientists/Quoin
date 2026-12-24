@@ -68,8 +68,11 @@ pub(crate) fn reference(label: &str, words: &str, before: &str, after: &str) -> 
         .chars()
         .next_back()
         .is_some_and(char::is_alphanumeric);
-    // `@label[` would take what is in the brackets for its own.
-    let runs_on = words.is_none() && after.starts_with(|c| in_label(c) || c == '[');
+    // `@label[` would take what is in the brackets for its own. A full stop
+    // or colon that ends a sentence is no part of the name.
+    let joined = after.split(|c| !in_label(c)).next().unwrap_or("");
+    let runs_on = words.is_none()
+        && (after.starts_with('[') || !joined.trim_end_matches(['.', ':']).is_empty());
     if !runs_in && !runs_on {
         return format!("@{label}{}", words.unwrap_or_default());
     }

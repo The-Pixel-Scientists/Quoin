@@ -790,9 +790,15 @@ mod tests {
                 .filter(|b| matches!(b.kind, BlockKindView::Locked))
                 .map(|b| s.main[b.range.clone()].to_string())
                 .filter(|t| {
-                    !["#set ", "#show: ", "#import \"template/"]
-                        .iter()
-                        .any(|start| t.starts_with(start))
+                    ![
+                        "#set ",
+                        "#show: ",
+                        "#show link: ",
+                        "#show table: ",
+                        "#import \"template/",
+                    ]
+                    .iter()
+                    .any(|start| t.starts_with(start))
                 })
                 .collect();
             assert!(locked.is_empty(), "{}: {locked:?}", s.id);
@@ -824,6 +830,15 @@ mod tests {
             text.insert_str(at, &format!("\n\nWords for {}\n\n", slot.name));
         }
         text
+    }
+
+    #[test]
+    fn an_empty_slot_has_one_line_and_no_more() {
+        // Another line would stay behind as an empty paragraph once the
+        // first is written on.
+        for s in SHIPPED {
+            assert!(!s.main.contains("\n\n\n\n\n"), "{}", s.id);
+        }
     }
 
     #[test]

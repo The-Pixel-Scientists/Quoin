@@ -173,6 +173,10 @@ fn row(cells: &[&str]) -> String {
 fn a_report_keeps_its_styles_tables_and_pictures() {
     let imported = read(include_bytes!("word/harbour.docx")).unwrap();
     check(&imported);
+    if std::env::var_os("QUOIN_WRITE_SAMPLE").is_some() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/word/harbour.typ");
+        std::fs::write(path, &imported.main).unwrap();
+    }
     assert_eq!(imported.main, include_str!("word/harbour.typ"));
     assert_eq!(imported.paragraph_styles, ["key-message"]);
     assert_eq!(imported.character_styles, ["term"]);

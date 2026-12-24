@@ -1263,6 +1263,19 @@ mod export {
     }
 
     #[test]
+    fn lines_a_template_sets_apart_stay_apart_in_a_latex_file() {
+        let text = "#block[Robin Vale]\n#block[School of _Ocean_ Sciences]\nText.\n\n- #block[An item]\n\n#table(columns: 2, block[Cell], [b])\n";
+        let folder = Folder::new("export-latex-blocks", &[("main.typ", text)]);
+        let files = open(&folder).export(&ExportFormat::Latex).unwrap();
+        let tex = docx_part(&files[0], "main.tex");
+        assert!(
+            tex.contains("\n\nRobin Vale\n\nSchool of \\emph{Ocean} Sciences\n\nText.\n\n"),
+            "{tex}"
+        );
+        assert!(tex.contains("An item\n"), "{tex}");
+    }
+
+    #[test]
     fn a_latex_file_has_footnotes_of_its_own() {
         let text = "#set footnote(numbering: \"a\")\n#outline()\n= Plan#footnote[In a heading.]\nText#footnote[Twice, 5% off.#footnote[Inside.]]<twice> and @twice.\n\n#figure(table(columns: 2, table.header[Name][Count], [Ash#footnote[In a cell.]], [3]), caption: [Trees#footnote[In a caption.]])\n\nLast#footnote[One.\n\nTwo.].\n";
         let folder = Folder::new("export-latex-notes", &[("main.typ", text)]);

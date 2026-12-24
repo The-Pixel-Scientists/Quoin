@@ -88,3 +88,40 @@ fn a_heading_keeps_its_label_in_its_block() {
     assert_eq!(doc.targets()[0].text, "Method used");
     assert_eq!(doc.blocks().len(), 3);
 }
+
+#[test]
+fn a_reference_written_as_a_call_names_nothing() {
+    let doc = open(
+        "= One <one>\n\nSee@one#ref(<two>) and #cite(<ada>, supplement: [p. 4]), #link(<one>)[there].\n\n#show <one>: strong\n",
+    );
+    assert_eq!(doc.labels(), ["one"]);
+    let names: Vec<_> = doc.targets().into_iter().map(|t| t.name).collect();
+    assert_eq!(names, ["one"]);
+}
+
+#[test]
+fn what_has_no_name_yet_can_be_pointed_at() {
+    let doc = open(
+        "= One <one>\n\n= Two *bold*\n\n= \n\nSee $x$ and $ y $ here.\n\n#figure(image(\"a.png\"), caption: [A _dot_])\n\n#figure(image(\"b.png\")) <b>\n\n#figure(\n  table(columns: 1, [a]),\n  caption: [Counts],\n)\n\n#table(columns: 1, [a])\n\n$ a + b $\n\n#math.equation(block: true, alt: \"x\", $ x $)\n\n#math.equation(alt: \"x\", $x$)\n",
+    );
+    let found = doc.nameless();
+    let shown: Vec<_> = found.iter().map(|n| (n.kind, n.text.as_str())).collect();
+    assert_eq!(
+        shown,
+        [
+            ("heading", "Two bold"),
+            ("figure", "A dot"),
+            ("table", "Counts"),
+            ("equation", "$ a + b $"),
+            ("equation", "$ x $"),
+        ]
+    );
+    // Each can take a name, and is found by it.
+    for (i, n) in found.iter().enumerate() {
+        let mut doc = doc.clone();
+        doc.apply(&doc.add_label(n.block, "it").unwrap()).unwrap();
+        let named = doc.targets().into_iter().find(|t| t.name == "it").unwrap();
+        assert_eq!((named.kind, named.text), (n.kind, n.text.clone()), "{i}");
+        assert_eq!(doc.nameless().len(), found.len() - 1);
+    }
+}

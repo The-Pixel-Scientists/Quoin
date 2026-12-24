@@ -16,7 +16,7 @@ import type { Edit } from '../editor/visual/model.ts';
 import { useAssistantEdits, useEditIn } from '../assistant/edits.ts';
 import { applyPrefs, readPrefs, writePrefs } from './prefs.ts';
 import type { Prefs } from './prefs.ts';
-import { NotSaved, besideName, useStopped } from './notSaved.ts';
+import { NotSaved, besideName, otherOf, useStopped } from './notSaved.ts';
 import type { Answer, Stopped } from './notSaved.ts';
 import { useUnsavedCopy } from './unsaved.ts';
 import type { Left } from './unsaved.ts';
@@ -56,12 +56,16 @@ const NO_CHAPTERS: readonly Chapter[] = [];
 export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {
   const plain = (f: string) => f.replace(/\.typ$/, '');
   const titles = new Map(chapters.map((c) => [c.file, c.title]));
-  return (f) => {
+  const name = (f: string): string => {
+    // Kept beside the file it is another version of (#266), whose heading it has too.
+    const other = otherOf(f);
+    if (other && f !== doc.main && doc.files.includes(other.of)) return `${name(other.of)} ${other.which}`;
     if (f === doc.main) return doc.name;
     const title = titles.get(f);
     if (!title) return plain(f);
-    return chapters.some((c) => c.file !== f && c.file !== doc.main && c.title === title) ? `${title} (${plain(f)})` : title;
+    return chapters.some((c) => c.file !== f && c.file !== doc.main && !otherOf(c.file) && c.title === title) ? `${title} (${plain(f)})` : title;
   };
+  return name;
 }
 /** The files Basic lists: those to write in. */
 export function basicFiles(doc: DocumentInfo, chapters: readonly Chapter[]): string[] {
@@ -147,6 +151,11 @@ interface Store {
   replaceOnDisk: <T extends { files: string[] }>(work: () => Promise<T>) => Promise<T | null>;
   /** Counts changes made outside Quoin, so views of other files can read them again. */
   diskChanges: number;
+  /** The other version of a file whose differences are on screen (#266). */
+  differing: string | null;
+  setDiffering: (file: string | null) => void;
+  /** Deletes the other version of `of`, and shows `of` where that was on screen. */
+  removeKept: (file: string, of: string) => Promise<void>;
   toasts: Toast[];
   say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
   dismiss: (id: number) => void;
@@ -193,6 +202,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   /** When the oldest edit not yet drawn was made. */
   const typedAt = useRef<number | null>(null);
   const [stale, setStale] = useState(false);
+  const [chapters, setChapters] = useState<readonly Chapter[]>(NO_CHAPTERS);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   /** Text of every file opened in this document, whether it is saved, and what the file last held on disk where that is known. */
@@ -587,6 +597,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [backend, show, openFile],
   );
 
+  const [differing, setDiffering] = useState<string | null>(null);
   const save = useCallback(async (quiet = false) => {
     const isSaved = () => ![...texts.current.values()].some((t) => !t.saved);
     if (isSaved()) {
@@ -600,9 +611,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       try {
         const written = await writeAll();
         markUnsaved();
-        const kept = beside.length > 0 ? ` The other version is kept as ${beside.join(' and ')}.` : '';
+        const names = beside.map(!doc || prefs.mode === 'expert' ? (f) => f : fileNames({ ...doc, files: [...doc.files, ...beside] }, chapters));
+        const kept = beside.length > 0 ? ` The other version is kept as ${names.join(' and ')}.` : '';
         if (!quiet) setSaves((n) => n + 1);
-        if (!quiet || kept) say((written.length === 1 ? `Saved ${written[0]}.` : `Saved ${written.length} files.`) + kept, 'success');
+        if (!quiet || kept) say((written.length === 1 ? `Saved ${written[0]}.` : `Saved ${written.length} files.`) + kept, 'success', false, beside.length > 0 && backend.comparing?.compareKept ? { label: 'See what differs', run: () => setDiffering(beside[0]!) } : undefined);
         return isSaved();
       } catch (e) {
         markUnsaved();
@@ -641,7 +653,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         }
       }
     }
-  }, [backend, writeAll, ask, saveAsAt, goOnAt, say]);
+  }, [backend, chapters, doc, prefs.mode, writeAll, ask, saveAsAt, goOnAt, say]);
 
   const exportAs = useCallback(
     async (path: string, format: ExportFormat) => {
@@ -658,6 +670,24 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       }
     },
     [backend, say],
+  );
+
+  const removeKept = useCallback(
+    async (kept: string, of: string) => {
+      const name = fileNames(doc!, chapters)(kept);
+      try {
+        await queue.current;
+        if (shownFile.current === kept && !(await openFile(of))) return;
+        const files = await backend.removeKept!(kept);
+        texts.current.delete(kept);
+        markUnsaved();
+        setDoc((d) => (d ? { ...d, files } : d));
+        say(`Removed ${name}.`, 'success');
+      } catch (e) {
+        say(`${name} was not removed: ${message(e)}`, 'danger');
+      }
+    },
+    [backend, chapters, doc, openFile, say],
   );
 
   const [diskChanges, setDiskChanges] = useState(0);
@@ -755,7 +785,6 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     [save, changedOnDisk],
   );
 
-  const [chapters, setChapters] = useState<readonly Chapter[]>(NO_CHAPTERS);
   const root = doc?.root;
   const files = doc?.files;
   useEffect(() => {
@@ -769,8 +798,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

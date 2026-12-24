@@ -21,7 +21,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
-import { readClipboard } from './clipboard.ts';
+import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
@@ -258,6 +258,57 @@ function pastHidden(state: EditorState, hide: boolean, back = false): Selection 
     return Selection.findFrom($at, back ? -1 : 1, true) ?? Selection.findFrom($at, back ? 1 : -1, true);
   }
   if (sel instanceof AllSelection || !sel.empty) return null;
+  return null;
+}
+
+/**
+ * Where an arrow key leads when the name of one of the template's slots is
+ * in the way. The web view stops beside a name, where the next words would
+ * go in the slot before it.
+ */
+function pastSlot(view: PMView, key: string): Selection | null {
+  const back = key === 'ArrowUp' || key === 'ArrowLeft';
+  if (!back && key !== 'ArrowDown' && key !== 'ArrowRight') return null;
+  const { doc, selection: sel } = view.state;
+  const across = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (sel instanceof TextSelection && (!sel.empty || !view.endOfTextblock(across ? (back ? 'backward' : 'forward') : back ? 'up' : 'down'))) return null;
+  const $at = back ? sel.$from : sel.$to;
+  const $edge = $at.depth > 0 ? doc.resolve(back ? $at.before(1) : $at.after(1)) : $at;
+  if ((back ? $edge.nodeBefore : $edge.nodeAfter)?.type.name !== 'slot') return null;
+  return Selection.findFrom($edge, back ? -1 : 1);
+}
+
+/**
+ * Where an arrow key leads from the edge of a table's cell: the cell above
+ * or below, or the one beside. The web view takes each cell for a line of
+ * its own, so Down went along the row, and Right could miss one out (#265).
+ */
+function acrossCells(view: PMView, key: string): Selection | null {
+  const back = key === 'ArrowUp' || key === 'ArrowLeft';
+  const beside = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (!back && !beside && key !== 'ArrowDown') return null;
+  const { doc, selection: sel } = view.state;
+  if (!(sel instanceof TextSelection) || !sel.empty || sel.$head.parent.type.name !== 'cell') return null;
+  if (!view.endOfTextblock(beside ? (back ? 'backward' : 'forward') : back ? 'up' : 'down')) return null;
+  const { $head } = sel;
+  if (beside) return Selection.findFrom(doc.resolve(back ? $head.before() : $head.after()), back ? -1 : 1);
+  const table = $head.node(-2);
+  const row = $head.index(-2) + (back ? -1 : 1);
+  // Out of the table: what is above it, or its caption, or what is below.
+  if (row < 0 || row >= table.childCount) return Selection.findFrom(doc.resolve(back ? $head.before(-2) : $head.after(-2)), back ? -1 : 1);
+  const span = (cell: PMNode) => cell.attrs['span'] as number;
+  const column = $head.node(-1).children.slice(0, $head.index(-1)).reduce((n, c) => n + span(c), 0);
+  let at = $head.start(-2);
+  for (let i = 0; i < row; i += 1) at += table.child(i).nodeSize;
+  let passed = 0;
+  // Into the row, then past each cell that ends before this column.
+  at += 1;
+  const cells = table.child(row).children;
+  for (const [i, cell] of cells.entries()) {
+    passed += span(cell);
+    if (passed > column || i === cells.length - 1) return TextSelection.create(doc, at + 1 + Math.min($head.parentOffset, cell.content.size));
+    at += cell.nodeSize;
+  }
   return null;
 }
 
@@ -753,7 +804,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           picture(data);
           return true;
         }
-        const blocks = plain ? null : readClipboard(data?.getData('text/html') ?? '');
+        const { blocks, pictures: left } = readCopied(data?.getData('text/html') ?? '', plain);
         // An address on its own is a link, unless it goes into another's words.
         const alone = text.trim();
         const address = plain || blocks || /\s/.test(alone) ? null : addressIn(alone);
@@ -761,7 +812,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           run((bb, state) => replaceSelection(alone)(bb, state).map((e) => (e.op === 'insertText' ? { op: 'insertLink', at: e.at, text: address.url === alone ? '' : alone, url: address.url } : e)));
           return true;
         }
-        if (text || blocks) run(replaceSelection(text, blocks ?? true));
+        if (text || blocks) {
+          void run(replaceSelection(text, blocks ?? true)).then((refused) => {
+            // A web page or Word hands over only where a picture is, not the picture (#270).
+            if (refused === null && left > 0) latest.current.onRefused(`${left === 1 ? 'A picture was' : `${left} pictures were`} left out of what you pasted. Copy ${left === 1 ? 'it' : 'each one'} on its own and paste it here, or choose Picture.`);
+          });
+        }
         // Nothing the page can see. On Linux that may be a picture.
         else void latest.current.pastedPicture?.().then((png) => png.byteLength > 0 && !view.isDestroyed && picture(asDropped([new File([png], 'image.png', { type: 'image/png' })])), latest.current.onRefused);
         return true;
@@ -1009,6 +1065,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }).then((refused) => refused === null && ended());
           return true;
         }
+        if (!e.shiftKey && !e.altKey && !isMod(e)) {
+          const over = pastSlot(view, key) ?? acrossCells(view, key);
+          if (over) {
+            view.dispatch(view.state.tr.setSelection(over).scrollIntoView());
+            return true;
+          }
+        }
         // Down from a figure with nothing under it starts a paragraph there.
         if (key === 'ArrowDown' && !e.shiftKey && !e.altKey && !isMod(e)) {
           const sel = view.state.selection;
@@ -1048,6 +1111,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.side) return [{ op: 'setSide', first: block.index, last: block.index, side: null, at: block.runs[0]?.src.start ?? block.empty }];
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
+            // A heading with no words prints its number over nothing. With no
+            // paragraph before it to join, it becomes an empty paragraph.
+            if (block.kind.type === 'heading' && block.pmFrom === block.pmTo && (key === 'Delete' || !bb.blocks[bb.blocks.indexOf(block) - 1]?.editable)) {
+              return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
+            }
             // A page break goes in one press, as it came. A table of contents
             // is selected first, and the next press takes it out.
             const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
@@ -1140,6 +1208,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return false;
       },
     });
+    // A dialog that closes gives the keyboard back with a plain `focus()`, and
+    // the page is taller than its window, so the browser goes to its top (#263).
+    const focus = v.dom.focus;
+    v.dom.focus = (options) => focus.call(v.dom, options ?? { preventScroll: true });
     pm.current = v;
     tellCaret(v.state);
     return () => {
@@ -1209,8 +1281,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!v) return;
         // A chapter or other fixed block is chosen itself, not what follows it.
         const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
-        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
-        if (!quiet) v.focus();
+        v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)));
+        if (quiet) {
+          const { node } = v.domAtPos(v.state.selection.from);
+          (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: 'nearest' });
+          return;
+        }
+        // The page goes to the cursor only while it has the keyboard (#273).
+        v.focus();
+        v.dispatch(v.state.tr.scrollIntoView());
       },
       focus: () => pm.current?.focus(),
       composing: () => composing.current !== null,

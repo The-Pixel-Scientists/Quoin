@@ -575,7 +575,7 @@ fn links_footnotes_and_references() {
     assert_eq!(doc.labels(), vec!["fig:a"]);
     let at = doc.source().find(" for more").unwrap();
     let p = doc.insert_reference(at, "fig:a", "").unwrap();
-    assert_eq!(p.text, "@fig:a");
+    assert_eq!(p.text, " @fig:a");
     doc.clone().apply(&p).unwrap();
     let at = doc.source().find("more.").unwrap();
     let p = doc.insert_reference(at, "fig:a", "").unwrap();
@@ -829,20 +829,33 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     let at = "- one\n- ".len();
     doc.apply(&doc.split_block(at).unwrap()).unwrap();
     assert_eq!(doc.source(), "- one\n\n\n\n- two");
-    // "- " and "1. " typed at the start of a paragraph start a list.
-    for (typed, marker) in [("-", "- "), ("1.", "+ "), ("+", "+ ")] {
-        let mut doc = open("Intro.\n\n\n");
-        let mut at = "Intro.\n\n".len();
-        let p = doc.insert_text(at, typed).unwrap();
-        doc.apply(&p).unwrap();
-        at = p.range.start + p.text.trim_end_matches('\n').len();
-        doc.apply(&doc.insert_text(at, " ").unwrap()).unwrap();
-        assert_eq!(doc.source(), format!("Intro.\n\n{marker}\n"), "{typed}");
+    // What a space after signs makes of them, at the start of a paragraph
+    // (#122, #269) and within one.
+    for (source, then) in [
+        ("One.\n\n\\-", Some("One.\n\n- ")),
+        ("One.\n\n\\*|Two", Some("One.\n\n- Two")),
+        ("1\\.", Some("+ ")),
+        ("\\+", Some("+ ")),
+        ("\\#|Ports\n\nTwo", Some("= Ports\n\nTwo")),
+        ("\\#\\#", Some("== ")),
+        ("Tea \\-\\-", Some("Tea \u{2013} ")),
+        ("- Tea --", Some("- Tea \u{2013} ")),
+        // Elsewhere they stay as they are.
+        ("Tea -", None),
+        ("Tea--", None),
+        ("Tea \\#", None),
+        ("- \\#", None),
+        ("\\#|Ports\nand ships", None),
+        ("v1.", None),
+    ] {
+        let at = source.find('|').unwrap_or(source.len());
+        let mut doc = open(&source.replace('|', ""));
+        let made = doc.signs(at).map(|patch| {
+            doc.apply(&patch).unwrap();
+            doc.source().to_string()
+        });
+        assert_eq!(made.as_deref(), then, "{source}");
     }
-    // Elsewhere a dash stays a dash.
-    let mut doc = open("Tea -");
-    doc.apply(&doc.insert_text(5, " ").unwrap()).unwrap();
-    assert_eq!(doc.source(), "Tea - ");
 }
 
 #[test]
@@ -1177,4 +1190,35 @@ fn a_number_at_the_start_of_a_link_or_a_note_starts_no_list() {
     let link = "#link(\"https://a.org\")[1\\. Tides]";
     assert_eq!(text(doc.insert_link(4, "1. Tides", "https://a.org")), link);
     assert_eq!(text(doc.make_link(4..12, "https://a.org")), link);
+}
+
+/// Deletes from `from` to the end of `to`, both of which `text` holds once.
+fn without(text: &str, from: &str, to: &str) -> String {
+    let mut doc = open(text);
+    let range = text.find(from).unwrap()..text.find(to).unwrap() + to.len();
+    doc.apply(&doc.delete_range(range).unwrap()).unwrap();
+    doc.source().to_string()
+}
+
+#[test]
+fn a_heading_deleted_with_what_follows_leaves_no_empty_heading() {
+    let text = "Before.\n\n= Tides\n\nHigh and low.\n\n== Neap tides\n\nAfter.\n";
+    assert_eq!(
+        without(text, "Tides", "High and low."),
+        "Before.\n\n\n\n== Neap tides\n\nAfter.\n"
+    );
+    // The rest of a paragraph stays one, and of a heading.
+    assert_eq!(
+        without(text, "Tides", "High and "),
+        "Before.\n\nlow.\n\n== Neap tides\n\nAfter.\n"
+    );
+    assert_eq!(
+        without(text, "Tides", "Neap "),
+        "Before.\n\n== tides\n\nAfter.\n"
+    );
+    // From partway into it, what is left is still a heading.
+    assert_eq!(
+        without(text, "des\n", "High and "),
+        "Before.\n\n= Tilow.\n\n== Neap tides\n\nAfter.\n"
+    );
 }

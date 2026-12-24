@@ -3,7 +3,7 @@
 // Nothing written is ever lost: what happens when someone types while Quoin
 // is saving, reading or changing documents.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { AddComment } from '../comments/AddComment.tsx';
@@ -303,7 +303,14 @@ describe('comments', () => {
     const answers = [false, true];
     const added: string[] = [];
     let closed = 0;
-    render(<AddComment quote="One" onAdd={async (text) => (added.push(text), answers.shift()!)} onClose={() => (closed += 1)} />);
+    const names: string[] = [];
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <AddComment quote="One" known={null} onAdd={async (text, by) => (added.push(text), names.push(by), answers.shift()!)} onClose={() => (closed += 1)} />
+      </StoreProvider>,
+    );
+    // Asked for once, where neither Preferences nor the versions have one (#274).
+    fireEvent.change(screen.getByRole('textbox', { name: /Your name/ }), { target: { value: ' Ada ' } });
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
     fireEvent.change(box, { target: { value: 'Long and careful' } });
     const add = async () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add comment' })));
@@ -311,5 +318,17 @@ describe('comments', () => {
     expect([closed, box.value]).toEqual([0, 'Long and careful']);
     await add();
     expect([closed, added]).toEqual([1, ['Long and careful', 'Long and careful']]);
+    expect(names).toEqual(['Ada', 'Ada']);
+    expect(screen.queryByRole('textbox', { name: /Your name/ })).toBeNull();
+    cleanup();
+    // The name in Preferences goes before git's, as it does on replies.
+    render(
+      <StoreProvider backend={sampleBackend()}>
+        <AddComment quote="One" known="From git" onAdd={async (_, by) => (names.push(by), true)} onClose={() => {}} />
+      </StoreProvider>,
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), { target: { value: 'So' } });
+    await add();
+    expect(names.at(-1)).toBe('Ada');
   });
 });

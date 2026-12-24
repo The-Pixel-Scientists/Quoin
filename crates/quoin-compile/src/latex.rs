@@ -364,6 +364,13 @@ impl<'a> Writer<'a> {
                 let _ = write!(self.out, "\n\\end{{{env}}}");
                 self.paragraph_break();
             }
+            // What a template sets apart, such as the lines of a title page.
+            "div" => {
+                self.paragraph_break();
+                self.anchor(id);
+                self.children(el);
+                self.paragraph_break();
+            }
             "hr" => {
                 self.paragraph_break();
                 self.out.push_str("\\noindent\\rule{\\linewidth}{0.4pt}");

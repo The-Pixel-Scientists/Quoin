@@ -289,3 +289,24 @@ fn a_new_line_in_the_same_paragraph() {
     }
     assert!(broken("A\n\n|\n\nB\n").is_err());
 }
+
+#[test]
+fn a_heading_or_item_with_no_words_shows_none() {
+    let doc = open("= \n\n- \n\n+ \n\n==  \n");
+    let shown: Vec<String> = doc
+        .view()
+        .iter()
+        .filter(|b| b.kind != BlockKindView::Break)
+        .map(|b| {
+            b.inlines
+                .iter()
+                .map(|i| match i {
+                    Inline::Text { text, .. } => text.as_str(),
+                    _ => "?",
+                })
+                .collect()
+        })
+        .collect();
+    // A second space was typed after the first.
+    assert_eq!(shown, ["", "", "", " "]);
+}

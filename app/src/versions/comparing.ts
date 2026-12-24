@@ -35,6 +35,8 @@ export interface Comparison {
 export interface CompareBackend {
   /** From version `from` to version `to`, or to the document as it is now. */
   compare(from: string, to: string | null, marked: boolean): Promise<Comparison>;
+  /** From the other version `kept` of `file` to `file` as it is now (#266). */
+  compareKept?(kept: string, file: string, marked: boolean): Promise<Comparison>;
   /** Saves the pages last compared as a PDF. */
   exportPdf(path: string): Promise<void>;
   close(): Promise<void>;

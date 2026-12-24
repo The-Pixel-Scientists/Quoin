@@ -12,6 +12,7 @@ import type { Command } from '../shell/CommandPalette.tsx';
 import { closeWindow, inDesktop, listenForDrops, listenToShell, newWindow, pressMenuKey, setWindowUnsaved, pickDocument, pickFolder, pickImportFile, pickNewFolder, pickSavePath, printPages, recentDocuments, takePendingOpens } from '../shell/desktop.ts';
 import { BringBack } from '../shell/BringBack.tsx';
 import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { KeptDifference } from '../shell/KeptVersion.tsx';
 import { NotSavedAsk } from '../shell/NotSavedAsk.tsx';
 import { ImportDropped } from '../shell/ImportDropped.tsx';
 import { ImportNotes } from '../shell/ImportNotes.tsx';
@@ -24,6 +25,7 @@ import { MENU_KEYS, keysFor, matches, setActiveShortcuts, shortcutGroups } from 
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import { isWindows } from '../ui/icons.tsx';
 import { hintAfterClick, learnt } from './hints.ts';
+import { goToPart, watchParts } from '../shell/parts.ts';
 import { Toasts } from '../shell/Toasts.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { QuoinMark } from '../ui/QuoinMark.tsx';
@@ -388,6 +390,8 @@ function Window() {
     };
   }, [onDropFiles]);
 
+  useEffect(watchParts, []);
+
   // Shortcut tips and anything else outside React follow the preset's keys.
   useEffect(() => setActiveShortcuts(workspace.shortcuts), [workspace.shortcuts]);
 
@@ -408,6 +412,8 @@ function Window() {
       // The menus own these in the desktop app.
       void (
         take('focus', () => setFocus((f) => !f)) ||
+        take('next-part', () => goToPart(false)) ||
+        take('previous-part', () => goToPart(true)) ||
         take('find', () => setPalette((p) => !p)) ||
         take('zoom-in', () => zoomBy(1)) ||
         take('zoom-out', () => zoomBy(-1)) ||
@@ -420,6 +426,26 @@ function Window() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [desktop, save, zoomBy, toggle, workspace.shortcuts]);
+
+  // The web view's own menu and keys are a browser's: Refresh would put
+  // unsaved writing at risk, and Back leads nowhere (#274). Its menu stays
+  // where there are words to cut, copy or paste.
+  useEffect(() => {
+    if (!desktop) return;
+    const onMenu = (e: MouseEvent) => {
+      const words = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]') !== null;
+      if (!words && !getSelection()?.toString()) e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (['F5', 'F7'].includes(e.key) || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'r')) e.preventDefault();
+    };
+    window.addEventListener('contextmenu', onMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('contextmenu', onMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [desktop]);
 
   // On Windows the menus never hear their own keys while the page has the
   // keyboard, so the page passes them on (issue #177). It takes them before
@@ -588,6 +614,7 @@ function Window() {
       />
       <BringBack />
       <NotSavedAsk />
+      <KeptDifference />
       <FirstOpen />
       <Toasts hidden={focus} />
     </>
@@ -611,7 +638,7 @@ function Paused({ on, children }: { on: boolean; children: ReactNode }) {
 /** What a window shows before a document is open. */
 function Start({ expert, loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onOpenPublished, onImport, onRecent, onSample }: { expert: boolean; loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onOpenPublished?: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
+    <div data-part="start" className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
         <QuoinMark className="size-10" />
         <h1 className="text-3xl font-semibold tracking-tight">Write, and see the pages as you go</h1>

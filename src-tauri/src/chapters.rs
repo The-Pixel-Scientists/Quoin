@@ -148,8 +148,13 @@ pub(crate) fn add(
     at: usize,
     chapter: &str,
     new: bool,
+    appendix: bool,
 ) -> Result<View, String> {
     let root = open.location.root.clone();
+    // The letters would end with this file, and not reach the chapters after it.
+    if appendix && path != open.location.main {
+        return Err("Appendices start in the main file. Open that, and add this one there.".into());
+    }
     let file = if new {
         let name = chapter.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() {
@@ -183,6 +188,7 @@ pub(crate) fn add(
     let edit = Edit::IncludeFile {
         at,
         path: named_from(path, &file),
+        appendix,
     };
     open.compiler.refresh();
     let made = make_edit(open, path, false, |doc| doc.edit(&edit));
@@ -279,7 +285,7 @@ mod tests {
     #[test]
     fn a_new_chapter_is_a_file_with_its_name_as_the_heading() {
         let (dir, mut open) = folder(&[("main.typ", "= Book\n\nOne.\n")]);
-        let view = add(&mut open, "main.typ", 12, "  The #1\n tide ", true).unwrap();
+        let view = add(&mut open, "main.typ", 12, "  The #1\n tide ", true, false).unwrap();
         assert_eq!(
             view.source,
             "= Book\n\nOne.\n\n#include \"chapters/the-1-tide.typ\"\n\n\n"
@@ -300,12 +306,12 @@ mod tests {
                 },
             ]
         );
-        assert!(add(&mut open, "main.typ", 0, " ", true).is_err());
+        assert!(add(&mut open, "main.typ", 0, " ", true, false).is_err());
         // Another of the same name is another file, and one that cannot go
         // in takes only its own away.
-        add(&mut open, "main.typ", 0, "The #1 tide", true).unwrap();
+        add(&mut open, "main.typ", 0, "The #1 tide", true, false).unwrap();
         assert!(dir.path().join("chapters/the-1-tide-2.typ").exists());
-        assert!(add(&mut open, "main.typ", 9999, "The #1 tide", true).is_err());
+        assert!(add(&mut open, "main.typ", 9999, "The #1 tide", true, false).is_err());
         let left = fs::read_dir(dir.path().join("chapters")).unwrap().count();
         assert_eq!(left, 2);
     }
@@ -313,7 +319,7 @@ mod tests {
     #[test]
     fn a_chapter_that_cannot_go_in_leaves_no_file() {
         let (dir, mut open) = folder(&[("main.typ", "#table([a])\n")]);
-        assert!(add(&mut open, "main.typ", 9999, "Tide", true).is_err());
+        assert!(add(&mut open, "main.typ", 9999, "Tide", true, false).is_err());
         assert!(!dir.path().join("chapters/tide.typ").exists());
         assert!(!dir.path().join("chapters/chapter-tide.typ").exists());
     }
@@ -325,13 +331,24 @@ mod tests {
             ("chapters/one.typ", "One.\n"),
             ("chapters/two.typ", "Two.\n"),
         ]);
-        let view = add(&mut open, "chapters/one.typ", 4, "chapters/two.typ", false).unwrap();
+        let view = add(
+            &mut open,
+            "chapters/one.typ",
+            4,
+            "chapters/two.typ",
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(view.source, "One.\n\n#include \"two.typ\"\n\n\n");
         for whole in ["main.typ", "chapters/one.typ"] {
-            assert!(add(&mut open, "chapters/one.typ", 4, whole, false).is_err());
+            assert!(add(&mut open, "chapters/one.typ", 4, whole, false, false).is_err());
+            // Letters would end with the chapter's own file.
+            let made = add(&mut open, "chapters/one.typ", 4, "Annex", true, true);
+            assert!(made.unwrap_err().contains("main file"));
         }
         for none in ["../other.typ", "chapters/three.typ", "refs.bib"] {
-            assert!(add(&mut open, "main.typ", 0, none, false).is_err());
+            assert!(add(&mut open, "main.typ", 0, none, false, false).is_err());
         }
     }
 

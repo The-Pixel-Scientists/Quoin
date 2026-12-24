@@ -537,15 +537,6 @@
         "start": 8
       },
       "text": "Start"
-    },
-    {
-      "kind": "other",
-      "name": "start",
-      "range": {
-        "end": 150,
-        "start": 143
-      },
-      "text": ""
     }
   ]
 }

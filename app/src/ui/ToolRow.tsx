@@ -76,7 +76,7 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
 
   const rest = tools.filter((t) => under.includes(t.id));
   return (
-    <div role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
+    <div data-part="tools" role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
       <div ref={row} className="flex items-center gap-1">
         {tools
           .filter((t) => !under.includes(t.id))
@@ -102,9 +102,9 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
               More
             </Button>
             {open && (
-              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 grid max-h-[60vh] w-max grid-cols-[auto_auto] overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg [&>span>button]:w-full [&>span>button]:justify-start">
+              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 flex max-h-[60vh] w-max flex-col overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg [&>span>button]:w-full [&>span>button]:justify-start">
                 {rest.map((t) => (
-                  <span key={t.id} className="flex items-center gap-1 whitespace-nowrap">
+                  <span key={t.id} className="flex flex-col whitespace-nowrap">
                     {t.node}
                   </span>
                 ))}

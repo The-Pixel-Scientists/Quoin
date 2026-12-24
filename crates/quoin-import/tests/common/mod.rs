@@ -86,6 +86,8 @@ pub fn check(imported: &Imported) {
                 && !t.starts_with("#show heading: set ")
                 && !t.starts_with("#show heading.where(level: 1): set ")
                 && !t.starts_with("#show math.equation")
+                && !t.starts_with("#show link: ")
+                && !t.starts_with("#show table: ")
                 && !t.starts_with("#line(")
                 && !t.contains("#none")
         })

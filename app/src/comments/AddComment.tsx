@@ -5,18 +5,23 @@
 
 import { useEffect, useState } from 'react';
 
+import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { AuthorField, useAuthor } from '../shell/AuthorField.tsx';
 
-export function AddComment({ quote, onAdd, onClose }: { quote: string | null; /** Answers whether it was saved. What was written stays here until it is. */ onAdd: (text: string) => Promise<boolean>; onClose: () => void }) {
+export function AddComment({ quote, known, onAdd, onClose }: { quote: string | null; /** The name versions have, where Preferences has none. */ known: string | null; /** Answers whether it was saved. What was written stays here until it is. */ onAdd: (text: string, by: string) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
+  const { prefs } = useStore();
+  // As replies are signed, also when the name is set after git's was read.
+  const author = useAuthor(prefs.author.trim() || known);
   useEffect(() => setText(''), [quote]);
   const add = async () => {
     if (!text.trim() || saving) return;
     setSaving(true);
     try {
-      if (await onAdd(text)) onClose();
+      if (await onAdd(text, author.take())) onClose();
     } finally {
       setSaving(false);
     }
@@ -53,6 +58,7 @@ export function AddComment({ quote, onAdd, onClose }: { quote: string | null; /*
           className="rounded-md border border-divider bg-surface px-2.5 py-2 text-sm font-normal"
         />
       </label>
+      <AuthorField author={author} />
     </Dialog>
   );
 }

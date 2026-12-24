@@ -126,9 +126,10 @@ every file in `tests/corpus`.
 | Link | `#link("...")[text]` for web and mail addresses only |
 | Change a link | Its address only; a bare address becomes `#link("...")`. Removing one keeps its words |
 | Chapter | `#include "chapters/name.typ"` as a block of its own, with the file named from the one it goes in. A new file starts with its name as a heading. Only an include of a plain string is a chapter; one worked out by code is locked |
+| Appendices | `#set heading(numbering: "A.1", supplement: [Appendix])` and `#counter(heading).update(0)` before the first chapter that is one. Those after it need nothing |
 | Footnote | `#footnote[...]` with the note's text escaped |
 | Change a footnote | Only the words that differ, so formatting and references in the rest stay. Refused when a change crosses the edge of either |
-| Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets |
+| Reference | `@label`, or `#ref(<label>)` where text runs straight on; `labels()` lists the targets. Something with no name gets one, such as `<fig:tides>`, in the same undo step |
 | Change a reference or citation | The label, and the supplement only when the page is changed, so one with emphasis stays as it is |
 | Find and replace | Searches only the document's own text (never code, maths or chips); each replacement is escaped for where it lands, all in one patch. In every file, each file that has a match gets a patch of its own |
 | Bold or italic | `*...*` or `_..._`, or `#strong[...]` / `#emph[...]` inside a word |
@@ -136,7 +137,7 @@ every file in `tests/corpus`.
 | Quotation | `#quote(block: true)[...]` around whole paragraphs, with `attribution: [...]` for who it is from |
 | Paragraphs in the middle or on the right | `#align(center)[...]` or `#align(right)[...]` around whole paragraphs. Taken away again, they are plain paragraphs |
 | How a numbered list counts | `#set enum(numbering: "a.i.")` as a block before the list, with a sign for each level (`1`, `a`, `A`, `i` or `I`). What held before is set again after it when anything follows, since a table or another file may have lists too. Refused when the template or the main file sets it in Typst that cannot be repeated here. A rule that sets more than this stays, with another after it |
-| Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth` |
+| Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth`. A list of figures or tables has `target: figure.where(kind: image)` or `kind: table`, and no `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |

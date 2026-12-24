@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { readClipboard } from './clipboard.ts';
+import { readClipboard, readCopied } from './clipboard.ts';
 import type { Rich, RichRun } from './clipboard.ts';
 import type { Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -82,6 +82,41 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect(readClipboard('<p class="MsoListParagraph">I am <b>here</b></p>')).toEqual([p('I am ', strong('here'))]);
   });
 
+  it('with each footnote where its number is (issue #270)', () => {
+    const word = `<p class=MsoNormal>The quay<a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1" title=""><span class=MsoFootnoteReference><span style='mso-special-character:footnote'><![if !supportFootnotes]>[1]<![endif]></span></span></a> is old.</p>
+      <div style='mso-element:footnote-list'><![if !supportFootnotes]><br clear=all><hr align=left size=1 width="33%"><![endif]>
+      <div style='mso-element:footnote' id=ftn1><p class=MsoFootnoteText><a href="#_ftnref1" name="_ftn1">[1]</a> Built in <i>1820</i>.</p><p class=MsoFootnoteText>And again.</p></div></div>`;
+    const libre = `<p>The quay<sup><a class="sdfootnoteanc" name="sdfootnote1anc" href="#sdfootnote1sym"><sup>1</sup></a></sup> is old.</p><div id="sdfootnote1"><p><a class="sdfootnotesym" name="sdfootnote1sym" href="#sdfootnote1anc">1</a>Built in 1820. And again.</p></div>`;
+    const google = `<p><span>The quay</span><sup><a href="#ftnt1" id="ftnt_ref1">[1]</a></sup><span> is old.</span></p><hr><div><p><a href="#ftnt_ref1" id="ftnt1">[1]</a><span> Built in 1820. And again.</span></p></div>`;
+    // WebKit takes the links out, and leaves the names.
+    const webkit = word.replace(/href="[^"]*"/g, '');
+    for (const html of [word, webkit, libre, google]) expect(readClipboard(html)).toEqual([p('The quay', { footnote: 'Built in 1820. And again.' }, ' is old.')]);
+    // A number whose note was not copied stays a number, and an ordinary link to a place is only its words.
+    expect(readClipboard('<p>The <b>quay</b><a href="#_ftn1">[1]</a> and <a href="#top">up</a></p>')).toEqual([p('The ', strong('quay'), '[1] and up')]);
+    // A note whose number was not copied stays too, and the others still go to theirs.
+    const second = '<hr><div id="ftn2"><p><a href="#_ftnref2" name="_ftn2">[2]</a> Rebuilt.</p></div>';
+    expect(readClipboard(`<p>The <b>end</b>.</p>${second}`)).toEqual([p('The ', strong('end'), '.'), { type: 'rule' }, p('[2] Rebuilt.')]);
+    expect(readClipboard(word + second)).toEqual([p('The quay', { footnote: 'Built in 1820. And again.' }, ' is old.'), { type: 'rule' }, p('[2] Rebuilt.')]);
+  });
+
+  it('as plain text, with its paragraphs, lists and tables still apart (issue #270)', () => {
+    const word = '<p class=MsoNormal>The <b>first</b>.</p><p class=MsoNormal>The second.</p>';
+    expect(readCopied(word, true).blocks).toEqual([p('The first.'), p('The second.')]);
+    expect(readClipboard('<p>One line.</p><p>Another.</p>')).toEqual([p('One line.'), p('Another.')]);
+    expect(readCopied('<h2>Ports</h2><ul><li><a href="https://a.org">Whitby</a><ul><li><i>Quay</i></li></ul></li></ul>', true).blocks).toEqual([p('Ports'), { type: 'list', items: [[p('Whitby'), { type: 'list', items: [[p('Quay')]] }]] }]);
+    // Quoin's own text is set out already.
+    expect(readCopied('<p class="q-block">One</p><p class="q-block">Two <b>so</b></p>', true).blocks).toBeNull();
+  });
+
+  it('counts the pictures it leaves out, but not the dots that count readers', () => {
+    expect(readCopied('<p>A <b>b</b><img src="file:///C:/x/clip_image001.png"></p><img src="https://a.org/t.gif" width="1" height="1">').pictures).toBe(1);
+  });
+
+  it('has a bibliography’s entries as paragraphs, not bullets', () => {
+    const entry = (words: string) => `<p class=MsoListParagraph style='margin-left:0cm;mso-list:l0 level1 lfo1'>${words}</p>`;
+    expect(readClipboard(entry('Lee, <i>Tides</i>.') + entry('Ray, B.'))).toEqual([p('Lee, ', { text: 'Tides', marks: ['emph'] }, '.'), p('Ray, B.')]);
+  });
+
   it('from a table, with its heading rows and joined cells', () => {
     const html = '<table><thead><tr><th colspan="2">Port</th></tr></thead><tbody><tr><td><p>Whitby</p></td><td><h3>Big</h3></td></tr></tbody></table>';
     expect(readClipboard(html)).toEqual([
@@ -133,8 +168,9 @@ describe('pasting', () => {
   function open(png = new ArrayBuffer(0)) {
     const edits: Edit[] = [];
     const onDropFiles = vi.fn();
+    const said = vi.fn();
     const ref = createRef<VisualEditorHandle>();
-    render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={() => {}} onDropFiles={onDropFiles} pastedPicture={async () => png} />);
+    render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={said} onDropFiles={onDropFiles} pastedPicture={async () => png} />);
     act(() => ref.current!.reveal(at));
     const box = screen.getByRole('textbox');
     const paste = (kinds: Record<string, string>, files: File[] = []) => {
@@ -144,7 +180,7 @@ describe('pasting', () => {
       fireEvent(box, event);
       return data;
     };
-    return { edits, onDropFiles, box, paste };
+    return { edits, onDropFiles, box, paste, said };
   }
   const copied = { 'text/plain': 'new', 'text/html': '<b>new</b>' };
 
@@ -158,6 +194,12 @@ describe('pasting', () => {
     // Only that once.
     paste(copied);
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
+  });
+
+  it('says when a picture was left out', async () => {
+    const { paste, said } = open();
+    paste({ 'text/plain': 'new', 'text/html': '<b>new</b><img src="file:///x.png">' });
+    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/^A picture was left out/)));
   });
 
   it('asks for the picture where a paste says nothing of it', async () => {

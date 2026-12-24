@@ -6,9 +6,7 @@
 
 
 
-
 #slot("authors")
-
 
 
 
@@ -16,9 +14,7 @@
 
 
 
-
 #slot("picture")
-
 
 
 

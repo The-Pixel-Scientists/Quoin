@@ -9,7 +9,7 @@ import { NotSaved } from './notSaved.ts';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
@@ -283,6 +283,8 @@ export interface Rest {
   files: number;
   words: number;
   targets: RefTarget[];
+  /** What a reference could point at, but for a name, in every file. */
+  nameless?: Unnamed[];
   /** The other file that holds the list of references. */
   bibliography: string | null;
   /** The document's settings, when it is another file that holds them. */
@@ -421,6 +423,8 @@ export interface Backend {
   unsaved?: UnsavedBackend;
   /** What changed between two of them (issue #40). */
   comparing?: CompareBackend;
+  /** Deletes the other version of a file that "Keep both" left, and answers the files there are then (#266). */
+  removeKept?(file: string): Promise<string[]>;
 }
 
 async function call<T>(command: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
@@ -449,6 +453,7 @@ export const desktopBackend: Backend = {
   saveAs: (path, held) => call('save_document_as', { path, held }),
   findAgain: (path, seen) => call('find_again', { path, seen }),
   files: () => call('document_files'),
+  removeKept: (file) => call('remove_kept', { file }),
   read: (file) => call('read_file', { path: file }),
   readIfThere: (file) => call('read_file_if_there', { path: file }),
   write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
@@ -519,6 +524,7 @@ export const desktopBackend: Backend = {
   },
   comparing: {
     compare: (from, to, marked) => call('compare_versions', { from, to, marked }),
+    compareKept: (kept, file, marked) => call('compare_kept', { kept, file, marked }),
     exportPdf: (path) => call('export_comparison', { path }),
     close: () => call('close_comparison'),
   },

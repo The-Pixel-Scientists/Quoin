@@ -177,12 +177,7 @@ fn a_page_keeps_what_the_box_cannot_show() {
 #[test]
 fn a_citation_goes_in_with_its_page_wherever_the_cursor_is() {
     for (source, before, words, now) in [
-        (
-            "As says.\n",
-            " says",
-            "p. 14",
-            "As#ref(<key>, supplement: [p. 14]) says.\n",
-        ),
+        ("As says.\n", " says", "p. 14", "As @key[p. 14] says.\n"),
         ("(As )\n", ")", "p. 14", "(As @key[p. 14])\n"),
         ("As [so] said.\n", "[so", "", "As #ref(<key>);[so] said.\n"),
         (

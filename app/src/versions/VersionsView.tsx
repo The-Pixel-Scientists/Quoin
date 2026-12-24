@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
+import { AuthorField, useAuthor } from '../shell/AuthorField.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
@@ -20,35 +21,6 @@ import type { Change, Version } from './versions.ts';
 const field = 'min-h-control w-full rounded-md border border-divider bg-surface px-2.5 text-sm font-normal';
 
 const DID: Record<Change['kind'], string> = { added: 'new', changed: 'changed', removed: 'removed' };
-
-/** The name on versions, asked for only when neither git nor Preferences has one. */
-function useAuthor(gitAuthor: string | null) {
-  const { prefs, setPrefs } = useStore();
-  const [name, setName] = useState('');
-  const known = gitAuthor ?? prefs.author.trim();
-  return {
-    ask: !known,
-    name,
-    setName,
-    take: () => {
-      if (known) return known;
-      if (name.trim()) setPrefs({ author: name.trim() });
-      return name.trim();
-    },
-  };
-}
-
-function AuthorField({ author }: { author: ReturnType<typeof useAuthor> }) {
-  if (!author.ask) return null;
-  return (
-    <label className="flex flex-col gap-1.5 text-sm font-semibold">
-      <span>
-        Your name <span className="font-normal text-muted">(shown on your versions and comments)</span>
-      </span>
-      <input value={author.name} maxLength={80} autoComplete="name" onChange={(e) => author.setName(e.target.value)} className={field} />
-    </label>
-  );
-}
 
 function Begin({ state }: { state: VersionsState }) {
   const { doc } = useStore();

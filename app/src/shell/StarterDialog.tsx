@@ -96,7 +96,7 @@ export function StarterDialog({
       >
         {picture && (
           // Paper is white in the dark scheme too. The name says what it is.
-          <span className="flex aspect-[210/297] w-full items-start justify-center overflow-hidden rounded-sm border border-divider bg-white">{pictures[s.id] && <img src={pictures[s.id]} alt="" className="max-h-full w-full object-contain object-top" />}</span>
+          <span className="flex aspect-[210/297] w-full items-start justify-center overflow-hidden rounded-sm border border-divider bg-[#fff]">{pictures[s.id] && <img src={pictures[s.id]} alt="" className="max-h-full w-full object-contain object-top" />}</span>
         )}
         <span className="flex items-start gap-2">
           <input type="radio" name="starter" className="mt-1 shrink-0 focus-visible:outline-none" checked={id === s.id} onChange={() => setId(s.id)} data-autofocus={id === s.id ? true : undefined} />

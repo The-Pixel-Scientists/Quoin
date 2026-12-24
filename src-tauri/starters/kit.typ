@@ -169,11 +169,17 @@
   show heading.where(level: 2): set text(size: step(1))
   show heading.where(level: 3): set text(size: step(0))
   show link: set text(fill: colour(look, "accent"))
+  show link: it => if type(it.dest) == str { underline(it) } else { it }
   show figure.caption: set text(font: heads, size: 0.88em)
   show figure: set block(above: 1.6em, below: 1.6em)
   set figure(gap: 0.9em)
   set table(stroke: (x, y) => (top: if y <= 1 { 0.7pt + colour(look, "headings") }, bottom: 0.4pt + colour(look, "rule")), inset: (x: 0.6em, y: 0.5em))
-  show table.cell.where(y: 0): set text(font: heads, weight: "bold")
+  show table: it => if it.children.any(c => c.func() == table.header) {
+    show table.cell.where(y: 0): set text(font: heads, weight: "bold")
+    it
+  } else {
+    it
+  }
   set list(marker: ([•], [–]))
   body
 }

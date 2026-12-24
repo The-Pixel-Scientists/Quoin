@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use quoin_source::{DocSettings, PageSets, Running, Target, reads};
+use quoin_source::{DocSettings, Nameless, PageSets, Running, Target, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -20,6 +20,14 @@ pub struct Named {
     pub file: String,
     #[serde(flatten)]
     pub target: Target,
+}
+
+/// Something in a file that a reference could point at, but for a name.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Unnamed {
+    pub file: String,
+    #[serde(flatten)]
+    pub part: Nameless,
 }
 
 /// The settings of the document, where it is another file that holds them.
@@ -46,6 +54,8 @@ pub struct Rest {
     pub words: usize,
     /// The names in them, in the order of the document.
     pub targets: Vec<Named>,
+    /// What could be pointed at in every file, the one asked about too.
+    pub nameless: Vec<Unnamed>,
     /// The other file that holds the list of references.
     pub bibliography: Option<String>,
     /// Missing in the main file itself, and in one the document does not use.
@@ -74,11 +84,18 @@ fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, declarations: &
         ..Rest::default()
     };
     for (file, source) in parts {
+        let opened = EditorDoc::open(&source, declarations.iter().map(String::as_str));
+        let doc = opened.document();
+        if !imported.contains(&file) && is_writing(&file) {
+            out.nameless
+                .extend(doc.nameless().into_iter().map(|part| Unnamed {
+                    file: file.clone(),
+                    part,
+                }));
+        }
         if file == writing {
             continue;
         }
-        let opened = EditorDoc::open(&source, declarations.iter().map(String::as_str));
-        let doc = opened.document();
         if file == main {
             out.main = Some(Main {
                 settings: doc.doc_settings(),
@@ -170,6 +187,24 @@ mod tests {
             .map(|n| (n.file.as_str(), n.target.name.as_str()))
             .collect();
         assert_eq!(names, [("chapters/two.typ", "two")]);
+        // Its own come too, with those of the rest.
+        let around = |main: &str| {
+            let two = "= Two\n\n$ x $\n".to_string();
+            let main = main.to_string();
+            let parts = vec![("main.typ".into(), main), ("two.typ".into(), two)];
+            let made = super::rest("main.typ", "two.typ", parts, &[]).nameless;
+            made.into_iter()
+                .map(|n| (n.file, n.part.kind, n.part.block))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            around("= One\n\n#include \"two.typ\"\n"),
+            [
+                ("main.typ".to_string(), "heading", 0),
+                ("two.typ".to_string(), "heading", 0),
+                ("two.typ".to_string(), "equation", 2),
+            ]
+        );
         assert_eq!(rest.bibliography.as_deref(), Some("chapters/two.typ"));
         let main = rest.main.unwrap();
         assert_eq!(main.settings.title.as_deref(), Some("Tides"));

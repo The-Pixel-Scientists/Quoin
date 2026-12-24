@@ -17,12 +17,30 @@ pub enum NextPage {
     Even,
 }
 
+/// What a contents list lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Listed {
+    Headings,
+    Figures,
+    Tables,
+}
+
+/// What makes the headings after it an appendix: letters, from A.
+const APPENDIX: &str =
+    "#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n";
+
 /// Deepest level of heading a contents list can stop at.
 pub const DEEPEST: u8 = 6;
 
 /// The arguments the contents dialog sets. No title is Typst's own, in the
-/// document's language, and an empty one is none at all.
-fn contents(title: Option<&str>, depth: Option<u8>) -> Result<Vec<Argument>, EditError> {
+/// document's language, and an empty one is none at all. What it lists stays
+/// as it is when `of` does not say.
+fn contents(
+    of: Option<Listed>,
+    title: Option<&str>,
+    depth: Option<u8>,
+) -> Result<Vec<Argument>, EditError> {
     if depth.is_some_and(|d| !(1..=DEEPEST).contains(&d)) {
         return Err(EditError::OutOfBounds);
     }
@@ -31,10 +49,17 @@ fn contents(title: Option<&str>, depth: Option<u8>) -> Result<Vec<Argument>, Edi
         "" => "none".to_owned(),
         _ => format!("[{}]", escape_markup(&t)),
     });
-    Ok(vec![
-        ("title", title),
-        ("depth", depth.map(|d| d.to_string())),
-    ])
+    let mut set = vec![("title", title), ("depth", depth.map(|d| d.to_string()))];
+    if let Some(of) = of {
+        let kind = |kind| Some(format!("figure.where(kind: {kind})"));
+        let target = match of {
+            Listed::Headings => None,
+            Listed::Figures => kind("image"),
+            Listed::Tables => kind("table"),
+        };
+        set.insert(1, ("target", target));
+    }
+    Ok(set)
 }
 
 fn break_to(next: NextPage) -> Vec<Argument> {
@@ -97,10 +122,11 @@ impl Document {
     pub fn insert_contents(
         &self,
         at: usize,
+        of: Option<Listed>,
         title: Option<&str>,
         depth: Option<u8>,
     ) -> Result<(Patch, usize), EditError> {
-        self.insert_piece(at, &call("outline", contents(title, depth)?, &[]))
+        self.insert_piece(at, &call("outline", contents(of, title, depth)?, &[]))
     }
 
     /// Patch to put a page break at byte `at`, with where the cursor goes.
@@ -109,19 +135,46 @@ impl Document {
     }
 
     /// Patch to put the file at `path`, as this one names it, at byte `at`,
-    /// with where the cursor goes.
-    pub fn insert_chapter(&self, at: usize, path: &str) -> Result<(Patch, usize), EditError> {
-        self.insert_piece(at, &format!("#include {}", string_literal(path)))
+    /// with where the cursor goes. The first `appendix` starts the letters.
+    pub fn insert_chapter(
+        &self,
+        at: usize,
+        path: &str,
+        appendix: bool,
+    ) -> Result<(Patch, usize), EditError> {
+        let markup = format!("#include {}", string_literal(path));
+        let (mut patch, mut caret) = self.insert_piece(at, &markup)?;
+        if appendix && !self.appendices_before(at) {
+            let start = patch.text.find(&markup).ok_or(EditError::BreaksSyntax)?;
+            patch.text.insert_str(start, APPENDIX);
+            caret += APPENDIX.len();
+            // The appendices there already follow on from this one, so the
+            // place where they started is one no more.
+            let later = self.letters_from().into_iter().find(|r| r.start >= at);
+            if let Some(later) = later {
+                let s = self.source();
+                let start = s[..later.start].rfind('\n').map_or(0, |i| i + 1);
+                let rest = s[start..]
+                    .strip_prefix(APPENDIX.trim_end())
+                    .filter(|_| patch.range.end <= start)
+                    .ok_or(EditError::Locked)?;
+                let end = s.len() - rest.trim_start().len();
+                patch.text.push_str(&s[patch.range.end..start]);
+                patch.range.end = end;
+            }
+        }
+        Ok((patch, caret))
     }
 
-    /// Patch to change the title and depth of the contents list in `block`.
+    /// Patch to change what is listed, the title and depth of the contents list in `block`.
     pub fn set_contents(
         &self,
         block: usize,
+        of: Option<Listed>,
         title: Option<&str>,
         depth: Option<u8>,
     ) -> Result<Patch, EditError> {
-        self.set_piece(block, "outline", contents(title, depth)?)
+        self.set_piece(block, "outline", contents(of, title, depth)?)
     }
 
     /// Patch to say which page the words after the page break in `block`

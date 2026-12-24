@@ -64,7 +64,8 @@ data, versions, importing, exporting and connecting an assistant.
   [Fairfold](https://github.com/The-Pixel-Scientists/Fairfold) style: ink on
   paper, one accent colour, light and dark schemes, and WCAG 2.2 AA.
 
-[Architecture](docs/ARCHITECTURE.md) has the detail.
+[Architecture](docs/ARCHITECTURE.md) has the detail, and [Accessibility](docs/ACCESSIBILITY.md)
+says what works without a mouse or without sight, and what does not yet.
 
 ## Contributing
 

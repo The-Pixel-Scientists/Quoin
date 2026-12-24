@@ -38,6 +38,9 @@ they will in the finished document.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph.
+- Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
+  `- ` a list and `1. ` a numbered one. Two hyphens with a space on each side become a
+  dash. To keep what you typed, undo once.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
@@ -46,7 +49,8 @@ they will in the finished document.
 - **Centre** and **Right** set the paragraph you are in, or all you have selected, in
   the middle or on the right. Choose the same one again to put it back.
 - **Contents** adds a table of contents, with the title and the depth of heading
-  you choose. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
+  you choose. **What to list** makes it a list of the figures or the tables that
+  have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
 - To put things in another order, press Alt+Shift+Up or Alt+Shift+Down (Control+Shift
   on a Mac). It moves the paragraph, list item, picture, table or chapter you are in,
@@ -58,6 +62,10 @@ they will in the finished document.
   twice. Its file stays, and **Chapter** can put it in again. **Settings**,
   cross-references, citations and the word count take in the whole document,
   whichever chapter you are in.
+- For an appendix, tick **It is an appendix** when you add the chapter. It is
+  Appendix A, and the chapters after it are B, C and so on.
+- **Cross-reference** lists every heading, figure, table and equation in the whole
+  document. Choose one, and the page shows its number, which follows any change.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
@@ -75,6 +83,9 @@ they will in the finished document.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
   an address. A copied picture, such as a screenshot, goes
   in as a dropped one does.
+- A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
+  among the words are left out, and Quoin says how many: copy each one on its own, or
+  use **Picture**.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
@@ -84,6 +95,8 @@ they will in the finished document.
   Backspace to bring it back out. In a table, Tab and Shift+Tab go from cell to
   cell. Anywhere else, Tab moves on from the page to the buttons; type to carry
   on where you were.
+- F6 goes to the next part of the window: the files, the buttons, the writing and
+  each panel. Shift+F6 goes to the one before. Each part remembers where you were.
 - Ctrl+Z takes back the last thing you typed, up to where you last paused, or
   the last change.
 
@@ -147,6 +160,10 @@ right, so read that yourself.
 Press Ctrl+S. Quoin saves only when you ask it to. **Save As…** in the File
 menu makes a copy of the whole document and opens it. To keep earlier copies to
 go back to, use [versions](versions.md).
+
+If someone else changed the file meanwhile, Quoin asks. **Keep both** puts the other
+version beside yours, listed as "(other version)". Open it to see what differs, and to
+remove it when you have what you want from it.
 
 If Quoin stops before you save, because of a power cut for example, open the
 document again. Quoin offers to bring back what you had written, up to the last

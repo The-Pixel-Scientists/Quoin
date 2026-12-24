@@ -10,7 +10,7 @@ import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { Edit, RefTarget } from './model.ts';
+import type { Edit, RefTarget, Unnamed } from './model.ts';
 
 /** What is being asked for. */
 export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'comment' | 'name';
@@ -67,17 +67,23 @@ interface Props {
   asking: Asking | null;
   at: At | null;
   targets: RefTarget[];
-  /** Sends the edit; answers why it was refused, or null. */
-  apply: (edit: Edit) => Promise<string | null>;
+  /** What has no name yet, and gets one when a reference is pointed at it. */
+  nameless?: Unnamed[];
+  /** The document's files in their order, for listing what is in them. */
+  files?: readonly string[];
+  /** The file on screen. */
+  file?: string | null;
+  /** Sends the edit; answers why it was refused, or null. A reference may be to something that takes its label as its name first. */
+  apply: (edit: Edit, names?: Unnamed) => Promise<string | null>;
   onClose: () => void;
 }
 
 /** The dialog for whatever is being asked for. */
-export function InsertDialogs({ asking, at, targets, apply, onClose }: Props) {
+export function InsertDialogs({ asking, at, targets, nameless = [], files = [], file = null, apply, onClose }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [asking, at]);
-  const send = async (edit: Edit) => {
-    const why = await apply(edit);
+  const send = async (edit: Edit, names?: Unnamed) => {
+    const why = await apply(edit, names);
     if (why) setRefused(why);
     else onClose();
   };
@@ -85,7 +91,7 @@ export function InsertDialogs({ asking, at, targets, apply, onClose }: Props) {
   return (
     <>
       <FootnoteDialog open={asking === 'footnote'} {...common} />
-      <ReferenceDialog open={asking === 'reference'} targets={targets} {...common} />
+      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} files={files} file={file} {...common} />
       <LinkDialog open={asking === 'link'} {...common} />
       <NameDialog open={asking === 'name'} taken={targets.map((t) => t.name)} {...common} />
     </>
@@ -96,7 +102,7 @@ interface DialogBits {
   open: boolean;
   at: At | null;
   refused: string | null;
-  send: (edit: Edit) => Promise<void>;
+  send: (edit: Edit, names?: Unnamed) => Promise<void>;
   onClose: () => void;
 }
 
@@ -171,7 +177,17 @@ function FootnoteDialog({ open, at, refused, send, onClose }: DialogBits) {
   );
 }
 
-function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBits & { targets: RefTarget[] }) {
+/** Something to point at: its name, or where it is when it has none. */
+interface Point {
+  key: string;
+  kind: RefTarget['kind'];
+  text: string;
+  name: string | null;
+  place: [file: number, start: number];
+  unnamed?: Unnamed;
+}
+
+function ReferenceDialog({ open, at, targets, nameless, files, file, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; files: readonly string[]; file: string | null }) {
   const change = at?.change ?? null;
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -179,31 +195,42 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
     setFilter('');
     setChosen((open && change?.now) || null);
   }, [open, change]);
+  const points = useMemo(() => {
+    // One the document does not say the place of comes last.
+    const order = (f: string | null | undefined) => (f && files.includes(f) ? files.indexOf(f) : files.length);
+    const all: Point[] = [
+      ...targets.map((t): Point => ({ key: t.name, kind: t.kind, text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
+      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}`, kind: n.kind, text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
+    ];
+    return all.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
+  }, [targets, nameless, files, file]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    return f ? targets.filter((t) => `${t.name} ${t.text} ${KIND_WORD[t.kind]}`.toLowerCase().includes(f)) : targets;
-  }, [targets, filter]);
+    return f ? points.filter((t) => `${t.name ?? ''} ${t.text} ${KIND_WORD[t.kind]}`.toLowerCase().includes(f)) : points;
+  }, [points, filter]);
   // One that points at something in another file is not moved to the first here.
-  const first = change && filter.trim() === '' ? null : (shown[0]?.name ?? null);
-  const pick = chosen && shown.some((t) => t.name === chosen) ? chosen : first;
+  const first = change && filter.trim() === '' ? null : shown[0];
+  const pick = (chosen !== null && shown.find((t) => t.key === chosen)) || first || null;
   const go = () => {
     if (!pick || !at) return;
-    if (!change) return void send({ op: 'insertReference', at: at.to, label: pick });
-    if (pick === change.now) onClose();
-    else void send({ op: 'pointReference', from: change.from, to: change.to, label: pick });
+    const taken = targets.map((t) => t.name);
+    const label = pick.name ?? suggestName(pick.kind, pick.text, taken);
+    if (!change) return void send({ op: 'insertReference', at: at.to, label }, pick.unnamed);
+    if (label === change.now) onClose();
+    else void send({ op: 'pointReference', from: change.from, to: change.to, label }, pick.unnamed);
   };
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the cross-reference' : 'Add a cross-reference'}
-      description="Point at a named heading, figure, table or equation. The page shows its number, or a heading’s own words when it has none, and follows any change."
+      description="Point at a heading, figure, table or equation. The page shows its number, or a heading’s own words when it has none, and follows any change."
       wide
       actions={<Actions change={change} add="Add cross-reference" save="Save cross-reference" remove="Remove cross-reference" ready={pick !== null} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
       {change && !targets.some((t) => t.name === change.now) && <p className="text-sm">It points at @{change.now} now, and nothing in the document has that name.</p>}
-      {targets.length === 0 ? (
-        <p className="text-sm text-muted">Nothing in the document has a name yet. Put the cursor in a heading, caption or table and choose Name it, then come back.</p>
+      {points.length === 0 ? (
+        <p className="text-sm text-muted">There is nothing to point at yet. Add a heading, a picture or table with a caption, or an equation on its own line.</p>
       ) : (
         <>
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
@@ -226,11 +253,11 @@ function ReferenceDialog({ open, at, targets, refused, send, onClose }: DialogBi
             <legend className="sr-only">What to point at</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
             {shown.map((t) => (
-              <label key={t.name} ref={t.name === change?.now ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t.name && 'bg-accent-soft')}>
-                <input type="radio" name="target" checked={pick === t.name} onChange={() => setChosen(t.name)} />
-                <span className="font-semibold">{KIND_WORD[t.kind]}</span>
-                <span className="min-w-0 flex-1 truncate">{t.text || t.name}</span>
-                <code className="text-xs text-muted">@{t.name}</code>
+              <label key={t.key} ref={change && t.name === change.now ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t && 'bg-accent-soft')}>
+                <input type="radio" name="target" checked={pick === t} onChange={() => setChosen(t.key)} />
+                <span className="font-semibold">{KIND_WORD[t.kind]}</span>{' '}
+                <span className="min-w-0 flex-1 truncate">{t.text || t.name || 'No caption'}</span>{' '}
+                {t.name && <code className="text-xs text-muted">@{t.name}</code>}
               </label>
             ))}
           </fieldset>

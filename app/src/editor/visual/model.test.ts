@@ -134,7 +134,11 @@ describe('the visual model', () => {
     expect(table.type.name).toBe('table');
     expect(table.attrs['columns']).toBe(2);
     const cells: [string, boolean][] = [];
-    table.forEach((c) => cells.push([c.textContent, c.attrs['header'] as boolean]));
+    table.forEach((row) => row.forEach((c) => cells.push([c.textContent, c.attrs['header'] as boolean])));
+    // A screen reader is told of the rows (issue #265).
+    expect(table.children.map((row) => row.childCount)).toEqual([2, 2, 2]);
+    // Each place is the start of its own cell, the rows counted in.
+    for (const b of built.blocks.filter((x) => x.role === 'cell')) expect(built.doc.resolve(b.pmFrom)).toMatchObject({ parentOffset: 0, parent: { type: { name: 'cell' } } });
     expect(cells).toEqual([
       ['Name', true],
       ['Age', true],
@@ -204,7 +208,7 @@ describe('the visual model', () => {
       [1, 2, 1],
     ]);
     expect(b.blocks[0]!.cell!.merged).toBe(true);
-    expect(b.doc.child(0).child(0).child(0).attrs['span']).toBe(2);
+    expect(b.doc.child(0).child(0).child(0).child(0).attrs['span']).toBe(2);
   });
 
   it('reads string values and column counts', () => {

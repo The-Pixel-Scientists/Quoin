@@ -6,9 +6,7 @@
 
 
 
-
 #slot("author")
-
 
 
 
@@ -16,9 +14,7 @@
 
 
 
-
 #slot("date")
-
 
 
 
@@ -26,9 +22,7 @@
 
 
 
-
 #slot("acknowledgements")
-
 
 
 

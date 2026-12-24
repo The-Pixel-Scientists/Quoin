@@ -105,6 +105,18 @@ export interface RefTarget {
   /** A heading's words or a figure's caption, short. */
   text: string;
   range: SourceRange;
+  /** Where it is, when that is not the file on screen. */
+  file?: string;
+}
+
+/** Something a cross-reference could point at, but for a name. */
+export interface Unnamed {
+  file: string;
+  /** The block it is there. */
+  block: number;
+  kind: Exclude<RefTarget['kind'], 'other'>;
+  text: string;
+  start: number;
 }
 
 /** A bibliography entry a citation can point at (issue #21). */
@@ -296,20 +308,20 @@ export type Edit =
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
-  | { op: 'insertContents'; at: number; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
-  | { op: 'setContents'; block: number; title?: string; depth?: number }
+  | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
+  | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
   | { op: 'insertPageBreak'; at: number }
   | { op: 'setPageBreak'; block: number; next: NextPage }
   /** A new chapter of that name, or the document's file of that path (#207). */
-  | { op: 'addChapter'; at: number; chapter: string; new: boolean }
+  | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
   | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation' }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation'; /** The block of this file that becomes `label`, having no name yet. */ names?: number }
   | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation' }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation'; names?: number }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
   | { op: 'addLabel'; block: number; name: string }
@@ -419,7 +431,8 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       attrs: { ...blockAttrs, level: { default: 1 } },
-      toDOM: (n) => [`h${Math.min(6, n.attrs['level'] as number)}`, { class: 'q-block q-heading' }, 0],
+      // The role is said again, because WebKit leaves an editable page's own headings out of what it tells a screen reader.
+      toDOM: (n) => [`h${Math.min(6, n.attrs['level'] as number)}`, { class: 'q-block q-heading', role: 'heading', 'aria-level': String(n.attrs['level']) }, 0],
     },
     item: {
       group: 'block',
@@ -490,14 +503,20 @@ export const schema = new Schema({
       },
     },
     table: {
-      content: 'cell+',
+      content: 'row+',
       attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 } },
-      toDOM: (n) => ['div', { class: 'q-table', role: 'presentation', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
+      toDOM: (n) => ['div', { class: 'q-table', role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
     },
+    // Only there so that a screen reader can say which row and column the cursor is in (issue #265).
+    row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
     cell: {
       content: 'inline*',
       attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, span: { default: 1 } },
-      toDOM: (n) => ['div', { class: n.attrs['header'] ? 'q-cell q-cell-header' : 'q-cell', style: (n.attrs['span'] as number) > 1 ? `grid-column: span ${n.attrs['span'] as number}` : undefined }, 0],
+      toDOM: (n) => {
+        const span = n.attrs['span'] as number;
+        const wide = span > 1 ? { style: `grid-column: span ${span}`, 'aria-colspan': String(span) } : {};
+        return ['div', n.attrs['header'] ? { class: 'q-cell q-cell-header', role: 'columnheader', ...wide } : { class: 'q-cell', role: 'cell', ...wide }, 0];
+      },
     },
     // A table or chart drawn from a data file (issue #27), as Typst draws it.
     data: {
@@ -1154,7 +1173,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const piece = pieceOf(b);
     if (piece) {
-      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: CALL_NAMES[piece.name]!, detail: pieceDetail(piece) }));
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: piece.name === 'outline' && piece.of !== 'headings' ? `List of ${piece.of}` : CALL_NAMES[piece.name]!, detail: pieceDetail(piece) }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
       pos += 1;
       continue;
@@ -1192,7 +1211,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         const widthsArg = named(table.args, 'columns');
         const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
         const columns = columnCount(widths);
-        const cells: PMNode[] = [];
+        const rows: PMNode[][] = [];
+        /** The row the cells now go in, counted down the table with its headings first. */
+        let filling = -1;
         const spanOf = (a: Arg) => {
           if (a.type !== 'call' || a.callee !== 'table.cell') return 1;
           const v = named(a.args, 'colspan');
@@ -1205,6 +1226,13 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         let headerSlot = 0;
         const addCell = (content: Arg, header: boolean, span: number, whole: SourceRange) => {
           if (content.type !== 'content') return;
+          const line = header ? Math.floor(headerSlot / columns) : Math.ceil(headerSlot / columns) + Math.floor(slot / columns);
+          if (line !== filling) {
+            // Past the end of the last row and into the next.
+            cellAt += rows.length > 0 ? 2 : 1;
+            rows.push([]);
+            filling = line;
+          }
           const { content: kids, runs, end } = inline(content.inlines, cellAt + 1);
           const row = header ? null : Math.floor(slot / columns);
           blocks.push({
@@ -1219,7 +1247,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
             editable: true,
             cell: { table: table.range, row, column: (header ? headerSlot : slot) % columns, columns, widths, span, hasHeader, merged },
           });
-          cells.push(schema.nodes['cell']!.create({ from: whole.start, to: whole.end, header, span }, kids));
+          rows.at(-1)!.push(schema.nodes['cell']!.create({ from: whole.start, to: whole.end, header, span }, kids));
           cellAt = end + 1;
           if (header) headerSlot += span;
           else slot += span;
@@ -1234,9 +1262,13 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
             for (const h of positional(a.args)) if (h.type === 'content') addCell(h, true, 1, h.range);
           }
         }
-        if (cells.length === 0) cells.push(schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start }));
-        children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, cells));
-        at = cellAt + 1;
+        if (rows.length === 0) {
+          rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
+          cellAt += 3;
+        }
+        children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
+        // Past the ends of the last row and the table.
+        at = cellAt + 2;
       }
       if (fig.caption && fig.caption.type === 'content') {
         const { content, runs, end } = inline(fig.caption.inlines, at + 1);
@@ -1310,13 +1342,18 @@ export function quotationSource(view: EditorView, index: number): string | null 
 /** Which page the words after a page break go on. */
 export type NextPage = 'any' | 'odd' | 'even';
 
+/** What a table of contents lists. */
+export type Listed = 'headings' | 'figures' | 'tables';
+
+const TARGETS: Record<string, Listed> = { image: 'figures', table: 'tables' };
+
 /** A table of contents or a page break that is a block of its own (issue #199). */
 export type Piece = {
   /** Its index in the shell's view. */
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage });
 
 /** The table of contents or page break that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
@@ -1343,7 +1380,10 @@ export function pieceOf(b: BlockView): Piece | null {
   else if (heading && value('title') !== 'auto') known = (title = stringValue(value('title')!)) !== null;
   const depth = value('depth') ?? 'none';
   const deep = /^[1-6]$/.test(depth) ? Number(depth) : null;
-  return { name: 'outline', block: b.index, title, depth: deep, plain: known && (deep !== null || depth === 'none') && positional(args).length === 0 && !named(args, 'target') };
+  // What it lists: headings, or what the form can set.
+  const target = value('target');
+  const of = target === undefined || target === 'heading' ? 'headings' : TARGETS[/^figure\.where\(kind:\s*(\w+)\)$/.exec(target)?.[1] ?? ''];
+  return { name: 'outline', block: b.index, of: of ?? 'headings', title, depth: deep, plain: known && (deep !== null || depth === 'none') && positional(args).length === 0 && of !== undefined };
 }
 
 /** Which file is all there is in a block, as it is written there: a chapter (issue #207). */
@@ -1403,6 +1443,15 @@ const SET_NAMES: Record<string, string> = {
   outline: 'Contents settings',
 };
 
+/** Whether a locked block of Typst letters the headings after it, as Quoin writes it before the first appendix. */
+const startsAppendices = (source: string): boolean => /^#set heading\(numbering: "A/.test(source.trim());
+
+/** Whether the headings at byte `at` of a file are lettered, as appendices. */
+export function letteredAt(view: EditorView, at: number): boolean {
+  const raw = new TextEncoder().encode(view.source);
+  return view.blocks.some((b) => b.kind.type === 'locked' && b.range.end <= at && startsAppendices(new TextDecoder().decode(raw.subarray(b.range.start, b.range.end))));
+}
+
 /**
  * A plain name for a locked block of Typst, from its source: a new
  * document starts with three `#set` rules, and "set" told nobody what
@@ -1411,6 +1460,8 @@ const SET_NAMES: Record<string, string> = {
  */
 export function describeLocked(source: string): string | undefined {
   const text = source.trim();
+  if (startsAppendices(text)) return 'Appendices start here, with letters';
+  if (/^#counter\(heading\)\.update\(0\)$/.test(text)) return 'Heading numbers start again';
   const set = /^#set\s+([\w.-]+)\s*\(([\s\S]*)\)\s*$/.exec(text);
   if (set) {
     const name = SET_NAMES[set[1]!] ?? `${set[1]} settings`;
