@@ -983,6 +983,55 @@ mod export {
     }
 
     #[test]
+    fn lists_keep_their_numbers_in_word_and_latex() {
+        let text = "+ One\n  - Why\n    + In\n+ Two\n  - Why\n    + Again\n\nWords\n\n3. Three\n+ Four\n7. Seven\n";
+        let folder = Folder::new("export-numbers", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let word = compiler.export(&ExportFormat::Docx).unwrap();
+        let doc = docx_part(&word[0], "word/document.xml");
+        let numbering = docx_part(&word[0], "word/numbering.xml");
+        /// What is between the first `from` in `text` and the `to` after it.
+        fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+            let rest = &text[text.find(from).unwrap() + from.len()..];
+            &rest[..rest.find(to).unwrap()]
+        }
+        // Each item's level, and where its run of numbers starts.
+        let runs: Vec<_> = doc
+            .split("<w:ilvl w:val=\"")
+            .skip(1)
+            .map(|item| {
+                let level = item[..1].to_owned();
+                let id = between(item, "<w:numId w:val=\"", "\"");
+                let num = between(&numbering, &format!("<w:num w:numId=\"{id}\">"), "</w:num>");
+                assert!(
+                    num.contains(&format!("<w:lvlOverride w:ilvl=\"{level}\">")),
+                    "{num}"
+                );
+                let start = between(num, "<w:startOverride w:val=\"", "\"").to_owned();
+                (
+                    between(item, "<w:t xml:space=\"preserve\">", "<").to_owned(),
+                    id.to_owned(),
+                    start,
+                )
+            })
+            .collect();
+        let start = |words: &str| runs.iter().find(|r| r.0 == words).unwrap().clone();
+        assert_eq!(start("One").1, start("Two").1);
+        assert_ne!(start("In").1, start("Again").1);
+        assert_eq!(start("Three").2, "3");
+        assert_eq!(start("Three").1, start("Four").1);
+        assert_eq!(start("Seven").2, "7");
+
+        let latex = compiler.export(&ExportFormat::Latex).unwrap();
+        let tex = docx_part(&latex[0], "main.tex");
+        assert!(
+            tex.contains("\\setcounter{enumi}{2}\\item Three\n\\item Four"),
+            "{tex}"
+        );
+        assert!(tex.contains("\\setcounter{enumi}{6}\\item Seven"), "{tex}");
+    }
+
+    #[test]
     fn a_word_document_counts_its_footnotes_the_way_the_document_does() {
         // On a web page Typst counts the heading's note in the contents list
         // too, so the first mark in the text is a \u{201c}b\u{201d}.
