@@ -30,6 +30,7 @@ use crate::dom::{
     text_of, words_of,
 };
 use crate::drawn::{self, Picture};
+use crate::laid_out;
 use crate::maths;
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
@@ -72,6 +73,7 @@ pub(crate) fn docx(
         title: None,
         pre: false,
         pending_style: None,
+        side: None,
         pictures: 0,
         figure_alt: None,
     };
@@ -258,6 +260,8 @@ pub(crate) struct Paragraph {
     number: Option<(usize, usize)>,
     /// It starts a page.
     new_page: bool,
+    /// `center` or `right`, where the document says so.
+    side: Option<&'static str>,
     /// Bookmarks at its start.
     marks: String,
     pub(crate) xml: String,
@@ -283,6 +287,8 @@ pub(crate) struct Writer<'a> {
     pre: bool,
     /// The style for paragraphs started here, such as inside a figure.
     pending_style: Option<&'static str>,
+    /// The side the paragraphs started here are set to.
+    side: Option<&'static str>,
     pictures: usize,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
@@ -347,6 +353,7 @@ impl Writer<'_> {
             style,
             number,
             new_page: !self.in_note && std::mem::take(&mut self.new_page),
+            side: self.side.filter(|_| !self.in_note),
             marks: self.waiting.drain(..).collect(),
             xml: String::new(),
             last: None,
@@ -358,7 +365,7 @@ impl Writer<'_> {
             return;
         };
         self.body.push_str("<w:p>");
-        if p.style.is_some() || p.number.is_some() || p.new_page {
+        if p.style.is_some() || p.number.is_some() || p.new_page || p.side.is_some() {
             self.body.push_str("<w:pPr>");
             if let Some(style) = p.style {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
@@ -373,6 +380,9 @@ impl Writer<'_> {
                     level.min(8),
                     num
                 );
+            }
+            if let Some(side) = p.side {
+                let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
             }
             self.body.push_str("</w:pPr>");
         }
@@ -565,6 +575,13 @@ impl Writer<'_> {
                 self.finish_paragraph();
                 self.new_page = true;
             }
+            "div" if laid_out::side(el).is_some() => {
+                self.finish_paragraph();
+                let before = std::mem::replace(&mut self.side, laid_out::side(el));
+                self.children(el);
+                self.finish_paragraph();
+                self.side = before;
+            }
             "hr" => {
                 self.start_paragraph(Some("Rule"));
                 self.finish_paragraph();
@@ -710,6 +727,7 @@ impl Writer<'_> {
                 style: None,
                 number: None,
                 new_page: false,
+                side: self.side,
                 marks: String::new(),
                 xml: String::new(),
                 last: None,

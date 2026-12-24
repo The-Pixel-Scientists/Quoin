@@ -222,6 +222,19 @@ impl Writer {
                 );
                 self.paragraph_break();
             }
+            "div" if crate::laid_out::side(el).is_some() => {
+                let env = match crate::laid_out::side(el) {
+                    Some("center") => "center",
+                    _ => "flushright",
+                };
+                self.paragraph_break();
+                let _ = writeln!(self.out, "\\begin{{{env}}}");
+                self.children(el);
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                let _ = write!(self.out, "\n\\end{{{env}}}");
+                self.paragraph_break();
+            }
             "hr" => {
                 self.paragraph_break();
                 self.out.push_str("\\noindent\\rule{\\linewidth}{0.4pt}");

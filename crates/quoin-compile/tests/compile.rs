@@ -848,6 +848,54 @@ mod export {
     /// Issue #214: Word can bring the contents up to date, and has the pages
     /// they were on when the document was drawn.
     #[test]
+    fn words_that_are_laid_out_on_the_page_are_in_every_file() {
+        let calls = [
+            "#align(center)[Middle]\n\n#align(right + bottom)[Edge]\n\n#pad(x: 1cm)[Pad]",
+            "#columns(2)[Columns]\n\n#grid(columns: 2, grid.header[Head], [Left], [Right])",
+            "#stack(dir: ltr, [Stack], 1cm, [Pile])\n\n#place(top)[Place]\n\n#move(dx: 1cm)[Move]",
+            "#rotate(9deg)[Turn]\n\n#scale(50%)[Scale]\n\n#skew(ax: 5deg)[Skew]\n\n#rect[Rect]",
+            "#square[Square]\n\n#circle[Circle]\n\n#ellipse[Ellipse]\n\n#layout(size => [Room])",
+            "#hide[Hidden]\n\n#html.frame(align(center, rect(width: 3cm)))",
+        ];
+        let folder = Folder::new("export-laid-out", &[("main.typ", &calls.join("\n\n"))]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
+        let book = docx_part(&file(ExportFormat::Epub), "book/text-001.xhtml");
+        let latex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        let words = "Middle Edge Pad Columns Head Left Right Stack Pile Place Move Turn Scale Skew Rect Square Circle Ellipse Room";
+        for text in [&word, &web, &book, &latex] {
+            let mut from = 0;
+            for w in words.split(' ') {
+                let found = text[from..].find(w);
+                from += found.unwrap_or_else(|| panic!("{w} is not in its place: {text}"));
+            }
+            assert!(!text.contains("Hidden"));
+        }
+        for side in ["center", "right"] {
+            assert_eq!(
+                word.matches(&format!("<w:jc w:val=\"{side}\"/>")).count(),
+                1
+            );
+            for text in [&web, &book] {
+                assert!(
+                    text.contains(&format!("style=\"text-align: {side}\"")),
+                    "{text}"
+                );
+            }
+        }
+        assert!(
+            latex.contains("\\begin{center}\nMiddle\n\\end{center}"),
+            "{latex}"
+        );
+        assert!(
+            latex.contains("\\begin{flushright}\nEdge\n\\end{flushright}"),
+            "{latex}"
+        );
+    }
+
+    #[test]
     fn the_contents_are_a_table_of_contents_to_word() {
         let text = "#outline()\n#outline(title: none, target: figure)\n= Tides#footnote[A note.] and *winds*\n#pagebreak()\n== High water\n#figure(rect(), caption: [A quay])\n#pagebreak()\n= Repairs\n";
         let word = |text: &str| {

@@ -26,7 +26,8 @@ way is turned to fit, and a larger one is made smaller.
 
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
 words and their structure, and leave out page layout such as columns, margins
-and page breaks.
+and page breaks. Words in columns, a grid or a box follow one another in reading
+order, and centred words stay centred.
 
 ## PDF/UA-1
 
