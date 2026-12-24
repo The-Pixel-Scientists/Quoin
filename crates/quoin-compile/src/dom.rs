@@ -296,6 +296,11 @@ impl Counter {
         self.next = here + self.step;
         jumps.then_some(here)
     }
+
+    /// The number of the item counted last.
+    pub(crate) fn last(&self) -> i64 {
+        self.plain - 1
+    }
 }
 
 /// A list's or an item's number, unless it is more than a file can hold.

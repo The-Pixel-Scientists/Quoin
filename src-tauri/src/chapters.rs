@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use quoin_source::{BlockKind, Config, Document, reads};
+use quoin_source::{BlockKind, Config, Counting, Document, counting_at_start, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -17,6 +17,9 @@ use crate::search::is_writing;
 use crate::zotero::{from_root, made_of};
 
 const FOLDER: &str = "chapters";
+
+/// The most files read to find how lists count.
+const MOST_MODULES: usize = 40;
 
 /// A file a person writes in, with its first heading.
 #[derive(Debug, Serialize, PartialEq)]
@@ -190,6 +193,54 @@ pub(crate) fn add(
     made
 }
 
+/// How numbered lists count where the file at `path` starts (#257): as the
+/// template has them, or for a chapter as they do where the main file has it.
+pub(crate) fn counting(open: &Open, path: &str) -> Counting {
+    let main = &open.location.main;
+    let Some(text) = open.compiler.source(main) else {
+        return Counting::default();
+    };
+    // The files of its own that it reads for their functions.
+    let mut modules: Vec<(String, String)> = Vec::new();
+    let mut next = 0;
+    let mut from = (main.clone(), text.clone());
+    loop {
+        for import in reads(&from.1).imports {
+            let Some(file) = open.compiler.path_beside(&from.0, &import) else {
+                continue;
+            };
+            if modules.len() < MOST_MODULES
+                && !modules.iter().any(|(m, _)| *m == file)
+                && let Some(source) = open.compiler.source(&file)
+            {
+                modules.push((file, source));
+            }
+        }
+        let Some(module) = modules.get(next) else {
+            break;
+        };
+        from = module.clone();
+        next += 1;
+    }
+    let modules: Vec<String> = modules.into_iter().map(|(_, text)| text).collect();
+    let start = counting_at_start(&text, &modules);
+    if path == main {
+        return start;
+    }
+    let config = Config {
+        counting: start.clone(),
+        ..Default::default()
+    };
+    let doc = Document::open(text, config);
+    let here = doc.blocks().iter().position(|b| {
+        let includes = reads(&doc.source()[b.range.clone()]).includes;
+        includes
+            .iter()
+            .any(|i| open.compiler.path_beside(main, i).as_deref() == Some(path))
+    });
+    here.map_or(start, |i| doc.counting_at(i).from_outside())
+}
+
 /// The files a person writes in, by path, with what each is called.
 #[tauri::command]
 pub async fn chapters<R: Runtime>(
@@ -303,6 +354,44 @@ mod tests {
         ] {
             assert_eq!(named_from(from, file), named);
         }
+    }
+
+    #[test]
+    fn a_chapter_counts_as_it_does_where_it_goes_in() {
+        let lib = "#let steps(body) = { set enum(numbering: \"I.\"); body }\n#let report(title: none, body) = {\n  set enum(numbering: \"a)\")\n  body\n}\n";
+        let main = "#import \"template/lib.typ\": *\n#show: report.with(title: [T])\n\n#include \"chapters/one.typ\"\n\n#set enum(numbering: \"(i)\")\n\n#include \"chapters/two.typ\"\n\n#set enum(numbering: n => [#n])\n\n#include \"chapters/three.typ\"\n";
+        let (_dir, mut open) = folder(&[
+            ("main.typ", main),
+            ("template/lib.typ", lib),
+            ("chapters/one.typ", "+ one\n"),
+            ("chapters/two.typ", "+ two\n\nMore.\n"),
+            ("chapters/three.typ", "+ three\n\nMore.\n"),
+        ]);
+        let pattern = |p: &str| Counting::Pattern(p.into());
+        assert_eq!(counting(&open, "main.typ"), pattern("a)"));
+        assert_eq!(counting(&open, "chapters/one.typ"), pattern("a)"));
+        assert_eq!(counting(&open, "chapters/two.typ"), pattern("(i)"));
+        assert_eq!(counting(&open, "chapters/three.typ"), Counting::Unknown);
+
+        let mut choose = |file: &str| {
+            let counts = counting(&open, file);
+            let doc = open.editors.get_mut(file).unwrap();
+            doc.starts_counting(counts);
+            let edit = serde_json::json!({"op": "setCounting", "block": 0, "sign": "A", "before": "", "after": ".", "at": 2});
+            doc.edit(&serde_json::from_value(edit).unwrap())
+        };
+        let two = choose("chapters/two.typ").unwrap();
+        assert_eq!(two.counting.as_deref(), Some("(i)"));
+        assert_eq!(
+            two.source,
+            "#set enum(numbering: \"A.\")\n\n+ two\n\n#set enum(numbering: \"(i)\")\n\nMore.\n"
+        );
+        // What the main file has there cannot be set again in a chapter.
+        assert!(
+            choose("chapters/three.typ")
+                .unwrap_err()
+                .contains("Another file")
+        );
     }
 
     #[test]

@@ -188,6 +188,18 @@ fn a_list_that_counts_its_own_way_minds_what_is_around_it() {
         doc.source(),
         more.replace("+ one", "#set enum(numbering: \"1.\")\n\n+ one")
     );
+    // Lists in a table or another file count on as well, in a way of the
+    // document's own too.
+    let src = "#set enum(numbering: n => [#n:])\n\nWords\n\n+ one\n\n#include \"two.typ\"\n";
+    let mut doc = open(src);
+    count(&mut doc, "+ one", "a.");
+    assert_eq!(
+        doc.source(),
+        src.replace(
+            "+ one",
+            "#set enum(numbering: \"a.\")\n\n+ one\n\n#set enum(numbering: n => [#n:])"
+        )
+    );
     let doc = open("- dot\n\n+ one\n");
     let refused = |block, sign, after| doc.set_counting(block, sign, "", after).err();
     assert_eq!(refused(0, 'a', "."), Some(EditError::WrongKind));

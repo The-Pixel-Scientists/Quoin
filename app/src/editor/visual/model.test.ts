@@ -58,6 +58,12 @@ describe('the visual model', () => {
     expect([1, 26, 27, 703].map((n) => inPattern('a', 0, n))).toEqual(['a', 'z', 'aa', 'aaa']);
     expect([1, 4, 1994].map((n) => inPattern('1.i.', 1, n))).toEqual(['i.', 'iv.', 'mcmxciv.']);
     expect(inPattern('①', 0, 3)).toBe('3.');
+    // Where the file starts, the template or the main file says; Typst worked out by code cannot be shown.
+    const text = '+ One\n#set enum(numbering: n => "x")\n+ Two';
+    const code = { source: text, counting: 'a)', blocks: [['enum_item', 0, 5], ['locked', 6, 36], ['enum_item', 37, 42]].map(([type, start, end], index) => ({ index, depth: 0, range: { start, end }, inlines: [], kind: { type } })) };
+    const shown: string[] = [];
+    build(code as unknown as EditorView).doc.forEach((n) => n.attrs['number'] && shown.push(n.attrs['number'] as string));
+    expect(shown).toEqual(['a)', '1.']);
   });
 
   it('keeps marks on text and shows what it does not own as chips', () => {

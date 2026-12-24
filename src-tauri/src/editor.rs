@@ -11,9 +11,9 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Colour, Config, DataItem, DataUse, Document, Dressing,
-    EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch, PhraseError,
-    Running, Side, Slot, Styles, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
+    Dressing, EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch,
+    PhraseError, Running, Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -643,6 +643,10 @@ pub struct View {
     /// Every footnote with its words, for changing them (#186).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
+    /// How numbered lists count where the file starts, in Typst's pattern,
+    /// where other files say (#257).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counting: Option<String>,
     /// The template's slots and what the file puts in them (#30).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Slot>,
@@ -824,6 +828,11 @@ impl EditorDoc {
         self.doc.source()
     }
 
+    /// Says how lists count where the file starts.
+    pub(crate) fn starts_counting(&mut self, counting: Counting) {
+        self.doc.starts_counting(counting);
+    }
+
     pub fn document(&self) -> &Document {
         &self.doc
     }
@@ -836,6 +845,9 @@ impl EditorDoc {
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             notes: self.doc.notes(),
+            counting: Some(self.doc.counting_start())
+                .filter(|c| **c != Counting::default())
+                .map(|c| c.pattern().to_owned()),
             slots: self.doc.slots(),
             caret,
             assistant: false,
@@ -1646,6 +1658,9 @@ pub(crate) fn describe(e: EditError) -> String {
             "That word is partly formatted. Correct it by hand, letter by letter.".into()
         }
         EditError::WrongKind => "That cannot be done to this part of the document.".into(),
+        EditError::CountingElsewhere => {
+            "Another file, such as the template, sets how the lists here count, in Typst of its own. Change it there.".into()
+        }
         EditError::OutOfBounds => "That place is outside the file.".into(),
         EditError::BadName => {
             "A name may use letters, digits and - _ : . but not start with a digit.".into()

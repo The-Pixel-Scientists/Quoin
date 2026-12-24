@@ -1121,6 +1121,14 @@ mod export {
             assert!(tex.contains(part), "{part} is not in {tex}");
         }
         assert_eq!(tex.matches("{\\labelenumi}").count(), 2, "{tex}");
+        // LaTeX has no letter after z.
+        let text = "#set enum(numbering: \"(a)\")\n25. Y\n+ Z\n+ AA\n+ AB\n";
+        let folder = Folder::new("export-letters-far", &[("main.typ", text)]);
+        let latex = open(&folder).export(&ExportFormat::Latex).unwrap();
+        let tex = docx_part(&latex[0], "main.tex");
+        let part =
+            "\\setcounter{enumi}{24}\\item Y\n\\item Z\n\\item[{(aa)}] AA\n\\item[{(ab)}] AB\n";
+        assert!(tex.contains(part), "{tex}");
 
         let slides = compiler.export(&ExportFormat::Pptx).unwrap();
         let slide = docx_part(&slides[0], "ppt/slides/slide1.xml");

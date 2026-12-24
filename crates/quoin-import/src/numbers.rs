@@ -146,34 +146,37 @@ impl Pattern {
 }
 
 /// Sets the pattern before each list that needs another than the one before
-/// it had.
-pub fn number_lists(blocks: &mut Vec<Block>) {
+/// it had. Answers whether two lists in one, at the same level, count in
+/// different ways: Typst's pattern has room for the first.
+pub fn number_lists(blocks: &mut Vec<Block>) -> bool {
     let plain = [Form::default()];
+    let mut mixed = false;
     if let Some(now) = Pattern::of(&plain) {
-        within(blocks, now);
+        within(blocks, now, &mut mixed);
     }
+    mixed
 }
 
 /// What is set in a cell, a note or a quotation holds only there, so each
 /// starts from what holds around it.
-fn within(blocks: &mut Vec<Block>, mut now: Pattern) {
+fn within(blocks: &mut Vec<Block>, mut now: Pattern, mixed: &mut bool) {
     let mut out = Vec::with_capacity(blocks.len());
     for mut block in std::mem::take(blocks) {
         let mut forms = Vec::new();
-        needed(&block, 0, &mut forms);
+        needed(&block, 0, &mut forms, mixed);
         if let Some(wanted) = Pattern::of(&forms)
             && !now.suits(&wanted)
         {
             now = wanted.clone();
             out.push(Block::Numbers(wanted.typst()));
         }
-        inside(&mut block, &now);
+        inside(&mut block, &now, mixed);
         out.push(block);
     }
     *blocks = out;
 }
 
-fn needed(block: &Block, level: usize, forms: &mut Vec<Form>) {
+fn needed(block: &Block, level: usize, forms: &mut Vec<Form>, mixed: &mut bool) {
     let Block::List {
         start, form, items, ..
     } = block
@@ -181,60 +184,65 @@ fn needed(block: &Block, level: usize, forms: &mut Vec<Form>) {
         return;
     };
     let below = level + usize::from(start.is_some());
-    if start.is_some() && forms.len() == level {
-        forms.push(form.clone());
+    if start.is_some() {
+        match forms.get(level) {
+            Some(first) => *mixed |= first.kind != form.kind,
+            None => forms.push(form.clone()),
+        }
     }
     for b in items.iter().flatten() {
-        needed(b, below, forms);
+        needed(b, below, forms, mixed);
     }
 }
 
 /// Goes on into what `block` holds, apart from lists in lists, which the
 /// pattern before the outer one covers.
-fn inside(block: &mut Block, now: &Pattern) {
+fn inside(block: &mut Block, now: &Pattern, mixed: &mut bool) {
     match block {
         Block::List { items, .. } => {
             for b in items.iter_mut().flatten() {
-                inside(b, now);
+                inside(b, now, mixed);
             }
         }
         Block::Terms(items) => {
             for (term, meaning) in items {
-                notes(term, now);
-                within(meaning, now.clone());
+                notes(term, now, mixed);
+                within(meaning, now.clone(), mixed);
             }
         }
-        Block::Quote(body) | Block::Aligned(_, body) => within(body, now.clone()),
-        Block::Table(table) => cells(table, now),
+        Block::Quote(body) | Block::Aligned(_, body) => within(body, now.clone(), mixed),
+        Block::Table(table) => cells(table, now, mixed),
         Block::Figure {
             content, caption, ..
         } => {
-            inside(content, now);
+            inside(content, now, mixed);
             if let Some(caption) = caption {
-                notes(caption, now);
+                notes(caption, now, mixed);
             }
         }
         // Only what holds runs and no other blocks is left.
-        other => each_runs(std::slice::from_mut(other), &mut |runs| notes(runs, now)),
+        other => each_runs(std::slice::from_mut(other), &mut |runs| {
+            notes(runs, now, mixed)
+        }),
     }
 }
 
-fn cells(table: &mut Table, now: &Pattern) {
+fn cells(table: &mut Table, now: &Pattern, mixed: &mut bool) {
     for cell in table.header.iter_mut().chain(&mut table.rows).flatten() {
-        within(&mut cell.blocks, now.clone());
+        within(&mut cell.blocks, now.clone(), mixed);
     }
 }
 
 /// Lists in the footnotes of some runs.
-fn notes(runs: &mut [Inline], now: &Pattern) {
+fn notes(runs: &mut [Inline], now: &Pattern, mixed: &mut bool) {
     for run in runs {
         match run {
-            Inline::Footnote { body, .. } => within(body, now.clone()),
+            Inline::Footnote { body, .. } => within(body, now.clone(), mixed),
             Inline::Marked(_, body)
             | Inline::Coloured(_, body)
             | Inline::Link { body, .. }
             | Inline::Jump { body, .. }
-            | Inline::Styled { body, .. } => notes(body, now),
+            | Inline::Styled { body, .. } => notes(body, now, mixed),
             _ => {}
         }
     }
@@ -286,7 +294,7 @@ mod tests {
         let numbers = || list(Form::default(), vec![vec![]]);
         let nested = || list(Form::default(), vec![vec![letters()]]);
         let mut blocks = vec![numbers()];
-        number_lists(&mut blocks);
+        assert!(!number_lists(&mut blocks));
         assert_eq!(set(&blocks), Vec::<&str>::new());
 
         // The brackets of an inner level are lost: Typst has one pair for all.
@@ -298,5 +306,9 @@ mod tests {
         number_lists(&mut blocks);
         assert_eq!(set(&blocks), ["(a)"]);
         assert!(matches!(&blocks[2], Block::Quote(q) if set(q) == ["1."]));
+
+        // Typst has no room for a second way at the same level.
+        let items = vec![vec![letters()], vec![numbers()]];
+        assert!(number_lists(&mut vec![list(Form::default(), items)]));
     }
 }

@@ -54,6 +54,20 @@ impl Form {
         }
     }
 
+    /// A number in letters: a to z, then aa, ab and so on.
+    pub(crate) fn letters(&self, mut n: i64) -> String {
+        let mut out = String::new();
+        while n > 0 {
+            n -= 1;
+            out.insert(0, char::from(b'a' + (n % 26) as u8));
+            n /= 26;
+        }
+        if self.kind == 'A' {
+            out.make_ascii_uppercase();
+        }
+        format!("{}{out}{}", self.before, self.after)
+    }
+
     fn plain_around(&self) -> bool {
         self.before.is_empty() && self.after == "."
     }

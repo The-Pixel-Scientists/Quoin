@@ -219,6 +219,8 @@ export interface EditorView {
   notes?: Note[];
   /** The template's slots; missing for a document with no template. */
   slots?: Slot[];
+  /** How numbered lists count where the file starts, where the template or the main file says (issue #257). */
+  counting?: string;
   caret?: number;
   /** True when undo or redo has just stepped over a connected assistant's change (issue #50). */
   assistant?: boolean;
@@ -986,16 +988,16 @@ export function inPattern(pattern: string, level: number, n: number): string {
   return pattern.slice(0, first.index) + counted((signs[level] ?? last)[0], n) + pattern.slice(last.index + 1);
 }
 
-/** The pattern a `#set enum(numbering: "...")` gives the lists after it. */
+/** The pattern a `#set enum(numbering: "...")` gives the lists after it. One worked out by code shows as plain numbers. */
 function patternSet(text: string): string | null {
-  const set = /^#set\s+enum\([^"]*\bnumbering:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
-  return set ? set[1]!.replace(/\\(.)/g, '$1') : null;
+  const set = /^#set\s+enum\([^"]*?\bnumbering:\s*(?:"((?:[^"\\]|\\.)*)")?/.exec(text);
+  return set ? (set[1]?.replace(/\\(.)/g, '$1') ?? '1.') : null;
 }
 
 /** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257): what it shows, and what a first item would. */
 function itemNumbers(view: EditorView, source: Uint8Array): Map<number, { shown: string; form: string }> {
   const out = new Map<number, { shown: string; form: string }>();
-  let pattern = '1.';
+  let pattern = view.counting ?? '1.';
   /** The last number of the list open at each depth, or null where it has none. */
   let open: (number | null)[] = [];
   for (const { index, kind, depth, range } of view.blocks) {

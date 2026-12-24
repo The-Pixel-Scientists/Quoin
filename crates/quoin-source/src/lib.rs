@@ -13,8 +13,9 @@ use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 mod clip;
-mod counting;
 pub use clip::is_plain_equation;
+mod counting;
+pub use counting::{Counting, counting_at_start};
 mod data;
 pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
 mod find;
@@ -143,6 +144,8 @@ pub struct Config {
     pub character_styles: Vec<String>,
     /// The template's slots, in its order (#30).
     pub slots: Vec<SlotDecl>,
+    /// How numbered lists count where the file starts (#257).
+    pub counting: Counting,
 }
 
 impl Default for Config {
@@ -153,6 +156,7 @@ impl Default for Config {
             paragraph_styles: Vec::new(),
             character_styles: Vec::new(),
             slots: Vec::new(),
+            counting: Counting::default(),
         }
     }
 }
@@ -321,6 +325,8 @@ pub enum EditError {
     SeveralSlots,
     /// What follows the citation is more than words, such as a symbol.
     WordsByHand,
+    /// Another file has lists count in a way that cannot be set again here.
+    CountingElsewhere,
     /// A page cannot start in that slot, which may be a box on the page.
     PageBreakInSlot,
 }

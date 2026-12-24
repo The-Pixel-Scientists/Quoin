@@ -85,7 +85,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     };
     let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     doc.name = doc.name.or(file_name);
-    numbers::number_lists(&mut doc.blocks);
+    if numbers::number_lists(&mut doc.blocks) {
+        notes.add(notes::Kind::ListNumbers, "");
+    }
     let styles = |character: bool| {
         doc.styles
             .iter()

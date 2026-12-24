@@ -235,25 +235,27 @@ impl<'a> Writer<'a> {
                     ("iii", "i", "."),
                     ("iv", "A", "."),
                 ];
-                if env == "enumerate"
-                    && let Some((level, own, after)) = levels.get(self.numbered.wrapping_sub(1))
-                {
-                    let form = Form::of(el);
-                    if format!("{}{}", form.before, form.kind) != *own || form.after != *after {
-                        let command = match form.kind {
-                            'a' => "alph",
-                            'A' => "Alph",
-                            'i' => "roman",
-                            'I' => "Roman",
-                            _ => "arabic",
-                        };
-                        let _ = writeln!(
-                            self.out,
-                            "\\renewcommand{{\\labelenum{level}}}{{{}\\{command}{{enum{level}}}{}}}",
-                            escape(&form.before),
-                            escape(&form.after),
-                        );
-                    }
+                let form = Form::of(el);
+                let level = levels
+                    .get(self.numbered.wrapping_sub(1))
+                    .filter(|_| env == "enumerate")
+                    .filter(|(_, own, after)| {
+                        format!("{}{}", form.before, form.kind) != *own || form.after != *after
+                    });
+                if let Some((level, ..)) = level {
+                    let command = match form.kind {
+                        'a' => "alph",
+                        'A' => "Alph",
+                        'i' => "roman",
+                        'I' => "Roman",
+                        _ => "arabic",
+                    };
+                    let _ = writeln!(
+                        self.out,
+                        "\\renewcommand{{\\labelenum{level}}}{{{}\\{command}{{enum{level}}}{}}}",
+                        escape(&form.before),
+                        escape(&form.after),
+                    );
                 }
                 for child in &el.children {
                     if let HtmlNode::Element(li) = child {
@@ -265,8 +267,16 @@ impl<'a> Writer<'a> {
                             let _ =
                                 write!(self.out, "\\setcounter{{enum{level}}}{{{}}}", number - 1);
                         }
-                        self.out
-                            .push_str(if plain { "\\item[] " } else { "\\item " });
+                        // LaTeX has no letter after z, and stops there.
+                        let letters = env == "enumerate" && matches!(form.kind, 'a' | 'A');
+                        if plain {
+                            self.out.push_str("\\item[] ");
+                        } else if letters && counter.last() > 26 {
+                            let label = escape(&form.letters(counter.last()));
+                            let _ = write!(self.out, "\\item[{{{label}}}] ");
+                        } else {
+                            self.out.push_str("\\item ");
+                        }
                         self.anchor(attr(li, "id").map(label));
                         self.children(li);
                         let trimmed = self.out.trim_end().len();
