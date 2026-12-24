@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
     Dressing, EditError, FramePicture, Geometry, Layer, Listed, Listing, Look, NextPage, Note,
-    Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles, Target,
+    Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -193,6 +193,11 @@ pub enum Edit {
         width: Option<String>,
         #[serde(default)]
         stands: Option<StandsName>,
+    },
+    /// Makes the changes someone made to a Word copy, those the person chose
+    /// (issue #278). Each has its place in the text as it is now.
+    TakeChanges {
+        takes: Vec<Take>,
     },
     /// Sets a named argument of the call at `from..to` to a value in the
     /// house subset, such as a table's column widths.
@@ -1239,6 +1244,12 @@ impl EditorDoc {
                 name,
                 text,
             } => d.set_text_arg(range(*from, *to), name, text),
+            Edit::TakeChanges { takes } => match d.take(takes) {
+                Err(EditError::OutOfBounds) => {
+                    return Err("The document has changed since those were read. Bring the file back again.".into());
+                }
+                made => made,
+            },
             Edit::SetPicture {
                 from,
                 to,

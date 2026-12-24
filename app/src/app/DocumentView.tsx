@@ -48,6 +48,7 @@ import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
+import { ReviewedDialog } from '../comments/ReviewedDialog.tsx';
 import { anchor } from '../comments/comments.ts';
 import type { CommentThread } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
@@ -157,8 +158,8 @@ function selectionInWriting(): boolean {
   return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
 }
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops }: { onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles } = useStore();
+export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
+  const { doc, file, text, edit, editIn, save, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -1407,6 +1408,21 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         onClose={() => {
           setChoosingSnippet(false);
           requestAnimationFrame(() => pane.current?.focus());
+        }}
+      />
+      <ReviewedDialog
+        path={reviewed}
+        read={readReviewed}
+        editIn={editIn}
+        threads={comments.threads}
+        change={comments.change}
+        onClose={() => {
+          onReviewed?.();
+          requestAnimationFrame(() => pane.current?.focus());
+        }}
+        onDone={(said, more, wrong) => {
+          say(said, wrong ? 'danger' : 'success', wrong);
+          if (more) showPanel?.('comments');
         }}
       />
       <AddComment

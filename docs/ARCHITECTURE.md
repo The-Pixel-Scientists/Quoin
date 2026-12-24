@@ -77,6 +77,17 @@ marks are put in Typst's HTML at the words, which it knows the source of.
 Coming in (`docx/remarks.rs` in `quoin-import`), the file is read twice, once
 with signs where the comments start and end, and the two texts are compared.
 
+A reviewed copy that comes back (`docx/reviewed.rs` in `quoin-import`, and
+`reviewed.rs` in `quoin-source`) is matched to the document by its words.
+What survives a save was tried with LibreOffice. The words, comments, answers,
+tracked changes and bookmarks do. Word's paragraph ids do not, and runs are
+split afresh. Bookmarks are not used, since a copy sent before they were added
+has none, and the words have been enough. A paragraph is the same one if it
+reads the same, in order, or shares at least half its words with one between two
+that do. A change is offered only where the words Word started from are still
+there. To tell changes made with tracking off, the document is sent to Word again
+in memory and the two files are compared.
+
 ## Assistants
 
 Quoin has no AI in it. Someone who uses an assistant can connect it over the

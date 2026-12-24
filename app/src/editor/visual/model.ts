@@ -344,6 +344,8 @@ export type Edit =
   | { op: 'pictureToSlot'; name: string; file: string }
   /** Changes a picture's alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
   | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands }
+  /** Makes changes from a reviewed Word file, as the shell gave them (issue #278). */
+  | { op: 'takeChanges'; takes: unknown[] }
   | { op: 'moveToSlot'; from: number; to: number; name: string }
   | { op: 'undo' }
   | { op: 'redo' };

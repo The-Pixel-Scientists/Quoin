@@ -11,6 +11,7 @@
 mod blocks;
 mod package;
 mod remarks;
+mod reviewed;
 mod runs;
 mod styles;
 mod table;
@@ -31,6 +32,7 @@ use crate::xml::{attr, child, elements};
 
 use package::{Package, Relation};
 pub use remarks::{Remark, Said};
+pub use reviewed::{Returned, returned};
 use runs::{Field, is_page_field};
 use styles::{Numbering, Styles, style_name, twips};
 

@@ -12,6 +12,7 @@ import samplePages from '../sample/pages.json';
 import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
+import type { Reviewed } from '../comments/reviewed.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
 import type { UnsavedBackend } from './unsaved.ts';
 import type { CompareBackend } from '../versions/comparing.ts';
@@ -338,6 +339,8 @@ export interface Backend {
   compile(known: string[]): Promise<Compiled>;
   /** Writes the document as `format` to `path`; answers the files written. A Word file takes `remarks` as its comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** What a reviewed Word file changes in the open document, and its comments (issue #278). */
+  readReviewed?(path: string): Promise<Reviewed>;
   /** Where a click at a point on a page (in points) leads. */
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
@@ -469,6 +472,7 @@ export const desktopBackend: Backend = {
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
   exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
+  readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
   visual: true,

@@ -20,7 +20,7 @@ pub mod tex_math;
 mod typst;
 mod xml;
 
-pub use docx::{Remark, Said};
+pub use docx::{Remark, Returned, Said, returned};
 
 use std::path::Path;
 

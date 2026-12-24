@@ -42,6 +42,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("select-all", "Select All"),
     ("new-from-template", "New from Template…"),
     ("import", "Import…"),
+    ("reviewed", "Bring Back a Reviewed Word File…"),
     ("open-published", "Open Published…"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
@@ -175,6 +176,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("versions")?)
         .separator()
         .item(&keyed("export-pdf", "Export…")?)
+        .item(&item("reviewed", "Bring Back a Reviewed Word File…", None)?)
         .item(&keyed("print", "Print…")?)
         .separator();
     // The system's own Close Window and Quit items are drawn disabled on

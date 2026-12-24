@@ -3,10 +3,11 @@
 //! document folder and opens it. The original file is only read.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use quoin_compile::{Location, MAIN_FILE};
-use quoin_import::Imported;
+use quoin_import::{Imported, Remark};
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, WebviewWindow};
 
@@ -54,57 +55,72 @@ struct Comments<'a> {
 #[derive(Serialize)]
 struct Thread<'a> {
     id: String,
-    file: &'static str,
-    quote: &'a str,
-    prefix: String,
-    suffix: String,
-    /// In UTF-16, as the interface counts.
-    near: usize,
+    #[serde(flatten)]
+    words: Words<'a>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     resolved: bool,
     messages: Vec<Message<'a>>,
 }
 
-#[derive(Serialize)]
-struct Message<'a> {
-    author: &'a str,
-    at: &'a str,
-    text: &'a str,
+#[derive(Debug, Serialize)]
+pub(crate) struct Message<'a> {
+    pub(crate) author: &'a str,
+    pub(crate) at: &'a str,
+    pub(crate) text: &'a str,
+}
+
+/// The words at `at` of a file, as the interface finds them again.
+#[derive(Debug, Serialize)]
+pub(crate) struct Words<'a> {
+    file: String,
+    quote: &'a str,
+    prefix: String,
+    suffix: String,
+    /// In UTF-16, as the interface counts.
+    near: usize,
+}
+
+impl<'a> Words<'a> {
+    pub(crate) fn at(file: &str, text: &'a str, at: Option<&Range<usize>>) -> Self {
+        /// Characters kept either side of the words.
+        const CONTEXT: usize = 32;
+        let (before, quote, after) = match at {
+            Some(at) => (&text[..at.start], &text[at.clone()], &text[at.end..]),
+            None => ("", "", ""),
+        };
+        let back = before.char_indices().rev().take(CONTEXT).last();
+        Self {
+            file: file.into(),
+            quote,
+            prefix: before[back.map_or(0, |(i, _)| i)..].into(),
+            suffix: after.chars().take(CONTEXT).collect(),
+            near: before.encode_utf16().count(),
+        }
+    }
+}
+
+pub(crate) fn messages(remark: &Remark) -> Vec<Message<'_>> {
+    remark
+        .messages
+        .iter()
+        .map(|m| Message {
+            author: &m.author,
+            at: &m.at,
+            text: &m.text,
+        })
+        .collect()
 }
 
 /// The comments of an import as the interface reads them.
 fn comments(imported: &Imported) -> Option<String> {
-    /// Characters kept either side of the words.
-    const CONTEXT: usize = 32;
     if imported.comments.is_empty() {
         return None;
     }
-    let main = imported.main.as_str();
-    let threads = imported.comments.iter().enumerate().map(|(n, c)| {
-        let at = c.at.clone().unwrap_or(0..0);
-        let (before, after) = match c.at {
-            Some(_) => (&main[..at.start], &main[at.end..]),
-            None => ("", ""),
-        };
-        let back = before.char_indices().rev().take(CONTEXT).last();
-        Thread {
-            id: format!("c-word-{}", n + 1),
-            file: MAIN_FILE,
-            quote: &main[at],
-            prefix: before[back.map_or(0, |(i, _)| i)..].into(),
-            suffix: after.chars().take(CONTEXT).collect(),
-            near: before.encode_utf16().count(),
-            resolved: c.resolved,
-            messages: c
-                .messages
-                .iter()
-                .map(|m| Message {
-                    author: &m.author,
-                    at: &m.at,
-                    text: &m.text,
-                })
-                .collect(),
-        }
+    let threads = imported.comments.iter().enumerate().map(|(n, c)| Thread {
+        id: format!("c-word-{}", n + 1),
+        words: Words::at(MAIN_FILE, &imported.main, c.at.as_ref()),
+        resolved: c.resolved,
+        messages: messages(c),
     });
     let all = Comments {
         format: 1,
@@ -150,6 +166,19 @@ pub async fn pick_import_file<R: Runtime>(window: WebviewWindow<R>) -> Option<Pa
         Start::LastUsed,
         "Import a document",
         |dialog| dialog.add_filter("Documents Quoin can import", quoin_import::EXTENSIONS),
+    )
+    .await
+}
+
+/// Asks which reviewed copy to bring back.
+#[tauri::command]
+pub async fn pick_reviewed_file<R: Runtime>(window: WebviewWindow<R>) -> Option<PathBuf> {
+    dialogs::ask(
+        &window,
+        Pick::File,
+        Start::LastUsed,
+        "Bring back a reviewed Word file",
+        |dialog| dialog.add_filter("Word documents", &["docx", "docm"]),
     )
     .await
 }

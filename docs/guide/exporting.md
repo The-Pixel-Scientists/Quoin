@@ -59,6 +59,22 @@ left-hand one. Drawings and diagrams arrive as pictures.
 If the document has comments, tick **With the comments** to send them too, with
 their answers. Leave it unticked for a clean copy.
 
+### Bring back a reviewed copy
+
+When someone has been through the Word file, open the document and choose
+**File > Bring Back a Reviewed Word File**. Quoin shows what they did:
+
+- new comments and answers, which go in the Comments panel
+- each tracked change, to tick or leave
+- differences that Word did not track. Some of these may be your own changes,
+  made since you sent the copy
+- changes to make by hand, such as a new table row. These go in the Comments
+  panel too, unless you say not to
+
+Nothing changes until you press the button, and then Undo takes it back. New
+words come in plain, so any bold or italic has to be put on again. You can bring
+the same file back twice: what the document has already is not offered again.
+
 ## PowerPoint slides
 
 - If the document has one main heading at the top, it becomes the title slide.

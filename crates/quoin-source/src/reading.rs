@@ -48,6 +48,21 @@ pub(crate) struct Cell {
     marks: Option<Vec<Mark>>,
 }
 
+impl Cell {
+    /// Something other than words.
+    pub(crate) fn thing(ch: char, range: Range<usize>) -> Self {
+        Self {
+            ch,
+            range,
+            marks: None,
+        }
+    }
+
+    pub(crate) fn is_text(&self) -> bool {
+        self.marks.is_some()
+    }
+}
+
 fn stand_in(text: &str, range: &Range<usize>, out: &mut Vec<Cell>) {
     out.extend(text.chars().map(|ch| Cell {
         ch,

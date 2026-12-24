@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! A Word file that Quoin wrote comes home with changes in it (#278).
+
+mod common;
+
+use std::io::{Cursor, Read, Write};
+
+use common::Folder;
+use quoin_compile::{Compiler, Location, Remark, Said};
+use quoin_import::returned;
+use quoin_source::{Config, Document, Found, Proposal, Why, come_home};
+use zip::write::SimpleFileOptions;
+
+const MAIN: &str = r##"= The quay
+
+The *old* quay is "closed"#footnote[Since May 1951, by order.] in winter, and
+all of it is under water at high tide.
+
+- Mind the step
+- Mind the gap
+
+Nobody swims there now.
+
+#figure(
+  table(columns: 2, [Boats], [Ten], [Nets], [Forty]),
+  caption: [What is left],
+) <left>
+
+The end is $x^2$ as @left says.
+"##;
+
+/// `text` as Quoin sends it to Word.
+fn sent(text: &str, remarks: &[Remark]) -> Vec<u8> {
+    let folder = Folder::new();
+    folder.write("main.typ", text.as_bytes());
+    let location = Location::find(&folder.path("")).unwrap();
+    let mut compiler = Compiler::open(&location).unwrap();
+    compiler.export_with_remarks(remarks).unwrap()
+}
+
+/// `file` with its main part changed.
+fn with(file: &[u8], part: &str, change: impl Fn(String) -> String) -> Vec<u8> {
+    let mut old = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    let mut new = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..old.len() {
+        let mut f = old.by_index(i).unwrap();
+        let name = f.name().unwrap().to_string();
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).unwrap();
+        if name == part {
+            bytes = change(String::from_utf8(bytes).unwrap()).into_bytes();
+        }
+        new.start_file(name, SimpleFileOptions::default()).unwrap();
+        new.write_all(&bytes).unwrap();
+    }
+    new.finish().unwrap().into_inner()
+}
+
+const ADA: &str = r#"w:id="90" w:author="Ada" w:date="2026-12-24T10:00:00Z""#;
+
+fn added(words: &str) -> String {
+    format!(r#"<w:ins {ADA}><w:r><w:t xml:space="preserve">{words}</w:t></w:r></w:ins>"#)
+}
+
+fn gone(words: &str) -> String {
+    format!(
+        r#"<w:del {ADA}><w:r><w:delText xml:space="preserve">{words}</w:delText></w:r></w:del>"#
+    )
+}
+
+/// Puts `new` where `words` are, which must be inside one run.
+fn swap(xml: &str, words: &str, new: &str) -> String {
+    let at = xml
+        .find(words)
+        .unwrap_or_else(|| panic!("no {words} in {xml}"));
+    let start = xml[..at].rfind("<w:r>").unwrap();
+    let text = xml[..at].rfind("<w:t").unwrap();
+    let text_end = text + xml[text..].find('>').unwrap() + 1;
+    let close = at + xml[at..].find("</w:t>").unwrap();
+    let end = at + xml[at..].find("</w:r>").unwrap() + "</w:r>".len();
+    let run = |inside: &str| {
+        let head = &xml[start..text];
+        let tail = &xml[close + "</w:t>".len()..end];
+        format!(r#"{head}<w:t xml:space="preserve">{inside}</w:t>{tail}"#)
+    };
+    format!(
+        "{}{}{new}{}{}",
+        &xml[..start],
+        run(&xml[text_end..at]),
+        run(&xml[at + words.len()..close]),
+        &xml[end..]
+    )
+}
+
+/// Marks the end of the paragraph `words` are in as added or taken out.
+fn end_of(xml: &str, words: &str, change: &str) -> String {
+    let at = xml.find(words).unwrap();
+    let start = xml[..at].rfind("<w:p>").unwrap() + "<w:p>".len();
+    let mark = format!("<w:rPr><w:{change} {ADA}/></w:rPr>");
+    match xml[start..].strip_prefix("<w:pPr>") {
+        Some(rest) => {
+            let close = start + "<w:pPr>".len() + rest.find("</w:pPr>").unwrap();
+            format!("{}{mark}{}", &xml[..close], &xml[close..])
+        }
+        None => format!("{}<w:pPr>{mark}</w:pPr>{}", &xml[..start], &xml[start..]),
+    }
+}
+
+fn document(text: &str) -> Document {
+    Document::open(text, Config::default())
+}
+
+/// What comes home to `now`, when `MAIN` was sent out and changed.
+fn home(now: &str, change: impl Fn(String) -> String) -> Found {
+    let theirs = with(&sent(MAIN, &[]), "word/document.xml", change);
+    back(now, &theirs)
+}
+
+fn back(now: &str, theirs: &[u8]) -> Found {
+    let theirs = returned(theirs.to_vec()).unwrap().text;
+    let own = returned(sent(now, &[])).unwrap().text;
+    come_home(&[("main.typ".into(), &document(now))], &theirs, &own)
+}
+
+fn line(p: &Proposal) -> String {
+    let what = match (p.joins, &p.why) {
+        (true, _) => " joins",
+        (_, Some(Why::NoParagraph)) => " no paragraph",
+        (_, Some(Why::Changed)) => " changed since",
+        (_, Some(Why::Structure)) => " structure",
+        _ => "",
+    };
+    format!("{}: -{}- +{}+{what}", p.by, p.removed, p.added)
+}
+
+fn lines(found: &Found) -> Vec<String> {
+    found.changes.iter().map(line).collect()
+}
+
+/// `now` with everything taken that can be.
+fn taken(now: &str, found: &Found) -> String {
+    let takes: Vec<_> = found
+        .changes
+        .iter()
+        .filter_map(|c| c.take.clone())
+        .collect();
+    let mut doc = document(now);
+    let patch = doc.take(&takes).unwrap();
+    doc.apply(&patch).unwrap();
+    doc.to_source()
+}
+
+fn edit_words(xml: String) -> String {
+    let xml = swap(&xml, "old", &(gone("old") + &added("new")));
+    let xml = swap(
+        &xml,
+        "winter",
+        &(gone("wint") + &added("summ") + "<w:r><w:t>er</w:t></w:r>"),
+    );
+    let xml = swap(&xml, " the gap", &gone(" the gap"));
+    let xml = swap(&xml, "Forty", &(gone("Forty") + &added("#1 &amp; few")));
+    swap(
+        &xml,
+        "is left",
+        &("<w:r><w:t>is</w:t></w:r>".to_owned()
+            + &added(" still")
+            + "<w:r><w:t xml:space=\"preserve\"> left</w:t></w:r>"),
+    )
+}
+
+#[test]
+fn a_file_with_nothing_done_to_it_brings_nothing() {
+    let found = home(MAIN, |xml| xml);
+    assert_eq!(found, Found::default());
+}
+
+#[test]
+fn tracked_words_can_be_taken() {
+    let theirs = with(&sent(MAIN, &[]), "word/document.xml", edit_words);
+    let theirs = with(&theirs, "word/footnotes.xml", |xml| {
+        swap(&xml, "1951", &(gone("1951") + &added("1952")))
+    });
+    let found = back(MAIN, &theirs);
+    assert_eq!(
+        lines(&found),
+        [
+            "Ada: -old- +new+",
+            "Ada: -wint- +summ+",
+            "Ada: - the gap- ++",
+            "Ada: -Forty- +#1 & few+",
+            "Ada: -- + still+",
+            "Ada: -1951- +1952+",
+        ]
+    );
+    assert_eq!(found.changes[0].before, "The ");
+    let new = taken(MAIN, &found);
+    let want = MAIN
+        .replace("*old*", "*new*")
+        .replace("winter", "summer")
+        .replace(" the gap", "")
+        .replace("Forty", "\\#1 & few")
+        .replace("is left]", "is still left]")
+        .replace("1951", "1952");
+    assert_eq!(new, want);
+
+    // Bringing the same file home again has nothing more to say.
+    let again = back(&new, &theirs);
+    assert_eq!(lines(&again), [""; 0]);
+    assert_eq!(again.had, 6);
+}
+
+#[test]
+fn the_document_may_have_moved_on() {
+    let now = MAIN
+        .replace("The *old* quay", "The very *old* stone quay")
+        .replace("winter", "autumn")
+        .replace("Nobody swims there now.\n\n", "")
+        .replace("= The quay\n", "= The quay\n\nA new start.\n");
+    let found = home(&now, |xml| {
+        let xml = swap(&xml, "swims", &(gone("swims") + &added("sails")));
+        edit_words(xml)
+    });
+    let all = lines(&found);
+    assert_eq!(all[0], "Ada: -old- +new+");
+    assert_eq!(all[1], "Ada: -wint- +summ+ changed since");
+    assert!(
+        all.contains(&"Ada: -swims- +sails+ no paragraph".into()),
+        "{all:?}"
+    );
+    let new = taken(&now, &found);
+    assert!(new.contains("The very *new* stone quay"), "{new}");
+    assert!(new.contains("in autumn"), "{new}");
+}
+
+#[test]
+fn whole_paragraphs_come_and_go() {
+    let theirs = with(&sent(MAIN, &[]), "word/document.xml", |xml| {
+        // Enter at the end of one, and a new one written.
+        let more = |words: &str| format!("<w:p><w:pPr></w:pPr>{}</w:p>", added(words));
+        let after = |xml: &str, words: &str, new: &str| {
+            let at = xml.find(words).unwrap();
+            let end = at + xml[at..].find("</w:p>").unwrap() + "</w:p>".len();
+            format!("{}{new}{}", &xml[..end], &xml[end..])
+        };
+        let xml = end_of(&xml, "high tide", "ins");
+        let xml = after(
+            &xml,
+            "high tide",
+            &(end_of(&more("One *more*."), "One", "ins") + &more("And another.")),
+        );
+        let xml = swap(
+            &xml,
+            "Nobody swims there now.",
+            &gone("Nobody swims there now."),
+        );
+        let xml = end_of(&xml, "Nobody", "del");
+        end_of(&xml, "Mind the step", "del")
+    });
+    let found = back(MAIN, &theirs);
+    assert_eq!(
+        lines(&found),
+        [
+            "Ada: -- +\nOne *more*.\nAnd another.+",
+            "Ada: -- ++ joins",
+            "Ada: -Nobody swims there now.- ++",
+        ]
+    );
+    assert!(found.changes.iter().all(|c| c.why.is_none()), "{found:#?}");
+    let want = MAIN
+        .replace(
+            "high tide.\n",
+            "high tide.\n\nOne \\*more\\*.\n\nAnd another.\n",
+        )
+        .replace("Nobody swims there now.\n\n", "");
+    let new = taken(MAIN, &found);
+    assert_eq!(new, want.replace("step\n- Mind", "step Mind"));
+    let again = back(&new, &theirs);
+    assert_eq!((lines(&again), again.had), (vec![], 3));
+}
+
+#[test]
+fn changes_without_tracking_are_found_too() {
+    let found = home(MAIN, |xml| {
+        xml.replace("Nobody swims there now.", "Nobody sails there today.")
+            .replace("Mind the step", "Mind the steps")
+    });
+    assert_eq!(
+        lines(&found),
+        [": -step- +steps+", ": -swims- +sails+", ": -now- +today+",]
+    );
+    let new = taken(MAIN, &found);
+    assert!(new.contains("- Mind the steps\n"), "{new}");
+    assert!(new.contains("Nobody sails there today."), "{new}");
+}
+
+#[test]
+fn comments_come_home_to_their_words() {
+    let on = |words: &str, text: &str| {
+        let at = MAIN.find(words).unwrap();
+        Remark {
+            file: "main.typ".into(),
+            at: Some((at, at + words.len())),
+            quote: words.into(),
+            resolved: false,
+            messages: vec![Said {
+                author: "Ben".into(),
+                at: String::new(),
+                text: text.into(),
+            }],
+        }
+    };
+    let file = sent(
+        MAIN,
+        &[
+            on("swims", "Really?"),
+            on("The quay", "Which?"),
+            on("Ten", "Eleven"),
+            on("old* quay", "How old?"),
+        ],
+    );
+    let back = returned(with(&file, "word/document.xml", edit_words)).unwrap();
+    let said: Vec<&str> = (back.remarks.iter())
+        .map(|r| r.messages[0].text.as_str())
+        .collect();
+    assert_eq!(said, ["Really?", "Which?", "Eleven", "How old?"]);
+    let now = MAIN.replace("Nobody swims there", "But nobody ever swims in there");
+    let own = returned(sent(&now, &[])).unwrap().text;
+    let found = come_home(&[("main.typ".into(), &document(&now))], &back.text, &own);
+    let words: Vec<&str> = (found.comments.iter())
+        .map(|c| &now[c.clone().unwrap().1])
+        .collect();
+    assert_eq!(words, ["swims", "The quay", "Ten", "old* quay"]);
+}

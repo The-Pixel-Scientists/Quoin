@@ -6,7 +6,7 @@
 
 import type { ShellDrop } from '../app/drops.ts';
 
-export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'open-published' | 'find' | 'shortcuts' | 'licences' | 'updates' | 'preferences' | 'save' | 'export-pdf' | 'print' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'reviewed' | 'open-published' | 'find' | 'shortcuts' | 'licences' | 'updates' | 'preferences' | 'save' | 'export-pdf' | 'print' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
@@ -23,6 +23,9 @@ export const pickFolder = () => invoke<string | null>('pick_folder_command');
 
 /** A document written elsewhere, to import, or null when the person cancels. */
 export const pickImportFile = () => invoke<string | null>('pick_import_file');
+
+/** A Word copy of the document that someone reviewed, or null when the person cancels. */
+export const pickReviewedFile = () => invoke<string | null>('pick_reviewed_file');
 
 /** Where to make a new document folder, named by the person. */
 export const pickNewFolder = (title?: string, name?: string) => invoke<string | null>('pick_new_folder_command', { title, name });

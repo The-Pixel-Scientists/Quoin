@@ -13,6 +13,7 @@ import { useSearch } from './useSearch.ts';
 import type { Search } from './useSearch.ts';
 import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, Remark } from './backend.ts';
 import { readComments, remarksOf } from '../comments/comments.ts';
+import type { Reviewed } from '../comments/reviewed.ts';
 import { sidecar } from '../comments/useComments.ts';
 import type { Edit } from '../editor/visual/model.ts';
 import { useAssistantEdits, useEditIn } from '../assistant/edits.ts';
@@ -144,6 +145,8 @@ interface Store {
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** The document's comments, as a Word file takes them (#278). */
   remarks: () => Promise<Remark[]>;
+  /** What a reviewed Word file brings, against the text as it is now (#278). */
+  readReviewed: (path: string) => Promise<Reviewed>;
   /** Files changed outside Quoin: load the new text, keeping unsaved edits. */
   changedOnDisk: (files: string[]) => Promise<void>;
   /**
@@ -660,6 +663,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, chapters, doc, prefs.mode, writeAll, ask, saveAsAt, goOnAt, say]);
 
   const remarks = useCallback(async () => remarksOf(readComments(await sidecar(backend)).threads, textOf), [backend, textOf]);
+  const readReviewed = useCallback(async (path: string) => {
+    await queue.current;
+    return backend.readReviewed!(path);
+  }, [backend]);
   const exportAs = useCallback(
     async (path: string, format: ExportFormat) => {
       try {
@@ -803,8 +810,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saves, exportAs, remarks, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

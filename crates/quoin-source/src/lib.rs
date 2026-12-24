@@ -45,6 +45,10 @@ mod redline;
 pub use redline::{Change, Did, Part, Redline, What, redline};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
+mod reviewed;
+pub use reviewed::{
+    Act, Found, LineKind, Paragraph, Proposal, Reviewed, Spot, THING, Take, Why, Written, come_home,
+};
 mod running;
 mod settings;
 mod styles;

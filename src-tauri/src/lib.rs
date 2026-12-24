@@ -20,6 +20,7 @@ pub mod packages;
 pub mod presets;
 pub mod print;
 mod publish;
+mod reviewed;
 pub mod samples;
 pub mod search;
 pub mod spell;
@@ -138,6 +139,8 @@ pub fn run() {
             document::editor_view,
             document::editor_edit,
             search::find_in_files,
+            import::pick_reviewed_file,
+            reviewed::read_reviewed,
             chapters::chapters,
             whole::rest_of_document,
             frames::put_frame,

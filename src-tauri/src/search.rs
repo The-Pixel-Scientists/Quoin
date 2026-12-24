@@ -46,11 +46,9 @@ pub(crate) fn is_writing(file: &str) -> bool {
         && ![DATA_FILE, FRAMES_FILE].contains(&file)
 }
 
-/// The matches in every file that has any, in the order they print.
-pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found> {
-    if query.is_empty() {
-        return Vec::new();
-    }
+/// The files a person writes in, in the order they print, each open as the
+/// visual editor holds it and as it is on screen, saved or not.
+pub(crate) fn writing(open: &mut Open) -> Vec<String> {
     let root = open.location.root.clone();
     let main = open.location.main.clone();
     let mut files: Vec<String> = list_files(&root)
@@ -60,28 +58,41 @@ pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found>
     in_order(&mut files, &main, &texts(open));
     let unsaved = open.compiler.all_unsaved();
     let declarations = open.declarations();
-    let mut left = MOST_LISTED;
-    let mut out = Vec::new();
-    for file in files {
-        let held = unsaved.iter().find(|(f, _)| *f == file);
+    files.retain(|file| {
+        let held = unsaved.iter().find(|(f, _)| f == file);
         let text = match held {
             Some((_, text)) => text.clone(),
-            None => match inside(&root, &file).map(fs::read_to_string) {
+            None => match inside(&root, file).map(fs::read_to_string) {
                 Ok(Ok(text)) => text,
-                _ => continue,
+                _ => return false,
             },
         };
         // Read once, and kept as the visual editor keeps the files it shows.
-        let doc = open
-            .editors
+        open.editors
             .entry(file.clone())
             .and_modify(|e| {
                 if e.source() != text {
                     *e = EditorDoc::open(&text, declarations.iter().map(String::as_str));
                 }
             })
-            .or_insert_with(|| EditorDoc::open(&text, declarations.iter().map(String::as_str)))
-            .document();
+            .or_insert_with(|| EditorDoc::open(&text, declarations.iter().map(String::as_str)));
+        true
+    });
+    files
+}
+
+/// The matches in every file that has any, in the order they print.
+pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let files = writing(open);
+    let mut left = MOST_LISTED;
+    let mut out = Vec::new();
+    for file in files {
+        let Some(doc) = open.editors.get(&file).map(EditorDoc::document) else {
+            continue;
+        };
         let found = doc.find_text(query, match_case);
         if found.is_empty() {
             continue;
