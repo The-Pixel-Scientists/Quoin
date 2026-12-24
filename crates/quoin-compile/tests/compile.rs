@@ -845,6 +845,61 @@ mod export {
         );
     }
 
+    /// Issue #214: Word can bring the contents up to date, and has the pages
+    /// they were on when the document was drawn.
+    #[test]
+    fn the_contents_are_a_table_of_contents_to_word() {
+        let text = "#outline()\n#outline(title: none, target: figure)\n= Tides#footnote[A note.] and *winds*\n#pagebreak()\n== High water\n#figure(rect(), caption: [A quay])\n#pagebreak()\n= Repairs\n";
+        let word = |text: &str| {
+            let folder = Folder::new("export-docx-contents", &[("main.typ", text)]);
+            let mut compiler = open(&folder);
+            compiler.compile(&HashSet::new());
+            let files = compiler.export(&ExportFormat::Docx).unwrap();
+            docx_part(&files[0], "word/document.xml")
+        };
+        /// The words of each paragraph in `style`, with its page after them.
+        fn entries(doc: &str, style: &str) -> Vec<String> {
+            let mark = format!("<w:pStyle w:val=\"{style}\"/>");
+            doc.split(mark.as_str())
+                .skip(1)
+                .map(|p| {
+                    let p = &p[..p.find("</w:p>").unwrap()];
+                    p.replace("<w:tab/>", "<w:t>|</w:t>")
+                        .split("<w:t")
+                        .skip(1)
+                        .map(|t| {
+                            t[t.find('>').unwrap() + 1..]
+                                .split("</w:t>")
+                                .next()
+                                .unwrap()
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+        let doc = word(text);
+        assert_eq!(
+            entries(&doc, "TOC1"),
+            ["Tides and winds|1", "Repairs|3", "Figure 1: A quay|2"]
+        );
+        assert_eq!(entries(&doc, "TOC2"), ["High water|2"]);
+        // Its title is no heading, or it would be in the list next time.
+        assert_eq!(entries(&doc, "TOCHeading"), ["Contents"]);
+        assert_eq!(doc.matches(" TOC \\o &quot;1-3&quot; ").count(), 1, "{doc}");
+        for part in ["begin", "separate", "end"] {
+            let mark = format!("w:fldCharType=\"{part}\"");
+            assert_eq!(doc.matches(&mark).count(), 5, "{part}: {doc}");
+        }
+
+        // One with fewer levels keeps to them, and one that leaves a heading
+        // out is not Word's to write again, though its pages are.
+        let short = word(&text.replacen("#outline()", "#outline(depth: 1)", 1));
+        assert!(short.contains(" TOC \\o &quot;1-1&quot; "), "{short}");
+        let hidden = word(&format!("{text}#heading(outlined: false)[Hidden]\n"));
+        assert!(!hidden.contains(" TOC \\o"), "{hidden}");
+        assert_eq!(entries(&hidden, "TOC2"), ["High water|2"]);
+    }
+
     #[test]
     fn a_word_document_counts_its_footnotes_the_way_the_document_does() {
         // On a web page Typst counts the heading's note in the contents list

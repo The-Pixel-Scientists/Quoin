@@ -16,6 +16,7 @@ mod caret;
 pub mod check;
 pub mod data;
 mod docx;
+mod docx_contents;
 mod docx_edges;
 mod dom;
 mod drawn;
@@ -661,7 +662,8 @@ impl Compiler {
             &'a dyn Fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, self.last.as_ref());
-            docx::docx(document, world, &running)
+            let pages = docx_contents::pages(self.last.as_ref());
+            docx::docx(document, world, &running, pages)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
