@@ -25,6 +25,12 @@ export interface Page {
   svg: string;
 }
 
+/** What a drawing left: its pages, and the error that kept them older than the text, if one did. */
+export interface Drawn {
+  pages: Page[];
+  stopped: string | null;
+}
+
 export interface Toast {
   id: number;
   text: string;
@@ -65,6 +71,8 @@ interface Store {
   latency: number | null;
   /** True while the pages shown are older than the text, because of an error. */
   stale: boolean;
+  /** The pages once every change made so far is on them. */
+  drawnPages: () => Promise<Drawn>;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
@@ -160,6 +168,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   /** Edits and compiles run one after another, in the order they were made. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const compiling = useRef(false);
+  /** The drawing under way, or the one that finished last. */
+  const drawing = useRef<Promise<void>>(Promise.resolve());
+  /** The pages it left, and what stopped it where they are older than the text. */
+  const last = useRef<Drawn>({ pages: [], stopped: null });
   const again = useRef(false);
   const nextToast = useRef(1);
   /** The file on screen, for work that outlives a render. */
@@ -202,11 +214,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 
-  const compile = useCallback(async () => {
-    if (compiling.current) {
-      again.current = true;
-      return;
-    }
+  const draw = useCallback(async () => {
     compiling.current = true;
     try {
       do {
@@ -227,21 +235,33 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
             next.push({ hash: p.hash, width: p.width, height: p.height, svg });
           }
           drawn.current = keep;
+          last.current = { pages: next, stopped: null };
           setPages(next);
           // The same empty list each time, so a document without frames draws no more than before.
           setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
           setFindings(out.findings ?? null);
           setStale(false);
         } else {
+          last.current = { ...last.current, stopped: out.diagnostics.find((d) => d.severity === 'error')?.message ?? 'Typst could not draw them' };
           setStale(true);
         }
       } while (again.current);
     } catch (e) {
+      last.current = { ...last.current, stopped: message(e) };
       say(`The pages could not be drawn: ${message(e)}`, 'danger');
     } finally {
       compiling.current = false;
     }
   }, [backend, say]);
+  const compile = useCallback(async () => {
+    if (compiling.current) again.current = true;
+    else await (drawing.current = draw());
+  }, [draw]);
+  const drawnPages = useCallback(async () => {
+    await queue.current;
+    await drawing.current;
+    return last.current;
+  }, []);
 
   const { left, setLeft, keep, look } = useUnsavedCopy({ backend: backend.unsaved, root: doc?.root, unsaved, texts, say });
   const markUnsaved = () => setUnsaved([...texts.current].filter(([, t]) => !t.saved).map(([f]) => f));
@@ -266,6 +286,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setDoc(info);
       present(info.main, main);
       setChanging(false);
+      last.current = { pages: [], stopped: null };
       setPages([]);
       setFindings(null);
       setFrames([]);
@@ -592,8 +613,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   );
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, saveAsAt, openFile, edit, textOf, amend, search, save, saves, exportAs, changedOnDisk, replaceOnDisk, diskChanges, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

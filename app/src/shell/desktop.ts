@@ -6,7 +6,7 @@
 
 import type { ShellDrop } from '../app/drops.ts';
 
-export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'open-published' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'open-published' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'export-pdf' | 'print' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
@@ -26,6 +26,9 @@ export const pickImportFile = () => invoke<string | null>('pick_import_file');
 
 /** Where to make a new document folder, named by the person. */
 export const pickNewFolder = (title?: string, name?: string) => invoke<string | null>('pick_new_folder_command', { title, name });
+
+/** Opens the system's print dialog on what `PrintPages` holds, on sheets of this size in points. */
+export const printPages = (width: number, height: number) => invoke<void>('print_pages', { width, height });
 
 /** Where to save an export. */
 export const pickSavePath = (title: string, name: string, filters: { name: string; extensions: string[] }[]) =>

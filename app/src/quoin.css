@@ -751,3 +751,44 @@
   background: var(--color-accent);
   pointer-events: none;
 }
+
+/* The pages set out for the printer (issue #208). On screen they are drawn
+   out of sight, not left out, so that their pictures are ready. */
+.print-pages {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+}
+.print-sheet {
+  position: relative;
+  overflow: hidden;
+  break-after: page;
+}
+.print-sheet:last-child {
+  break-after: auto;
+}
+.print-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.print-page > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media print {
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: white;
+  }
+  body > :not(.print-pages) {
+    display: none;
+  }
+  .print-pages {
+    position: static;
+  }
+}

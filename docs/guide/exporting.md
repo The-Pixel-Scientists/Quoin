@@ -4,11 +4,17 @@ Choose **Export** at the top, or press Ctrl+E. Pick what to make, then where to
 save it. Quoin starts on the choice you made last time. In Basic, the formats most
 people want come first; choose **More formats** for the others.
 
+## Print
+
+Choose **Print** in the File menu, or press Ctrl+P. The pages print as **Pages**
+shows them. Every sheet is the size of the first page: a page that lies the other
+way is turned to fit, and a larger one is made smaller.
+
 ## Which one to choose
 
 | You want to | Choose |
 | --- | --- |
-| Print it, or send it for reading | PDF |
+| Send it for reading, or to a print shop | PDF |
 | Meet an accessibility requirement | PDF/UA-1 |
 | Deposit it in an archive or repository | PDF/A-2b, unless they ask for another |
 | Let someone edit it in Word | Word document |

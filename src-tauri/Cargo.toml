@@ -51,7 +51,11 @@ winreg = "0.56"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1.10"
+# For the size of the paper (print.rs); Tauri brings both already.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPrintInfo"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
 
-# Tauri's own window toolkit, for a copied picture (clip.rs).
+# Tauri's own window toolkit, for a copied picture (clip.rs) and printing (print.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+webkit2gtk = "3.1"

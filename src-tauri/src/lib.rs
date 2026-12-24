@@ -17,7 +17,8 @@ pub mod import;
 pub mod menu;
 pub mod packages;
 pub mod presets;
-pub mod publish;
+pub mod print;
+mod publish;
 pub mod samples;
 pub mod search;
 pub mod spell;
@@ -147,6 +148,7 @@ pub fn run() {
             menu::pick_new_folder_command,
             menu::new_window_command,
             menu::menu_key,
+            print::print_pages,
             guard::set_unsaved,
             guard::close_window,
             files::recent_files,
