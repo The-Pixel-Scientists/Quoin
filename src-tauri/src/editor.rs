@@ -715,8 +715,9 @@ struct Run {
     typing: bool,
     /// Where the next letter has to be to carry the run on.
     at: usize,
-    /// The last letter was part of a word.
-    word: bool,
+    /// Whether its letters start, and end, inside a word.
+    starts_in_word: bool,
+    ends_in_word: bool,
     last: Instant,
 }
 
@@ -743,7 +744,8 @@ impl Run {
         Some(Self {
             typing,
             at,
-            word: text.chars().all(char::is_alphanumeric),
+            starts_in_word: text.starts_with(char::is_alphanumeric),
+            ends_in_word: text.ends_with(char::is_alphanumeric),
             last: now,
         })
     }
@@ -756,11 +758,14 @@ impl Run {
             Edit::DeleteRange { from, to, .. } => *to == self.at || *from == self.at,
             _ => false,
         };
-        let pause = if self.word && next.word {
-            PAUSE_IN_WORD
+        // The letters that meet: Backspace goes on in front of the last ones.
+        let back = matches!(edit, Edit::DeleteRange { to, .. } if *to == self.at);
+        let in_word = if back {
+            self.starts_in_word && next.ends_in_word
         } else {
-            PAUSE
+            self.ends_in_word && next.starts_in_word
         };
+        let pause = if in_word { PAUSE_IN_WORD } else { PAUSE };
         here && self.typing == next.typing && next.last.saturating_duration_since(self.last) < pause
     }
 }
@@ -2007,6 +2012,14 @@ mod tests {
         let mut doc = EditorDoc::open("One\n", None);
         type_out(&mut doc, 3, "ly", &mut now, Duration::from_secs(3));
         assert_eq!(edit(&mut doc, Edit::Undo).source, "One\n");
+        // So do letters sent together after a word before them (issue #238).
+        let mut doc = EditorDoc::open("A \n", None);
+        for (at, text, pause) in [(2, "one tw", 0), (8, "o", 2)] {
+            now += Duration::from_secs(pause);
+            let text = text.into();
+            doc.edit_at(&Edit::InsertText { at, text }, now).unwrap();
+        }
+        assert_eq!(edit(&mut doc, Edit::Undo).source, "A \n");
     }
 
     #[test]

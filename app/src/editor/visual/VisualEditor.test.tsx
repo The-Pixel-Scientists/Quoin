@@ -217,6 +217,21 @@ describe('the visual editor', () => {
     expect(edits[5]).toMatchObject({ op: 'deleteRange', to: 31 });
   });
 
+  it('gives each waiting Backspace its turn, past the start of a paragraph too (issue #238)', async () => {
+    let release: () => void = () => {};
+    const { ref, box, edits } = setup((edit) => new Promise((resolve) => (edit.op === 'splitBlock' ? (release = () => resolve(view)) : resolve({ ...view, caret: edit.op === 'deleteRange' ? edit.from : at('Some') }))));
+    const start = at('Some');
+    act(() => ref.current!.reveal(start + 2));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    for (let n = 0; n < 4; n++) fireEvent.keyDown(box, { key: 'Backspace' });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    release();
+    await waitFor(() => expect(edits).toHaveLength(4));
+    // Two letters, then one press for each of the rest.
+    expect(edits[1]).toEqual({ op: 'deleteRange', from: start, to: start + 2, pressed: true });
+    expect(edits.slice(2).map((e) => e.op)).toEqual(['joinWithNext', 'joinWithNext']);
+  });
+
   it('undoes and redoes through the shell', async () => {
     const { box, edits } = setup();
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true });

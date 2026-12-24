@@ -472,9 +472,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** Queues an intent: it runs after the edits before it, against their answer. */
   const run = useCallback(
-    (intent: Intent, quiet = false): Promise<string | null> => {
+    (intent: Intent, quiet = false, more: () => boolean = () => false): Promise<string | null> => {
       waiting.current = null;
-      const done = queue.current.then(async (): Promise<string | null> => {
+      const once = async (): Promise<string | null> => {
         const v = pm.current;
         if (!v) return null;
         const edits = intent(built.current, v.state);
@@ -510,6 +510,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           handedOut.current.add(answer);
           latest.current.onView(answer);
         }
+        return refused;
+      };
+      // Again while `more` says so, each time against the answer before it.
+      const done = queue.current.then(async () => {
+        let refused = await once();
+        while (refused === null && more()) refused = await once();
         return refused;
       });
       queue.current = done.catch(() => null);
@@ -971,9 +977,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             last.times += 1;
             return true;
           }
-          const pressed = { key, times: 1 };
+          const pressed = { key, times: 1, together: 1 };
           void run((bb, state) => {
             if (waiting.current === pressed) waiting.current = null;
+            pressed.times -= 1;
+            pressed.together = 1;
             const sel = state.selection;
             // A piece the editor can write anew can also go.
             if (sel instanceof NodeSelection && sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(bb, state);
@@ -1013,11 +1021,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
             if (key === 'Delete' && sel.head === block.pmTo) return takeBlank(bb.blocks[bb.blocks.indexOf(block) + 1]) ?? [{ op: 'joinWithNext', block: block.index }];
-            let other = sel.head;
-            for (let n = 0; n < pressed.times; n++) other = reach(state.doc, other, key === 'Backspace', byWord);
+            let other = reach(state.doc, sel.head, key === 'Backspace', byWord);
+            // As many of the presses as there are letters for in this paragraph.
+            for (let next = other; pressed.times > 0; other = next) {
+              next = reach(state.doc, other, key === 'Backspace', false);
+              if (next === other) break;
+              pressed.times -= 1;
+              pressed.together += 1;
+            }
             const gone = toSourceRange(bb, Math.min(other, sel.head), Math.max(other, sel.head));
-            return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to, ...(pressed.times > 1 ? { pressed: true } : {}) }] : [];
-          });
+            return gone && gone.to > gone.from ? [{ op: 'deleteRange', from: gone.from, to: gone.to, ...(pressed.together > 1 ? { pressed: true } : {}) }] : [];
+          }, false, () => pressed.times > 0);
           if (!byWord) waiting.current = pressed;
           return true;
         }
