@@ -111,13 +111,14 @@ function Window() {
     if (!versionsShown) toggleVersions();
     setVersionAsked((n) => n + 1);
   }, [canVersion, versionsShown, toggleVersions]);
-  /** Shows the comments, or puts them away (#298). They are beside the writing, so in Basic they take the place of the pages. */
+  /** Goes back to the writing, while the pages are in front of it. */
+  const [leavePages, setLeavePages] = useState<(() => void) | null>(null);
+  /** Shows the comments, or puts them away (#298). They are beside the writing, so they are not to be seen while the pages are in front of it. */
   const toggleComments = useCallback(() => {
     const shown = workspace.layout.comments !== 'hidden';
-    const away = !expert && preview;
-    if (away) toggle('preview');
-    if (!away || !shown) toggle('comments');
-  }, [expert, preview, toggle, workspace.layout.comments]);
+    leavePages?.();
+    if (!leavePages || !shown) toggle('comments');
+  }, [leavePages, toggle, workspace.layout.comments]);
   const commentActions = useRef(toggleComments);
   commentActions.current = toggleComments;
   const versionActions = useRef({ askVersion, toggleVersions });
@@ -541,7 +542,7 @@ function Window() {
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
         );
       }
-      const comments = workspace.layout.comments !== 'hidden' && (expert || !preview);
+      const comments = workspace.layout.comments !== 'hidden' && !leavePages;
       all.push({ id: 'panel-comments', group: 'Actions', title: comments ? 'Hide the comments' : 'Show the comments', icon: 'text', words: 'panel remarks notes review feedback replies', run: toggleComments });
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
       all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the pages' : 'Show the pages', icon: 'page', words: 'page preview print layout', run: () => toggle('preview') });
@@ -592,14 +593,14 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} tools={writingTools} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />

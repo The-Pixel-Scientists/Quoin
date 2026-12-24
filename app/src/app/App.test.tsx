@@ -479,6 +479,27 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(panel()).toBeNull());
   });
 
+  it('comes back from the pages for the comments in a narrow Expert window', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'editor', own: [] }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    const panel = () => screen.queryByRole('region', { name: 'Comments' });
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    expect(panel()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(panel()).toBeNull();
+    // The layout has them, behind the pages.
+    await user.keyboard('{Control>}k{/Control}the comments');
+    expect(screen.getAllByRole('option')[0]!.textContent).toBe('Show the comments');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(panel()).toBeTruthy());
+    width.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it('finds the writing tools by what they are for (#299)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={visualBackend().backend} />);
