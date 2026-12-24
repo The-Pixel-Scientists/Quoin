@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/quoin-source", "crates/quoin-compile", "crates/quoin-import", "crates/quoin-versions", "src-tauri"]
+members = ["crates/quoin-source", "crates/quoin-compile", "crates/quoin-import", "crates/quoin-versions", "crates/quoin-grammar", "src-tauri"]
 
 [workspace.package]
 edition = "2024"

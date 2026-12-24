@@ -155,7 +155,7 @@ pub fn add_word(root: &Path, word: &str) -> Result<(), String> {
     write_atomic(&root.join(DOCUMENT_WORDS), text.as_bytes()).map_err(crate::words::words)
 }
 
-fn root_of<R: Runtime>(
+pub(crate) fn root_of<R: Runtime>(
     window: &WebviewWindow<R>,
     documents: &Documents,
 ) -> Result<std::path::PathBuf, String> {

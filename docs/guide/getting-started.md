@@ -78,6 +78,9 @@ they will in the finished document.
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
+- An equation looks as it does on the pages. Click it to change it. One that needs
+  something Quoin cannot give it there, such as a value the pages work out, shows
+  its Typst between dollar signs instead.
 - A web or mail address becomes a link when you type a space or press Enter after
   it, or paste it on its own. To keep it as plain words, undo once.
 - To cite something new, choose **Citation**, then **New source**, and fill in the
@@ -131,6 +134,35 @@ read as the heading's words.
 
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.
+
+## Check the grammar
+
+Grammar is off until you choose who checks it, under **Grammar** in Preferences
+(Ctrl+,). What may be a slip then has two straight lines under it, where a spelling
+has one wavy line. Press F7 on it, or right-click it, to see why and what could stand
+there instead. **Ignore in this document** leaves it alone from then on, and the
+document keeps that in `.quoin/grammar.txt`.
+
+- **Quoin** looks for a short list of common slips in English, such as "could of",
+  "the the", "a hour" and "they was". It would rather miss one than underline what is
+  right, so it is no substitute for reading your work through.
+- **LanguageTool** is a free program that knows many more. You install it on your own
+  computer and start it when you want it:
+  1. Install [Java](https://adoptium.net) 17 or later.
+  2. Download LanguageTool from its page on
+     [running it yourself](https://dev.languagetool.org/http-server), and unzip it.
+  3. In that folder, run
+     `java -cp languagetool-server.jar org.languagetool.server.HTTPServer --port 8081`
+     and leave its window open. On a Mac with Homebrew, `brew install languagetool`
+     and `brew services start languagetool` do all three.
+  4. In Preferences, choose **LanguageTool** and press **See if it answers**.
+
+Neither sends your words anywhere. Quoin asks LanguageTool only on this computer, and
+refuses any other address. The LanguageTool app for Windows and the add-ons for
+browsers do not answer other programs, so they will not do here.
+
+The grammar check reads the writing page. It leaves code, equations and what Typst
+works out alone.
 
 ## Find and replace words
 

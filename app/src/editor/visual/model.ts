@@ -15,6 +15,7 @@
 import { Schema } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
 
+import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
 
 export interface SourceRange {
@@ -173,6 +174,15 @@ export interface Link {
 }
 
 /** A number, table or chart as Typst draws it now. */
+/** An equation as Typst draws it. The lengths are shares of the size of the words. */
+export interface EquationDrawing {
+  svg: string;
+  width: number;
+  height: number;
+  /** How far it goes below the line it stands on. */
+  below: number;
+}
+
 export interface DataDrawing {
   text: string;
   svg?: string;
@@ -446,6 +456,35 @@ export function chipText(chip: PMNode): string {
   return ['raw', 'link', 'math', 'ref', 'cite', 'data', 'fixed-text'].includes(kind!) ? label! : '';
 }
 
+/** Puts Typst's drawing of the person's own document in `el`. It holds no script; a link in it would take the window away. */
+function drawIn(el: HTMLElement, svg: string) {
+  el.innerHTML = svg;
+  for (const a of el.querySelectorAll('a')) {
+    a.removeAttribute('href');
+    a.removeAttribute('xlink:href');
+  }
+}
+
+/** An equation as the pages show it (issue #291). A copy of it holds its source, as `toDOM` has it. */
+export function drawnEquation(chip: PMNode): HTMLElement {
+  const { drawn, label, target, title, ownLine } = chip.attrs as { drawn: EquationDrawing; label: string; target: string | null; title: string | null; ownLine: boolean };
+  const el = document.createElement('span');
+  el.className = `q-chip q-chip-math q-drawn${ownLine ? ' q-own-line' : ''}`;
+  el.contentEditable = 'false';
+  el.title = title ?? label;
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', target ?? label);
+  drawIn(el, drawn.svg);
+  const svg = el.querySelector('svg');
+  if (svg) {
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', `${drawn.width}em`);
+    svg.setAttribute('height', `${drawn.height}em`);
+    svg.style.verticalAlign = `${-drawn.below}em`;
+  }
+  return el;
+}
+
 export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
@@ -568,8 +607,7 @@ export const schema = new Schema({
           drawn.className = 'q-data-drawing';
           drawn.setAttribute('role', 'img');
           drawn.setAttribute('aria-label', `${chart ? 'Chart' : 'Table'} from ${file}. ${alt ?? (n.attrs['words'] as string)}`);
-          // Typst's SVG of the person's own data: no script, drawn as is.
-          drawn.innerHTML = svg;
+          drawIn(drawn, svg);
         } else {
           drawn.className = problem ? 'q-data-problem' : 'q-data-waiting';
           drawn.textContent = problem ?? `Drawing ${file}…`;
@@ -626,7 +664,7 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false } },
       toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
@@ -735,6 +773,7 @@ interface ChipContext {
   /** Uses of live data by where their call starts, and what each looks like now. */
   data: Map<number, DataUse>;
   drawings: ReadonlyMap<string, DataDrawing>;
+  equations: Equations;
   /** Footnotes seen so far, for their numbers. */
   footnotes: number;
 }
@@ -759,12 +798,14 @@ function citationChip(key: string, c: Citation | undefined, words: string | unde
 }
 
 /** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it; `words` are those after a citation. */
-function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string; note?: string } {
+function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string; note?: string; drawn?: EquationDrawing; ownLine?: boolean } {
   switch (i.type) {
     case 'chip':
       return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
-    case 'math':
-      return { label: i.source, kind: 'math', ...(i.alt ? { target: i.alt, title: i.alt } : {}) };
+    case 'math': {
+      const drawn = ctx?.equations.get(i.source);
+      return { label: i.source, kind: 'math', ...(i.alt ? { target: i.alt, title: i.alt } : {}), ...(drawn ? { drawn, ownLine: i.block } : {}) };
+    }
     case 'raw':
       return { label: i.text, kind: 'raw' };
     case 'ref': {
@@ -1068,6 +1109,9 @@ function frameParagraphs(part: Arg & { type: 'content' }, source: Uint8Array): F
 }
 
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
+/** Equations by their source; one that will not draw has null. */
+export type Equations = ReadonlyMap<string, EquationDrawing | null>;
+export const NO_EQUATIONS: Equations = new Map();
 export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
 export const NO_TARGETS: readonly RefTarget[] = [];
 
@@ -1137,7 +1181,7 @@ export function countingOf(view: EditorView, index: number): string | null {
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS): Built {
+export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS, equations: Equations = NO_EQUATIONS): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
@@ -1145,7 +1189,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const sourceBytes = encoder.encode(view.source);
   const numbers = itemNumbers(view, sourceBytes);
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, equations, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -1200,9 +1244,9 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
         at += i.text.length;
       } else {
-        const { label, kind, title, target, words, note } = chipLabel(i, ctx);
+        const { label, kind, title, target, words, note, drawn, ownLine } = chipLabel(i, ctx);
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }
@@ -1843,6 +1887,34 @@ export function reach(doc: PMNode, pos: number, back: boolean, word: boolean): n
     length = parts.slice(0, n).join('').length;
   }
   return back ? pos - length : pos + length;
+}
+
+/** A paragraph's words as they are read, one letter for each position in it. What is not words is U+FFFC. */
+export function readOut(block: PMNode): string {
+  // A character the source writes with a backslash is a chip that shows it.
+  const shown = (leaf: PMNode) => (leaf.attrs['kind'] === 'fixed-text' && String(leaf.attrs['label']).length === 1 ? String(leaf.attrs['label']) : '\ufffc');
+  return block.textBetween(0, block.content.size, undefined, shown);
+}
+
+/** Each paragraph of the page with words to check for grammar (issue #288), once. */
+export function paragraphsIn(doc: PMNode): string[] {
+  const out = new Set<string>();
+  doc.descendants((node) => {
+    if (!node.isTextblock) return true;
+    const text = readOut(node);
+    if (/\p{L}\s+\p{L}/u.test(text)) out.add(text);
+    return false;
+  });
+  return [...out];
+}
+
+/** What was found at a ProseMirror position, with its paragraph and its ProseMirror range. */
+export function findingAt(doc: PMNode, pos: number, found: ReadonlyMap<string, readonly GrammarFinding[]>): { paragraph: string; finding: GrammarFinding; from: number; to: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  if (!$pos.parent.isTextblock) return null;
+  const paragraph = readOut($pos.parent);
+  const finding = found.get(paragraph)?.find((f) => f.from <= $pos.parentOffset && $pos.parentOffset <= f.to);
+  return finding ? { paragraph, finding, from: $pos.start() + finding.from, to: $pos.start() + finding.to } : null;
 }
 
 /** The word at a ProseMirror position, with its ProseMirror range. */

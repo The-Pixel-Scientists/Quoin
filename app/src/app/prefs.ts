@@ -9,6 +9,11 @@ export type ReadingFont = 'sans' | 'serif' | 'mono';
 /** Which dictionary checks spelling, or none (issue #22). */
 export type Spelling = 'en-GB' | 'en-US' | 'off';
 
+/** Who looks for slips of grammar, if anyone (issue #288). */
+export type Grammar = 'off' | 'own' | 'languagetool';
+/** Where LanguageTool's own server is, unless the person says otherwise. */
+export const LANGUAGETOOL = 'http://localhost:8081';
+
 export interface Prefs {
   /** Null until the person chooses, on first open. */
   mode: Mode | null;
@@ -19,6 +24,9 @@ export interface Prefs {
   /** The editing view's text size in pixels. */
   readingSize: number;
   spelling: Spelling;
+  grammar: Grammar;
+  /** The address of LanguageTool on this computer. */
+  languagetool: string;
   /** The name put on comments (issue #28); empty until the person gives one. */
   author: string;
   /** What a new document starts from: a starter or template id (issue #42). */
@@ -29,7 +37,7 @@ export interface Prefs {
 
 export const READING_SIZES = [13, 14, 15, 16, 17, 18, 20, 22] as const;
 
-const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself' } as const;
+const KEYS = { mode: 'quoin.mode', page: 'quoin.page', reading: 'quoin.reading', readingSize: 'quoin.readingSize', spelling: 'quoin.spelling', grammar: 'quoin.grammar', languagetool: 'quoin.languagetool', author: 'quoin.author', template: 'quoin.template', bySelf: 'quoin.saveByItself' } as const;
 
 function get(key: string): string | null {
   try {
@@ -59,12 +67,15 @@ export function readPrefs(): Prefs {
   const reading = get(KEYS.reading);
   const size = Number(get(KEYS.readingSize));
   const spelling = get(KEYS.spelling);
+  const grammar = get(KEYS.grammar);
   return {
     mode: mode === 'basic' || mode === 'expert' ? mode : null,
     page: page === 'dark' ? 'dark' : 'light',
     reading: reading === 'serif' || reading === 'mono' ? reading : 'sans',
     readingSize: (READING_SIZES as readonly number[]).includes(size) ? size : 16,
     spelling: spelling === 'en-US' || spelling === 'off' ? spelling : 'en-GB',
+    grammar: grammar === 'own' || grammar === 'languagetool' ? grammar : 'off',
+    languagetool: (get(KEYS.languagetool) ?? LANGUAGETOOL).slice(0, 200),
     author: (get(KEYS.author) ?? '').slice(0, 80),
     template: cleanTemplateId(get(KEYS.template)) ?? 'plain',
     bySelf: get(KEYS.bySelf) === 'on',
@@ -77,6 +88,8 @@ export function writePrefs(prefs: Prefs) {
   set(KEYS.reading, prefs.reading);
   set(KEYS.readingSize, String(prefs.readingSize));
   set(KEYS.spelling, prefs.spelling);
+  set(KEYS.grammar, prefs.grammar);
+  set(KEYS.languagetool, prefs.languagetool);
   set(KEYS.author, prefs.author);
   set(KEYS.template, prefs.template);
   set(KEYS.bySelf, prefs.bySelf ? 'on' : 'off');

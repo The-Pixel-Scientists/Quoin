@@ -261,6 +261,36 @@
   cursor: default;
   user-select: none;
 }
+/* An equation as the pages draw it (issue #291), in the size and colour of
+   the words around it. */
+.q-visual .q-chip.q-drawn {
+  display: inline;
+  padding: 0;
+  margin-inline: 0;
+  border: 0;
+  border-radius: 0.15em;
+  background: none;
+  color: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  overflow: visible;
+  cursor: pointer;
+}
+.q-visual .q-drawn svg {
+  display: inline-block;
+  max-width: 100%;
+  overflow: visible;
+}
+.q-visual .q-chip.q-drawn.q-own-line {
+  /* A line of its own, and still in the line, so the cursor can go either side. */
+  display: inline-block;
+  width: 100%;
+  margin-block: 0.5em;
+  text-align: center;
+}
+.q-visual .q-drawn:hover {
+  background: var(--color-sunken);
+}
 /* Footnotes show their number raised; cross-references read as the words
    they point at; a name is a quiet tag after what it names (issue #19). */
 .q-visual .q-chip-footnote {
@@ -665,6 +695,18 @@
 }
 @media (forced-colors: active) {
   .q-visual .q-misspelt {
+    text-decoration-color: CanvasText;
+  }
+}
+
+/* Grammar has two straight lines, where a spelling has a wavy one. */
+.q-visual .q-grammar {
+  text-decoration: underline double var(--color-accent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.2em;
+}
+@media (forced-colors: active) {
+  .q-visual .q-grammar {
     text-decoration-color: CanvasText;
   }
 }

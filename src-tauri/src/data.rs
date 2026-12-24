@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use quoin_compile::data::{self, DATA_FILE, DATA_LIBRARY, DataDrawing, DataFile};
+use quoin_compile::equations::EquationDrawing;
 use quoin_source::DataItem;
 use serde::Deserialize;
 use tauri::{Runtime, WebviewWindow};
@@ -80,6 +81,24 @@ pub async fn draw_data<R: Runtime>(
             .collect();
         let open = open.lock().map_err(|e| e.to_string())?;
         Ok(open.compiler.draw_data(&calls, width))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Draws equations of `file` for the writing; nothing for one that will not
+/// draw on its own.
+#[tauri::command]
+pub async fn draw_equations<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    file: String,
+    equations: Vec<String>,
+) -> Result<Vec<Option<EquationDrawing>>, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let open = open.lock().map_err(|e| e.to_string())?;
+        Ok(open.compiler.draw_equations(&file, &equations))
     })
     .await
     .map_err(|e| e.to_string())?

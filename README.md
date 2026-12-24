@@ -45,10 +45,10 @@ a release, [Installing Fairfold Quoin](docs/INSTALL.md) has the steps for each s
   opens. Anything the editor does not understand is kept exactly as written.
 
 Quoin has no AI built in, no accounts and no telemetry. It reaches the
-network only to fetch a Typst package you ask for, check for updates (which
-you can switch off), or push to a git remote you set up. Citing from Zotero
-talks only to the copy of Zotero on your own computer. If you want an
-assistant, you can connect your own over MCP; the connection is off until you
+network only to fetch a Typst package you ask for, look up a DOI when you press
+the button, check for updates (which you can switch off), or push to a git
+remote you set up. Zotero and LanguageTool are asked only on your own computer.
+If you want an assistant, you can connect your own over MCP; the connection is off until you
 switch it on.
 
 ## Guides

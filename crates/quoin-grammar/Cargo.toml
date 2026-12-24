@@ -1,0 +1,12 @@
+[package]
+name = "quoin-grammar"
+version = "0.1.0"
+description = "Finds common slips of grammar, for Quoin"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

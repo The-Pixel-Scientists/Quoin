@@ -33,6 +33,7 @@ pub mod versions;
 pub mod watch;
 pub mod whole;
 
+mod grammar;
 mod sources;
 mod zotero;
 
@@ -124,6 +125,7 @@ pub fn run() {
             document::font_families,
             data::data_files,
             data::draw_data,
+            data::draw_equations,
             files::add_file,
             files::take_back_file,
             sources::look_up_doi,
@@ -148,6 +150,9 @@ pub fn run() {
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,
+            grammar::check_grammar,
+            grammar::ignore_grammar,
+            grammar::find_languagetool,
             document::read_file,
             document::read_file_if_there,
             document::write_file,

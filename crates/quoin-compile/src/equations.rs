@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Equations as the pages draw them, for the writing (#291). Each is laid out
+//! on a page of its own with what its file defines, so `$vec(x) dot v$` looks
+//! right when `v` is the document's own. One that will not draw on its own
+//! has no drawing, and the writing shows its source instead.
+
+use serde::Serialize;
+use typst::layout::{Frame, FrameItem};
+use typst::syntax::{FileId, Source, SyntaxKind, SyntaxNode};
+use typst_layout::PagedDocument;
+
+use crate::data::DrawingWorld;
+use crate::{Compiler, World, project_file};
+
+/// The size each is drawn at, in points. The writing scales it to its own.
+const SIZE: f64 = 10.0;
+
+/// The most drawn in one go: one that fails makes the rest be drawn again.
+const TOGETHER: usize = 40;
+
+/// Before each equation, to see where its line is. Nothing else draws a
+/// rectangle of this width.
+const MARK: f64 = 0.001_234;
+
+/// How one equation looks. The lengths are shares of the size of the words.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EquationDrawing {
+    /// Drawn in the colour of the words around it, unless it has its own.
+    pub svg: String,
+    pub width: f64,
+    pub height: f64,
+    /// How far it goes below the line it stands on.
+    pub below: f64,
+}
+
+/// What `source` sets up that an equation may need: its definitions, what it
+/// imports, and how it wants maths to look.
+fn definitions(source: &Source) -> String {
+    let mut out = String::new();
+    for node in source.root().children() {
+        let wanted = match node.kind() {
+            SyntaxKind::LetBinding | SyntaxKind::ModuleImport => true,
+            SyntaxKind::ShowRule => sets_maths(node),
+            _ => false,
+        };
+        if wanted {
+            out.push('#');
+            out.push_str(&node.full_text());
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Whether a show rule is `#show math.equation: set text(...)`, which is how a
+/// document chooses the font of its maths.
+fn sets_maths(rule: &SyntaxNode) -> bool {
+    let text = rule.full_text();
+    let Some((what, how)) = text.trim_start_matches("show").split_once(':') else {
+        return false;
+    };
+    what.trim() == "math.equation" && how.trim_start().starts_with("set text(")
+}
+
+/// Where the mark is in `frame`, from its top.
+fn line_of(frame: &Frame, top: f64) -> Option<f64> {
+    frame.items().find_map(|(at, item)| {
+        let y = top + at.y.to_pt();
+        match item {
+            FrameItem::Group(group) => line_of(&group.frame, y),
+            FrameItem::Shape(shape, _) => {
+                let size = shape.geometry.bbox(None).size();
+                ((size.x.to_pt() - MARK).abs() < 1e-6).then_some(y + size.y.to_pt())
+            }
+            _ => None,
+        }
+    })
+}
+
+impl Compiler {
+    /// Draws each equation of `file`, written with its dollars, or gives
+    /// nothing for one that needs more than its file defines.
+    pub fn draw_equations(&self, file: &str, equations: &[String]) -> Vec<Option<EquationDrawing>> {
+        let Ok(id) = project_file(file) else {
+            return vec![None; equations.len()];
+        };
+        let set_up = self
+            .world
+            .source(id)
+            .map(|s| definitions(&s))
+            .unwrap_or_default();
+        let folder = file.rsplit_once('/').map(|(f, _)| f).unwrap_or_default();
+        let Ok(at) = project_file(&format!("{folder}/quoin-equations.typ")) else {
+            return vec![None; equations.len()];
+        };
+        let mut out = Vec::with_capacity(equations.len());
+        for some in equations.chunks(TOGETHER) {
+            self.draw_some(at, &set_up, some, &mut out);
+        }
+        out
+    }
+
+    /// Draws `equations` together, and in halves when one of them will not.
+    fn draw_some(
+        &self,
+        at: FileId,
+        set_up: &str,
+        equations: &[String],
+        out: &mut Vec<Option<EquationDrawing>>,
+    ) {
+        if let Some(drawn) = self.draw_all(at, set_up, equations) {
+            out.extend(drawn);
+        } else if equations.len() > 1 {
+            let (first, second) = equations.split_at(equations.len() / 2);
+            self.draw_some(at, set_up, first, out);
+            self.draw_some(at, set_up, second, out);
+        } else {
+            out.push(None);
+        }
+    }
+
+    fn draw_all(
+        &self,
+        at: FileId,
+        set_up: &str,
+        equations: &[String],
+    ) -> Option<Vec<Option<EquationDrawing>>> {
+        let mut text = format!(
+            "{set_up}\n#set page(width: auto, height: auto, margin: 0pt, fill: none, header: none, footer: none)\n#set text(size: {SIZE}pt, top-edge: \"bounds\", bottom-edge: \"bounds\")\n#set math.equation(numbering: none)\n"
+        );
+        for equation in equations {
+            // One that is not whole would take the rest with it.
+            if !typst::syntax::parse(equation)
+                .errors_and_warnings()
+                .0
+                .is_empty()
+            {
+                return None;
+            }
+            // A line of its own would leave the mark behind: a box keeps the two together.
+            text.push_str(&format!(
+                "#page[#box(rect(width: {MARK}pt, height: 0.5pt, fill: white.transparentize(100%)))#box[{}]]\n",
+                equation.trim()
+            ));
+        }
+        let world = DrawingWorld {
+            world: &self.world,
+            main: Source::new(at, text),
+            library: None,
+        };
+        let document = typst::compile::<PagedDocument>(&world).output.ok()?;
+        let pages = document.pages();
+        if pages.len() != equations.len() {
+            return None;
+        }
+        let one = |page: &typst_layout::Page| {
+            let height = page.frame.height().to_pt();
+            let line = line_of(&page.frame, 0.0)?;
+            let svg = typst_svg::svg(page, &typst_svg::SvgOptions::default());
+            Some(EquationDrawing {
+                svg: svg.replace("\"#000000\"", "\"currentColor\""),
+                width: page.frame.width().to_pt() / SIZE,
+                height: height / SIZE,
+                below: (height - line) / SIZE,
+            })
+        };
+        Some(pages.iter().map(one).collect())
+    }
+}

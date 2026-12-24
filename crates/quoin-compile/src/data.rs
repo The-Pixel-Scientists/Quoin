@@ -362,11 +362,11 @@ pub struct DataDrawing {
 }
 
 /// The document's world, compiling one drawing in place of its main file.
-struct DrawingWorld<'a> {
-    world: &'a QuoinWorld,
-    main: Source,
+pub(crate) struct DrawingWorld<'a> {
+    pub(crate) world: &'a QuoinWorld,
+    pub(crate) main: Source,
     /// The live data functions, for a folder that has no copy yet.
-    library: Option<Source>,
+    pub(crate) library: Option<Source>,
 }
 
 impl World for DrawingWorld<'_> {

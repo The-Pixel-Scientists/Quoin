@@ -62,7 +62,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   citation: { chord: 'Mod+Alt+C', does: 'Add a citation', inEditor: true },
   link: { chord: 'Mod+Alt+L', does: 'Make the selection a link', inEditor: true },
   math: { chord: 'Mod+Alt+M', does: 'Add an equation', inEditor: true },
-  spelling: { chord: 'F7', does: 'Spellings for the word at the cursor', inEditor: true },
+  spelling: { chord: 'F7', does: 'Spellings or grammar at the cursor', inEditor: true },
   comment: { chord: 'Mod+Alt+K', does: 'Comment on the selection', inEditor: true },
 };
 

@@ -9,7 +9,7 @@ import { NotSaved } from './notSaved.ts';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
@@ -138,6 +138,15 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
+/** Something to look at again in one paragraph; `from` and `to` count its letters as JavaScript does. */
+export interface GrammarFinding {
+  from: number;
+  to: number;
+  why: string;
+  instead: string[];
+  rule: string;
+}
+
 export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** A comment for a Word file, on the bytes `at` of `file`; null when its words have gone (issue #278). */
@@ -474,6 +483,17 @@ export interface Backend {
     /** Adds a word to the open document's own words. */
     addWord(word: string): Promise<void>;
   };
+  /** How each equation of `file` looks, by its source with its dollars; null for one that will not draw on its own. */
+  drawEquations?(file: string, equations: string[]): Promise<(EquationDrawing | null)[]>;
+  /** Slips of grammar, found on this computer (issue #288). */
+  grammar?: {
+    /** What to look at again in each paragraph, by Quoin's own rules or by LanguageTool at `address`. */
+    check(english: 'en-GB' | 'en-US', paragraphs: string[], address: string | null): Promise<GrammarFinding[][]>;
+    /** Leaves one alone in this document from now on. */
+    ignore(paragraph: string, finding: GrammarFinding): Promise<void>;
+    /** Whether LanguageTool answers at `address`; throws why not. */
+    find(address: string): Promise<void>;
+  };
   /** Workspace presets the open document carries in `.quoin/presets/` (issue #42). */
   documentPresets?(): Promise<PresetFile[]>;
   /** What a new document can start from: shipped starters, then the person's own templates. */
@@ -654,6 +674,12 @@ export const desktopBackend: Backend = {
     check: (language, words) => call('check_spelling', { language, words }),
     suggest: (language, word) => call('spelling_suggestions', { language, word }),
     addWord: (word) => call('add_document_word', { word }),
+  },
+  drawEquations: (file, equations) => call('draw_equations', { file, equations }),
+  grammar: {
+    check: (english, paragraphs, address) => call('check_grammar', { english, paragraphs, address }),
+    ignore: (paragraph, finding) => call('ignore_grammar', { paragraph, finding }),
+    find: (address) => call('find_languagetool', { address }),
   },
 };
 

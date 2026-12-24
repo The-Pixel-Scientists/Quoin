@@ -88,6 +88,28 @@ that do. A change is offered only where the words Word started from are still
 there. To tell changes made with tracking off, the document is sent to Word again
 in memory and the two files are compared.
 
+A PDF carries them out (`pdf_comments.rs` in `quoin-compile`). They are added to
+Typst's file as an incremental update, so what Typst wrote stays byte for byte.
+Where to put each one comes from the pages, whose letters know their source.
+
+## Grammar
+
+Off until the person chooses who checks. `crates/quoin-grammar` holds Quoin's own
+rules, which are word lists. LanguageTool is asked over HTTP by
+`src-tauri/src/grammar.rs`, which refuses any address that is not this
+computer's. The page (`app/src/app/grammar.ts`) sends each paragraph once, a moment
+after the typing stops, with a sign in the place of whatever is not words. What the
+person ignores is in `.quoin/grammar.txt`.
+[Decision 3](adr/0003-grammar.md) says why there is no larger checker built in.
+
+## Equations in the writing
+
+Typst draws them in the shell (`equations.rs` in `quoin-compile`), each on a page of
+its own, after what the file defines, imports and sets for its maths. A mark that
+does not show says where its line is, so the drawing stands on the line of the words
+around it. One that fails alone has no drawing, and the page shows its source. The
+editor still holds the source, which is what a copy takes.
+
 ## Assistants
 
 Quoin has no AI in it. Someone who uses an assistant can connect it over the
@@ -121,7 +143,7 @@ memory and holds no words from a document.
 
 ## Unsaved writing
 
-Files change only when the person saves. Until then the page sends the shell
+Files change only when the person saves, or has asked Quoin to save by itself. Until then the page sends the shell
 a copy of what is unsaved, at most two seconds behind the typing, and
 `src-tauri/src/unsaved.rs` keeps one file per window in `unsaved` in the app's
 local data folder, which only the person's account can read. It goes when the
