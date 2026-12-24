@@ -25,6 +25,7 @@ use crate::dom::{
     pixel_size, tag,
 };
 use crate::drawn;
+use crate::index;
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::sizes::{self, Wide};
@@ -84,6 +85,9 @@ struct Writer<'a> {
     /// Inside a heading, where a command that does more than set words needs
     /// `\protect`.
     in_heading: bool,
+    /// Marks for the index in the heading being written, which go after it:
+    /// LaTeX would index the contents list too.
+    for_index: String,
     /// Inside the document's title, whose footnotes are LaTeX's thanks.
     in_title: bool,
     /// Inside a figure, a table or underlined words, which lose footnotes:
@@ -227,13 +231,63 @@ impl<'a> Writer<'a> {
                 if let Some(id) = id {
                     let _ = write!(self.out, "\\label{{{id}}}");
                 }
+                self.out.push_str(&std::mem::take(&mut self.for_index));
                 self.land(self.floating, "\n");
                 self.out.push_str("\n\n");
             }
-            "p" | "dt" | "dd" => {
+            "p" => {
                 self.paragraph_break();
                 self.anchor(id);
                 self.inlines(el);
+                self.paragraph_break();
+            }
+            "dl" if !self.in_cell => {
+                self.paragraph_break();
+                self.out.push_str("\\begin{description}\n");
+                self.children(el);
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                self.out.push_str("\n\\end{description}");
+                self.paragraph_break();
+            }
+            "dt" if self.in_cell => {
+                self.paragraph_break();
+                self.out.push_str("\\textbf{");
+                self.line(el);
+                self.out.push('}');
+                self.paragraph_break();
+            }
+            "dt" => {
+                let trimmed = self.out.trim_end().len();
+                self.out.truncate(trimmed);
+                self.out.push_str("\n\\item[{");
+                self.line(el);
+                self.out.push_str("}] ");
+                self.anchor(id);
+            }
+            "dd" => {
+                self.children(el);
+                self.out.push('\n');
+            }
+            // LaTeX puts the heading above it, and starts a page.
+            "div" if index::is_index(el) => {
+                let start = self.out.rfind("\\section{").unwrap_or(self.out.len());
+                let title = self.out[start..].trim_end().to_owned();
+                let (words, id) = match title.strip_prefix("\\section{") {
+                    Some(rest) if !rest.contains('\n') => {
+                        self.out.truncate(start);
+                        let (words, id) = rest.rsplit_once("}\\label{").unwrap_or((rest, ""));
+                        (words.trim_end_matches('}'), id.trim_end_matches('}'))
+                    }
+                    _ => ("", ""),
+                };
+                self.paragraph_break();
+                let id = (!id.is_empty()).then(|| id.to_owned());
+                self.anchor(id);
+                let _ = write!(
+                    self.out,
+                    "\\renewcommand{{\\indexname}}{{{words}}}\n\\printindex"
+                );
                 self.paragraph_break();
             }
             "ul" | "ol" => {
@@ -513,6 +567,14 @@ impl<'a> Writer<'a> {
                             self.inlines(el);
                         }
                     }
+                    "span" if let Some(entry) = index::entry(el) => {
+                        let mark = index::latex_mark(&entry, escape);
+                        match (self.in_contents, self.in_heading) {
+                            (true, _) => {}
+                            (_, true) => self.for_index.push_str(&mark),
+                            _ => self.out.push_str(&mark),
+                        }
+                    }
                     "span" => {
                         let css = attr(el, "style").unwrap_or("");
                         let mut close = 0;
@@ -771,6 +833,9 @@ impl<'a> Writer<'a> {
                 tex,
                 "\\renewcommand{{\\thefootnote}}{{\\{counts}{{footnote}}}}"
             );
+        }
+        if self.out.contains("\\printindex") {
+            tex.push_str(index::LATEX);
         }
         if self.out.contains("\\hl{") {
             tex.push_str(HIGHLIGHT);

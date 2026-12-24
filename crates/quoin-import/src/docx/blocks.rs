@@ -107,9 +107,21 @@ impl Word<'_> {
     }
 
     pub(super) fn in_contents(&self) -> bool {
+        self.in_field("TOC")
+    }
+
+    /// Typst makes the index too, from the words marked for it.
+    fn index(&mut self, out: &mut Vec<Piece>) {
+        let same = matches!(out.last(), Some(Piece::Block(Block::Index(_))));
+        if let Some(columns) = self.index.filter(|_| !same) {
+            out.push(Piece::Block(Block::Index(columns)));
+        }
+    }
+
+    fn in_field(&self, name: &str) -> bool {
         self.fields
             .iter()
-            .any(|f| f.showing && f.instruction.trim_start().starts_with("TOC"))
+            .any(|f| f.showing && f.instruction.trim_start().starts_with(name))
     }
 
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
@@ -127,6 +139,7 @@ impl Word<'_> {
         }
 
         let was_contents = self.in_contents();
+        let was_index = self.in_field("INDEX");
         let mut line = Line {
             bookmarks: std::mem::take(&mut self.waiting),
             ..Default::default()
@@ -141,6 +154,12 @@ impl Word<'_> {
         let boxes = std::mem::take(&mut self.boxes);
         if was_contents || self.in_contents() || role == Role::Contents {
             self.contents(out);
+            self.section_end(settings, out);
+            return;
+        }
+
+        if self.index.is_some() && (was_index || self.in_field("INDEX") || role == Role::Index) {
+            self.index(out);
             self.section_end(settings, out);
             return;
         }

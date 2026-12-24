@@ -155,6 +155,16 @@ export type DataItem = { file: string; at?: string[] } & NumberStyle &
   );
 
 /** One use of live data in the source: the call, without its `#`. */
+/** What a mark says of the words before it (issue #307). */
+export type Entry = { type: 'index'; word: string; /** The word that it goes under. */ under?: string | null } | { type: 'glossary'; word: string; meaning: string };
+
+/** A mark for the index or the glossary in the writing. */
+export interface EntryUse {
+  range: SourceRange;
+  /** Null when its dialog could not write it back. */
+  entry: Entry | null;
+}
+
 export interface DataUse {
   range: SourceRange;
   source: string;
@@ -253,6 +263,7 @@ export interface EditorView {
   styles?: { paragraph: Style[]; character: Style[] };
   /** Numbers, tables and charts taken from data files. */
   data?: DataUse[];
+  entries?: EntryUse[];
   /** Footnotes that have words of their own. */
   notes?: Note[];
   /** The template's slots; missing for a document with no template. */
@@ -338,6 +349,8 @@ export type Edit =
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
+  | { op: 'insertEntry'; at: number; entry: Entry }
+  | { op: 'setEntry'; from: number; to: number; entry: Entry }
   | { op: 'insertPageBreak'; at: number }
   | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean }
   /** A new chapter of that name, or the document's file of that path (#207). */
@@ -451,6 +464,7 @@ const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default:
 function copyOf(chip: PMNode): Record<string, string | undefined> {
   const { kind, target, words, note } = chip.attrs as Record<string, string | null>;
   if (kind === 'footnote') return { 'data-words': note ?? undefined };
+  if (kind === 'entry') return { 'data-entry': note ?? undefined };
   return kind === 'ref' || kind === 'cite' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
 }
 
@@ -777,6 +791,7 @@ interface ChipContext {
   citations: Map<string, Citation>;
   /** Uses of live data by where their call starts, and what each looks like now. */
   data: Map<number, DataUse>;
+  entries: Map<number, EntryUse>;
   drawings: ReadonlyMap<string, DataDrawing>;
   equations: Equations;
   /** Footnotes seen so far, for their numbers. */
@@ -837,6 +852,13 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         if (drawing?.problem) return { label: 'Not found', kind: 'data-problem', title: `${drawing.problem}. Click to change it.` };
         if (use?.item?.type === 'each') return { label: use.item.column, kind: 'data', title: `Each copy has its own ${where} here.${drawing?.text ? ` The pages show “${drawing.text}” now.` : ''} Click to change it.` };
         return { label: drawing?.text || '…', kind: 'data', title: `From ${where}. It follows the file. Click to change it.` };
+      }
+      if (i.name === 'index-mark' || i.name === 'glossary-mark') {
+        const entry = ctx?.entries.get(i.range.start)?.entry;
+        const label = i.name === 'index-mark' ? 'index' : 'glossary';
+        if (!entry) return { label, kind: 'entry', title: `Marked for the ${label} by hand in Typst.` };
+        const says = entry.type === 'glossary' ? `In the glossary: ${entry.word}, ${entry.meaning}` : `In the index as ${entry.word}${entry.under ? `, under ${entry.under}` : ''}`;
+        return { label, kind: 'entry', note: JSON.stringify(entry), title: `${says}${/[.?!…]$/.test(says) ? '' : '.'} Click to change it.` };
       }
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
       // How Quoin writes a reference that touches a word.
@@ -1196,7 +1218,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const sourceBytes = encoder.encode(view.source);
   const numbers = itemNumbers(view, sourceBytes);
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, equations, footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -1321,7 +1343,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const piece = pieceOf(b);
     if (piece) {
-      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: piece.name === 'outline' && piece.of !== 'headings' ? `List of ${piece.of}` : CALL_NAMES[piece.name]!, detail: pieceDetail(piece) }));
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
       pos += 1;
       continue;
@@ -1494,9 +1516,11 @@ export function quotationSource(view: EditorView, index: number): string | null 
 export type NextPage = 'any' | 'odd' | 'even';
 
 /** What a table of contents lists. */
-export type Listed = 'headings' | 'figures' | 'tables';
+export type Listed = 'headings' | 'figures' | 'tables' | 'index' | 'glossary';
 
 const TARGETS: Record<string, Listed> = { image: 'figures', table: 'tables' };
+/** The lists of marked words (issue #307). */
+const MARKED: Record<string, Listed> = { 'index-list': 'index', 'glossary-list': 'glossary' };
 
 /** A table of contents or a page break that is a block of its own (issue #199). */
 export type Piece = {
@@ -1522,13 +1546,15 @@ export function pieceOf(b: BlockView): Piece | null {
     const known = next === 'any' || next === 'odd' || next === 'even';
     return { name: 'pagebreak', block: b.index, next: known ? next : 'any', side: null, plain: known && positional(args).length === 0 };
   }
-  if (only.name !== 'outline') return null;
+  const marked = MARKED[only.name];
+  if (only.name !== 'outline' && !marked) return null;
   const heading = named(args, 'title');
   let title: string | null = null;
   let known = true;
   if (heading?.type === 'content' && heading.inlines.every((i) => i.type === 'text' && i.marks.length === 0)) title = wordsOf(heading.inlines);
   else if (value('title') === 'none') title = '';
   else if (heading && value('title') !== 'auto') known = (title = stringValue(value('title')!)) !== null;
+  if (marked) return { name: 'outline', block: b.index, of: marked, title, depth: null, plain: known && positional(args).length === 0 };
   const depth = value('depth') ?? 'none';
   const deep = /^[1-6]$/.test(depth) ? Number(depth) : null;
   // What it lists: headings, or what the form can set.

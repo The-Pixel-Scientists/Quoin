@@ -26,6 +26,7 @@ mod epub;
 pub mod equations;
 pub mod frames;
 mod gaps;
+mod index;
 mod laid_out;
 mod latex;
 mod links;
@@ -822,7 +823,9 @@ impl Compiler {
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
             let paper = turns::Paper::of(world, document.root(), self.last.as_ref());
-            docx::docx(&document, world, &running, pages, &look, paper, remarks)
+            let indexes = index::lines(self.last.as_ref());
+            let marked = (pages, indexes);
+            docx::docx(&document, world, &running, marked, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),

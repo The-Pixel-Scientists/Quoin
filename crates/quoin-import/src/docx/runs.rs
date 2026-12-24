@@ -6,7 +6,7 @@ use roxmltree::Node;
 
 use super::styles::Look;
 use super::{MAX_DEPTH, Word, remarks};
-use crate::model::{Inline, Mark, Picture, Width, plain};
+use crate::model::{Inline, Mark, Picture, Width, index_mark, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -378,6 +378,13 @@ impl Word<'_> {
                 Some(name) => Wrap::Jump(name.clone()),
                 None => Wrap::Nothing,
             },
+            Some("INDEX") => {
+                let columns = rest.skip_while(|w| *w != "\\c").nth(1);
+                if let (Some(index), Some(n)) = (&mut self.index, columns) {
+                    *index = n.parse().unwrap_or(1).clamp(1, 4);
+                }
+                Wrap::Nothing
+            }
             _ => Wrap::Nothing,
         };
         line.open.push((wrap, Vec::new()));
@@ -397,9 +404,15 @@ impl Word<'_> {
                 let name = words.get(1).cloned().unwrap_or_default();
                 line.caption = Some((name, line.done.len()));
             }
+            Some("XE") => {
+                if let Some(mark) = indexed(&f.instruction) {
+                    self.index.get_or_insert(1);
+                    line.push(mark);
+                }
+            }
             Some(
                 "TOC" | "HYPERLINK" | "REF" | "PAGEREF" | "SEQ" | "STYLEREF" | "PAGE" | "NUMPAGES"
-                | "INDEX" | "XE" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
+                | "INDEX" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
             )
             | None => {}
             Some("CITATION" | "ADDIN" | "BIBLIOGRAPHY") => {
@@ -628,6 +641,29 @@ pub(super) fn instruction(text: &str) -> Vec<String> {
         out.push(word);
     }
     out
+}
+
+/// The mark that an XE field is: `XE "harbour:north wall"`. One that sends the
+/// reader to another word has no page, and is left out.
+fn indexed(field: &str) -> Option<Inline> {
+    let said = field.trim_start().get(2..)?.trim();
+    let quoted = said.starts_with(['"', '“', '”']);
+    let mut levels = vec![String::new()];
+    let mut letters = said.chars().skip(usize::from(quoted));
+    while let Some(c) = letters.next() {
+        match c {
+            '\\' if quoted => levels.last_mut()?.extend(letters.next()),
+            ':' => levels.push(String::new()),
+            '"' | '“' | '”' if quoted => break,
+            c if c.is_whitespace() && !quoted => break,
+            c => levels.last_mut()?.push(c),
+        }
+    }
+    let rest: String = letters.collect();
+    if rest.contains("\\t") {
+        return None;
+    }
+    index_mark(&levels)
 }
 
 pub(super) fn is_page_field(text: &str) -> bool {

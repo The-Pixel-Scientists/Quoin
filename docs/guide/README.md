@@ -11,6 +11,8 @@ How to do things in Quoin, one page for each.
   its slots, and keep your own.
 - [Styles of your own](styles.md): give a look a name, use it wherever you want,
   and change it everywhere at once.
+- [Index and glossary](index-glossary.md): mark words where they stand, and print
+  a list of their pages, or of what they mean.
 - [Frames](frames.md): put a box exactly where you want it on a page.
 - [Numbers, tables and charts from data](data.md): take them from a file, so
   they change when it does.

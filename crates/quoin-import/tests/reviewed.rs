@@ -486,3 +486,19 @@ fn a_comment_whose_words_are_gone_comes_back_as_it_was_said() {
     let said = &returned(file).unwrap().remarks[0].messages[0];
     assert_eq!(said.text, "Why?\nTell me.");
 }
+
+#[test]
+fn an_index_that_word_made_again_is_not_a_change() {
+    let text = "One two three.\n";
+    let file = with(&sent(text, &[]), "word/document.xml", |xml| {
+        let line = "<w:p><w:pPr><w:pStyle w:val=\"Index1\"/></w:pPr><w:r><w:t>harbour, 7</w:t></w:r></w:p>";
+        let at = xml
+            .find("<w:sectPr")
+            .unwrap_or(xml.find("</w:body>").unwrap());
+        format!("{}{line}{}", &xml[..at], &xml[at..])
+    });
+    let read = returned(file).unwrap().text;
+    let own = returned(sent(text, &[])).unwrap().text;
+    let found = come_home(&[("main.typ".into(), &document(text))], &read, &own);
+    assert!(found.changes.is_empty(), "{:?}", found.changes);
+}

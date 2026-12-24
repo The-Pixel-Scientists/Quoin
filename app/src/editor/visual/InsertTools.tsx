@@ -13,7 +13,7 @@ import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import type { Edit, RefTarget, Unnamed } from './model.ts';
 
 /** What is being asked for. */
-export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'tally' | 'comment' | 'name' | 'colour' | 'style';
+export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'tally' | 'comment' | 'name' | 'colour' | 'style' | 'entry';
 
 /** Where the cursor was when the dialog opened, in source bytes. */
 export interface At {

@@ -115,9 +115,9 @@ export interface VisualEditorHandle {
 /** One word, as the shell replaces it in place. */
 const PLAIN_WORD = /^[\p{L}\p{N}\p{M}'’-]+$/u;
 
-/** A footnote, cross-reference, citation or bare address to change (issue #186). */
+/** A footnote, cross-reference, citation, bare address or marked word to change (issue #186). */
 export interface ChipToChange {
-  kind: 'footnote' | 'ref' | 'cite' | 'link';
+  kind: 'footnote' | 'ref' | 'cite' | 'link' | 'entry';
   from: number;
   to: number;
   /** The label it points at, or the address. */
@@ -126,7 +126,7 @@ export interface ChipToChange {
   words?: string;
 }
 
-const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link'] satisfies ChipToChange['kind'][];
+const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link', 'entry'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
 export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
@@ -686,6 +686,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [],
   );
 
+  // Takes away what is selected: Backspace, Delete and Cut.
+  const takeSelection = useCallback<Intent>(
+    (b, state) => {
+      const sel = state.selection;
+      if (sel instanceof NodeSelection) {
+        // A piece the editor can write anew can also go.
+        if (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(b, state);
+        if (sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
+        latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
+        return [];
+      }
+      return replaceSelection(null)(b, state);
+    },
+    [replaceSelection],
+  );
+
   /**
    * Bold, italic and the like: over a selection it wraps the words, or takes the
    * markup off when they are all bold already (#119); with nothing
@@ -825,7 +841,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       // Nothing changes the document but the shell's answers.
       dispatchTransaction(tr) {
-        if (tr.docChanged) return;
+        if (tr.docChanged) {
+          // By now the browser holds what was cut.
+          if (tr.getMeta('uiEvent') === 'cut') void run(takeSelection);
+          return;
+        }
         const before = v.state.selection.from;
         let next = v.state.apply(tr);
         const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
@@ -1171,14 +1191,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             pressed.times -= 1;
             pressed.together = 1;
             const sel = state.selection;
-            // A piece the editor can write anew can also go.
-            if (sel instanceof NodeSelection && sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(bb, state);
-            if (sel instanceof NodeSelection && sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
-            if (sel instanceof NodeSelection) {
-              latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
-              return [];
-            }
-            if (!sel.empty) return replaceSelection(null)(bb, state);
+            if (!sel.empty) return takeSelection(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
             // Paragraphs in a frame on the page join by losing the break between them.

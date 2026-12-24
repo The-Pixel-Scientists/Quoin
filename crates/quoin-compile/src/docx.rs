@@ -31,6 +31,7 @@ use crate::dom::{
     lay_cells, span, tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
+use crate::index;
 use crate::laid_out;
 use crate::look::Look;
 use crate::maths;
@@ -46,7 +47,7 @@ pub(crate) fn docx(
     document: &HtmlDocument,
     world: &dyn World,
     running: &Running,
-    pages: Pages,
+    (pages, indexes): (Pages, Vec<Vec<index::Line>>),
     look: &Look,
     paper: Paper,
     remarks: &[Remark],
@@ -77,6 +78,7 @@ pub(crate) fn docx(
         in_contents: false,
         headings: found.headings,
         pages,
+        indexes,
         footnotes: String::new(),
         note_rels: Vec::new(),
         language: attr(document.root(), "lang").map(str::to_owned),
@@ -359,6 +361,8 @@ pub(crate) struct Writer<'a> {
     pub(crate) bookmarks: HashMap<String, String>,
     pub(crate) headings: Vec<(usize, Option<&'a str>)>,
     pub(crate) pages: Pages,
+    /// The lines of each index that is still to come.
+    pub(crate) indexes: Vec<Vec<index::Line>>,
     /// Ids whose bookmark is in the document.
     marked: HashSet<String>,
     /// The next paragraph starts a page.
@@ -648,13 +652,21 @@ impl Writer<'_> {
                 self.finish_paragraph();
             }
             "p" | "dt" | "dd" => {
-                let style = if self.lists.is_empty() {
+                // What a term means is in under it, and it is bold, as on the page.
+                let style = if self.lists.is_empty() && name != "dd" {
                     self.pending_style
                 } else {
                     Some("ListContinue")
                 };
                 self.start_paragraph(style);
-                self.inlines(el, RunStyle::default());
+                let bold = name == "dt";
+                self.inlines(
+                    el,
+                    RunStyle {
+                        bold,
+                        ..RunStyle::default()
+                    },
+                );
                 self.finish_paragraph();
             }
             "ul" | "ol" => {
@@ -764,6 +776,11 @@ impl Writer<'_> {
                 self.children(el);
                 self.finish_paragraph();
                 self.own = before;
+            }
+            "div" if index::is_index(el) => {
+                if !self.index(el) {
+                    self.children(el);
+                }
             }
             "hr" => {
                 self.start_paragraph(Some("Rule"));
@@ -885,6 +902,14 @@ impl Writer<'_> {
                         } else {
                             let p = self.paragraph();
                             p.xml.push_str(&xml);
+                            p.last = None;
+                        }
+                        return;
+                    }
+                    "span" if let Some(entry) = index::entry(el) => {
+                        if !self.in_contents {
+                            let p = self.paragraph();
+                            p.xml.push_str(&index::word_mark(&entry));
                             p.last = None;
                         }
                         return;
@@ -1484,6 +1509,8 @@ const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="480" w:right="480"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC4"><w:name w:val="toc 4"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="720" w:right="480"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC5"><w:name w:val="toc 5"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9016"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="960" w:right="480"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Index1"><w:name w:val="index 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="99"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="220" w:hanging="220"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Index2"><w:name w:val="index 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="99"/><w:pPr><w:spacing w:after="60"/><w:ind w:left="440" w:hanging="220"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style>

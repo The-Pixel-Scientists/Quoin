@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use quoin_compile::{Compiler, Location, MAIN_FILE};
-use quoin_source::{DATA_FILE, FRAMES_FILE, STYLES_FILE};
+use quoin_source::{DATA_FILE, FRAMES_FILE, INDEX_FILE, STYLES_FILE};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
@@ -442,7 +442,13 @@ fn put_together(
         }
         // The helpers of frames and live data go too, and the document's own
         // styles: the main file may still import them.
-        for file in [SETTINGS_FILE, FRAMES_FILE, DATA_FILE, STYLES_FILE] {
+        for file in [
+            SETTINGS_FILE,
+            FRAMES_FILE,
+            DATA_FILE,
+            INDEX_FILE,
+            STYLES_FILE,
+        ] {
             if root.join(file).is_file() {
                 fs::copy(root.join(file), to.join(file)).map_err(crate::words::words)?;
             }

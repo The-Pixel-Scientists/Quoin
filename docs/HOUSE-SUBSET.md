@@ -77,6 +77,15 @@ style is first used in a file, and writes the definition as nested calls to
 `block`, `align`, `pad`, `text` and the like. It changes only a definition it can
 read back in that form. One written another way can still be used.
 
+**Index and glossary.** A mark stands right after its words (#307):
+`harbour#index-mark("harbour")`, `#index-mark("north wall", under: "harbour")` or
+`WRP#glossary-mark("WRP", [World Risk Poll])`. The editor shows it as a chip and
+writes it anew from a window. A mark whose arguments are anything but plain words
+stays as it is. `#index-list(..)` and `#glossary-list(..)` alone on a line are
+pieces like `#outline()`, of which the editor changes only the title. All four come
+from `quoin-index.typ`, which Quoin copies into the document's folder and imports by
+name in each file that uses one. No entry in `quoin.toml` is needed.
+
 **Slots.** A template's `[[tool.quoin.slots]]` name the places its writing
 goes (#30, [Templates](TEMPLATES.md)). `#slot("summary")` alone on a line
 starts one. The editor shows the slot's name in its place, and the blocks

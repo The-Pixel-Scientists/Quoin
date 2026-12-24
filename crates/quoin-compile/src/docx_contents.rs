@@ -149,9 +149,9 @@ fn reach(listed: &[(usize, Option<&str>)], headings: &[(usize, Option<&str>)]) -
     same.then_some(if more { deepest } else { deepest.max(3) })
 }
 
-const FIELD_END: &str = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+pub(crate) const FIELD_END: &str = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
 
-fn field_start(what: &str) -> String {
+pub(crate) fn field_start(what: &str) -> String {
     format!(
         "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {what} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>"
     )

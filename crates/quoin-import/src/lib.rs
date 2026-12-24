@@ -24,7 +24,7 @@ pub use docx::{Remark, Returned, Said, returned};
 
 use std::path::Path;
 
-use quoin_source::{STYLES_FILE, with_style};
+use quoin_source::{INDEX_FILE, INDEX_TYPST, STYLES_FILE, with_style};
 
 /// Blocks as Typst, without a document's settings, for putting into one.
 pub fn markup(blocks: &[model::Block]) -> String {
@@ -100,6 +100,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     doc.name = doc.name.or(file_name);
     if numbers::number_lists(&mut doc.blocks) {
         notes.add(notes::Kind::ListNumbers, "");
+    }
+    if doc.index {
+        pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
     }
     let mut styles = String::new();
     for s in &doc.styles {

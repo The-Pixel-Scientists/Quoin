@@ -222,6 +222,8 @@ pub(super) enum Role {
     Heading(u8),
     /// A line of a table of contents.
     Contents,
+    /// A line of the index.
+    Index,
     Caption,
     Quote,
     Code,
@@ -312,6 +314,12 @@ impl Styles {
             }
             if s.name.starts_with("toc ") || s.name == "table of figures" {
                 return Role::Contents;
+            }
+            if s.name
+                .strip_prefix("index ")
+                .is_some_and(|n| n.trim().parse::<u8>().is_ok())
+            {
+                return Role::Index;
             }
             match s.name.as_str() {
                 "title" => return Role::Title,

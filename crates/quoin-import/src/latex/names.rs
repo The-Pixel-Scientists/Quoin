@@ -65,11 +65,11 @@ pub fn ignored(name: &str) -> Option<usize> {
         normalfont rm sf listoffigures listoftables listoftheorems \
         twocolumn onecolumn landscape columnbreak balance clubpenalty widowpenalty hline \
         toprule midrule bottomrule endhead endfirsthead endfoot endlastfoot arraybackslash \
-        makeindex printindex printglossaries makeglossaries boldmath unboldmath \
+        makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \
         globalcolor nobreak hrulefill dotfill startcolumn";
     const ONE: &str = "vspace hspace pagestyle thispagestyle pagenumbering hypersetup linespread \
-        selectlanguage enlargethispage hyphenation markright index glossary stepcounter \
+        selectlanguage enlargethispage hyphenation markright glossary stepcounter \
         refstepcounter usetikzlibrary captionsetup sisetup lstset setstretch pgfplotsset \
         RequirePackage ProvidesPackage \
         includeonly DeclareGraphicsExtensions setmainfont setsansfont setmonofont setmathfont \

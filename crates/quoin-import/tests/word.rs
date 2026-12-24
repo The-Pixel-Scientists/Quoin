@@ -412,6 +412,48 @@ fn a_table_of_contents_is_typsts_to_make() {
 }
 
 #[test]
+fn an_index_is_made_again_from_the_words_marked_for_it() {
+    let mark = |field: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> XE {field} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let start = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> INDEX \e "," \c "3" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    let end = r#"<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let marked = [
+        t("The wall"),
+        mark(r#""harbour:walls: north""#),
+        t(" and the "),
+        // Sends the reader elsewhere, so it is on no page.
+        mark(r#""quay" \t "See harbour""#),
+        t("clock"),
+        mark(r#""clock \: \"old\"" \b"#),
+        t("."),
+    ]
+    .concat();
+    let list = [
+        p("Normal", &format!("{start}{}", t("clock: \"old\", 1"))),
+        p("Normal", &t("harbour")),
+        end.into(),
+    ]
+    .concat();
+    let imported = read(&document(&format!("{}{list}", p("Normal", &marked)))).unwrap();
+    check(&imported);
+    assert!(
+        imported.main.ends_with(
+            "#import \"/quoin-index.typ\": index-mark, index-list\n\n\
+             The wall#index-mark(\"walls, north\", under: \"harbour\") and the clock#index-mark(\"clock : \\\"old\\\"\").\n\n\
+             #index-list(title: none, columns: 3)\n"
+        ),
+        "{}",
+        imported.main
+    );
+    // One with nothing to make it from is kept as it reads.
+    let (text, _) = body(&list);
+    assert_eq!(text, "clock: \"old\", 1\n\nharbour");
+}
+
+#[test]
 fn captions_join_their_pictures_and_tables() {
     let number = |name: &str, mark: &str| {
         format!(

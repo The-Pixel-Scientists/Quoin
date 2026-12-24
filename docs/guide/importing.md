@@ -25,6 +25,7 @@ These come across:
 - footnotes and equations. Endnotes become footnotes
 - styles the document made for itself, as [styles of your own](styles.md) that
   you can use and change
+- an [index](index-glossary.md), with the words marked for it
 - page size, margins, page numbers, text size and language
 - comments, with their answers, on the words they were on
 
@@ -46,6 +47,9 @@ These come across: sections, contents, labels and references, citations and
 their BibTeX file, equations, theorems, tables, figures, footnotes, lists, code,
 page size, margins and text size. Commands the document defines for itself are
 worked out as they are read.
+
+Words marked with `\index` come across too, and so does the
+[index](index-glossary.md) made from them.
 
 Packages are not run. Where Quoin does not know a command, it keeps the words
 and leaves out what the command did to them. The numbers of theorems are written

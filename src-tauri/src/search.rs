@@ -8,7 +8,7 @@
 use std::fs;
 use std::ops::Range;
 
-use quoin_source::{DATA_FILE, FRAMES_FILE, STYLES_FILE};
+use quoin_source::{DATA_FILE, FRAMES_FILE, INDEX_FILE, STYLES_FILE};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -43,7 +43,7 @@ pub struct Match {
 pub(crate) fn is_writing(file: &str) -> bool {
     file.ends_with(".typ")
         && !file.starts_with("template/")
-        && ![DATA_FILE, FRAMES_FILE, STYLES_FILE].contains(&file)
+        && ![DATA_FILE, FRAMES_FILE, INDEX_FILE, STYLES_FILE].contains(&file)
 }
 
 /// The files a person writes in, in the order they print, each open as the

@@ -21,7 +21,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Numbered, PageSize, Picture, Reference,
-    Table, Width, each_label, each_run, each_runs, plain,
+    Table, Width, each_label, each_run, each_runs, index_mark, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -274,6 +274,32 @@ impl Reader<'_> {
         }
     }
 
+    /// `\index{key@Word!below|how}`, where `"` goes before a sign that says
+    /// something there. One that sends the reader to another word has no
+    /// page, and the end of a range is where its start is.
+    fn index(&mut self, entry: &str) {
+        let mut levels = vec![String::new()];
+        let (mut how, mut letters) = (None::<String>, entry.chars());
+        while let (None, Some(c)) = (&how, letters.next()) {
+            let last = levels.len() - 1;
+            match c {
+                '"' => levels[last].extend(letters.next()),
+                '@' => levels[last].clear(),
+                '!' => levels.push(String::new()),
+                '|' => how = Some(letters.by_ref().collect()),
+                c => levels[last].push(c),
+            }
+        }
+        if how.is_some_and(|h| h.starts_with(')') || h.starts_with("see")) {
+            return;
+        }
+        let levels: Vec<String> = levels.iter().map(|l| self.words(l)).collect();
+        if let Some(mark) = index_mark(&levels).filter(|_| self.body) {
+            self.doc.index = true;
+            self.push(mark);
+        }
+    }
+
     fn block(&mut self, block: Block) {
         if self.body {
             self.end_paragraph();
@@ -429,6 +455,16 @@ impl Reader<'_> {
                 self.push(Inline::LineBreak);
             }
             "par" | "endgraf" => self.end_paragraph(),
+            "index" => {
+                let entry = self.input.group();
+                self.index(&entry);
+            }
+            "printindex" => {
+                self.input.option();
+                if self.doc.index {
+                    self.block(Block::Index(2));
+                }
+            }
             "part" | "chapter" | "section" | "subsection" | "subsubsection" | "addsec"
             | "addchap" => self.heading(name),
             "paragraph" | "subparagraph" => {
