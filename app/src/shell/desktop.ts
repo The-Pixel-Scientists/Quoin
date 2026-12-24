@@ -69,14 +69,24 @@ export const setWindowUnsaved = (unsaved: boolean) => invoke<void>('set_unsaved'
 /** Lets this window close after the person answered; `quit` carries a quit on to the other windows. */
 export const closeWindow = (quit: boolean) => invoke<void>('close_window', { quit });
 
-/** Follows the shell's menus. Returns a function that stops listening. */
 /** Files dropped on this window that the shell took, which it does on Linux only. */
 export async function listenForDrops(then: (drop: ShellDrop, read: (index: number) => Promise<ArrayBuffer>) => void): Promise<() => void> {
-  // Only this window's own: a plain `listen` hears every window's events.
-  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-  return getCurrentWebviewWindow().listen<ShellDrop>('window://dropped', (e) => then(e.payload, (index) => invoke<ArrayBuffer>('dropped_file', { index })));
+  const listen = await ownEvents();
+  return listen<ShellDrop>('window://dropped', (e) => then(e.payload, (index) => invoke<ArrayBuffer>('dropped_file', { index })));
 }
 
+/**
+ * Listens to what the shell says to this window. A plain `listen` from
+ * Tauri hears what is said to every window, so a menu item chosen in one
+ * window would act in them all.
+ */
+async function ownEvents() {
+  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+  const here = getCurrentWebviewWindow();
+  return <T>(event: string, then: (e: { payload: T }) => void) => here.listen<T>(event, then);
+}
+
+/** Follows the shell's menus. Returns a function that stops listening. */
 export async function listenToShell(handlers: {
   open: (path: string) => void;
   create: (path: string) => void;
@@ -87,7 +97,7 @@ export async function listenToShell(handlers: {
   /** The window is closing, or Quoin quitting, with unsaved writing. */
   closeRequested?: (quitting: boolean) => void;
 }): Promise<() => void> {
-  const { listen } = await import('@tauri-apps/api/event');
+  const listen = await ownEvents();
   const stops = await Promise.all([
     listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
     listen<{ path: string }>('file://new', (e) => handlers.create(e.payload.path)),
