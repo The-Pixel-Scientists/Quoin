@@ -54,8 +54,12 @@ struct Word {
     body: String,
     header: String,
     first: String,
+    even: String,
     footer: String,
     section: String,
+    /// Added to the styles.
+    styles: String,
+    name: &'static str,
 }
 
 impl Default for Word {
@@ -64,8 +68,11 @@ impl Default for Word {
             body: String::new(),
             header: String::new(),
             first: String::new(),
+            even: String::new(),
             footer: String::new(),
             section: r#"<w:headerReference w:type="default" r:id="head"/><w:footerReference w:type="default" r:id="foot"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1701" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708"/>"#.into(),
+            styles: String::new(),
+            name: "House style",
         }
     }
 }
@@ -74,7 +81,7 @@ impl Word {
     fn made(&self) -> Template {
         let relations = r#"<Relationships>
 <Relationship Id="s" Type="x/styles" Target="styles.xml"/><Relationship Id="t" Type="x/theme" Target="theme/theme1.xml"/>
-<Relationship Id="head" Type="x/header" Target="header1.xml"/><Relationship Id="first" Type="x/header" Target="header2.xml"/>
+<Relationship Id="head" Type="x/header" Target="header1.xml"/><Relationship Id="first" Type="x/header" Target="header2.xml"/><Relationship Id="even" Type="x/header" Target="header3.xml"/><Relationship Id="set" Type="x/settings" Target="settings.xml"/>
 <Relationship Id="foot" Type="x/footer" Target="footer1.xml"/><Relationship Id="logo" Type="x/image" Target="media/logo.png"/></Relationships>"#;
         let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
         let section = format!("<w:sectPr>{}</w:sectPr>", self.section);
@@ -88,10 +95,26 @@ impl Word {
                 .into(),
             ),
             ("word/_rels/document.xml.rels", relations.into()),
-            ("word/styles.xml", part("styles", STYLES).into()),
+            (
+                "word/styles.xml",
+                part("styles", &format!("{STYLES}{}", self.styles)).into(),
+            ),
+            (
+                "word/settings.xml",
+                part(
+                    "settings",
+                    if self.even.is_empty() {
+                        ""
+                    } else {
+                        "<w:evenAndOddHeaders/>"
+                    },
+                )
+                .into(),
+            ),
             ("word/theme/theme1.xml", THEME.into()),
             ("word/header1.xml", part("hdr", &self.header).into()),
             ("word/header2.xml", part("hdr", &self.first).into()),
+            ("word/header3.xml", part("hdr", &self.even).into()),
             ("word/footer1.xml", part("ftr", &self.footer).into()),
             ("word/_rels/header1.xml.rels", relations.into()),
             ("word/_rels/header2.xml.rels", relations.into()),
@@ -103,8 +126,9 @@ impl Word {
             zip.write_all(&bytes).unwrap();
         }
         let folder = Folder::new();
-        folder.write("House style.dotx", &zip.finish().unwrap().into_inner());
-        template(&folder.path("House style.dotx"), "House style").unwrap()
+        let name = format!("{}.dotx", self.name);
+        folder.write(&name, &zip.finish().unwrap().into_inner());
+        template(&folder.path(&name), "House style").unwrap()
     }
 }
 
@@ -117,6 +141,12 @@ fn text(made: &Template, name: &str) -> String {
 /// makes a PDF that a screen reader can use.
 #[track_caller]
 fn pages(made: &Template, look: impl Fn(String) -> String) -> Vec<String> {
+    pages_with(made, look, "")
+}
+
+/// The same, with `check` in the writing on the second page.
+#[track_caller]
+fn pages_with(made: &Template, look: impl Fn(String) -> String, check: &str) -> Vec<String> {
     let folder = Folder::new();
     for (path, bytes) in &made.files {
         folder.write(path, bytes);
@@ -132,7 +162,10 @@ fn pages(made: &Template, look: impl Fn(String) -> String) -> Vec<String> {
     folder.write("template/kit.typ", &std::fs::read(kit).unwrap());
     let main = text(made, "main.typ")
         .replace("#slot(\"title\")\n", "#slot(\"title\")\n\nHarbour safety\n")
-        .replace("Write here.", "Write here.\n#pagebreak()\nAnd on.");
+        .replace(
+            "Write here.",
+            &format!("Write here.\n#pagebreak()\n{check}\nAnd on."),
+        );
     folder.write("main.typ", main.as_bytes());
     let location = Location::find(&folder.path("")).unwrap();
     let mut compiler = Compiler::open(&location).unwrap();
@@ -340,6 +373,160 @@ fn a_letterhead_in_a_table_and_a_logo_above_the_words() {
         [
             "The writing in the file is not in the template. To bring it into a document, choose Import."
         ]
+    );
+    pages(&made, |l| l);
+}
+
+fn words(text: &str) -> String {
+    format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")
+}
+
+#[test]
+fn fields_that_stay_as_they_were_are_said() {
+    let word = Word {
+        header: format!(
+            "<w:p>{}{}{}</w:p>",
+            field("DATE \\@ \"d MMMM yyyy\"", "3 May 2019"),
+            field("STYLEREF \"Heading 2\"", "Tides"),
+            field("HYPERLINK \"https://example.org\"", "example.org")
+        ),
+        footer: r#"<w:p><w:fldSimple w:instr=" FILENAME "><w:r><w:t>house.dotx</w:t></w:r></w:fldSimple></w:p>"#.into(),
+        ..Word::default()
+    };
+    let made = word.made();
+    assert_eq!(
+        made.notes,
+        [
+            "Text that Word works out for itself (dates, headings and file names) is kept as it last read, and no longer updates."
+        ]
+    );
+    pages(&made, |l| l);
+}
+
+#[test]
+fn a_logo_beside_the_first_words_is_kept_without_them() {
+    let inline = format!(
+        r#"<w:r><w:drawing><wp:inline><wp:extent cx="254000" cy="254000"/><wp:docPr id="2" name="Mark" descr="A mark"/><a:graphic><a:graphicData uri="x">{PICTURE}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    );
+    let beside = anchored(
+        r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+        r#"relativeFrom="paragraph"><wp:posOffset>127000</wp:posOffset>"#,
+        PICTURE,
+    )
+    .replace("<wp:docPr", "<wp:wrapSquare/><wp:docPr");
+    // The words and the date in them stay behind, so there is no word of it.
+    let first = |drawing: &str| Word {
+        body: format!(
+            "<w:p>{drawing}<w:r><w:t>Dear friend</w:t></w:r>{}</w:p>",
+            field("DATE", "3 May 2019")
+        ),
+        ..Word::default()
+    };
+    for (drawing, there) in [
+        (inline, "box(image(\"assets/logo.png\", width: 20pt"),
+        // The writing starts below it, as it cannot go round.
+        (
+            beside,
+            "block(width: 100%, height: 60pt, above: 0pt, below: 0pt, {\n",
+        ),
+    ] {
+        let made = first(&drawing).made();
+        let lib = text(&made, "template/lib.typ");
+        assert!(lib.contains(there) && lib.contains("image("), "{lib}");
+        assert!(
+            !lib.contains("Dear friend") && !lib.contains("2019"),
+            "{lib}"
+        );
+        assert_eq!(made.notes.len(), 1, "{:?}", made.notes);
+        pages(&made, |l| l);
+    }
+}
+
+#[test]
+fn a_high_header_never_covers_the_writing() {
+    let long = words(&"The Harbour Trust, 1 Quay Street, Port Town. ".repeat(12));
+    let high = words("The Harbour Trust").repeat(12);
+    let of = |kinds: &str, page: &str| {
+        format!(
+            r#"{kinds}{page}<w:pgMar w:top="720" w:right="1134" w:bottom="1134" w:left="1134" w:header="400" w:footer="400"/>"#
+        )
+    };
+    let head =
+        |kind: &str, id: &str| format!(r#"<w:headerReference w:type="{kind}" r:id="{id}"/>"#);
+    let a4 = r#"<w:pgSz w:w="11906" w:h="16838"/>"#;
+    // How far down the page something is, in points.
+    let between = |what: &str, least: u32, most: u32| {
+        format!(
+            "#context if target() == \"paged\" {{ let y = {what}.position().y; assert(y > {least}pt and y < {most}pt, message: repr(y)) }}"
+        )
+    };
+
+    // Lines of it wrap by the paper there is, not by A4: nine and four.
+    for (page, least, most) in [
+        (r#"<w:pgSz w:w="8391" w:h="11906"/>"#, 130, 160),
+        (
+            r#"<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>"#,
+            60,
+            90,
+        ),
+    ] {
+        let made = Word {
+            header: long.clone(),
+            section: of(&head("default", "head"), page),
+            ..Word::default()
+        }
+        .made();
+        let check = between("here()", least, most);
+        pages_with(&made, |l| l, &check);
+    }
+
+    // On left-hand pages alone.
+    let made = Word {
+        header: words("On the right"),
+        even: high.clone(),
+        section: of(&(head("default", "head") + &head("even", "even")), a4),
+        ..Word::default()
+    }
+    .made();
+    pages_with(&made, |l| l, &between("here()", 200, 400));
+
+    // On the first page alone, with the title across two columns.
+    let made = Word {
+        header: words("On the rest"),
+        first: high,
+        section: of(&(head("default", "head") + &head("first", "first")), a4)
+            + r#"<w:cols w:num="2"/><w:titlePg/>"#,
+        ..Word::default()
+    }
+    .made();
+    let title = between("query(title).first().location()", 200, 400);
+    pages_with(&made, |l| l, &title);
+}
+
+#[test]
+fn names_from_the_file_do_no_harm() {
+    let style = |id: &str| {
+        format!(
+            r#"<w:style w:type="paragraph" w:customStyle="1" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="Normal"/><w:rPr><w:b/></w:rPr></w:style>"#
+        )
+    };
+    let made = Word {
+        header: words("On every page"),
+        styles: style("House") + &style("Slot"),
+        // Typst takes these two as the ends of lines.
+        name: "House\u{2028}#panic(1)\u{2029}#panic(2)",
+        ..Word::default()
+    }
+    .made();
+    // The template's own functions are not hidden by the styles.
+    assert!(
+        text(&made, "main.typ")
+            .contains("#import \"/quoin-styles.typ\": key-message, style-house, style-slot\n")
+    );
+    let lib = text(&made, "template/lib.typ");
+    assert!(
+        lib.starts_with("// Made by Quoin from House #panic(1) #panic(2).dotx. "),
+        "{lib}"
     );
     pages(&made, |l| l);
 }

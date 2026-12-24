@@ -67,6 +67,9 @@ pub(super) struct Edges<'a> {
     numbers: bool,
     /// Something to see has been found.
     any: bool,
+    /// It is the document's own first lines that are read, whose words are
+    /// not kept.
+    opening: bool,
     depth: usize,
 }
 
@@ -74,6 +77,8 @@ enum Item {
     /// Words, and how they look where that is not as the paragraph does.
     Words(String, String),
     Code(String),
+    /// A picture or shape in the line.
+    Drawing(String),
 }
 
 /// What is between two tabs.
@@ -97,6 +102,8 @@ struct Line {
     parts: Vec<Part>,
     fields: Vec<Field>,
     placed: Vec<String>,
+    /// How far down the placed things that words go round or under reach.
+    reach: f64,
     tabs: usize,
 }
 
@@ -212,6 +219,7 @@ impl<'a> Edges<'a> {
             fixed: Vec::new(),
             numbers: false,
             any: false,
+            opening: false,
             depth: 0,
         }
     }
@@ -236,6 +244,7 @@ impl<'a> Edges<'a> {
     /// words or beside them: a logo often stands there and not in the header.
     pub(super) fn start(&mut self, body: Node) -> Edge {
         let mut flow = Vec::new();
+        self.opening = true;
         for p in elements(body).take_while(|n| n.tag_name().name() == "p") {
             let words = p.descendants().any(|n| {
                 n.tag_name().name() == "t"
@@ -243,17 +252,17 @@ impl<'a> Edges<'a> {
                     && !n.ancestors().any(|a| a.tag_name().name() == "txbxContent")
             });
             if find(p, "drawing").is_some() {
-                self.any = false;
-                let line = self.paragraph(p);
-                // One with words may have things at a place on the page too.
-                if self.any && !words && (line.contains("image(") || line.contains("place(")) {
-                    flow.push(line);
-                }
+                let line = self.line(p);
+                // A plain box in the line is for the words, such as one for each
+                // card on a sheet of them.
+                let look = |code: &String| code.contains("image(") || code.contains("place(");
+                flow.extend(self.drawings(line, words).filter(look));
             }
             if words {
                 break;
             }
         }
+        self.opening = false;
         Edge {
             flow,
             fixed: std::mem::take(&mut self.fixed),
@@ -286,6 +295,43 @@ impl<'a> Edges<'a> {
     }
 
     fn paragraph(&mut self, node: Node) -> String {
+        let line = self.line(node);
+        self.written(line)
+    }
+
+    /// The drawings of a line alone, where it has any that are not at a place
+    /// on the page. The writing that comes next starts below them: it cannot
+    /// go round.
+    fn drawings(&mut self, mut line: Line, words: bool) -> Option<String> {
+        for part in &mut line.parts {
+            part.items.retain(|i| matches!(i, Item::Drawing(_)));
+        }
+        line.parts.retain(|p| !p.items.is_empty());
+        if line.parts.is_empty() && line.placed.is_empty() {
+            return None;
+        }
+        if words {
+            // These are the look of the words, which stay behind.
+            line.face.fill = None;
+            (line.face.over_line, line.face.under_line) = (None, None);
+        }
+        if !line.parts.is_empty() {
+            return Some(self.written(line));
+        }
+        // One that takes much of the page is what the page is for, such as a
+        // card, and would leave no room to write.
+        let most = self.sheet.height / 3.0;
+        let reach = Some(line.reach).filter(|r| *r < most).unwrap_or(0.0);
+        // An empty line is as high as one with words.
+        let own = line.face.size.filter(|_| !words).unwrap_or(0.0) * 1.2;
+        Some(format!(
+            "block(width: 100%, height: {}, above: 0pt, below: 0pt, {})",
+            pt(reach.max(own)),
+            braced(&line.placed)
+        ))
+    }
+
+    fn line(&mut self, node: Node) -> Line {
         let settings = child(node, "pPr");
         let style = settings
             .and_then(|s| child(s, "pStyle"))
@@ -307,10 +353,11 @@ impl<'a> Edges<'a> {
             parts: Vec::new(),
             fields: Vec::new(),
             placed: Vec::new(),
+            reach: 0.0,
             tabs: 0,
         };
         self.runs(node, &mut line, 0);
-        self.written(line)
+        line
     }
 
     /// A paragraph as a block.
@@ -518,10 +565,23 @@ impl<'a> Edges<'a> {
                     self.uses.section = true;
                     "section"
                 } else {
-                    return;
+                    return self.kept("headings");
                 }
             }
-            _ => return,
+            Some("DATE" | "TIME" | "CREATEDATE" | "SAVEDATE" | "PRINTDATE") => {
+                return self.kept("dates");
+            }
+            Some("AUTHOR" | "USERNAME" | "USERINITIALS" | "USERADDRESS" | "LASTSAVEDBY") => {
+                return self.kept("names");
+            }
+            Some("FILENAME") => return self.kept("file names"),
+            // These hold words that do not change.
+            Some(
+                "HYPERLINK" | "SYMBOL" | "QUOTE" | "EQ" | "ADVANCE" | "INCLUDEPICTURE"
+                | "MACROBUTTON" | "GOTOBUTTON" | "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN",
+            )
+            | None => return,
+            Some(_) => return self.kept("other values"),
         };
         field.replaced = true;
         let face = field.face.clone();
@@ -539,6 +599,15 @@ impl<'a> Edges<'a> {
             && let Some(part) = line.parts.last_mut()
         {
             part.number = true;
+        }
+    }
+
+    /// Notes that what a field showed when the file was saved stays.
+    fn kept(&mut self, what: &str) {
+        // The first words of the document are not in the template at all, but
+        // those in a box beside them are.
+        if !self.opening || self.depth > 0 {
+            self.notes.add(Kind::Fields, what);
         }
     }
 
@@ -635,7 +704,7 @@ impl<'a> Edges<'a> {
         };
         self.any = true;
         if at.tag_name().name() == "inline" {
-            line.items().push(Item::Code(format!("box({thing})")));
+            line.items().push(Item::Drawing(format!("box({thing})")));
             return;
         }
         let s = self.sheet;
@@ -690,6 +759,10 @@ impl<'a> Edges<'a> {
             }
             None => {
                 let y = offset(v, (0.0, 0.0), 0.0);
+                let round = ["wrapTopAndBottom", "wrapSquare", "wrapTight", "wrapThrough"];
+                if round.iter().any(|w| child(at, w).is_some()) {
+                    line.reach = line.reach.max(y + height);
+                }
                 line.placed.push(format!(
                     "place(left, dx: {}, dy: {}, {thing})",
                     pt(x - s.left),
@@ -995,11 +1068,17 @@ impl<'a> Edges<'a> {
             pt(height)
         );
         if said("position") != Some("absolute") {
-            line.items().push(Item::Code(format!("box({image})")));
+            line.items().push(Item::Drawing(format!("box({image})")));
         } else if said("mso-position-vertical") == Some("center") {
             self.fixed.push(format!("place(center + horizon, {image})"));
         } else {
             let (x, y) = (length("margin-left"), length("margin-top"));
+            if find(node, "wrap")
+                .and_then(|w| attr(w, "type"))
+                .is_some_and(|t| t != "none")
+            {
+                line.reach = line.reach.max(y.unwrap_or(0.0) + height);
+            }
             line.placed.push(format!(
                 "place(left, dx: {}, dy: {}, {image})",
                 pt(x.unwrap_or(0.0)),
@@ -1162,7 +1241,7 @@ fn written_part(part: &Part) -> String {
         .map(|i| match i {
             Item::Words(look, words) if look.is_empty() => string(words),
             Item::Words(look, words) => format!("text({look}, {})", string(words)),
-            Item::Code(code) => code.clone(),
+            Item::Code(code) | Item::Drawing(code) => code.clone(),
         })
         .collect();
     if part.number {

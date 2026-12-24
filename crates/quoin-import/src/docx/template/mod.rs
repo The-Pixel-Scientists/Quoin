@@ -306,7 +306,11 @@ fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
         let Some(look) = styles.look(id).own(character, styles.text_size()) else {
             continue;
         };
-        let base = style_name(&style.shown);
+        let mut base = style_name(&style.shown);
+        // The template's own functions, which a new document calls.
+        if ["house", "slot"].contains(&base.as_str()) {
+            base.insert_str(0, "style-");
+        }
         let mut name = base.clone();
         let mut n = 2;
         while out.iter().any(|(there, ..)| *there == name) {
@@ -319,6 +323,13 @@ fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
         }
     }
     out
+}
+
+/// Words that can stand in a comment. Typst ends a line at more characters
+/// than count as control ones.
+fn one_line(words: &str) -> String {
+    let ends = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    words.replace(ends, " ")
 }
 
 fn manifest(title: &str) -> String {
@@ -449,7 +460,7 @@ impl Written<'_> {
             "# How this template looks, read from {}. Quoin's template editor\n\
              # writes this file, and lib.typ reads it. Sizes are in points and page\n\
              # measures in millimetres.\n\n[colours]\n",
-            self.from.replace(|c: char| c.is_control(), " ")
+            one_line(self.from)
         );
         let mut row = |key: &str, value: &str| {
             let _ = writeln!(out, "{key} = {value}");
@@ -543,7 +554,7 @@ impl Written<'_> {
              // is here, with its measures in points.\n\n\
              #import \"kit.typ\": colour, dress, held, lay-out, pour, put, sheet, shows, slot\n\n\
              #let look = toml(\"look.toml\")\n",
-            self.from.replace(|c: char| c.is_control(), " ")
+            one_line(self.from)
         );
         let all = [&self.header, &self.footer];
         let runs = all.iter().any(|p| p.all().any(|e| *e != Edge::default()))
@@ -833,16 +844,20 @@ impl Written<'_> {
         if self.numbers().is_some() {
             page.push("numbering: if look.page.numbers { \"1\" }".into());
         }
-        let mut pages = vec![format!("set page(\n  {},\n)", page.join(",\n  "))];
+        let paper = format!("set page(\n  {},\n)", page.join(",\n  "));
+        let mut pages = Vec::new();
+        // What stands above the writing on the first page.
+        let mut head = Vec::new();
         let own_footer = self.numbers() != Some(false);
         if runs {
             pages.push("let edges = running(called)".into());
             pages.push(format!(
                 "// A header higher than the margin moves the words down, as in Word.\n\
-                 let wide = page.width - (look.page.left + look.page.right) * 1mm\n\
+                 let across = if page.flipped {{ page.height }} else {{ page.width }}\n\
+                 let wide = across - (look.page.left + look.page.right) * 1mm\n\
                  let high(edge) = if edge == none {{ 0pt }} else {{ measure(width: wide, set-out(edge)).height + look.fonts.size * 0.4pt }}\n\
-                 let above = calc.max(look.page.top * 1mm, {header}pt + high(edges.header.rest))\n\
-                 let below = calc.max(look.page.bottom * 1mm, {footer}pt + high(edges.footer.rest), {footer}pt + high(edges.footer.first))",
+                 let above = calc.max(look.page.top * 1mm, ..(\"rest\", \"even\").map(k => {header}pt + high(edges.header.at(k))))\n\
+                 let below = calc.max(look.page.bottom * 1mm, ..(\"rest\", \"first\", \"even\").map(k => {footer}pt + high(edges.footer.at(k))))",
                 header = number(self.sheet.header),
                 footer = number(self.sheet.footer),
             ));
@@ -860,20 +875,25 @@ impl Written<'_> {
             }
             second.push("background: set-out(on-page(edges.behind))".into());
             pages.push(format!("set page(\n  {},\n)", second.join(",\n  ")));
-            pages.push(format!(
+            head.push(format!(
                 "v(calc.max(0pt, {}pt + high(edges.header.first) - above))",
                 number(self.sheet.header)
             ));
         }
         if !self.start.flow.is_empty() {
-            pages.push(format!("set-out({})", braced(&self.start.flow)));
+            head.push(format!("set-out({})", braced(&self.start.flow)));
+        }
+        if !head.is_empty() {
+            head.push("front".into());
+            pages.push(format!("let front = {}", braced(&head)));
         }
         pages.push("if look.page.columns > 1 {\n  place(top, scope: \"parent\", float: true, clearance: 2em, front)\n} else {\n  front\n}".into());
         pages.push("put(slots, \"body\")".into());
+        // The paper's size can only be asked for inside what it was set for.
         let pages = if runs {
-            format!("context {}", braced(&pages))
+            braced(&[paper, format!("context {}", braced(&pages))])
         } else {
-            braced(&pages)
+            braced(&[vec![paper], pages].concat())
         };
         let _ = write!(
             out,
