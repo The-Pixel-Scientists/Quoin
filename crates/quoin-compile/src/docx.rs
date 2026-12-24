@@ -207,6 +207,9 @@ fn note_format(mark: &str) -> &'static str {
     }
 }
 
+/// Between the margins of the page, in twentieths of a point.
+const TEXT_WIDTH: usize = 9026;
+
 type Rel = (String, &'static str, String, bool);
 
 /// A place in a table that a cell above reaches down into.
@@ -996,8 +999,10 @@ impl Writer<'_> {
         }
         let mut reach = vec![Reach::default(); columns];
         self.body.push_str("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid>");
+        // Word fits the columns to their words. The widths are for programs
+        // that pass over a table whose columns have none.
         for _ in 0..columns {
-            self.body.push_str("<w:gridCol/>");
+            let _ = write!(self.body, "<w:gridCol w:w=\"{}\"/>", TEXT_WIDTH / columns);
         }
         self.body.push_str("</w:tblGrid>");
         for row in rows {

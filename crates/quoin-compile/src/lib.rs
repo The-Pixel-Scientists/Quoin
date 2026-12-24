@@ -24,6 +24,7 @@ mod epub;
 pub mod frames;
 mod laid_out;
 mod latex;
+mod links;
 mod maths;
 mod pptx;
 mod stories;
@@ -733,7 +734,8 @@ impl Compiler {
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
             .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
-            .and_then(|document| {
+            .and_then(|mut document| {
+                links::sound(&mut document);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {
                         severity: Level::Error,

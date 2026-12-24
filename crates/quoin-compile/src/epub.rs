@@ -335,7 +335,7 @@ impl Book<'_> {
             });
         }
         let scheme = href.split_once(':')?.0.to_ascii_lowercase();
-        matches!(scheme.as_str(), "http" | "https" | "mailto" | "tel").then(|| address(href))
+        matches!(scheme.as_str(), "http" | "https" | "mailto" | "tel").then(|| href.to_owned())
     }
 
     fn picture(&mut self, el: &HtmlElement) {
@@ -705,25 +705,6 @@ fn is_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-}
-
-/// A web address with the characters addresses may not hold written as
-/// codes. Browsers forgive them; book checkers do not.
-fn address(href: &str) -> String {
-    let mut out = String::with_capacity(href.len());
-    for c in href.trim().chars() {
-        if c.is_control()
-            || matches!(
-                c,
-                ' ' | '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}'
-            )
-        {
-            let _ = write!(out, "%{:02X}", c as u32);
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 const CONTAINER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

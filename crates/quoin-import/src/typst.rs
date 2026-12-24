@@ -673,6 +673,8 @@ struct Writer {
     after_call: bool,
     /// Inside a term, where a colon would end it.
     term: bool,
+    /// Inside a link, which can hold no other.
+    link: bool,
 }
 
 impl Writer {
@@ -687,7 +689,20 @@ impl Writer {
 
     /// Markup inside brackets, in the same surroundings.
     fn inner(&self, inlines: &[Inline]) -> String {
-        let mut w = Writer::default();
+        let mut w = Writer {
+            link: self.link,
+            ..Default::default()
+        };
+        w.inlines(inlines, None);
+        w.out
+    }
+
+    /// The same for the words of a link.
+    fn inner_link(&self, inlines: &[Inline]) -> String {
+        let mut w = Writer {
+            link: true,
+            ..Default::default()
+        };
         w.inlines(inlines, None);
         w.out
     }
@@ -775,8 +790,15 @@ impl Writer {
                 self.after_call = false;
                 let _ = write!(self.out, "$ {} $", m.trim());
             }
+            // A link in a link is part of the outer one, such as a picture on
+            // the web that is itself a link.
+            Inline::Link { body, .. } | Inline::Jump { body, .. } if self.link => {
+                for (i, inline) in body.iter().enumerate() {
+                    self.inline(inline, if i + 1 == body.len() { next } else { None });
+                }
+            }
             Inline::Link { url, body } => {
-                let body = self.inner(&tidy(body));
+                let body = self.inner_link(&tidy(body));
                 if body.is_empty() || body == self.inner(&[Inline::Text(url.clone())]) {
                     self.call(&format!("link({})", string(url)));
                 } else {
@@ -784,7 +806,7 @@ impl Writer {
                 }
             }
             Inline::Jump { label, body } => {
-                let body = self.inner(&tidy(body));
+                let body = self.inner_link(&tidy(body));
                 self.call(&format!("link(<{label}>)[{body}]"));
             }
             Inline::Footnote { name, body } => {

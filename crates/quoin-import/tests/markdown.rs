@@ -195,3 +195,11 @@ fn odd_files_are_read_or_refused_plainly() {
         check(&quoin_import::import(&folder.path("e.md")).unwrap());
     }
 }
+
+#[test]
+fn a_badge_that_is_a_link_is_one_link() {
+    converts(
+        "[![Build](https://a.org/badge.svg)](https://a.org/build) passes",
+        "#link(\"https://a.org/build\")[Build] passes",
+    );
+}
