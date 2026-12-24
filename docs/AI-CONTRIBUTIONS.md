@@ -1,17 +1,18 @@
 # AI-assisted contributions
 
-This project uses AI coding agents alongside human engineers.
+Claude, Anthropic's AI model, writes most of the code in this project. The
+maintainer decides what gets built and is responsible for the result.
 
 - AI-assisted code is welcome and held to exactly the same standards as any
   other contribution.
 - Every commit carries a Developer Certificate of Origin sign-off from a named
-  human, who certifies they have reviewed the change and have the right to
-  submit it.
-- A human reviews and merges every pull request. Changes to how Typst source is
-  read or written, and to pinned libraries, always get line-by-line human
-  review.
-- Claude also reviews pull requests that change the most sensitive code, in
-  GitHub Actions. Its reviews are advice and never count as the human review.
+  person, who certifies they have the right to submit it.
+- A change merges once the automated checks pass. They include opening and
+  saving a set of sample documents to prove that nothing in them is lost.
+- A person does not review every change. That includes changes to how Typst
+  source is read or written, and to pinned libraries.
+- A second run of Claude reviews pull requests that change the most sensitive
+  code, in GitHub Actions. Its reviews are advice and block nothing.
   The workflow holds one secret, the API key that pays for the runs.
 - Apart from that key, agents never have access to secrets, signing keys or
   anyone's private documents.

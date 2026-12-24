@@ -50,9 +50,11 @@ cd app && pnpm typecheck && pnpm test
 - Keep each pull request to one logical change.
 - `main` is protected. Changes reach it through a pull request with a green
   pipeline.
-- A change to how the editor reads or writes Typst source always gets a
-  line-by-line review from a maintainer and must keep the round-trip corpus
-  test green.
+- A change to how the editor reads or writes Typst source must keep the
+  round-trip corpus test green.
+- A person does not review every change.
+  [AI-assisted contributions](docs/AI-CONTRIBUTIONS.md) says what checks a
+  change does go through.
 
 ## Sign your commits (DCO)
 
@@ -64,7 +66,7 @@ git commit -s
 ```
 
 The sign-off confirms you wrote the change, or otherwise have the right to
-submit it under the project licence, and that you have reviewed it.
+submit it under the project licence. Read it through before you sign it.
 
 ## Definition of done
 
