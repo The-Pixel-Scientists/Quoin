@@ -136,7 +136,16 @@ export interface PagePoint {
 export type Target = { kind: 'source'; file: string; offset: number } | { kind: 'slot'; name: string } | { kind: 'url'; url: string } | ({ kind: 'page' } & PagePoint);
 
 /** What to export as, as the shell's `ExportFormat` takes it. */
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx' } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; /** With the document's comments, which the store finds the words of. */ comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+
+/** A comment for a Word file, on the bytes `at` of `file`; null when its words have gone (issue #278). */
+export interface Remark {
+  file: string;
+  at: [number, number] | null;
+  quote: string;
+  resolved: boolean;
+  messages: { author: string; at: string; text: string }[];
+}
 
 /** An export the shell refused, with what Typst said. */
 export class ExportFailed extends Error {
@@ -327,8 +336,8 @@ export interface Backend {
   /** Text being edited, for the next compile, before it is saved. */
   setSource(file: string, text: string): Promise<void>;
   compile(known: string[]): Promise<Compiled>;
-  /** Writes the document as `format` to `path`; answers the files written. */
-  exportDocument(path: string, format: ExportFormat): Promise<string[]>;
+  /** Writes the document as `format` to `path`; answers the files written. A Word file takes `remarks` as its comments. */
+  exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
   /** Where a click at a point on a page (in points) leads. */
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
@@ -459,7 +468,7 @@ export const desktopBackend: Backend = {
   write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
-  exportDocument: (path, format) => call('export_document', { path, format }),
+  exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
   visual: true,

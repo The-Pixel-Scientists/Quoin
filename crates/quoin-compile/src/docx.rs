@@ -34,6 +34,7 @@ use crate::laid_out;
 use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
+use crate::remarks::{self, Remark, Remarks};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
 /// fonts for the pictures drawn on the way, and `running` is what goes along
@@ -44,6 +45,7 @@ pub(crate) fn docx(
     running: &Running,
     pages: Pages,
     look: &Look,
+    remarks: &[Remark],
 ) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
     found.look(document.root(), Place::Text);
@@ -82,6 +84,8 @@ pub(crate) fn docx(
         side: None,
         pictures: 0,
         figure_alt: None,
+        remarks: Remarks::new(remarks),
+        remarks_in_note: String::new(),
     };
     w.block(document.root());
     w.finish_paragraph();
@@ -315,6 +319,10 @@ pub(crate) struct Writer<'a> {
     /// The side the paragraphs started here are set to.
     side: Option<&'static str>,
     pictures: usize,
+    remarks: Remarks<'a>,
+    /// The marks of comments on a footnote's words. Word takes none in
+    /// there, so they go on its number.
+    remarks_in_note: String,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
     /// The bookmark for each id a link leads to.
@@ -743,6 +751,17 @@ impl Writer<'_> {
                     "sub" => s.sub = true,
                     "s" | "del" => s.strike = true,
                     "u" | "ins" => s.underline = true,
+                    "span" if let Some(mark) = attr(el, remarks::MARK) => {
+                        let xml = self.remarks.write(mark);
+                        if self.in_note {
+                            self.remarks_in_note.push_str(&xml);
+                        } else {
+                            let p = self.paragraph();
+                            p.xml.push_str(&xml);
+                            p.last = None;
+                        }
+                        return;
+                    }
                     "span" => {
                         // Typst writes some text styles as inline CSS.
                         let css = attr(el, "style").unwrap_or("");
@@ -883,6 +902,8 @@ impl Writer<'_> {
         p.xml.push_str(&xml);
         p.last = None;
         self.footnote(n, text);
+        let remarks = std::mem::take(&mut self.remarks_in_note);
+        self.paragraph().xml.push_str(&remarks);
     }
 
     /// The text of footnote `n`, for footnotes.xml.
@@ -1101,7 +1122,7 @@ impl Writer<'_> {
         self.body.push_str("<w:p/>");
     }
 
-    fn package(self, look: &Look) -> Result<Vec<u8>, String> {
+    fn package(mut self, look: &Look) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options =
@@ -1148,6 +1169,31 @@ impl Writer<'_> {
             );
             let part = format!("{XML_HEAD}<w:{tag} {NAMESPACES}>{inside}</w:{tag}>");
             put(&format!("word/{name}1.xml"), part.as_bytes())?;
+        }
+        if let Some(marks) = self.remarks.lost() {
+            // On the first words there are, or on a line of their own.
+            let at = first_words(&self.body);
+            match at {
+                Some(at) => self.body.insert_str(at, &marks),
+                None => {
+                    let _ = write!(self.body, "<w:p>{marks}</w:p>");
+                }
+            }
+        }
+        if let Some((comments, extended)) = self.remarks.parts() {
+            let office = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+            let _ = write!(
+                types,
+                "<Override PartName=\"/word/comments.xml\" ContentType=\"{office}.comments+xml\"/><Override PartName=\"/word/commentsExtended.xml\" ContentType=\"{office}.commentsExtended+xml\"/>"
+            );
+            rels.push_str(REL_COMMENTS);
+            let part =
+                format!("{XML_HEAD}<w:comments {COMMENT_NAMESPACES}>{comments}</w:comments>");
+            put("word/comments.xml", part.as_bytes())?;
+            let part = format!(
+                "{XML_HEAD}<w15:commentsEx {COMMENT_NAMESPACES}>{extended}</w15:commentsEx>"
+            );
+            put("word/commentsExtended.xml", part.as_bytes())?;
         }
         types.push_str("</Types>");
         put("[Content_Types].xml", types.as_bytes())?;
@@ -1233,6 +1279,17 @@ impl Writer<'_> {
     }
 }
 
+/// Where the first paragraph's words start in `body`, after its settings.
+fn first_words(body: &str) -> Option<usize> {
+    let at = body.find("<w:p>")? + "<w:p>".len();
+    let settings = "</w:pPr>";
+    Some(if body[at..].starts_with("<w:pPr>") {
+        at + body[at..].find(settings)? + settings.len()
+    } else {
+        at
+    })
+}
+
 fn relationships(rels: &[Rel]) -> String {
     let mut out = String::new();
     for (id, kind, target, external) in rels {
@@ -1269,6 +1326,10 @@ const RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
 const DOC_RELS: &str = r#"<Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#;
 const REL_FOOTNOTES: &str = r#"<Relationship Id="rFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#;
+
+const REL_COMMENTS: &str = r#"<Relationship Id="rComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rCommentsExtended" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>"#;
+/// A reader that does not know the later two passes over them.
+const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w14 w15""#;
 
 const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;

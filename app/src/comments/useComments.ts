@@ -31,7 +31,7 @@ export interface Comments {
 }
 
 /** What the comments file holds; nothing when there is none yet. */
-const sidecar = async (backend: Backend): Promise<string> => (backend.readIfThere ? ((await backend.readIfThere(COMMENTS_FILE)) ?? '') : backend.read(COMMENTS_FILE).catch(() => ''));
+export const sidecar = async (backend: Backend): Promise<string> => (backend.readIfThere ? ((await backend.readIfThere(COMMENTS_FILE)) ?? '') : backend.read(COMMENTS_FILE).catch(() => ''));
 
 export function useComments({
   backend,

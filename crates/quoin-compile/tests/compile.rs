@@ -604,7 +604,7 @@ fn references_and_footnotes_renumber_when_the_text_changes() {
 
 mod export {
     use super::*;
-    use quoin_compile::{ExportFormat, PdfKind};
+    use quoin_compile::{ExportFormat, PdfKind, Remark, Said};
 
     const TEXT: &str = "#set document(title: [Notes])\n#set page(width: 4in, height: 3in)\n#set text(lang: \"en\")\n= Notes\nOne\n#pagebreak()\nTwo";
 
@@ -789,6 +789,100 @@ mod export {
         assert!(!docx_part(&file, "[Content_Types].xml").contains("footer1"));
         let file = word("docx-bare", "Hello.\n");
         assert!(!docx_part(&file, "[Content_Types].xml").contains("footer1"));
+    }
+
+    #[test]
+    fn a_word_document_can_carry_the_comments() {
+        let main = "= Quay\n\nThe *old* quay is \"closed\"#footnote[Since May 1951.] in winter.\n\n- One\n- Two\n\n#include \"two.typ\"\n";
+        let two = "Another é file.\n";
+        let folder = Folder::new("docx-remarks", &[("main.typ", main), ("two.typ", two)]);
+        let on = |file: &str, text: &str, words: &str| Remark {
+            file: file.into(),
+            at: text.find(words).map(|at| (at, at + words.len())),
+            quote: words.into(),
+            resolved: false,
+            messages: vec![Said {
+                author: "Ada B. Lee".into(),
+                at: "2026-12-24T10:02:33.123Z".into(),
+                text: format!("On <{words}>"),
+            }],
+        };
+        let mut answered = on(
+            "main.typ",
+            main,
+            "old* quay is \"closed\"#footnote[Since May 1951.] in",
+        );
+        answered.resolved = true;
+        answered.messages.push(Said {
+            author: "Ben".into(),
+            at: String::new(),
+            text: "Two\nlines".into(),
+        });
+        let remarks = [
+            on("main.typ", main, "Quay"),
+            answered,
+            on("main.typ", main, "May"),
+            on("two.typ", two, "é fi"),
+            on("main.typ", main, "gone"),
+        ];
+        let file = open(&folder).export_with_remarks(&remarks).unwrap();
+        let doc = docx_part(&file, "word/document.xml");
+        // The words between the marks of each.
+        let words = |id: usize| {
+            let start = doc
+                .find(&format!("<w:commentRangeStart w:id=\"{id}\"/>"))
+                .unwrap();
+            let end = doc
+                .find(&format!("<w:commentRangeEnd w:id=\"{id}\"/>"))
+                .unwrap();
+            let mut said = String::new();
+            for part in doc[start..end].split("</w:t>") {
+                if let Some(at) = part.rfind("<w:t") {
+                    said.push_str(&part[at + part[at..].find('>').unwrap() + 1..]);
+                }
+            }
+            said
+        };
+        assert_eq!(words(0), "Quay");
+        assert_eq!(words(1), "old quay is “closed” in");
+        assert_eq!(words(2), words(1));
+        assert_eq!(words(4), "é fi");
+        // One in a footnote is on its number, and one on no words at the top.
+        let note = doc.find("<w:footnoteReference").unwrap();
+        assert!(
+            doc[note..]
+                .find("<w:commentReference w:id=\"3\"/>")
+                .unwrap()
+                < 200,
+            "{doc}"
+        );
+        assert!(doc.find("w:id=\"5\"").unwrap() < doc.find("Quay").unwrap());
+        for id in 0..6 {
+            assert_eq!(
+                doc.matches(&format!("<w:commentReference w:id=\"{id}\"/>"))
+                    .count(),
+                1
+            );
+        }
+        let comments = docx_part(&file, "word/comments.xml");
+        for says in [
+            "w:author=\"Ada B. Lee\" w:initials=\"ABL\" w:date=\"2026-12-24T10:02:33Z\"",
+            "On &lt;Quay&gt;",
+            "On words that are not in this file: “gone”",
+        ] {
+            assert!(comments.contains(says), "{says}: {comments}");
+        }
+        let extended = docx_part(&file, "word/commentsExtended.xml");
+        assert_eq!(extended.matches("w15:done=\"1\"").count(), 2, "{extended}");
+        assert_eq!(
+            extended.matches("w15:paraIdParent").count(),
+            1,
+            "{extended}"
+        );
+        // Nobody's remarks go out unasked.
+        let file = open(&folder).export(&ExportFormat::Docx).unwrap().remove(0);
+        assert!(!docx_part(&file, "[Content_Types].xml").contains("comments"));
+        assert!(!docx_part(&file, "word/document.xml").contains("comment"));
     }
 
     #[test]

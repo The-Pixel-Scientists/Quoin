@@ -56,6 +56,9 @@ Table** on it there to put them right.
 A page break starts a new page in Word too, though not always a right-hand or
 left-hand one. Drawings and diagrams arrive as pictures.
 
+If the document has comments, tick **With the comments** to send them too, with
+their answers. Leave it unticked for a clean copy.
+
 ## PowerPoint slides
 
 - If the document has one main heading at the top, it becomes the title slide.

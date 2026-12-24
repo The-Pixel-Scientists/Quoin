@@ -10,6 +10,9 @@
 // Positions here are UTF-16 indices into the file's text. The sidecar keeps
 // no positions people would have to fix by hand: `near` is only a hint.
 
+import type { Remark } from '../app/backend.ts';
+import { byteOffset } from '../editor/SourceEditor.tsx';
+
 /** The file's place in the document folder. */
 export const COMMENTS_FILE = '.quoin/comments.json';
 
@@ -143,3 +146,17 @@ export function reanchor(threads: readonly CommentThread[], file: string, text: 
 }
 
 export const newThreadId = () => `c-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Every thread with where its words are now, for a Word file. */
+export async function remarksOf(threads: readonly CommentThread[], textOf: (file: string) => Promise<string>): Promise<Remark[]> {
+  const texts = new Map<string, Promise<string>>();
+  return Promise.all(
+    threads.map(async (t) => {
+      // A file that has gone takes its words with it.
+      if (!texts.has(t.file)) texts.set(t.file, textOf(t.file).catch(() => ''));
+      const text = await texts.get(t.file)!;
+      const at = anchor(text, t);
+      return { file: t.file, at: at ? [byteOffset(text, at.from), byteOffset(text, at.to)] : null, quote: t.quote, resolved: t.resolved === true, messages: t.messages };
+    }),
+  );
+}
