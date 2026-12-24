@@ -450,6 +450,73 @@ describe('the visual editor (issue #12)', () => {
     expect(result.violations.map((v) => v.id)).toEqual([]);
   });
 
+  it('puts the comments away in Basic, and brings them back (#298)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    const said = (id: string, file: string, quote: string) => ({ id, file, quote, prefix: '', suffix: '', near: 0, messages: [{ author: 'Ann', at: '', text: 'Hm' }] });
+    const read = backend.read;
+    backend.read = async (f) => (f === '.quoin/comments.json' ? JSON.stringify({ format: 1, threads: [said('a', 'main.typ', 'Café notes'), said('b', 'other.typ', 'x')] }) : read(f));
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const panel = () => screen.queryByRole('region', { name: 'Comments' });
+    // They were there all along, and the line at the foot says so.
+    await user.click(await screen.findByRole('button', { name: '2 comments' }));
+    expect(panel()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '2 comments' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close the comments' }));
+    expect(panel()).toBeNull();
+    // The pages have no comments on them, so asking for them goes back to the writing.
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    await user.click(screen.getByRole('button', { name: '2 comments' }));
+    expect(panel()).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Visual editor for main.typ' })).toBeTruthy();
+    // And so does Find anything.
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(panel()).toBeNull();
+    await user.keyboard('{Control>}k{/Control}show the comments{Enter}');
+    await waitFor(() => expect(panel()).toBeTruthy());
+    await user.keyboard('{Control>}k{/Control}hide the comments{Enter}');
+    await waitFor(() => expect(panel()).toBeNull());
+  });
+
+  it('comes back from the pages for the comments in a narrow Expert window', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    localStorage.setItem('quoin.presets', JSON.stringify({ current: 'editor', own: [] }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    const panel = () => screen.queryByRole('region', { name: 'Comments' });
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    expect(panel()).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    expect(panel()).toBeNull();
+    // The layout has them, behind the pages.
+    await user.keyboard('{Control>}k{/Control}the comments');
+    expect(screen.getAllByRole('option')[0]!.textContent).toBe('Show the comments');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(panel()).toBeTruthy());
+    width.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('finds the writing tools by what they are for (#299)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.keyboard('{Control>}k{/Control}landscape');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Document settings…']);
+    await user.keyboard('{Control>}a{/Control}reference{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Add a cross-reference' })).toBeTruthy();
+    // On the pages there is no writing to do it to.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Pages' }));
+    await user.keyboard('{Control>}k{/Control}footnote');
+    expect(screen.queryAllByRole('option')).toEqual([]);
+  });
+
   it('holds an assistant’s change while a dialog remembers a place in the text, and makes it when only the pages show (issue #50)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();

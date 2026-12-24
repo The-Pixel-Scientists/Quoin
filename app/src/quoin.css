@@ -278,6 +278,9 @@
 }
 .q-visual .q-drawn svg {
   display: inline-block;
+  /* The letters of Typst's maths font are smaller for their size than the
+     ones it stands among here: this makes an x as high as theirs (#300). */
+  font-size: 1.15em;
   max-width: 100%;
   overflow: visible;
 }
@@ -377,9 +380,12 @@
 /* A number or word from a data file (issue #27): reads as part of the
    sentence, with a mark to say it follows a file. */
 .q-visual .q-chip-data {
-  /* Not clipped, so it sits on the line; see .q-chip-fixed-text. */
+  /* Not clipped, so it sits on the line; see .q-chip-fixed-text. A whole
+     sentence can come from a file, so it breaks as one (#297). */
   display: inline;
   overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
   border: 0;
   border-bottom: 1px dashed var(--color-muted);
   border-radius: 0;
@@ -391,6 +397,7 @@
 }
 .q-visual .q-chip-data-problem {
   overflow: visible;
+  white-space: normal;
   border-color: var(--color-danger);
   color: var(--color-danger);
   cursor: pointer;

@@ -27,7 +27,7 @@ export type Side = Exclude<Dock, 'hidden'>;
 /** Registered panels, in their fixed order. Add new ones at the end. */
 export const PANELS: readonly { id: PanelId; title: string; docks: readonly Side[] }[] = [
   { id: 'outline', title: 'Outline', docks: ['start', 'end'] },
-  { id: 'preview', title: 'Page preview', docks: ['end', 'start'] },
+  { id: 'preview', title: 'Pages', docks: ['end', 'start'] },
   { id: 'comments', title: 'Comments', docks: ['end', 'start'] },
   { id: 'versions', title: 'Versions', docks: ['end', 'start'] },
   { id: 'slots', title: 'Slots', docks: ['start', 'end'] },

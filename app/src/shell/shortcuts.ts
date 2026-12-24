@@ -43,7 +43,7 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   'zoom-in': { chord: 'Mod+=', does: 'Zoom in' },
   'zoom-out': { chord: 'Mod+-', does: 'Zoom out' },
   'zoom-reset': { chord: 'Mod+0', does: 'Fit the page to the pane' },
-  preview: { chord: 'Mod+\\', does: 'Show or hide the preview' },
+  preview: { chord: 'Mod+\\', does: 'Show or hide the pages' },
   bold: { chord: 'Mod+B', does: 'Bold, for the selection or what you type next', inEditor: true },
   italic: { chord: 'Mod+I', does: 'Italic, for the selection or what you type next', inEditor: true },
   underline: { chord: 'Mod+U', does: 'Underline, for the selection or what you type next', inEditor: true },
@@ -101,7 +101,7 @@ const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'M
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
   { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'next-part', 'previous-part', 'focus', 'preferences', 'shortcuts'] },
   { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'highlight', 'strike', 'superscript', 'subscript', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
-  { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
+  { title: 'Pages', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];
 
 /** What Tab and Shift+Enter do in the visual editor. These are not commands, so they are only listed. */

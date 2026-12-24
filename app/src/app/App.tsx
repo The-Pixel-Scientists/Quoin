@@ -111,6 +111,16 @@ function Window() {
     if (!versionsShown) toggleVersions();
     setVersionAsked((n) => n + 1);
   }, [canVersion, versionsShown, toggleVersions]);
+  /** Goes back to the writing, while the pages are in front of it. */
+  const [leavePages, setLeavePages] = useState<(() => void) | null>(null);
+  /** Shows the comments, or puts them away (#298). They are beside the writing, so they are not to be seen while the pages are in front of it. */
+  const toggleComments = useCallback(() => {
+    const shown = workspace.layout.comments !== 'hidden';
+    leavePages?.();
+    if (!leavePages || !shown) toggle('comments');
+  }, [leavePages, toggle, workspace.layout.comments]);
+  const commentActions = useRef(toggleComments);
+  commentActions.current = toggleComments;
   const versionActions = useRef({ askVersion, toggleVersions });
   versionActions.current = { askVersion, toggleVersions };
   /** Set while asking about unsaved writing as the window closes (true when quitting). */
@@ -122,6 +132,8 @@ function Window() {
     if (desktop) void setWindowUnsaved(isUnsaved || owed).catch(report(say));
   }, [desktop, isUnsaved, owed, say]);
   const [palette, setPalette] = useState(false);
+  /** What the writing on screen can have done to it, for Find anything (#299). */
+  const writingTools = useRef<Command[]>([]);
   const [shortcuts, setShortcuts] = useState(false);
   const [licences, setLicences] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -323,7 +335,8 @@ function Window() {
         else if (action === 'toggle-preview') {
           hintAfterClick('preview');
           toggle('preview');
-        } else if (action === 'focus') {
+        } else if (action === 'comments') commentActions.current();
+        else if (action === 'focus') {
           hintAfterClick('focus');
           setFocus((f) => !f);
         } else if (action === 'zoom-in') {
@@ -529,8 +542,10 @@ function Window() {
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
         );
       }
+      const comments = workspace.layout.comments !== 'hidden' && !leavePages;
+      all.push({ id: 'panel-comments', group: 'Actions', title: comments ? 'Hide the comments' : 'Show the comments', icon: 'text', words: 'panel remarks notes review feedback replies', run: toggleComments });
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });
-      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the page preview' : 'Show the page preview', icon: 'page', run: () => toggle('preview') });
+      all.push({ id: 'preview', group: 'Actions', title: preview ? 'Hide the pages' : 'Show the pages', icon: 'page', words: 'page preview print layout', run: () => toggle('preview') });
     }
     if (doc) {
       all.push(
@@ -545,7 +560,7 @@ function Window() {
         if (p.id !== current.id) all.push({ id: `preset-${p.id}`, group: 'Workspace', title: `Use the ${p.name} workspace`, icon: 'chevron', words: 'preset layout panels', run: () => choose(p.id) });
       }
       for (const panel of PANELS) {
-        if (panel.id === 'preview' || panel.id === 'versions' || panel.id === 'check') continue; // have their own commands above
+        if (panel.id === 'preview' || panel.id === 'comments' || panel.id === 'versions' || panel.id === 'check') continue; // have their own commands above
         if (panel.id === 'template' && !doc.files.includes(LOOK_FILE)) continue;
         const shown = layout[panel.id] !== 'hidden';
         all.push({ id: `panel-${panel.id}`, group: 'Workspace', title: `${shown ? 'Hide' : 'Show'} the ${panel.title.toLowerCase()}`, icon: 'chevron', words: 'panel', run: () => toggle(panel.id) });
@@ -578,20 +593,20 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
         )}
       </Shell>
-      <CommandPalette open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
+      <CommandPalette tools={writingTools} open={palette} onOpenChange={setPalette} actions={actions} pinned={workspace.pinned} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop, workspace.shortcuts)} />
       <LicencesDialog open={licences} onClose={() => setLicences(false)} />
       <UpdateDialog open={updating} onClose={() => setUpdating(false)} />
@@ -671,6 +686,14 @@ function Paused({ on, children }: { on: boolean; children: ReactNode }) {
 
 /** What a window shows before a document is open. */
 function Start({ expert, loading, recent, samples, onNew, onTemplate, onOpen, onOpenFolder, onOpenPublished, onImport, onRecent, onSample }: { expert: boolean; loading: boolean; recent: string[]; samples: Sample[]; onNew: () => void; onTemplate?: () => void; onOpen: () => void; onOpenFolder: () => void; onOpenPublished?: () => void; onImport?: () => void; onRecent: (path: string) => void; onSample: (id: string) => void }) {
+  /** Basic starts with the ways most people want (#299). */
+  const [more, setMore] = useState(false);
+  const folder = (
+    <Button onClick={onOpenFolder} autoFocus={more}>
+      <Icon name="open" />
+      Open folder
+    </Button>
+  );
   return (
     <div data-part="start" className="flex min-h-0 flex-1 flex-col items-start gap-8 overflow-y-auto px-10 py-12">
       <div className="flex flex-col gap-2">
@@ -693,21 +716,24 @@ function Start({ expert, loading, recent, samples, onNew, onTemplate, onOpen, on
             From a template
           </Button>
         )}
-        <Button onClick={onOpenFolder}>
-          <Icon name="open" />
-          Open folder
-        </Button>
+        {expert && folder}
         <Button onClick={onOpen}>
-          <Icon name="text" />
-          {expert ? 'Open a .typ file' : 'Open file'}
+          <Icon name={expert ? 'text' : 'open'} />
+          {expert ? 'Open a .typ file' : 'Open'}
         </Button>
-        {onOpenPublished && (
+        {!expert && !more && (
+          <Button variant="quiet" onClick={() => setMore(true)}>
+            More ways to start
+          </Button>
+        )}
+        {!expert && more && folder}
+        {(expert || more) && onOpenPublished && (
           <Button onClick={onOpenPublished}>
             <Icon name="open" />
             Open published
           </Button>
         )}
-        {onImport && (
+        {(expert || more) && onImport && (
           <Button onClick={onImport}>
             <Icon name="import" />
             Import

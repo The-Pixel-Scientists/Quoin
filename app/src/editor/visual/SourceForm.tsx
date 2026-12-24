@@ -76,7 +76,7 @@ export function SourceForm({ source, onChange, lookUp, onEnter }: Props) {
   const box = (name: Box, label: string) => (
     <label key={name} className="flex flex-col gap-1.5 text-sm font-semibold">
       {label}
-      <input type="text" value={source[name]} onChange={(e) => set({ [name]: e.target.value })} onKeyDown={enter(onEnter)} className={field} />
+      <input type="text" data-box={name} value={source[name]} onChange={(e) => set({ [name]: e.target.value })} onKeyDown={enter(onEnter)} className={field} />
     </label>
   );
   return (
@@ -86,7 +86,7 @@ export function SourceForm({ source, onChange, lookUp, onEnter }: Props) {
           DOI, if it has one
         </label>
         <div className="flex gap-2">
-          <input id="source-doi" data-autofocus type="text" value={source.doi} placeholder="10.1000/182" onChange={(e) => set({ doi: e.target.value })} onKeyDown={enter(() => void look())} aria-describedby="source-doi-about" className={field} />
+          <input id="source-doi" data-autofocus type="text" value={source.doi} placeholder="10.1038/nature12373" onChange={(e) => set({ doi: e.target.value })} onKeyDown={enter(() => void look())} aria-describedby="source-doi-about" className={field} />
           <Button className="shrink-0" onClick={() => void look()} disabled={looking || !source.doi.trim()}>
             Look it up
           </Button>

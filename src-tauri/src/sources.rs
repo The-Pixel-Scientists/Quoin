@@ -63,6 +63,9 @@ fn keep(root: &Path, key: Option<&str>, source: &Source) -> Result<(String, Stri
     Ok((key, file))
 }
 
+const UNSAID: &str =
+    "Its publisher gives no details Quoin can read. You can fill in the form yourself.";
+
 #[allow(deprecated)] // The updater's choice; a second one would double the crypto code.
 async fn look_up(from: &str, doi: &str) -> Result<Source, String> {
     let doi = written::doi(doi).ok_or(written::NOT_A_DOI)?;
@@ -84,6 +87,10 @@ async fn look_up(from: &str, doi: &str) -> Result<Source, String> {
     let failed = |e: reqwest::Error| {
         if e.is_connect() {
             "It could not be looked up: this computer cannot reach doi.org. You can fill in the form yourself."
+        } else if e.is_redirect() {
+            // Sent on to a plain page, or round in circles: doi.org knows it,
+            // and its publisher keeps no details to be read.
+            UNSAID
         } else {
             "It could not be looked up: no answer came. Try again, or fill in the form yourself."
         }
@@ -103,17 +110,15 @@ async fn look_up(from: &str, doi: &str) -> Result<Source, String> {
             ));
         }
     }
-    let unsaid =
-        "Its publisher gives no details Quoin can read. You can fill in the form yourself.";
     let mut body = Vec::new();
     while let Some(part) = answer.chunk().await.map_err(failed)? {
         if body.len() + part.len() > MOST {
-            return Err(unsaid.into());
+            return Err(UNSAID.into());
         }
         body.extend_from_slice(&part);
     }
-    let said = serde_json::from_slice(&body).map_err(|_| unsaid)?;
-    let source = written::from_csl(&said).ok_or(unsaid)?;
+    let said = serde_json::from_slice(&body).map_err(|_| UNSAID)?;
+    let source = written::from_csl(&said).ok_or(UNSAID)?;
     // The one that was asked about, whatever the answer calls it.
     Ok(Source { doi, ..source })
 }
@@ -263,6 +268,25 @@ mod tests {
         assert!(why("10.1000/1", 404, "").starts_with("Nothing has that DOI"));
         assert!(why("10.1000/1", 503, "").contains("error 503"));
         assert!(why("10.1000/1", 200, "<html>").starts_with("Its publisher gives no details"));
+        // One that is only ever sent on to somewhere else.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let from = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let _ = lines
+                    .map_while(Result::ok)
+                    .take_while(|l| !l.is_empty())
+                    .count();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.0 302 X\r\nLocation: /round\r\nContent-Length: 0\r\n\r\n"
+                );
+            }
+        });
+        let round = tauri::async_runtime::block_on(look_up(&from, "10.1000/1"));
+        assert_eq!(round.unwrap_err(), UNSAID);
         let offline = look_up("http://127.0.0.1:9", "10.1000/1");
         let why = tauri::async_runtime::block_on(offline).unwrap_err();
         assert!(why.contains("cannot reach doi.org"), "{why}");

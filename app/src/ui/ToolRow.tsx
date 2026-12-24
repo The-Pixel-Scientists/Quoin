@@ -7,16 +7,21 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
 
 export interface Tool {
   id: string;
   /** The highest goes under More first. Without one it always stays, and `Infinity` is under More however wide the row is. */
   fold?: number;
+  /** What it is for, a heading under More when there are many there (#299). */
+  group?: string;
   node: ReactNode;
 }
 
 /** The space between two tools, `gap-1`. */
 const GAP = 4;
+/** This many are read at a glance, with no headings. */
+const FEW = 6;
 /** The More button before it has been drawn. */
 const MORE = 80;
 
@@ -76,6 +81,8 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
   }, [open]);
 
   const rest = tools.filter((t) => under.includes(t.id));
+  const groups = rest.length > FEW ? [...new Set(rest.map((t) => t.group))] : [undefined];
+  const inGroup = (group: string | undefined) => rest.filter((t) => groups.length === 1 || t.group === group);
   return (
     <div data-part="tools" role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
       <div ref={row} className="flex items-center gap-1">
@@ -103,11 +110,20 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
               More
             </Button>
             {open && (
-              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 flex max-h-[60vh] w-max flex-col overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg [&>span>button]:w-full [&>span>button]:justify-start">
-                {rest.map((t) => (
-                  <span key={t.id} className="flex flex-col whitespace-nowrap">
-                    {t.node}
-                  </span>
+              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 flex max-h-[calc(100vh-11rem)] w-max flex-col overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg">
+                {groups.map((group, i) => (
+                  <div key={group ?? i} {...(group ? { role: 'group', 'aria-label': group } : {})} className={cx('flex flex-col', i > 0 && 'mt-1 border-t border-divider pt-1')}>
+                    {group && (
+                      <span aria-hidden className="px-3 pt-1 pb-0.5 text-xs font-semibold text-muted">
+                        {group}
+                      </span>
+                    )}
+                    {inGroup(group).map((t) => (
+                      <span key={t.id} className="flex flex-col whitespace-nowrap [&>button]:w-full [&>button]:justify-start">
+                        {t.node}
+                      </span>
+                    ))}
+                  </div>
                 ))}
               </div>
             )}

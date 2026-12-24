@@ -55,6 +55,7 @@ import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Pictur
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
+import type { Command } from '../shell/CommandPalette.tsx';
 import { CommentsPanel } from '../comments/CommentsPanel.tsx';
 import { ReviewedDialog } from '../comments/ReviewedDialog.tsx';
 import { anchor } from '../comments/comments.ts';
@@ -171,7 +172,7 @@ function selectionInWriting(): boolean {
   return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
 }
 
-export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
+export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, followWrites, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
@@ -797,6 +798,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     else if (!expert && layout.preview !== 'hidden') onTogglePreview?.();
   }, [expert, narrow, layout.preview, onTogglePreview]);
 
+  // Comments are beside the writing, so asking for them leaves the pages.
+  const commentsAsked = layout.comments !== 'hidden';
+  useEffect(() => {
+    if (commentsAsked) setNarrowPages(false);
+  }, [commentsAsked]);
+
   /** A slot to put the cursor in once the main file is open for writing (issue #31). */
   const slotWanted = useRef<string | null>(null);
   const openSlot = useCallback(
@@ -979,6 +986,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // the pages exactly as they print, and back. Expert keeps them side by side.
   const turns = expert && narrow;
   const pagesOnly = turns ? narrowPages : !expert && layout.preview !== 'hidden';
+  const leave = useRef(toWriting);
+  leave.current = toWriting;
+  useEffect(() => {
+    onPages?.(() => (pagesOnly ? () => leave.current() : null));
+    return () => onPages?.(() => null);
+  }, [onPages, pagesOnly]);
   /** Where the cursor goes when the writing comes back in place of the pages. */
   const leftAt = useRef<{ file: string; offset: number; /** The text it is a place in. */ text?: string } | null>(null);
 
@@ -1102,7 +1115,26 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   // The template editor changes the pages, so it stays beside them, and
   // the accessibility check is about them.
   const beyond = (side: 'start' | 'end') => panelsAt(layout, side).filter((p) => (p === 'template' && hasLook) || p === 'check');
-  const columns: (PanelId | 'source')[] = pagesOnly ? [...beyond('start'), 'preview', ...(expert && versions?.shown ? (['versions'] as const) : []), ...beyond('end')] : [...beside('start'), 'source', ...beside('end')];
+  const all: (PanelId | 'source')[] = pagesOnly ? [...beyond('start'), 'preview', ...(expert && versions?.shown ? (['versions'] as const) : []), ...beyond('end')] : [...beside('start'), 'source', ...beside('end')];
+  // Beside the writing there is no room for them in a narrow window (#298).
+  const under = narrow && all.includes('comments');
+  const columns = under ? all.filter((c) => c !== 'comments') : all;
+  const openComments = comments.placed.filter((p) => !p.thread.resolved).length + comments.elsewhere.length;
+  const commentsPanel = () => (
+    <CommentsPanel
+      comments={comments}
+      onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))}
+      nameOf={nameOf}
+      onOpen={(t) => void openThread(t)}
+      onClose={
+        onCloseComments &&
+        (() => {
+          onCloseComments();
+          focusWriting();
+        })
+      }
+    />
+  );
   const pagesShown = turns ? narrowPages : layout.preview !== 'hidden';
   const showPages = () => (turns ? setNarrowPages(true) : onTogglePreview?.());
   const toggleTemplate = () => {
@@ -1143,80 +1175,80 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           <span className="italic">Italic</span>
         </Button>
       ) },
-    onBar('underline') && { id: 'underline', fold: 1, node: (
+    onBar('underline') && { id: 'underline', group: 'Words', fold: 1, node: (
         <Button variant="quiet" aria-pressed={place?.marks?.includes('underline') ?? false} onClick={() => pane.current?.toggleMark('underline')} aria-keyshortcuts="Control+U Meta+U" title={tip('Underline', 'underline')}>
           <span className="underline">Underline</span>
         </Button>
       ) },
-    onBar('superscript') && { id: 'superscript', fold: 17, node: (
+    onBar('highlight') && { id: 'highlight', group: 'Words', fold: 11, node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('highlight') ?? false} onClick={() => pane.current?.toggleMark('highlight')} aria-keyshortcuts="Control+Shift+H Meta+Shift+H" title={tip('Highlight', 'highlight')}>
+          <mark className="px-0.5">Highlight</mark>
+        </Button>
+      ) },
+    onBar('strike') && { id: 'strike', group: 'Words', fold: 11, node: (
+        <Button variant="quiet" aria-pressed={place?.marks?.includes('strike') ?? false} onClick={() => pane.current?.toggleMark('strike')} aria-keyshortcuts="Control+Shift+X Meta+Shift+X" title={tip('Strikethrough', 'strike')}>
+          <s>Strikethrough</s>
+        </Button>
+      ) },
+    onBar('superscript') && { id: 'superscript', group: 'Words', fold: 17, node: (
         <Button variant="quiet" aria-label="Superscript" aria-pressed={place?.marks?.includes('super') ?? false} onClick={() => pane.current?.toggleMark('super')} aria-keyshortcuts="Control+Shift+P Meta+Shift+P" title={tip('Superscript', 'superscript')}>
           <span aria-hidden>
             x<sup>2</sup>
           </span>
         </Button>
       ) },
-    onBar('subscript') && { id: 'subscript', fold: 18, node: (
+    onBar('subscript') && { id: 'subscript', group: 'Words', fold: 18, node: (
         <Button variant="quiet" aria-label="Subscript" aria-pressed={place?.marks?.includes('sub') ?? false} onClick={() => pane.current?.toggleMark('sub')} aria-keyshortcuts="Control+Shift+B Meta+Shift+B" title={tip('Subscript', 'subscript')}>
           <span aria-hidden>
             x<sub>2</sub>
           </span>
         </Button>
       ) },
-    onBar('highlight') && { id: 'highlight', fold: Infinity, node: (
-        <Button variant="quiet" aria-pressed={place?.marks?.includes('highlight') ?? false} onClick={() => pane.current?.toggleMark('highlight')} aria-keyshortcuts="Control+Shift+H Meta+Shift+H" title={tip('Highlight', 'highlight')}>
-          <mark className="px-0.5">Highlight</mark>
-        </Button>
-      ) },
-    onBar('strike') && { id: 'strike', fold: Infinity, node: (
-        <Button variant="quiet" aria-pressed={place?.marks?.includes('strike') ?? false} onClick={() => pane.current?.toggleMark('strike')} aria-keyshortcuts="Control+Shift+X Meta+Shift+X" title={tip('Strikethrough', 'strike')}>
-          <s>Strikethrough</s>
-        </Button>
-      ) },
-    expert && onBar('colour') && { id: 'colour', fold: Infinity, node: (
+    expert && onBar('colour') && { id: 'colour', group: 'Words', fold: Infinity, node: (
         <Button variant="quiet" onClick={() => ask('colour')}>
           Text colour
         </Button>
       ) },
-    onBar('quotation') && { id: 'quotation', fold: 10, node: (
+    onBar('quotation') && { id: 'quotation', group: 'Paragraph', fold: 10, node: (
         <Button variant="quiet" aria-pressed={place?.frame?.callee === 'quote'} onClick={() => pane.current?.toggleQuotation()} aria-keyshortcuts="Control+Shift+9 Meta+Shift+9" title={tip('Quotation', 'quotation')}>
           Quotation
         </Button>
       ) },
     ...(['center', 'right'] as const).map(
       (side) =>
-        onBar(side) && { id: side, fold: 12, node: (
+        onBar(side) && { id: side, group: 'Paragraph', fold: 12, node: (
             <Button variant="quiet" aria-pressed={place?.frame?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : 'Set the paragraph on the right, or back'}>
               {side === 'center' ? 'Centre' : 'Right'}
             </Button>
           ) },
     ),
     { id: 'rule', node: <span aria-hidden="true" className="mx-1 h-5 w-px bg-divider" /> },
-    onBar('picture') && backend.addPicture && { id: 'picture', fold: 2, node: (
+    onBar('picture') && backend.addPicture && { id: 'picture', group: 'Add', fold: 2, node: (
         <Button variant="quiet" onClick={() => void add('picture')}>
           Picture
         </Button>
       ) },
-    onBar('table') && { id: 'table', fold: 3, node: (
+    onBar('table') && { id: 'table', group: 'Add', fold: 3, node: (
         <Button variant="quiet" onClick={() => void add('table')}>
           Table
         </Button>
       ) },
-    onBar('contents') && { id: 'contents', fold: 14, node: (
+    onBar('contents') && { id: 'contents', group: 'Add', fold: 14, node: (
         <Button variant="quiet" onClick={addContents}>
           Contents
         </Button>
       ) },
-    onBar('pagebreak') && { id: 'pagebreak', fold: 9, node: (
+    onBar('pagebreak') && { id: 'pagebreak', group: 'Add', fold: 9, node: (
         <Button variant="quiet" onClick={addPageBreak} aria-keyshortcuts="Control+Enter Meta+Enter" title={`Page break (${pageBreakKeys().join('+')})`}>
           Page break
         </Button>
       ) },
-    onBar('chapter') && backend.chapters && { id: 'chapter', fold: 15, node: (
+    onBar('chapter') && backend.chapters && { id: 'chapter', group: 'Add', fold: 15, node: (
         <Button variant="quiet" onClick={addChapter}>
           Chapter
         </Button>
       ) },
-    onBar('move') && { id: 'move', fold: 20, node: (
+    onBar('move') && { id: 'move', group: 'Arrange', fold: 20, node: (
         <>
           {[true, false].map((up) => (
             <Button key={String(up)} variant="quiet" onClick={() => pane.current?.move(up)} title={`Move the paragraph, picture or chapter ${up ? 'up' : 'down'} (${moveKeys(up).join('+')})`}>
@@ -1225,47 +1257,47 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           ))}
         </>
       ) },
-    onBar('footnote') && { id: 'footnote', fold: 6, node: (
+    onBar('footnote') && { id: 'footnote', group: 'Add', fold: 6, node: (
         <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F" title={tip('Footnote', 'footnote')}>
           Footnote
         </Button>
       ) },
-    onBar('reference') && { id: 'reference', fold: 12, node: (
+    onBar('reference') && { id: 'reference', group: 'Add', fold: 12, node: (
         <Button variant="quiet" onClick={() => ask('reference')} aria-keyshortcuts="Control+Alt+R Meta+Alt+R" title={tip('Cross-reference', 'reference')}>
           Cross-reference
         </Button>
       ) },
-    onBar('citation') && { id: 'citation', fold: 7, node: (
+    onBar('citation') && { id: 'citation', group: 'Add', fold: 7, node: (
         <Button variant="quiet" onClick={() => ask('citation')} aria-keyshortcuts="Control+Alt+C Meta+Alt+C" title={tip('Citation', 'citation')}>
           Citation
         </Button>
       ) },
-    onBar('math') && { id: 'math', fold: 13, node: (
+    onBar('math') && { id: 'math', group: 'Add', fold: 13, node: (
         <Button variant="quiet" onClick={() => ask('math')} aria-keyshortcuts="Control+Alt+M Meta+Alt+M" title={tip('Equation', 'math')}>
           Equation
         </Button>
       ) },
-    backend.data && onBar('data') && { id: 'data', fold: 16, node: (
+    backend.data && onBar('data') && { id: 'data', group: 'Add', fold: 16, node: (
         <Button variant="quiet" onClick={() => ask('data')}>
           Data
         </Button>
       ) },
-    onBar('link') && { id: 'link', fold: 4, node: (
+    onBar('link') && { id: 'link', group: 'Add', fold: 4, node: (
         <Button variant="quiet" onClick={() => ask('link')} aria-keyshortcuts="Control+Alt+L Meta+Alt+L" title={tip('Link', 'link')}>
           {place?.link ? 'Change link' : 'Link'}
         </Button>
       ) },
-    onBar('comment') && { id: 'comment', fold: 5, node: (
+    onBar('comment') && { id: 'comment', group: 'Add', fold: 5, node: (
         <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K" title={tip('Comment', 'comment')}>
           Comment
         </Button>
       ) },
-    onBar('name') && { id: 'name', fold: 19, node: (
+    onBar('name') && { id: 'name', group: 'Add', fold: 19, node: (
         <Button variant="quiet" onClick={() => ask('name')} disabled={!naming} title={naming ? undefined : 'Put the cursor in a heading, caption or table that has no name yet.'}>
           Name it
         </Button>
       ) },
-    onBar('snippet') && snippets.some((sn) => sn.text) && { id: 'snippet', fold: 11, node: (
+    onBar('snippet') && snippets.some((sn) => sn.text) && { id: 'snippet', group: 'Add', fold: 11, node: (
         <Button
           variant="quiet"
           onClick={() => {
@@ -1277,7 +1309,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </Button>
       ) },
     counting !== null && { id: 'counting', node: <ListTools form={counting} choose={(form) => pane.current?.setCounting(form)} /> },
-    onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', fold: 8, node: (
+    onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', group: 'Words', fold: 8, node: (
         <>
           <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
           <StyleTools
@@ -1292,6 +1324,62 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         </>
       ) },
   ];
+
+  // The same tools for Find anything (#299), also those a preset leaves off
+  // the bar. Each waits for the palette to close and the writing to have the
+  // keyboard, as after a click.
+  const asCommands = (): Command[] => {
+    const mark = (name: 'strong' | 'emph' | 'underline' | 'highlight' | 'strike' | 'super' | 'sub') => () => pane.current?.toggleMark(name);
+    const list: ([string, string, () => unknown, ShortcutCommand?] | false | undefined)[] = [
+      ['Bold', 'strong heavy', mark('strong'), 'bold'],
+      ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
+      ['Underline', '', mark('underline'), 'underline'],
+      ['Highlight', 'marker yellow colour', mark('highlight'), 'highlight'],
+      ['Strikethrough', 'cross out', mark('strike'), 'strike'],
+      ['Superscript', 'raised power', mark('super'), 'superscript'],
+      ['Subscript', 'lowered', mark('sub'), 'subscript'],
+      expert && ['Text colour…', 'color', () => ask('colour')],
+      ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
+      ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
+      ['Set the paragraph on the right', 'align', () => pane.current?.toggleSide('right')],
+      backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
+      ['Add a table…', 'grid rows columns insert', () => add('table')],
+      ['Add a table of contents…', 'list of figures tables insert', addContents],
+      ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
+      backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
+      ['Move up', 'paragraph picture reorder arrange', () => pane.current?.move(true)],
+      ['Move down', 'paragraph picture reorder arrange', () => pane.current?.move(false)],
+      ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],
+      ['Add a cross-reference…', 'link see heading figure insert', () => ask('reference'), 'reference'],
+      ['Add a citation…', 'source reference bibliography cite doi zotero insert', () => ask('citation'), 'citation'],
+      ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
+      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table insert', () => ask('data')],
+      backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
+      ['Add a link…', 'web address url insert', () => ask('link'), 'link'],
+      ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
+      naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
+      ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
+      ['Document settings…', 'title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
+    ];
+    return list
+      .filter((t) => t !== false && t !== undefined)
+      .map(([title, words, run, keys]) => ({
+        id: `write-${title}`,
+        group: 'Writing',
+        title,
+        icon: 'text',
+        words,
+        ...(keys ? { keys: keysOf(keys) } : {}),
+        run: () =>
+          requestAnimationFrame(() =>
+            setTimeout(() => {
+              pane.current?.focus();
+              void run();
+            }),
+          ),
+      }));
+  };
+  if (toolsFor) toolsFor.current = writing && shown?.file === file ? asCommands() : [];
 
   const goTo = (d: Diagnostic) => {
     if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);
@@ -1431,7 +1519,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       {writing && shown?.file === file && (
         <ToolRow label="Writing tools" tools={writingTools.filter((t) => t !== false && t !== undefined)} />
       )}
-      <MathDialog target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
+      <MathDialog expert={expert} target={mathAt} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} onClose={doneMath} />
       <SpellingDialog
         word={spellingAt}
         known={spellingAt !== null && !misspelt.has(spellingAt.word)}
@@ -1448,6 +1536,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       />
       <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <CitationDialog
+        expert={expert}
         open={asking === 'citation'}
         at={askedAt?.to ?? null}
         change={askedAt?.change ?? null}
@@ -1500,6 +1589,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             }}
             tally={backend.tally}
             check={checkTally}
+            onBack={() => say('The old figures are back.', 'success')}
             onGo={(at) => {
               setFigures(null);
               void select(at.file, at.from, at.to);
@@ -1657,7 +1747,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           if (c === 'comments')
             return (
               <div key={c} data-panel="comments" className={cx(edge, 'bg-canvas/40')}>
-                <CommentsPanel comments={comments} onShow={(from, to) => void select(file, byteOffset(text, from), byteOffset(text, to))} nameOf={nameOf} onOpen={(t) => void openThread(t)} />
+                {commentsPanel()}
               </div>
             );
           if (c === 'versions')
@@ -1762,6 +1852,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           );
         })}
       </div>
+      {under && (
+        <div data-panel="comments" className="flex max-h-[40%] min-h-32 shrink-0 flex-col border-t border-divider bg-canvas/40">
+          {commentsPanel()}
+        </div>
+      )}
 
       <footer data-part="status" className="flex max-h-40 min-h-9 flex-col gap-1 overflow-y-auto border-t border-divider px-7 py-2 text-sm">
         <SaidProblems problems={errors} />
@@ -1776,6 +1871,18 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {findings !== null && findings.length > 0 && layout.check === 'hidden' && onToggleCheck && (
             <button type="button" onClick={onToggleCheck} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
               Accessibility: {countFindings(findings.length)} to put right
+            </button>
+          )}
+          {openComments > 0 && !all.includes('comments') && showPanel && (
+            <button
+              type="button"
+              onClick={() => {
+                toWriting();
+                showPanel('comments');
+              }}
+              className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline"
+            >
+              {openComments === 1 ? '1 comment' : `${openComments} comments`}
             </button>
           )}
           {figuresIn !== null && figuresIn.length > 0 && (

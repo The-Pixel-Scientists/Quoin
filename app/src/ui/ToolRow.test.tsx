@@ -29,6 +29,19 @@ it('folds the tools used least first, and only as many as it must', () => {
   expect(kept(255)).toEqual(['strike', 'data']);
 });
 
+it('puts a long list under More in groups, and a short one in none (#299)', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const names = ['Highlight', 'Centre', 'Contents', 'Chapter', 'Equation', 'Data', 'Move up'];
+  const group = (n: string) => (n === 'Highlight' ? 'Words' : n === 'Centre' ? 'Paragraph' : n === 'Move up' ? 'Arrange' : 'Add');
+  const tools = names.map((n) => ({ id: n, group: group(n), fold: Infinity, node: <button>{n}</button> }));
+  const { rerender } = render(<ToolRow label="Writing tools" tools={tools} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+  const groups = () => within(screen.getByRole('group', { name: 'More tools' })).queryAllByRole('group');
+  expect(groups().map((g) => [g.getAttribute('aria-label'), within(g).getAllByRole('button').length])).toEqual([['Words', 1], ['Paragraph', 1], ['Add', 4], ['Arrange', 1]]);
+  rerender(<ToolRow label="Writing tools" tools={tools.slice(0, 6)} />);
+  expect(groups()).toEqual([]);
+});
+
 it('keeps one row as the window narrows, with the rest under More (issue #218)', async () => {
   let room = 400;
   let resized = () => {};

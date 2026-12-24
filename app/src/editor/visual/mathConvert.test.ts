@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { toTex, toTypst, unwrapMath, wrapMath } from './mathConvert.ts';
+import { drawable, toTex, toTypst, unwrapMath, wrapMath } from './mathConvert.ts';
 
 // Notation people write most, and what it reads as after a trip through
 // the drawn editor and back. Where the Typst changes, it draws the same.
@@ -38,5 +38,27 @@ describe('maths both ways (issue #20)', () => {
     expect(unwrapMath('$ x^2 $')).toEqual({ body: 'x^2', block: true });
     expect(wrapMath(' a + b ', false)).toBe('$a + b$');
     expect(wrapMath('a + b', true)).toBe('$ a + b $');
+  });
+});
+
+describe('what the drawn field writes for itself', () => {
+  it('is written in names Typst has', () => {
+    expect(toTypst('\\int_0^1x\\,\\differentialD x')).toContain('dif x');
+    expect(toTypst('\\exponentialE^{\\imaginaryI\\pi}')).toBe('e^(i pi)');
+    expect(toTypst('f^{\\doubleprime}')).toBe('f^prime.double');
+    expect(toTypst('a\\otimes\\aleph')).toBe('a times.o aleph');
+    expect(toTypst('\\bm{x}')).toBe('bold(x)');
+    expect(toTypst('\\left\\Vert x\\right\\Vert')).not.toBeNull();
+    // Words are words.
+    expect(toTypst('\\text{alef}')).toBe('"alef"');
+  });
+
+  it('is not read while a box is empty, or where Typst has nothing like it', () => {
+    for (const tex of ['\\sqrt{\\placeholder{}}', '\\boxed{x}', '\\color{red}x']) expect(toTypst(tex)).toBeNull();
+  });
+
+  it('says what would be lost by drawing it', () => {
+    for (const kept of ['x^2 + 1/2', 'sqrt(x)', 'integral_0^1 x dif x', 'mat(delim: "[", a, b; c, d)']) expect(drawable(kept)).toBe(true);
+    for (const lost of ['norm(x)', '#calc.pi', 'sum_(']) expect(drawable(lost)).toBe(false);
   });
 });

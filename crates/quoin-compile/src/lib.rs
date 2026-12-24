@@ -24,6 +24,7 @@ mod drawn;
 mod epub;
 pub mod equations;
 pub mod frames;
+mod gaps;
 mod laid_out;
 mod latex;
 mod links;
@@ -830,6 +831,7 @@ impl Compiler {
                 numbers::settle(&mut document);
                 laid_out::settle(&mut document);
                 sizes::settle(&mut document);
+                gaps::settle(&mut document, &world);
                 colours::settle(&mut document, &world);
                 write(&document, &world).map_err(|message| {
                     vec![Diagnostic {

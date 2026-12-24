@@ -55,7 +55,8 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("export-pdf", "Export…"),
     ("print", "Print…"),
     ("preferences", "Preferences…"),
-    ("toggle-preview", "Page Preview"),
+    ("toggle-preview", "Pages"),
+    ("comments", "Comments"),
     ("focus", "Focus View"),
     ("zoom-in", "Zoom In"),
     ("zoom-out", "Zoom Out"),
@@ -219,6 +220,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let view = SubmenuBuilder::new(app, "View")
         .item(&action("toggle-preview")?)
+        .item(&action("comments")?)
         .item(&action("focus")?)
         .separator()
         .item(&action("zoom-in")?)

@@ -16,13 +16,43 @@ export function toTex(typst: string): string | null {
   }
 }
 
+/** What MathLive writes for some keys, such as the d of dx, and older names, as Typst has them now. */
+const NAMES: Record<string, string> = {
+  differentialD: 'dif',
+  capitalDifferentialD: 'Dif',
+  exponentialE: 'e',
+  imaginaryI: 'i',
+  imaginaryJ: 'j',
+  doubleprime: 'prime.double',
+  'dot.circle': 'dot.o',
+  'times.circle': 'times.o',
+  'minus.circle': 'minus.o',
+  alef: 'aleph',
+};
+const NAME = /(?<![\w.])(?:differentialD|capitalDifferentialD|exponentialE|imaginaryI|imaginaryJ|doubleprime|dot\.circle|times\.circle|minus\.circle|alef)(?![\w.])/g;
+/** Commands the converter lets through by name, which Typst would stop at. The first is a box still to be filled. */
+const UNREAD = /\\(?:placeholder|boxed|color|textcolor|colorbox|fcolorbox|bbox|xleftarrow|xrightarrow|enclose|tripleprime)(?![A-Za-z])/;
+
 /** Typst maths from MathLive's LaTeX, or null when it cannot be read. */
 export function toTypst(tex: string): string | null {
+  if (UNREAD.test(tex)) return null;
   try {
-    return tex2typst(tex, { fracToSlash: false });
+    const typst = tex2typst(tex.replace(/\\bm(?![A-Za-z])/g, '\\boldsymbol').replace(/\\(left|right)\\(?:lVert|rVert|Vert)(?![A-Za-z])/g, '\\$1\\|'), { fracToSlash: false });
+    // Not in the words between quotation marks.
+    return typst.replace(/"(?:[^"\\]|\\.)*"|[^"]+/g, (part) => (part.startsWith('"') ? part : part.replace(NAME, (name) => NAMES[name]!)));
   } catch {
     return null;
   }
+}
+
+/** Whether the drawn field can hold this maths: nothing it names is lost on the way there and back. */
+export function drawable(typst: string): boolean {
+  const tex = toTex(typst);
+  const back = tex === null || typst.includes('#') ? null : toTypst(tex);
+  if (back === null) return false;
+  const words = (text: string): string[] => text.match(/[A-Za-z]{2,}/g) ?? [];
+  const kept = new Set(words(back));
+  return words(typst).every((word) => kept.has(word));
 }
 
 /** The maths inside the dollars, and whether it stands on its own line (spaces inside the dollars). */

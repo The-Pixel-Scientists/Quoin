@@ -98,13 +98,20 @@ function Thread({ placed, comments, onShow }: { placed: PlacedThread; comments: 
   );
 }
 
-export function CommentsPanel({ comments, onShow, nameOf, onOpen }: { comments: Comments; onShow: (from: number, to: number) => void; /** What a file is called. */ nameOf: (file: string) => string; /** Goes to a thread in another file. */ onOpen: (thread: CommentThread) => void }) {
+export function CommentsPanel({ comments, onShow, nameOf, onOpen, onClose }: { comments: Comments; /** Puts the panel away. */ onClose?: (() => void) | undefined; onShow: (from: number, to: number) => void; /** What a file is called. */ nameOf: (file: string) => string; /** Goes to a thread in another file. */ onOpen: (thread: CommentThread) => void }) {
   const [showResolved, setShowResolved] = useState(false);
   const open = comments.placed.filter((p) => !p.thread.resolved);
   const resolved = comments.placed.filter((p) => p.thread.resolved);
   return (
     <section aria-label="Comments" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <h2 className="text-sm font-semibold">Comments</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Comments</h2>
+        {onClose && (
+          <Button variant="quiet" onClick={onClose} aria-label="Close the comments">
+            Close
+          </Button>
+        )}
+      </div>
       {open.length === 0 && <p className="text-sm text-muted">{comments.elsewhere.length > 0 ? 'No open comments here.' : 'No open comments.'} Select some text and choose Comment, or press {keysOf('comment').join('+')}.</p>}
       <ul aria-label="Open comments" className="flex flex-col gap-2">
         {open.map((p) => (
