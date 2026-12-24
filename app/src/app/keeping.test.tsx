@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { AddComment } from '../comments/AddComment.tsx';
-import { COMMENTS_FILE } from '../comments/comments.ts';
+import { COMMENTS_FILE, readComments } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
 import type { Comments } from '../comments/useComments.ts';
 import { SourceEditor } from '../editor/SourceEditor.tsx';
@@ -264,17 +264,19 @@ describe('the cursor in the Typst view', () => {
 describe('comments', () => {
   const thread = (id: string, text: string) => ({ id, file: 'main.typ', quote: 'One', prefix: '', suffix: '', near: 0, messages: [{ author: 'Ann', at: '', text }] });
 
-  async function commentsOn(backend: Backend) {
+  async function commentsOn(backend: Backend, now: { text?: string } = {}) {
     let comments!: Comments;
     const said: string[] = [];
-    function Probe() {
-      comments = useComments({ backend, root: '/a', file: 'main.typ', text: 'One', diskChanges: 0, author: 'Bea', warn: (m) => said.push(m) });
+    function Probe({ text = 'One', unsaved = false }: { text?: string; unsaved?: boolean }) {
+      comments = useComments({ backend, root: '/a', file: 'main.typ', text, diskChanges: 0, unsaved, author: 'Bea', warn: (m) => said.push(m) });
       return null;
     }
     await backend.open('/a');
-    render(<Probe />);
+    const { rerender } = render(<Probe {...now} />);
     await act(async () => {});
-    return { comments: () => comments, said };
+    /** The writing as it is after a change, or after saving it. */
+    const write = (text: string, unsaved = true) => act(async () => rerender(<Probe text={text} unsaved={unsaved} />));
+    return { comments: () => comments, said, write };
   }
 
   it('are added to what someone else has put there since', async () => {
@@ -285,6 +287,27 @@ describe('comments', () => {
     await act(async () => comments().add(0, 3, 'Mine'));
     const kept = JSON.parse(folders['/a']![COMMENTS_FILE]!) as { threads: { messages: { text: string }[] }[] };
     expect(kept.threads.map((t) => t.messages[0]!.text)).toEqual(['First', 'From Ann', 'Mine']);
+  });
+
+  it('stay on their words while those, and then the words around them, are changed, and after saving', async () => {
+    const was = 'The harbour master reads the swell at the bar. The boats turn back when the tide table says so, and wait.';
+    const on = { ...thread('c-1', 'Which one?'), quote: 'the tide table', prefix: 'at the bar. The boats turn back when ', suffix: ' says so, and wait.' };
+    const { backend, folders } = disk({ '/a': { 'main.typ': was, [COMMENTS_FILE]: JSON.stringify({ threads: [on] }) } });
+    const { comments, write, said } = await commentsOn(backend, { text: was });
+    const steps = ['the almanac', 'the almanac on the wall'].map((w) => was.replace('the tide table', w));
+    steps.push(steps[1]!.replace('turn back when', 'are home as soon as'), steps[1]!.replace('turn back when', 'are home as soon as').replace('says so, and wait', 'has told them to'));
+    for (const text of steps) await write(text);
+    expect(comments().placed[0]!.words).toBe('the almanac on the wall');
+    expect(readComments(folders['/a']![COMMENTS_FILE]!).threads[0]!.suffix).toBe(on.suffix);
+    await write(steps[3]!, false);
+    const [kept] = readComments(folders['/a']![COMMENTS_FILE]!).threads;
+    expect(kept).toMatchObject({ quote: 'the tide table', suffix: ' has told them to.' });
+    expect(said).toEqual([]);
+    // With nothing left of them, the comment says what it was on.
+    await write(steps[3]!.replace('the almanac on the wall ', ''));
+    expect(comments().placed[0]).toMatchObject({ at: null, words: 'the tide table' });
+    for (const typed of ['t', 'th', 'the', 'the ', 'the log', 'the log.', 'the log. Then']) await write(steps[3]!.replace('the almanac on the wall', typed));
+    expect(comments().placed[0]!.words).toBe('the log.');
   });
 
   it('never replace a file that cannot be read', async () => {

@@ -66,9 +66,42 @@ function frontMatch(a: string, b: string): number {
   return n;
 }
 
+/** Characters that must match on each side, and in all, before words that have changed count as the same place. */
+const LEAST_SIDE = 8;
+const LEAST_BOTH = 24;
+
+/** Every place `part` begins in `text`. */
+function places(text: string, part: string): number[] {
+  const out: number[] = [];
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) out.push(at);
+  return out;
+}
+
+/**
+ * Where the quote was, when its words have been changed and what is around
+ * them has not: whatever now stands between the two.
+ */
+function changed(text: string, s: Selector): { from: number; to: number; score: number } | null {
+  // A side cut short was the start or the end of the file, and says too little anywhere else.
+  const starts = s.prefix.length < LEAST_SIDE ? (text.startsWith(s.prefix) ? [s.prefix.length] : []) : places(text, s.prefix.slice(-LEAST_SIDE)).map((at) => at + LEAST_SIDE);
+  const ends = s.suffix.length < LEAST_SIDE ? (text.endsWith(s.suffix) ? [text.length - s.suffix.length] : []) : places(text, s.suffix.slice(0, LEAST_SIDE));
+  let best: { from: number; to: number; score: number } | null = null;
+  for (const from of starts) {
+    for (const to of ends) {
+      if (to <= from || to - from > 2 * s.quote.length + 120) continue;
+      const score = backMatch(text.slice(Math.max(0, from - CONTEXT), from), s.prefix) + frontMatch(text.slice(to, to + CONTEXT), s.suffix);
+      const between = text.slice(from, to);
+      if (score < LEAST_BOTH || !between.trim() || (/\n\s*\n/.test(between) && !/\n\s*\n/.test(s.quote))) continue;
+      if (!best || score > best.score || (score === best.score && Math.abs(from - s.near) < Math.abs(best.from - s.near))) best = { from, to, score };
+    }
+  }
+  return best;
+}
+
 /**
  * Where the selector's quote is now: the copy whose surroundings match best,
- * and of equals the one nearest where it was. Null when the quote has gone.
+ * and of equals the one nearest where it was. When its words were changed,
+ * it is what stands in their place. Null when they have gone.
  */
 export function anchor(text: string, s: Selector): { from: number; to: number } | null {
   if (!s.quote) return null;
@@ -78,7 +111,33 @@ export function anchor(text: string, s: Selector): { from: number; to: number } 
     const distance = Math.abs(at - s.near);
     if (!best || score > best.score || (score === best.score && distance < best.distance)) best = { at, score, distance };
   }
+  if (!best || best.score < CONTEXT) {
+    // The same words somewhere else are not the ones it was on.
+    const now = changed(text, s);
+    if (now && (!best || now.score >= best.score + CONTEXT / 2)) return { from: now.from, to: now.to };
+  }
   return best ? { from: best.at, to: best.at + s.quote.length } : null;
+}
+
+/**
+ * Follows a stretch of `was` into `now`, through the one stretch that
+ * differs; null when nothing is left of it. With `grows`, what is typed
+ * straight after it is part of it, as when its words are typed anew.
+ */
+export function changeBetween(was: string, now: string): (at: { from: number; to: number }, grows?: boolean) => { from: number; to: number } | null {
+  const start = frontMatch(was, now);
+  const end = Math.min(backMatch(was, now), Math.min(was.length, now.length) - start);
+  const [oldEnd, newEnd] = [was.length - end, now.length - end];
+  return ({ from, to }, grows = false) => {
+    // Typing " on" before " the" looks the same as typing "on " after its space.
+    const slid = start - to;
+    if (grows && slid > 0 && start === oldEnd && slid <= newEnd - start && was.slice(to, start) === now.slice(newEnd - slid, newEnd)) return { from, to: newEnd - slid };
+    const at = {
+      from: from < start ? from : from >= oldEnd ? from - oldEnd + newEnd : start,
+      to: to < start || (to === start && !grows) ? to : to >= oldEnd ? to - oldEnd + newEnd : newEnd,
+    };
+    return at.to > at.from && now.slice(at.from, at.to).trim() ? at : null;
+  };
 }
 
 export type ReadComments = { threads: CommentThread[]; warnings: string[] };
@@ -136,12 +195,15 @@ export function writeComments(threads: readonly CommentThread[]): string {
   return `${JSON.stringify({ format: FORMAT, threads: tidy }, null, 2)}\n`;
 }
 
-/** Moves each of a file's threads to where its quote is now, so the next save keeps up with edits. */
+/**
+ * Moves each of a file's threads to where its quote is now, so the next save
+ * keeps up with edits. The quote stays the words it was written about.
+ */
 export function reanchor(threads: readonly CommentThread[], file: string, text: string): CommentThread[] {
   return threads.map((t) => {
     if (t.file !== file) return t;
     const at = anchor(text, t);
-    return at ? { ...t, ...selectorFor(text, at.from, at.to) } : t;
+    return at ? { ...t, ...selectorFor(text, at.from, at.to), quote: t.quote } : t;
   });
 }
 

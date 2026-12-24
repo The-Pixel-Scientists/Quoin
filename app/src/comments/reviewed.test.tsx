@@ -81,6 +81,24 @@ describe('the window for a reviewed copy', () => {
     expect(s.onDone).toHaveBeenCalledWith('From back.docx, Quoin made 1 change and added 2 comments.', true, false);
   });
 
+  it('names what is not words, and keeps whole paragraphs apart from smaller differences', async () => {
+    const alone = { by: '', take: null, file: null, before: '', after: '' };
+    setup({
+      ...nothing,
+      changes: [
+        change({ removed: '62%', added: '64%', take: null, why: 'made' }),
+        change({ ...alone, removed: '\ufffc', added: '', why: 'noParagraph' }),
+        change({ by: '', removed: '62%', added: '64%', take: null, why: 'made' }),
+      ],
+    });
+    expect(await screen.findByText(/^Change “62%” to “64%” after “The”\. *$/, { selector: 'section li' })).toBeTruthy();
+    const more = screen.getByText('2 other differences, which cannot be ticked').closest('details')!;
+    expect([...more.querySelectorAll('li')].map((l) => l.textContent)).toEqual([
+      'Only in the document: “[picture, equation or note]”',
+      'Change “62%” to “64%” after “The”. The document works those words out itself, such as a figure from its data or the number of a table.',
+    ]);
+  });
+
   it('says when there is nothing new', async () => {
     const s = setup({ ...nothing, had: 3 });
     expect(await screen.findByText('Everything in it is in the document already.')).toBeTruthy();

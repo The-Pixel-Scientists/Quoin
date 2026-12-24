@@ -13,7 +13,9 @@ export function DialogBody({ children, label }: { children: ReactNode; /** Names
     // region itself taking focus. When Tab goes round from the last control
     // to the first, Radix asks for no scrolling, so that is done here.
     // `relative` keeps visually hidden inputs, which are placed absolutely,
-    // inside the scrolling box rather than stretching the dialog.
-    <div {...(label === undefined ? {} : { role: 'region', 'aria-label': label, tabIndex: 0, 'data-autofocus': true })} onFocus={(e) => e.target !== e.currentTarget && e.target.scrollIntoView?.({ block: 'nearest' })} className="relative -mx-1 min-h-0 shrink overflow-y-auto px-1 py-0.5">{children}</div>
+    // inside the scrolling box rather than stretching the dialog. The room on
+    // the right is for a scroll bar that is drawn over the content, as on
+    // Linux, where it took the clicks meant for what was under it.
+    <div {...(label === undefined ? {} : { role: 'region', 'aria-label': label, tabIndex: 0, 'data-autofocus': true })} onFocus={(e) => e.target !== e.currentTarget && e.target.scrollIntoView?.({ block: 'nearest' })} className="relative -mr-4 -ml-1 min-h-0 shrink overflow-y-auto pr-4 pl-1 py-0.5">{children}</div>
   );
 }

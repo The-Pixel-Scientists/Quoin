@@ -6,10 +6,11 @@
 // layout never jumps while the person is mid-sentence. A click on a page
 // finds the text that drew it, and a mark shows where the editor's caret
 // is on the page (issue #13). The pages go to that mark when it moves, unless
-// the person has scrolled away from it (issue #213).
+// the person has scrolled away from it (issue #213). Only the pages near the
+// view are drawn. The others are blank sheets of the same size.
 
-import { memo, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Page } from '../app/store.tsx';
@@ -20,9 +21,29 @@ const PX_PER_PT = 96 / 72;
 
 export const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2] as const;
 
+/**
+ * Whether `sheet` is in its pane, or no more than the pane's height outside it.
+ * A page is thousands of letters, each an element of its own, and the browser
+ * goes through them all whenever something over the page changes: a window took
+ * seconds to open beside a long document.
+ */
+function useNear(sheet: RefObject<HTMLElement | null>): boolean {
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!sheet.current || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((seen) => setNear(seen.at(-1)!.isIntersecting), { root: sheet.current.closest('[data-pages]'), rootMargin: '100% 0px' });
+    watch.observe(sheet.current);
+    return () => watch.disconnect();
+  }, [sheet]);
+  return near;
+}
+
 const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page: Page; index: number; zoom: number; onPoint?: ((point: PagePoint) => void) | undefined }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const near = useNear(sheet);
   return (
     <div
+      ref={sheet}
       data-page={index}
       className="quoin-page"
       style={{ width: page.width * PX_PER_PT * zoom, height: page.height * PX_PER_PT * zoom }}
@@ -40,7 +61,7 @@ const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page
       // Its letters are shapes and its links go nowhere from here, so neither
       // the keyboard nor a screen reader stops at them.
       aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: page.svg.replace(/<a(?=\s)/g, '<a tabindex="-1"') }}
+      dangerouslySetInnerHTML={{ __html: near ? page.svg.replace(/<a(?=\s)/g, '<a tabindex="-1"') : '' }}
     />
   );
 });

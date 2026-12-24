@@ -22,16 +22,16 @@ const when = (iso: string) => {
 const short = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s);
 
 function Thread({ placed, comments, onShow }: { placed: PlacedThread; comments: Comments; onShow: (from: number, to: number) => void }) {
-  const { thread, at } = placed;
+  const { thread, at, words } = placed;
   const [answer, setAnswer] = useState('');
   const sending = useRef(false);
   // One that came from a Word file may have been on no words here.
-  const label = thread.quote ? `Comment on “${short(thread.quote)}”` : 'Comment on no words';
+  const label = words ? `Comment on “${short(words)}”` : 'Comment on no words';
   return (
     <li aria-label={label} className={cx('flex flex-col gap-2 rounded-md border border-divider bg-surface p-3', thread.resolved && 'opacity-80')}>
       {at ? (
         <button type="button" onClick={() => onShow(at.from, at.to)} className="text-left text-sm text-muted italic underline-offset-2 hover:underline" title="Select this text">
-          “{short(thread.quote)}”
+          “{short(words)}”
         </button>
       ) : !thread.quote ? (
         <p className="text-sm text-muted">The words this was on are not in the document.</p>
