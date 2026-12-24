@@ -17,7 +17,7 @@ import { cx } from '../fairfold/cx.ts';
 import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { SkipLink } from '../fairfold/SkipLink.tsx';
 import { hintAfterClick } from '../app/hints.ts';
-import { TEXT_FILE, useStore } from '../app/store.tsx';
+import { OWN_FILE, TEXT_FILE, useStore } from '../app/store.tsx';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { ShortcutHint } from './ShortcutHint.tsx';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
@@ -28,7 +28,7 @@ export const MAIN_ID = 'workspace';
 export function Shell({ children, workspace, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; workspace?: Workspace | undefined; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
   const { doc, file, openFile, unsaved, prefs } = useStore();
   const expert = prefs.mode === 'expert';
-  const files = (doc?.files ?? []).filter((f) => expert || f.endsWith('.typ'));
+  const files = (doc?.files ?? []).filter((f) => expert || (f.endsWith('.typ') && !OWN_FILE.test(f)));
 
   return (
     <div data-density="compact" data-focus={focus || undefined} className={cx('fixed inset-0 grid bg-canvas text-ink', focus ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>

@@ -2,14 +2,15 @@
 //
 // Going into a chapter and back out (issue #207).
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView as Writing } from 'prosemirror-view';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { COMMENTS_FILE } from '../comments/comments.ts';
 import { App } from './App.tsx';
 import { sampleBackend } from './backend.ts';
-import type { Backend } from './backend.ts';
+import type { Backend, Rest } from './backend.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
 
 beforeEach(() => {
@@ -26,7 +27,7 @@ function view(source: string): EditorView {
     const kind = mark ? { type: 'heading', level: 1 } : { type: m[0].startsWith('#include') ? 'locked' : 'paragraph' };
     blocks.push({ index: blocks.length, kind, range, inlines: kind.type === 'locked' ? [] : [{ type: 'text', text: m[0].slice(mark), exact: true, marks: [], range: { start: range.start + mark, end: range.end } }] });
   }
-  return { source, blocks } as unknown as EditorView;
+  return { source, blocks, counts: { words: source.replace(/^#.*$/gm, '').match(/\w+/g)?.length ?? 0, characters: 0, blocks: 0 } } as unknown as EditorView;
 }
 
 function shell(texts: Record<string, string>) {
@@ -94,6 +95,8 @@ it('adds a chapter, names it by its heading, opens it and comes back', async () 
   await user.click(screen.getByRole('button', { name: 'Back to Book' }));
   expect(await editor('main.typ')).toBeTruthy();
   expect(boxes()[0]).toBe('The old harbour');
+  // The chapter it came from is the one chosen, not the one after.
+  await waitFor(() => expect(document.querySelector('.q-piece-chapter.ProseMirror-selectednode')?.textContent).toContain('The old harbour'));
   // One whose file is gone says so and stays here.
   click(9);
   expect(await screen.findByText(/gone.typ could not be opened/)).toBeTruthy();
@@ -127,4 +130,81 @@ it('adds one chapter however often Enter is pressed, and holds an assistant’s 
   await waitFor(() => expect(boxes()).toEqual(['Tides']));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(edits).toHaveLength(1);
+});
+
+describe('from inside a chapter (issue #212)', () => {
+  const BOOK = { 'main.typ': 'Start.\n\n#include "chapters/one.typ"\n', 'chapters/one.typ': '= The old harbour\n\nWords here.\n' };
+  const REST: Rest = {
+    files: 1,
+    words: 1500,
+    targets: [{ name: 'tides', kind: 'heading', text: 'Tides', range: { start: 0, end: 7 } }],
+    bibliography: null,
+    main: { settings: { title: 'The book' }, running: { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false } },
+  };
+
+  async function inChapter(change: (backend: Backend) => void = () => {}) {
+    const { backend } = shell({ ...BOOK });
+    const edits: [string, Edit][] = [];
+    backend.restOfDocument = async (f) => (f === 'main.typ' ? { ...REST, words: 5, main: null } : REST);
+    const drawn = new Map<string, string>(Object.entries(BOOK));
+    backend.editorView = async (f, text) => (drawn.set(f, text), view(text));
+    backend.editorEdit = async (f, e) => (edits.push([f, e]), view(`${drawn.get(f)!} `));
+    change(backend);
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor('main.typ');
+    await screen.findByText('6 words');
+    await user.click(screen.getByRole('button', { name: /chapters\/one\.typ/ }));
+    await editor('chapters/one.typ');
+    await screen.findByText('5 words, 1,505 in the whole document');
+    return { edits, user };
+  }
+
+  it('changes the settings of the whole document', async () => {
+    const { edits, user } = await inChapter();
+    // Basic calls it by its heading.
+    expect(document.querySelector('header h1')?.textContent).toBe('The old harbour');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const title = screen.getByRole('textbox', { name: 'Title' }) as HTMLInputElement;
+    expect(title.value).toBe('The book');
+    await user.type(title, 's');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'setDocSetting', rule: 'document', name: 'title', value: '"The books"' }]]));
+  });
+
+  it('points at a heading in another chapter', async () => {
+    const { edits, user } = await inChapter();
+    await user.click(screen.getByRole('button', { name: 'Cross-reference' }));
+    expect(await screen.findByRole('radio', { name: /Tides/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+    await waitFor(() => expect(edits).toMatchObject([['chapters/one.typ', { op: 'insertReference', label: 'tides' }]]));
+  });
+
+  it('puts the list of references in the main file', async () => {
+    const { edits, user } = await inChapter((backend) => {
+      backend.bibliography = async () => ({ entries: [{ key: 'ada', title: 'Notes', authors: 'Lovelace', year: '1843', file: 'refs.bib' }], styles: [], problems: [] }) as never;
+      backend.citationNeeds = async () => ({ add: 'refs.bib', holder: 'main.typ' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Citation' }));
+    await user.click(await screen.findByRole('radio', { name: /Notes/ }));
+    await user.click(screen.getByRole('button', { name: 'Add citation' }));
+    expect(await screen.findByText('The document has a list of references now, at the end of its main file.')).toBeTruthy();
+    expect(edits).toMatchObject([['chapters/one.typ', { op: 'insertReference', label: 'ada' }], ['main.typ', { op: 'listBibliography', file: 'refs.bib' }]]);
+  });
+
+  it('lists the comments in other files, and goes to one', async () => {
+    const thread = { id: 't1', file: 'chapters/one.typ', quote: 'Words', prefix: '', suffix: ' here', near: 19, messages: [{ author: 'Ann', text: 'Which words?', at: '2026-12-24T00:00:00Z' }] };
+    const { backend } = shell({ ...BOOK });
+    backend.readIfThere = async (f) => (f === COMMENTS_FILE ? JSON.stringify({ version: 1, threads: [thread] }) : null);
+    localStorage.setItem('quoin.mode', 'expert');
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor('main.typ');
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'comments{Enter}');
+    const other = within(await screen.findByRole('list', { name: 'Comments in other files' }));
+    await user.click(other.getByRole('button', { name: /one\.typ.*“Words”.*Ann.*Which words\?/ }));
+    expect(await editor('chapters/one.typ')).toBeTruthy();
+    expect(within(await screen.findByRole('list', { name: 'Open comments' })).getByText('Which words?')).toBeTruthy();
+  });
 });

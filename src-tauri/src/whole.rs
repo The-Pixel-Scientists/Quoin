@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! What a file needs to know of the rest of the document (issue #212). The
+//! visual editor holds one file; a book is written in several.
+
+use quoin_source::{Config, DocSettings, Document, Running, Target, reads};
+use serde::Serialize;
+use tauri::{Runtime, WebviewWindow};
+
+use crate::document::Documents;
+use crate::search::is_writing;
+use crate::zotero::made_of;
+
+/// A name in another file, for a cross-reference to point at.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Named {
+    pub file: String,
+    #[serde(flatten)]
+    pub target: Target,
+}
+
+/// The settings of the document, where it is another file that holds them.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Main {
+    pub settings: DocSettings,
+    pub running: Running,
+}
+
+/// The document around one of its files.
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct Rest {
+    /// How many other files it is written in.
+    pub files: usize,
+    /// The words in them.
+    pub words: usize,
+    /// The names in them, in the order of the document.
+    pub targets: Vec<Named>,
+    /// The other file that holds the list of references.
+    pub bibliography: Option<String>,
+    /// Missing in the main file itself, and in one the document does not use.
+    pub main: Option<Main>,
+}
+
+/// The document around `writing`, whose main file is `main`.
+fn rest(main: &str, writing: &str, parts: Vec<(String, String)>) -> Rest {
+    let mut out = Rest::default();
+    for (file, source) in parts {
+        if file == writing {
+            continue;
+        }
+        let doc = Document::open(source.as_str(), Config::default());
+        if file == main {
+            out.main = Some(Main {
+                settings: doc.doc_settings(),
+                running: doc.running(),
+            });
+        }
+        if reads(&source).bibliography {
+            out.bibliography.get_or_insert_with(|| file.clone());
+        }
+        if !is_writing(&file) {
+            continue;
+        }
+        out.files += 1;
+        out.words += doc.counts().words;
+        out.targets
+            .extend(doc.targets().into_iter().map(|target| Named {
+                file: file.clone(),
+                target,
+            }));
+    }
+    out
+}
+
+/// What the rest of the document says, for the file at `path`.
+#[tauri::command]
+pub async fn rest_of_document<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    path: String,
+) -> Result<Rest, String> {
+    let open = documents.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (main, parts) = {
+            let open = open.lock().map_err(|e| e.to_string())?;
+            let main = open.location.main.clone();
+            let text = |file: &str| open.compiler.source(file);
+            let mut parts = made_of(&main, &text);
+            if !parts.iter().any(|(f, _)| *f == path) {
+                // A document of its own beside the open one.
+                parts = made_of(&path, &text);
+            }
+            (main, parts)
+        };
+        // Read with the document let go, so that nobody's typing waits.
+        Ok(rest(&main, &path, parts))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn around(writing: &str, files: &[(&str, &str)]) -> Rest {
+        let text = |f: &str| {
+            files
+                .iter()
+                .find(|(name, _)| *name == f)
+                .map(|(_, s)| s.to_string())
+        };
+        rest("main.typ", writing, made_of("main.typ", &text))
+    }
+
+    const BOOK: &[(&str, &str)] = &[
+        (
+            "main.typ",
+            "#import \"template/lib.typ\": look\n#set document(title: \"Tides\")\n#set page(numbering: \"1\")\n\nA short start.\n\n#include \"chapters/one.typ\"\n\n#include \"chapters/two.typ\"\n",
+        ),
+        ("chapters/one.typ", "= One <one>\n\nTwo words.\n"),
+        (
+            "chapters/two.typ",
+            "= Two <two>\n\n#bibliography(\"/refs.bib\")\n",
+        ),
+        (
+            "template/lib.typ",
+            "#let look(body) = [Many words here <lib>]\n",
+        ),
+        ("notes.typ", "= Not in it <notes>\n"),
+    ];
+
+    #[test]
+    fn a_chapter_knows_the_document_it_is_in() {
+        let rest = around("chapters/one.typ", BOOK);
+        assert_eq!((rest.files, rest.words), (2, 4));
+        let names: Vec<_> = rest
+            .targets
+            .iter()
+            .map(|n| (n.file.as_str(), n.target.name.as_str()))
+            .collect();
+        assert_eq!(names, [("chapters/two.typ", "two")]);
+        assert_eq!(rest.bibliography.as_deref(), Some("chapters/two.typ"));
+        let main = rest.main.unwrap();
+        assert_eq!(main.settings.title.as_deref(), Some("Tides"));
+        assert_eq!(main.running.numbers.as_deref(), Some("\"1\""));
+    }
+
+    #[test]
+    fn the_main_file_knows_its_chapters_in_their_order() {
+        let rest = around("main.typ", BOOK);
+        let names: Vec<_> = rest.targets.iter().map(|n| &n.target.name).collect();
+        assert_eq!(names, ["one", "two"]);
+        assert_eq!((rest.files, rest.words, rest.main), (2, 4, None));
+        // One written in a single file has nothing around it.
+        assert_eq!(
+            around("main.typ", &[("main.typ", "Words.")]),
+            Rest::default()
+        );
+    }
+}

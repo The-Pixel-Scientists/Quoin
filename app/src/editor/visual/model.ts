@@ -243,6 +243,8 @@ export type Edit =
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text'; name: string; value: string | null }
+  /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
+  | { op: 'listBibliography'; file: string }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
   | { op: 'deleteRange'; from: number; to: number }
   | { op: 'splitBlock'; at: number }
@@ -693,7 +695,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       const t = ctx?.targets.get(i.target);
       const c = t ? undefined : ctx?.citations.get(i.target);
       if (c) return citationChip(i.target, c, i.words);
-      if (!t) return { label: `@${i.target}`, kind: 'ref', target: i.target, title: `A cross-reference to ${i.target}, which is not named in this file. It may be in another one. Click to change it.` };
+      if (!t) return { label: `@${i.target}`, kind: 'ref', target: i.target, title: `A cross-reference to ${i.target}. Nothing in the document has that name. Click to change it.` };
       const what = WHAT[t.kind];
       return { label: t.text || i.target, kind: 'ref', target: i.target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page. Click to change it.` };
     }
@@ -932,16 +934,17 @@ function frameParagraphs(part: Arg & { type: 'content' }, source: Uint8Array): F
 
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
+export const NO_TARGETS: readonly RefTarget[] = [];
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS): Built {
+export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
   let pos = 0;
   const sourceBytes = encoder.encode(view.source);
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map((view.targets ?? []).map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), drawings, footnotes: 0 };
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**

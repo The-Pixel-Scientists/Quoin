@@ -11,6 +11,7 @@ import { useRef, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { keysOf } from '../shell/shortcuts.ts';
+import type { CommentThread } from './comments.ts';
 import type { Comments, PlacedThread } from './useComments.ts';
 
 const when = (iso: string) => {
@@ -94,19 +95,38 @@ function Thread({ placed, comments, onShow }: { placed: PlacedThread; comments: 
   );
 }
 
-export function CommentsPanel({ comments, onShow }: { comments: Comments; onShow: (from: number, to: number) => void }) {
+export function CommentsPanel({ comments, onShow, nameOf, onOpen }: { comments: Comments; onShow: (from: number, to: number) => void; /** What a file is called. */ nameOf: (file: string) => string; /** Goes to a thread in another file. */ onOpen: (thread: CommentThread) => void }) {
   const [showResolved, setShowResolved] = useState(false);
   const open = comments.placed.filter((p) => !p.thread.resolved);
   const resolved = comments.placed.filter((p) => p.thread.resolved);
   return (
     <section aria-label="Comments" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <h2 className="text-sm font-semibold">Comments</h2>
-      {open.length === 0 && <p className="text-sm text-muted">No open comments. Select some text and choose Comment, or press {keysOf('comment').join('+')}.</p>}
+      {open.length === 0 && <p className="text-sm text-muted">{comments.elsewhere.length > 0 ? 'No open comments here.' : 'No open comments.'} Select some text and choose Comment, or press {keysOf('comment').join('+')}.</p>}
       <ul aria-label="Open comments" className="flex flex-col gap-2">
         {open.map((p) => (
           <Thread key={p.thread.id} placed={p} comments={comments} onShow={onShow} />
         ))}
       </ul>
+      {comments.elsewhere.length > 0 && (
+        <>
+          <h3 className="text-sm font-semibold">In the rest of the document</h3>
+          <ul aria-label="Comments in other files" className="flex flex-col gap-2">
+            {comments.elsewhere.map((t) => (
+              <li key={t.id}>
+                <button type="button" onClick={() => onOpen(t)} className="flex w-full flex-col gap-1 rounded-md border border-divider bg-surface p-3 text-left text-sm hover:border-edge">
+                  <span className="text-xs text-muted">{nameOf(t.file)}</span>
+                  <span className="text-muted italic">“{short(t.quote)}”</span>
+                  <span>
+                    <span className="font-semibold">{t.messages[0]?.author || 'Someone'}</span> {short(t.messages[0]?.text ?? '')}
+                    {t.messages.length > 1 && <span className="text-muted"> and {t.messages.length === 2 ? '1 reply' : `${t.messages.length - 1} replies`}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {resolved.length > 0 && (
         <>
           <Button variant="quiet" className="self-start" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>

@@ -10,7 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
-import { TEXT_FILE, useStore } from '../app/store.tsx';
+import { OWN_FILE, TEXT_FILE, useStore } from '../app/store.tsx';
 import { Icon, Kbd } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 
@@ -78,7 +78,7 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
       { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
     ];
     const files: Command[] = (doc?.files ?? [])
-      .filter((f) => TEXT_FILE.test(f))
+      .filter((f) => TEXT_FILE.test(f) && !OWN_FILE.test(f))
       .map((f) => ({ id: `f-${f}`, group: 'Files', title: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
     return [...actions, ...looks, ...files];
   }, [actions, doc, openFile]);
