@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-//! Contents lists and page breaks (#199): `#outline()` and `#pagebreak()`,
-//! each a block of its own.
+//! Contents lists and page breaks (#199), `#outline()` and `#pagebreak()`,
+//! and chapters (#207), `#include "a.typ"`: each a block of its own.
 
 use serde::Deserialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
-use crate::{BlockKind, Document, EditError, Patch, escape_markup, is_item};
+use crate::{BlockKind, Document, EditError, Patch, escape_markup, is_item, string_literal};
 
 /// Which page the words after a page break go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -72,6 +72,20 @@ impl Document {
             .find(|n| n.kind() == SyntaxKind::FuncCall && n.range() == (b.range.start + 1..end))
     }
 
+    /// Whether another file is all there is in `block`: a chapter.
+    pub(crate) fn is_chapter(&self, block: usize) -> bool {
+        self.blocks().get(block).is_some_and(|b| {
+            let whole = self.source()[b.range.clone()].trim_end();
+            let whole = whole.trim_end_matches(';');
+            let range = b.range.start + 1..b.range.start + whole.len();
+            LinkedNode::new(self.syntax()).children().any(|n| {
+                n.kind() == SyntaxKind::ModuleInclude
+                    && n.range() == range
+                    && n.children().any(|c| c.kind() == SyntaxKind::Str)
+            })
+        })
+    }
+
     /// Whether `block` is a page break, which Typst refuses inside anything.
     pub(crate) fn is_page_break(&self, block: usize) -> bool {
         self.only_call(block)
@@ -94,6 +108,12 @@ impl Document {
         self.insert_piece(at, "#pagebreak()")
     }
 
+    /// Patch to put the file at `path`, as this one names it, at byte `at`,
+    /// with where the cursor goes.
+    pub fn insert_chapter(&self, at: usize, path: &str) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, &format!("#include {}", string_literal(path)))
+    }
+
     /// Patch to change the title and depth of the contents list in `block`.
     pub fn set_contents(
         &self,
@@ -110,12 +130,13 @@ impl Document {
         self.set_piece(block, "pagebreak", break_to(next))
     }
 
-    /// Patch to take out the contents list or page break in `block`, with
-    /// where the cursor goes.
+    /// Patch to take out the contents list, page break or chapter in `block`,
+    /// with where the cursor goes. A chapter's file stays.
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
-        let node = self.only_call(block).ok_or(EditError::WrongKind)?;
-        let callee = node.children().next().ok_or(EditError::WrongKind)?;
-        if !["outline", "pagebreak"].contains(&&callee.leaf_text()[..]) {
+        let callee = self.only_call(block).and_then(|c| c.children().next());
+        let is_piece =
+            callee.is_some_and(|c| ["outline", "pagebreak"].contains(&&c.leaf_text()[..]));
+        if !is_piece && !self.is_chapter(block) {
             return Err(EditError::WrongKind);
         }
         let s = self.source();
@@ -191,7 +212,7 @@ impl Document {
             let start = patch.range.start + patch.text.find(markup)?;
             let is_it = |b: &crate::Block| b.range.start == start;
             let piece = made.blocks().iter().position(is_it)?;
-            made.only_call(piece).is_some().then_some(())?;
+            (made.only_call(piece).is_some() || made.is_chapter(piece)).then_some(())?;
             Some((patch, made, start, piece))
         };
         let split = self.split_around(at, markup)?.and_then(made);

@@ -25,10 +25,10 @@ import { AltTextDialog, FrameTools, QuoteTools, TableTools } from '../editor/vis
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
-import { PieceDialog } from '../editor/visual/PageTools.tsx';
+import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, mathsIn, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, build, chapterFile, chaptersIn, fileFrom, mathsIn, pieceOf, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { MathDialog } from '../editor/visual/MathDialog.tsx';
 import type { MathTarget } from '../editor/visual/MathDialog.tsx';
@@ -66,7 +66,7 @@ import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
 import { useStore } from './store.tsx';
-import type { Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
+import type { Chapter, Diagnostic, Finding, PagePoint, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
 
 const NO_SNIPPETS: readonly Snippet[] = [];
@@ -281,6 +281,29 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** What each number, table and chart from a data file looks like now (issue #27). */
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
+  /** What each of the document's files is called (#207), read again on coming back from one. */
+  const [titles, setTitles] = useState<readonly Chapter[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (root) backend.chapters?.().then((all) => live && setTitles(all), () => {});
+    return () => {
+      live = false;
+    };
+  }, [backend, root, file, diskChanges]);
+  /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
+  const [chapterFiles, chapterNames] = useMemo(() => {
+    const files = new Map<number, string | null>();
+    const names: [string, string][] = [];
+    for (const [block, path] of shown ? chaptersIn(shown.view) : []) {
+      const target = fileFrom(shown!.file, path);
+      files.set(block, target);
+      const title = titles.find((t) => t.file === target)?.title;
+      if (title) names.push([path, title]);
+    }
+    return [files, JSON.stringify(names)];
+  }, [shown, titles]);
+  // The writing is drawn anew when this changes, which is not at every letter.
+  const chapters = useMemo(() => new Map(JSON.parse(chapterNames) as [string, string][]), [chapterNames]);
   /** The use of live data open in its dialog, for changing. */
   const [dataUse, setDataUse] = useState<DataUse | null>(null);
   const changeData = useCallback(
@@ -344,17 +367,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
   const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; at: number } | null>(null);
-  const changePiece = useCallback(
-    (block: number) => {
-      const found = shown?.view.blocks[block];
-      const piece = found ? pieceOf(found) : null;
-      if (!piece) return;
-      setAddRefused(null);
-      pane.current?.focus();
-      setPieceAt({ piece, at: 0 });
-    },
-    [shown],
-  );
+  /** Where a chapter is to go (#207). */
+  const [chapterAt, setChapterAt] = useState<number | null>(null);
+  const addChapter = useCallback(() => {
+    const sel = pane.current?.selection();
+    if (!sel) return;
+    setAddRefused(null);
+    pane.current?.focus();
+    setChapterAt(sel.to);
+  }, []);
   const addContents = useCallback(() => {
     const sel = pane.current?.selection();
     if (!sel) return;
@@ -424,17 +445,24 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const doneAdding = useCallback(() => {
     setAdding(null);
     setPieceAt(null);
+    setChapterAt(null);
     dialogClosed();
     requestAnimationFrame(() => pane.current?.focus());
   }, [dialogClosed]);
+  /** One of these is being put in: a second press of the same button is not a second one. */
+  const sendingAdd = useRef(false);
   const sendAdd = useCallback(
     async (e: Edit) => {
+      if (sendingAdd.current) return;
+      sendingAdd.current = true;
       const applying = pane.current?.apply(e, true);
-      const why = applying ? await applying : 'The visual editor is not open.';
-      if (why) setAddRefused(why);
-      else doneAdding();
+      const why = await (applying ?? Promise.resolve('The visual editor is not open.')).finally(() => (sendingAdd.current = false));
+      if (why) return setAddRefused(why);
+      doneAdding();
+      // A new file is in the list at once, and its name is read.
+      if (e.op === 'addChapter') await changedOnDisk([]);
     },
-    [doneAdding],
+    [doneAdding, changedOnDisk],
   );
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -482,7 +510,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   /** Opens `target` in the editor and selects from `from` to `to`, both byte offsets. */
   const select = useCallback(
     async (target: string, from: number, to: number) => {
-      if (target !== file) await openFile(target);
+      // One that cannot be opened leaves the cursor where it is.
+      if (target !== file && !(await openFile(target))) return;
       if (visual) {
         pending.current = from;
         if (target === file && shown?.file === file) {
@@ -503,6 +532,39 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
     },
     [file, openFile, visual, shown, textOf],
   );
+
+  /** Opens a chapter with the cursor at its start, or under its heading while that is all there is. */
+  const openChapter = useCallback(
+    async (target: string) => {
+      const source = await textOf(target).catch(() => '');
+      const words = source.trimEnd();
+      const at = /^=+ [^\n]*$/.test(words) ? byteOffset(source, Math.min(words.length + 2, source.length)) : 0;
+      await select(target, at, at);
+    },
+    [select, textOf],
+  );
+  const changePiece = useCallback(
+    (block: number) => {
+      const chapter = chapterFiles.get(block);
+      if (chapter === null) return say('That file is outside this document’s folder, so Quoin cannot open it.', 'neutral');
+      if (chapter !== undefined) return void openChapter(chapter);
+      const found = shown?.view.blocks[block];
+      const piece = found ? pieceOf(found) : null;
+      if (!piece) return;
+      setAddRefused(null);
+      pane.current?.focus();
+      setPieceAt({ piece, at: 0 });
+    },
+    [shown, chapterFiles, openChapter, say],
+  );
+  /** Goes back to the main file, to just after this chapter where it is in there (#207). */
+  const back = useCallback(async () => {
+    if (!doc) return;
+    const source = await textOf(doc.main).catch(() => '');
+    const here = [...source.matchAll(/^#include[^\r\n]*/gm)].find((m) => fileFrom(doc.main, chapterFile(m[0]) ?? '') === file);
+    const at = here ? byteOffset(source, here.index) : 0;
+    await select(doc.main, at, at);
+  }, [doc, file, select, textOf]);
 
   /** Shows where a source byte offset lands on the pages. */
   const caretAt = useCallback(
@@ -538,7 +600,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -890,7 +952,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           {/* The mark keeps its place while there is nothing to say, so the
               first letter typed cannot push the buttons onto another line. */}
           <p className="flex items-baseline gap-2 text-xs text-muted">
-            {title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>}
+            {file !== doc.main ? (
+              <button type="button" onClick={() => void back()} className="truncate rounded-sm underline underline-offset-2 hover:text-ink">
+                Back to {doc.name}
+              </button>
+            ) : (
+              title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+            )}
             {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
           </p>
           <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
@@ -1057,6 +1125,11 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
               Page break
             </Button>
           )}
+          {onBar('chapter') && backend.chapters && (
+            <Button variant="quiet" onClick={addChapter}>
+              Chapter
+            </Button>
+          )}
           {onBar('footnote') && (
             <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F">
               Footnote
@@ -1182,6 +1255,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           requestAnimationFrame(() => pane.current?.focus());
         }}
       />
+      {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       {backend.packages && (
@@ -1257,7 +1331,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} chapters={chapters} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

@@ -2,7 +2,8 @@
 //! The Quoin shell: windows, menus, files and the Typst compiler built in.
 
 pub mod assistant;
-pub mod clip;
+pub mod chapters;
+mod clip;
 pub mod compare;
 pub mod data;
 pub mod dialogs;
@@ -128,6 +129,7 @@ pub fn run() {
             document::editor_view,
             document::editor_edit,
             search::find_in_files,
+            chapters::chapters,
             frames::put_frame,
             packages::packages_needed,
             packages::fetch_packages,

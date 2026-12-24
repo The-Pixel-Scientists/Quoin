@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // A table of contents and a page break (issue #199): adding the first from
-// the Insert bar, and changing or taking out either from the writing.
+// the Insert bar, and changing or taking out either from the writing. And
+// adding a chapter (issue #207).
 
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -55,6 +56,66 @@ function Frame({ title, description, done, by, piece, refused, send, onClose, ch
       }
     >
       {byHand ? <p className="text-sm text-muted">This one has settings written by hand in Typst. Change them in the Typst view.</p> : children}
+      {refused && (
+        <p role="alert" className="text-sm text-danger">
+          {refused}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+/** Adds a chapter at `at`: a new one, or one of the files in `here`. Drawn only while it is open. */
+export function ChapterDialog({ at, here, refused, send, onClose }: Omit<Props<null>, 'piece'> & { at: number; here: readonly { file: string; title: string | null }[] }) {
+  const [name, setName] = useState('');
+  const [chosen, setChosen] = useState<string | null>(null);
+  const chapter = chosen ?? name.trim();
+  const add = () => void (chapter && send({ op: 'addChapter', at, chapter, new: chosen === null }));
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Add a chapter"
+      description="A chapter is a file of its own, which prints where you put it. Click it in the writing to open it."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!chapter} onClick={add}>
+            Add chapter
+          </Button>
+        </>
+      }
+    >
+      {here.length > 0 && (
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Which chapter
+          <select value={chosen ?? ''} onChange={(e) => setChosen(e.target.value || null)} className={field}>
+            <option value="">A new one</option>
+            {here.map((c) => (
+              <option key={c.file} value={c.file}>
+                {c.title ? `${c.title} (${c.file})` : c.file}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {chosen === null && (
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Name
+          <span className="font-normal text-muted">It is the chapter’s first heading, which you can change later.</span>
+          <input
+            data-autofocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              add();
+            }}
+            className={field}
+          />
+        </label>
+      )}
       {refused && (
         <p role="alert" className="text-sm text-danger">
           {refused}

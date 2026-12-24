@@ -157,3 +157,44 @@ fn taking_one_out_leaves_the_words_as_they_were() {
     assert!(open("One.\n").remove_piece(0).is_err());
     assert!(open("#lorem(5)\n").remove_piece(0).is_err());
 }
+
+#[test]
+fn a_chapter_goes_in_and_comes_out_as_a_block() {
+    let put = |source: &str| {
+        let at = source.find('|').unwrap();
+        let source = source.replace('|', "");
+        done(
+            &source,
+            open(&source).insert_chapter(at, "chapters/a \"b\".typ"),
+        )
+    };
+    let line = r#"#include "chapters/a \"b\".typ""#;
+    for (before, after) in [
+        ("|", format!("{line}\n\n|\n")),
+        ("One.|\n", format!("One.\n\n{line}\n\n|\n")),
+        ("One.|\n\nTwo.\n", format!("One.\n\n{line}\n\n|Two.\n")),
+        (
+            "*No |te* that.\n",
+            format!("*No*\n\n{line}\n\n|*te* that.\n"),
+        ),
+        (
+            "#include \"a.typ\"\n\n|\n",
+            format!("#include \"a.typ\"\n\n{line}\n\n|\n"),
+        ),
+        (
+            "One.|\n\n#include \"a.typ\"\n",
+            format!("One.\n\n{line}\n\n|\n\n#include \"a.typ\"\n"),
+        ),
+    ] {
+        assert_eq!(put(before), after, "{before:?}");
+    }
+    let out = |source: &str, block| done(source, open(source).remove_piece(block));
+    assert_eq!(
+        out("One.\n\n#include \"a.typ\"\n\nTwo.\n", 2),
+        "One.\n\n|Two.\n"
+    );
+    assert_eq!(out("#include \"a.typ\"\n", 0), "|");
+    // Which file it is may be worked out, and then it is not Quoin's to take.
+    let by_code = open("#include \"a\" + \".typ\"\n");
+    assert_eq!(by_code.remove_piece(0), Err(EditError::WrongKind));
+}

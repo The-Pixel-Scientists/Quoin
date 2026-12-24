@@ -1087,6 +1087,9 @@ pub fn editor_edit<R: Runtime>(
         let known = known_names(open, &path);
         crate::clip::settle(blocks, &|name| known.contains(name));
     }
+    if let Edit::AddChapter { at, chapter, new } = &edit {
+        return crate::chapters::add(open, &path, *at, chapter, *new);
+    }
     let uses_data = edit.uses_data();
     make_edit(open, &path, uses_data, |doc| match edit {
         Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
@@ -1119,7 +1122,7 @@ fn known_names(open: &Open, path: &str) -> HashSet<String> {
 /// Has `make` change the editor's copy of `path`, and hands the new text to
 /// Typst. Whatever can fail comes before the change: the window hears of a
 /// failure as nothing having happened, so nothing may have.
-fn make_edit(
+pub(crate) fn make_edit(
     open: &mut Open,
     path: &str,
     uses_data: bool,

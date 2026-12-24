@@ -294,7 +294,12 @@ pub fn copy_in(root: &Path, source: &Path, folder: &str) -> Result<String, Strin
 /// Writes `bytes` in `folder` of the document folder `root` as `name`, or
 /// the next free name like it, and answers the path there. An empty
 /// `folder` is the document folder itself.
-fn keep_in(root: &Path, folder: &str, name: &Path, bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn keep_in(
+    root: &Path,
+    folder: &str,
+    name: &Path,
+    bytes: &[u8],
+) -> Result<String, String> {
     let text = |part: Option<&std::ffi::OsStr>| {
         part.map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default()

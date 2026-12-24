@@ -286,6 +286,8 @@ export type Edit =
   | { op: 'setContents'; block: number; title?: string; depth?: number }
   | { op: 'insertPageBreak'; at: number }
   | { op: 'setPageBreak'; block: number; next: NextPage }
+  /** A new chapter of that name, or the document's file of that path (#207). */
+  | { op: 'addChapter'; at: number; chapter: string; new: boolean }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
@@ -411,17 +413,17 @@ export const schema = new Schema({
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
-    // A table of contents or a page break (issue #199), drawn as what it
+    // A table of contents, a page break (issue #199) or a chapter (#207), drawn as what it
     // is: the pages show the headings and the new page.
     piece: {
       group: 'block',
       atom: true,
       selectable: true,
-      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null } },
+      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, title: { default: 'Click to change it or take it out.' } },
       toDOM: (n) => {
         const detail = n.attrs['detail'] as string | null;
         const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
-        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: 'Click to change it or take it out.' }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
+        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
       },
     },
     // Where one of the template's slots starts (issue #30): its name, and
@@ -629,8 +631,8 @@ export interface BlockMap {
    * the break between the two, which goes when they are joined.
    */
   breakBefore?: SourceRange;
-  /** A table of contents or a page break, which takes no words. */
-  piece?: Piece['name'];
+  /** A table of contents, a page break or a chapter, which takes no words. */
+  piece?: Piece['name'] | 'chapter';
   /** It says who or what a quotation is from. */
   source?: true;
   /** The one empty line of an empty slot, which stays so there is somewhere to write. */
@@ -929,9 +931,10 @@ function frameParagraphs(part: Arg & { type: 'content' }, source: Uint8Array): F
 }
 
 const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
+export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS): Built {
+export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
@@ -1036,6 +1039,14 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     if (b.kind.type === 'locked' || b.kind.type === 'comment') {
       const first = b.inlines[0];
       const text = new TextDecoder().decode(raw.subarray(b.range.start, b.range.end));
+      const chapter = chapterFile(text);
+      if (chapter !== null) {
+        const title = 'Click to open it. To take it out of here, select it with the arrow keys and press Delete.';
+        nodes.push(schema.nodes['piece']!.create({ ...attrs, name: 'chapter', label: 'Chapter', detail: chapters.get(chapter) ?? chapter, title }));
+        blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: 'chapter' });
+        pos += 1;
+        continue;
+      }
       const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
       // The settings the Document settings form covers (#124), and the lines
       // that bring in the template (#31) and live data; Basic hides them.
@@ -1238,6 +1249,31 @@ export function pieceOf(b: BlockView): Piece | null {
   const depth = value('depth') ?? 'none';
   const deep = /^[1-6]$/.test(depth) ? Number(depth) : null;
   return { name: 'outline', block: b.index, title, depth: deep, plain: known && (deep !== null || depth === 'none') && positional(args).length === 0 && !named(args, 'target') };
+}
+
+/** Which file is all there is in a block, as it is written there: a chapter (issue #207). */
+export function chapterFile(source: string): string | null {
+  const m = /^#include\s+("(?:[^"\\]|\\.)*")\s*;?$/.exec(source.trim());
+  return m && stringValue(m[1]!);
+}
+
+/** The chapters in a view: each block that is one, with its file as it is written there. */
+export function chaptersIn(view: EditorView): Map<number, string> {
+  const locked = view.blocks.filter((b) => b.kind.type === 'locked');
+  if (locked.length === 0) return new Map();
+  const [raw, decoder] = [new TextEncoder().encode(view.source), new TextDecoder()];
+  return new Map(locked.flatMap((b) => [[b.index, chapterFile(decoder.decode(raw.subarray(b.range.start, b.range.end)))] as const]).filter((x): x is [number, string] => x[1] !== null));
+}
+
+/** The document's file that `from` means by `path`, or null for one outside its folder. */
+export function fileFrom(from: string, path: string): string | null {
+  const parts = path.startsWith('/') ? [] : from.split('/').slice(0, -1);
+  for (const part of path.split('/')) {
+    if (part === '..') {
+      if (parts.pop() === undefined) return null;
+    } else if (part !== '' && part !== '.') parts.push(part);
+  }
+  return parts.join('/');
 }
 
 /** What a table of contents or page break says of itself in the writing. */
