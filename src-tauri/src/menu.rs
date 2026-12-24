@@ -119,7 +119,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
 
     let about = AboutMetadata {
-        name: Some("Quoin".into()),
+        name: Some("Fairfold Quoin".into()),
         version: Some(app.package_info().version.to_string()),
         copyright: Some("Copyright 2026 the Quoin contributors".into()),
         license: Some("AGPL-3.0-or-later".into()),
@@ -235,7 +235,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
     {
-        let app_menu = SubmenuBuilder::new(app, "Quoin")
+        let app_menu = SubmenuBuilder::new(app, "Fairfold Quoin")
             .about(Some(about))
             .separator()
             .item(&keyed("preferences", "Preferences…")?)
@@ -364,7 +364,7 @@ static NEXT_WINDOW: AtomicU32 = AtomicU32::new(2);
 pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     let label = format!("main-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::default())
-        .title("Quoin")
+        .title("Fairfold Quoin")
         .inner_size(1360.0, 860.0)
         .min_inner_size(960.0, 600.0);
     // The page takes drops itself (issue #31); Windows allows only one of

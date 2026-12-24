@@ -39,8 +39,8 @@ import time
 from pathlib import Path
 
 IDENTIFIER = "org.thepixelscientists.quoin"
-PRODUCT = "Quoin"
-PACKAGE = "quoin"
+PRODUCT = "Fairfold Quoin"
+PACKAGE = "fairfold-quoin"
 MARKER = "upgrade-marker.txt"
 WORDS = "Set in type on a clean machine."
 DOCUMENT = '#set document(title: [Trial])\n#set text(lang: "en")\n\n= Trial\n\nThe first paragraph.\n\n$ a^2 + b^2 = c^2 $\n'

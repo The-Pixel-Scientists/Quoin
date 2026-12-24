@@ -17,11 +17,11 @@ import release_manifest as rm  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 NOW = dt.datetime(2027, 5, 14, 12, 0, tzinfo=dt.timezone.utc)
 FILES = [
-    "Quoin_0.1.0_x64-setup.exe",
-    "Quoin_0.1.0_x64_en-US.msi",
-    "Quoin_macos-arm64.app.tar.gz",
-    "Quoin_macos-x64.app.tar.gz",
-    "Quoin_0.1.0_amd64.AppImage",
+    "Fairfold-Quoin_0.1.0_x64-setup.exe",
+    "Fairfold-Quoin_0.1.0_x64_en-US.msi",
+    "Fairfold-Quoin_macos-arm64.app.tar.gz",
+    "Fairfold-Quoin_macos-x64.app.tar.gz",
+    "Fairfold-Quoin_0.1.0_amd64.AppImage",
 ]
 
 
@@ -33,7 +33,7 @@ class ManifestTests(unittest.TestCase):
         for name in FILES:
             (self.folder / name).write_bytes(b"x")
             (self.folder / f"{name}.sig").write_text(f"sig-{name}\n")
-        (self.folder / "Quoin_0.1.0_amd64.deb").write_bytes(b"x")
+        (self.folder / "Fairfold-Quoin_0.1.0_amd64.deb").write_bytes(b"x")
 
     def build(self, tag="v0.1.0"):
         return rm.manifest(self.folder, tag, "The-Pixel-Scientists/Quoin", "Notes", NOW)
@@ -45,8 +45,8 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(
             data["platforms"]["windows-x86_64"],
             {
-                "signature": "sig-Quoin_0.1.0_x64-setup.exe",
-                "url": "https://github.com/The-Pixel-Scientists/Quoin/releases/download/v0.1.0/Quoin_0.1.0_x64-setup.exe",
+                "signature": "sig-Fairfold-Quoin_0.1.0_x64-setup.exe",
+                "url": "https://github.com/The-Pixel-Scientists/Quoin/releases/download/v0.1.0/Fairfold-Quoin_0.1.0_x64-setup.exe",
             },
         )
 

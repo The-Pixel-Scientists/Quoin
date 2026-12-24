@@ -1,8 +1,9 @@
-# Quoin
+# Fairfold Quoin
 
-Quoin is a free writing and page layout app for Windows, macOS and Linux, for
-anyone who makes reports, articles, newsletters, letters or slides and wants
-them to look properly made. It is built by The Pixel Scientists.
+Fairfold Quoin, or Quoin for short, is a free writing and page layout app for
+Windows, macOS and Linux, for anyone who makes reports, articles, newsletters,
+letters or slides and wants them to look properly made. It is built by The
+Pixel Scientists.
 
 Quoin feels like a word processor and grows into page layout. Underneath,
 every document is plain [Typst](https://typst.app/docs/) source in a folder,
@@ -22,7 +23,7 @@ planned for 14 May 2027 and v1.0 for 10 September 2027.
 
 To try it now, [build it from source](CONTRIBUTING.md#build-and-run-quoin).
 Keep a copy of anything you care about: this is unreleased software. Once there is
-a release, [Installing Quoin](docs/INSTALL.md) has the steps for each system.
+a release, [Installing Fairfold Quoin](docs/INSTALL.md) has the steps for each system.
 
 ## What it does
 

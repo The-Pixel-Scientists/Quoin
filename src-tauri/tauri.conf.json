@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Quoin",
+  "productName": "Fairfold Quoin",
   "version": "0.1.0",
   "identifier": "org.thepixelscientists.quoin",
   "build": {
@@ -21,7 +21,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Quoin",
+        "title": "Fairfold Quoin",
         "width": 1360,
         "height": 860,
         "minWidth": 960,
@@ -49,7 +49,7 @@
     "targets": "all",
     "category": "Productivity",
     "shortDescription": "Open source writing and page layout",
-    "longDescription": "Quoin is a word processor and page layout app in one. You write in a familiar editor and see the finished pages beside it, and your document stays plain text that any tool can read.",
+    "longDescription": "Fairfold Quoin is a word processor and page layout app in one. You write in a familiar editor and see the finished pages beside it, and your document stays plain text that any tool can read.",
     "copyright": "Copyright 2026 the Quoin contributors",
     "license": "AGPL-3.0-or-later",
     "homepage": "https://github.com/The-Pixel-Scientists/Quoin",

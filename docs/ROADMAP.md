@@ -47,7 +47,7 @@ No planned feature is waiting to be built. What is left is mostly not code:
   machines from a tag; the key that signs updates has to be made first
   ([src-tauri/UPDATES.md](../src-tauri/UPDATES.md),
   [#35](https://github.com/The-Pixel-Scientists/Quoin/issues/35)).
-- The search for the name Quoin among trademarks and domains
+- The search for the name Fairfold Quoin among trademarks and domains
   ([#3](https://github.com/The-Pixel-Scientists/Quoin/issues/3)), and who the
   copyright line names
   ([#1](https://github.com/The-Pixel-Scientists/Quoin/issues/1)).

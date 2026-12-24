@@ -138,6 +138,13 @@ jobs:
             cp "$archive" "$out/${base}_${NAME}.app.tar.gz"
             cp "$archive.sig" "$out/${base}_${NAME}.app.tar.gz.sig"
           done
+          # GitHub puts a dot for each space in a release file's name, and
+          # latest.json and the checksums name the files as they are served.
+          for file in "$out"/*\ *; do
+            [ -e "$file" ] || continue
+            name=$(basename "$file")
+            mv "$file" "$out/${name// /-}"
+          done
           count=0
           {
             echo "### $NAME"
@@ -246,18 +253,18 @@ jobs:
             case "$FORMAT" in
               nsis)
                 powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(ls "$1"/*-setup.exe)' -ArgumentList '/S'"
-                app="$(cygpath -u "$LOCALAPPDATA")/Quoin/quoin.exe" ;;
+                app="$(cygpath -u "$LOCALAPPDATA")/Fairfold Quoin/quoin.exe" ;;
               msi)
                 powershell -NoProfile -Command "Start-Process -Wait msiexec -ArgumentList '/i','\"$(cygpath -w "$(ls "$1"/*.msi)")\"','/qn','/norestart'"
-                app="$(cygpath -u "$PROGRAMFILES")/Quoin/quoin.exe" ;;
+                app="$(cygpath -u "$PROGRAMFILES")/Fairfold Quoin/quoin.exe" ;;
               dmg)
                 mount=$(mktemp -d)
                 hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$1"/*.dmg
                 # What Finder's Replace does.
-                rm -rf /Applications/Quoin.app
-                cp -R "$mount"/Quoin.app /Applications/
+                rm -rf "/Applications/Fairfold Quoin.app"
+                cp -R "$mount/Fairfold Quoin.app" /Applications/
                 hdiutil detach "$mount"
-                app=/Applications/Quoin.app/Contents/MacOS/quoin ;;
+                app="/Applications/Fairfold Quoin.app/Contents/MacOS/quoin" ;;
               deb)
                 sudo apt-get install --yes ./"$1"/*.deb
                 app=/usr/bin/quoin ;;
@@ -286,7 +293,7 @@ jobs:
       # damaged and offers only the Bin.
       - name: Check the Mac app is sealed
         if: matrix.format == 'dmg'
-        run: codesign --verify --deep --strict --verbose=2 /Applications/Quoin.app
+        run: codesign --verify --deep --strict --verbose=2 "/Applications/Fairfold Quoin.app"
       - name: Start it and use it
         run: |
           app=$APP

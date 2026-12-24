@@ -435,7 +435,7 @@ pub(crate) async fn open_in<R: Runtime>(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     let info = info(&location);
-    let _ = window.set_title(&format!("{} - Quoin", info.name));
+    let _ = window.set_title(&format!("{} - Fairfold Quoin", info.name));
     crate::files::add_recent(app, recent_path(&location));
     let own = OwnWrites::default();
     let label = window.label().to_string();

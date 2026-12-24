@@ -1,21 +1,21 @@
-# Installing Quoin
+# Installing Fairfold Quoin
 
 Download the file for your computer from the [releases page](https://github.com/The-Pixel-Scientists/Quoin/releases).
 `<version>` stands for the version number.
 
 | Your computer | File |
 | --- | --- |
-| Windows 10 or 11 | `Quoin_<version>_x64-setup.exe` |
-| Mac with an M1 chip or later | `Quoin_<version>_aarch64.dmg` |
-| Mac with an Intel chip | `Quoin_<version>_x64.dmg` |
-| Ubuntu or Debian | `Quoin_<version>_amd64.deb` |
-| Fedora | `Quoin-<version>-1.x86_64.rpm` |
-| Any other Linux | `Quoin_<version>_amd64.AppImage` |
+| Windows 10 or 11 | `Fairfold-Quoin_<version>_x64-setup.exe` |
+| Mac with an M1 chip or later | `Fairfold-Quoin_<version>_aarch64.dmg` |
+| Mac with an Intel chip | `Fairfold-Quoin_<version>_x64.dmg` |
+| Ubuntu or Debian | `Fairfold-Quoin_<version>_amd64.deb` |
+| Fedora | `Fairfold-Quoin-<version>-1.x86_64.rpm` |
+| Any other Linux | `Fairfold-Quoin_<version>_amd64.AppImage` |
 
 The `.msi` is for IT teams.
 
-Windows and macOS warn you the first time, because Quoin does not carry a paid
-certificate. The warning means they do not know who made the file. It does not mean
+Windows and macOS warn you the first time, because Fairfold Quoin does not carry a
+paid certificate. The warning means they do not know who made the file. It does not mean
 they found anything wrong with it. If you would like to be sure of the file first,
 [check it](#check-the-file).
 
@@ -39,11 +39,12 @@ You may meet one of these:
 
 ## Mac
 
-1. Open the `.dmg` and drag **Quoin** to **Applications**.
-2. Open Quoin. macOS says it could not check it. Choose **Done**, not **Move to Bin**.
+1. Open the `.dmg` and drag **Fairfold Quoin** to **Applications**.
+2. Open Fairfold Quoin. macOS says it could not check it. Choose **Done**, not
+   **Move to Bin**.
 3. Open **System Settings**, then **Privacy & Security**, and scroll down to
-   **Security**. Beside the message about Quoin, choose **Open Anyway**. The button is
-   there for about an hour after step 2.
+   **Security**. Beside the message about Fairfold Quoin, choose **Open Anyway**. The
+   button is there for about an hour after step 2.
 4. Enter your password, and choose **Open**.
 
 You do this once. Apple's own page on it is
@@ -54,8 +55,8 @@ team.
 
 ## Linux
 
-- **Ubuntu or Debian:** `sudo apt install ./Quoin_<version>_amd64.deb`
-- **Fedora:** `sudo dnf install ./Quoin-<version>-1.x86_64.rpm`
+- **Ubuntu or Debian:** `sudo apt install ./Fairfold-Quoin_<version>_amd64.deb`
+- **Fedora:** `sudo dnf install ./Fairfold-Quoin-<version>-1.x86_64.rpm`
 - **AppImage:** make it executable with `chmod +x`, then open it. It uses the computer's
   own graphics libraries, which every Linux desktop has. On a bare server, install
   `libegl1` and `libgl1` (Debian and Ubuntu) or `mesa-libEGL` and `mesa-libGL` (Fedora).
@@ -80,8 +81,8 @@ and you download and install it as you did the first.
 Each release has a file called `SHA256SUMS`, which lists a fingerprint for every
 other file in it. Work out the fingerprint of the file you downloaded and compare:
 
-- **Windows,** in PowerShell: `Get-FileHash .\Quoin_<version>_x64-setup.exe`
-- **Mac,** in Terminal: `shasum -a 256 Quoin_<version>_aarch64.dmg`
+- **Windows,** in PowerShell: `Get-FileHash .\Fairfold-Quoin_<version>_x64-setup.exe`
+- **Mac,** in Terminal: `shasum -a 256 Fairfold-Quoin_<version>_aarch64.dmg`
 - **Linux:** `sha256sum --check --ignore-missing SHA256SUMS`
 
 If they are the same, the file is the one GitHub built from [the code](https://github.com/The-Pixel-Scientists/Quoin). If they
