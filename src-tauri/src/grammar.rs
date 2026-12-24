@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::path::Path;
 use std::time::Duration;
@@ -51,15 +52,21 @@ fn name(paragraph: &str, finding: &Finding) -> String {
 }
 
 /// What the document leaves alone.
-fn read_ignored(root: &Path) -> HashSet<String> {
-    let text = fs::read_to_string(root.join(IGNORED)).unwrap_or_default();
+fn read_ignored(root: &Path) -> std::io::Result<HashSet<String>> {
+    let text = match fs::read_to_string(root.join(IGNORED)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        read => read?,
+    };
     let lines = text.lines().map(str::trim);
     let kept = lines.filter(|l| !l.is_empty() && !l.starts_with('#'));
-    kept.map(String::from).collect()
+    Ok(kept.map(String::from).collect())
 }
 
 fn ignore(root: &Path, name: String) -> Result<(), String> {
-    let mut all: Vec<String> = read_ignored(root).into_iter().collect();
+    // Written whole, so what is there has to have been read.
+    let there = read_ignored(root)
+        .map_err(|e| format!("{IGNORED} could not be read: {}", crate::words::words(e)))?;
+    let mut all: Vec<String> = there.into_iter().collect();
     if all.contains(&name) {
         return Ok(());
     }
@@ -251,7 +258,8 @@ pub async fn check_grammar<R: Runtime>(
     paragraphs: Vec<String>,
     address: Option<String>,
 ) -> Result<Vec<Vec<Finding>>, String> {
-    let ignored = read_ignored(&crate::spell::root_of(&window, &documents)?);
+    // A list that cannot be read hides nothing; adding to it says why.
+    let ignored = read_ignored(&crate::spell::root_of(&window, &documents)?).unwrap_or_default();
     let some = paragraphs.len().min(MOST);
     let found = match address {
         Some(address) => ask(server(&address)?, english, &paragraphs[..some]).await?,
@@ -429,8 +437,15 @@ mod tests {
         };
         ignore(dir.path(), name(text, &find(3))).unwrap();
         ignore(dir.path(), name(text, &find(3))).unwrap();
-        let kept = read_ignored(dir.path());
+        let kept = read_ignored(dir.path()).unwrap();
         assert_eq!(kept, HashSet::from(["agreement: He go home,".to_owned()]));
         assert!(!kept.contains(&name(text, &find(19))));
+
+        // A list that cannot be read is not written over.
+        let list = dir.path().join(IGNORED);
+        fs::write(&list, b"agreement: caf\xe9 go\n").unwrap();
+        let said = ignore(dir.path(), name(text, &find(19))).unwrap_err();
+        assert!(said.starts_with(IGNORED), "{said}");
+        assert_eq!(fs::read(&list).unwrap(), b"agreement: caf\xe9 go\n");
     }
 }

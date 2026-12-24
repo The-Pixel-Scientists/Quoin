@@ -86,6 +86,29 @@ describe('what it asks to be drawn', () => {
     expect(draw.mock.calls.slice(2)).toEqual([['a.typ', ['$x$', '$z$']]]);
   });
 
+  it('asks again after another file was open, and when any line of a definition changes', async () => {
+    const draw = vi.fn(async (_: string, all: string[]) => all.map(() => drawing));
+    const backend = { drawEquations: draw } as unknown as Backend;
+    const settle = () => act(async () => {});
+    const define = (last: string): EditorView => {
+      const text = `#let v = {\n  let é = 1\n\n  ${last}\n}`;
+      const view = viewOf([{ source: '$v$' }]);
+      const end = new TextEncoder().encode(text).length;
+      const locked = { index: 9, kind: { type: 'locked' }, range: { start: 0, end }, depth: 0, inlines: [] } as unknown as EditorView['blocks'][number];
+      return { source: `${text}\n\n${view.source}`, blocks: [locked, ...view.blocks] };
+    };
+    const { rerender } = renderHook(({ file, view }) => useEquations(backend, file, view, 0), { initialProps: { file: 'main.typ', view: define('$a$') } });
+    await settle();
+    rerender({ file: 'main.typ', view: define('$b$') });
+    await settle();
+    expect(draw).toHaveBeenCalledTimes(2);
+    rerender({ file: 'macros.typ', view: viewOf([]) });
+    await settle();
+    rerender({ file: 'main.typ', view: define('$b$') });
+    await settle();
+    expect(draw.mock.calls.slice(2)).toEqual([['main.typ', ['$v$']]]);
+  });
+
   it('shows the source when the shell cannot draw', async () => {
     const backend = { drawEquations: async () => Promise.reject(new Error('no document')) } as unknown as Backend;
     const { result } = renderHook(() => useEquations(backend, 'a.typ', viewOf([{ source: '$x$' }]), 0));

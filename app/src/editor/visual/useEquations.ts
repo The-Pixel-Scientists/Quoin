@@ -5,23 +5,31 @@
 // drawn again when a definition or a file changes. The last drawings stay up
 // until the new ones come.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
 import { NO_EQUATIONS, mathsIn } from './model.ts';
-import type { EditorView, EquationDrawing } from './model.ts';
+import type { EditorView, EquationDrawing, SourceRange } from './model.ts';
 
-/** What sets up what an equation can use, each up to the next empty line. */
-const definitions = (source: string) => {
-  const parts = source.split(/\n[ \t]*\n/).map((part) => /^#(?:let|import|show math)\b[^]*/m.exec(part)?.[0]);
-  return parts.filter(Boolean).join('\n');
-};
+/** What sets up what an equation can use. */
+function definitions(view: EditorView): string {
+  const bytes = new TextEncoder().encode(view.source);
+  const text = (range: SourceRange) => new TextDecoder().decode(bytes.subarray(range.start, range.end));
+  // One that stands alone is a block, whole however many lines it has. Others are taken by their line.
+  const whole = view.blocks.filter((b) => b.kind.type === 'locked').map((b) => text(b.range));
+  const lines = view.source.match(/^#(let|import|show math)\b.*$/gm) ?? [];
+  return [...whole.filter((t) => /^#?(let|import|show)\b/.test(t)), ...lines].join('\n');
+}
 
 export function useEquations(backend: Backend | null, file: string | null, view: EditorView | undefined, diskChanges: number): ReadonlyMap<string, EquationDrawing | null> {
   const [held, setHeld] = useState({ for: '', drawn: NO_EQUATIONS });
   const live = useRef('');
   const draw = backend?.drawEquations;
-  const now = JSON.stringify([file, diskChanges, view ? definitions(view.source) : '']);
+  // Another file may have been changed meanwhile, and this one may import it.
+  const visit = useRef({ file, count: 0 });
+  if (visit.current.file !== file) visit.current = { file, count: visit.current.count + 1 };
+  const defined = useMemo(() => (view ? definitions(view) : ''), [view]);
+  const now = JSON.stringify([file, visit.current.count, diskChanges, defined]);
   const key = JSON.stringify(view ? [...new Set(mathsIn(view).map((m) => m.source))] : []);
   useEffect(() => {
     const ask = `${now}${key}`;
