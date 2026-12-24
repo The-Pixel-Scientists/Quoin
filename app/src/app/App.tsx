@@ -47,7 +47,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved, findings, pages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, exportAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -214,17 +214,17 @@ function Window() {
   }, [usualStarter, chooseStarter, importFile]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
-  /** The pages being printed, exactly as they are drawn (issue #208). */
+  /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
   const [printing, setPrinting] = useState<Page[] | null>(null);
-  // Not one of `print`'s own: it would change with every redraw, and what listens to the shell with it.
-  const pagesNow = useRef(pages);
-  pagesNow.current = pages;
-  const print = useCallback(() => {
-    if (pagesNow.current.length === 0) return say('There are no pages to print yet.', 'neutral');
-    setPrinting([...pagesNow.current]);
-  }, [say]);
-  // They stay until there are others: the dialog may still be reading them.
-  useEffect(() => setPrinting(null), [pages]);
+  const asksToPrint = useRef(false);
+  const print = useCallback(async () => {
+    if (asksToPrint.current) return;
+    asksToPrint.current = true;
+    const { pages, stopped } = await drawnPages().finally(() => (asksToPrint.current = false));
+    if (stopped !== null) say(`Nothing was printed, because the pages are older than the writing. An error stops them being drawn: ${stopped}.`, 'danger');
+    else if (pages.length === 0) say('There are no pages to print yet.', 'neutral');
+    else setPrinting([...pages]);
+  }, [drawnPages, say]);
   const exportAsPdf = useCallback(() => {
     if (doc) setExporting(true);
   }, [doc]);
@@ -271,7 +271,7 @@ function Window() {
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void save();
         else if (action === 'export-pdf') exportAsPdf();
-        else if (action === 'print') print();
+        else if (action === 'print') void print();
         else if (action === 'versions') versionActions.current.toggleVersions();
         else if (action === 'save-version') {
           hintAfterClick('save-version');
@@ -459,7 +459,7 @@ function Window() {
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf png svg picture archive accessible', run: exportAsPdf },
-          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: print },
+          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
         );
       }
       if (desktop) all.push({ id: 'check', group: 'Actions', title: checkShown ? 'Hide the accessibility check' : 'Check accessibility', icon: 'check', words: 'accessible screen reader alt text headings wcag pdf ua a11y', run: () => toggle('check') });

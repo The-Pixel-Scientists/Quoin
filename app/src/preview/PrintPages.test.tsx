@@ -5,7 +5,7 @@
 import { render, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
-import { placed, PrintPages } from './PrintPages.tsx';
+import { placed, PrintPages, renamed } from './PrintPages.tsx';
 
 const A4 = { width: 600, height: 800 };
 const page = (n: number, size = A4) => ({ hash: `h${n}`, svg: `<svg data-n="${n}"></svg>`, ...size });
@@ -32,4 +32,9 @@ it('turns a page that lies the other way, and draws a larger one smaller', () =>
   expect(placed({ width: 1600, height: 1200 }, A4).transform).toBe('translate(600pt, 0pt) rotate(90deg) scale(0.5)');
   // A smaller one keeps its size, in the middle.
   expect(placed({ width: 100, height: 100 }, A4).transform).toBe('translate(250pt, 350pt)');
+});
+
+it('gives the shades and clips of a drawing names of their own', () => {
+  const drawing = '<svg><clipPath id="c1"/><g clip-path="url(#c1)"><use xlink:href="#g2"/></g><a href="https://example.org/#c1"><image xlink:href="data:image/png;base64,aa"/></a></svg>';
+  expect(renamed(drawing)).toBe('<svg><clipPath id="print-c1"/><g clip-path="url(#print-c1)"><use xlink:href="#print-g2"/></g><a href="https://example.org/#c1"><image xlink:href="data:image/png;base64,aa"/></a></svg>');
 });

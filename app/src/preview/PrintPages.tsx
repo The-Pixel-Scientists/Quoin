@@ -25,6 +25,13 @@ export function placed(page: Size, sheet: Size): CSSProperties {
   return { width: `${page.width}pt`, height: `${page.height}pt`, transform };
 }
 
+/**
+ * A drawing with names of its own for its shades and clips. The preview has
+ * the same drawing, and a name goes to the first of that name in the window:
+ * the preview's, which is not there in print.
+ */
+export const renamed = (svg: string) => svg.replace(/\sid="|href="#|url\(#/g, '$&print-');
+
 /** Sets the pages out, and calls `onReady` with the size of a sheet once they are there. */
 export function PrintPages({ pages, onReady }: { pages: readonly Page[]; onReady: (width: number, height: number) => void }) {
   const ready = useRef(onReady);
@@ -42,7 +49,7 @@ export function PrintPages({ pages, onReady }: { pages: readonly Page[]; onReady
       {pages.map((p, i) => (
         <div key={i} className="print-sheet" style={{ width: `${sheet.width}pt`, height }}>
           {/* Typst's SVG of the person's own document: no script, drawn as is. */}
-          <div className="print-page" style={placed(p, sheet)} dangerouslySetInnerHTML={{ __html: p.svg }} />
+          <div className="print-page" style={placed(p, sheet)} dangerouslySetInnerHTML={{ __html: renamed(p.svg) }} />
         </div>
       ))}
     </div>,

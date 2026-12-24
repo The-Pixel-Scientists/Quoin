@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// File, Print (issue #208): what goes to the printer, and when nothing does.
+
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import type * as Desktop from '../shell/desktop.ts';
+import { App } from './App.tsx';
+import { sampleBackend } from './backend.ts';
+import type { Backend, Compiled } from './backend.ts';
+
+const shell = vi.hoisted(() => ({ menu: (_: string) => {}, changed: (_: string[]) => {}, printed: [] as [number, number][], pending: [] as string[] }));
+
+vi.mock('../shell/desktop.ts', async (original) => ({
+  ...(await original<typeof Desktop>()),
+  listenToShell: async (on: { menu: (action: string) => void; changed: (files: string[]) => void }) => {
+    Object.assign(shell, { menu: on.menu, changed: on.changed });
+    return () => {};
+  },
+  takePendingOpens: async () => shell.pending.splice(0),
+  recentDocuments: async () => [],
+  setWindowUnsaved: async () => {},
+  printPages: async (width: number, height: number) => void shell.printed.push([width, height]),
+}));
+
+beforeEach(() => {
+  localStorage.clear();
+  shell.printed = [];
+  shell.pending = ['/docs/report'];
+});
+
+const drawing = (name: string): Compiled => ({ pages: [{ hash: name, width: 600, height: 800, svg: `<svg data-drawing="${name}"></svg>` }], diagnostics: [], millis: 1 });
+
+async function open(first: Compiled) {
+  const next = { answer: Promise.resolve(first) };
+  const compile = vi.fn(() => next.answer);
+  const backend: Backend = { ...sampleBackend(), kind: 'desktop', compile };
+  render(<App backend={backend} />);
+  await waitFor(() => expect(compile).toHaveBeenCalledTimes(1));
+  await act(async () => {});
+  return { next, compile };
+}
+const print = () => act(async () => shell.menu('print'));
+const onPaper = () => [...document.querySelectorAll<SVGElement>('.print-page > svg')].map((s) => s.dataset['drawing']);
+
+it('says so when there are no pages, or older ones than the writing', async () => {
+  const { next } = await open({ pages: [], diagnostics: [], millis: 1 });
+  await print();
+  expect(await screen.findByText('There are no pages to print yet.')).toBeTruthy();
+
+  next.answer = Promise.resolve(drawing('one'));
+  await act(async () => shell.changed([]));
+  next.answer = Promise.resolve({ diagnostics: [{ severity: 'error', message: 'unclosed delimiter' }] as Compiled['diagnostics'], millis: 1 });
+  await act(async () => shell.changed([]));
+  await print();
+  expect(await screen.findByText(/^Nothing was printed, because the pages are older than the writing\..*unclosed delimiter\.$/)).toBeTruthy();
+  expect(onPaper()).toEqual([]);
+  expect(shell.printed).toEqual([]);
+});
+
+it('waits for the drawing under way, and keeps what it prints while the pages change', async () => {
+  const { next, compile } = await open(drawing('one'));
+  let drawn!: (out: Compiled) => void;
+  next.answer = new Promise((done) => (drawn = done));
+  await act(async () => shell.changed([]));
+  await waitFor(() => expect(compile).toHaveBeenCalledTimes(2));
+  // Asked twice, it opens one dialog.
+  await print();
+  await print();
+  expect(onPaper()).toEqual([]);
+  await act(async () => drawn(drawing('two')));
+  await waitFor(() => expect(shell.printed).toEqual([[600, 800]]));
+  expect(onPaper()).toEqual(['two']);
+
+  next.answer = Promise.resolve(drawing('three'));
+  await act(async () => shell.changed([]));
+  await waitFor(() => expect(compile).toHaveBeenCalledTimes(3));
+  expect(onPaper()).toEqual(['two']);
+  await print();
+  await waitFor(() => expect(shell.printed).toHaveLength(2));
+  expect(onPaper()).toEqual(['three']);
+});

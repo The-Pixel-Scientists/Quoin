@@ -753,8 +753,7 @@
 }
 
 /* The pages set out for the printer (issue #208). On screen they are drawn
-   out of sight, not left out: a drawing that is left out takes the shades
-   and clips the pages in the preview share with it. */
+   out of sight, not left out, so that their pictures are ready. */
 .print-pages {
   position: fixed;
   top: 0;
