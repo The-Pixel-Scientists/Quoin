@@ -15,7 +15,7 @@ import { drawnEquation } from './model.ts';
 /** Attributes that say where a node is, not how it looks. */
 const PLACES = new Set(['index', 'from', 'to']);
 
-const looksTheSame = (a: PMNode, b: PMNode) => a.type === b.type && Object.keys(a.attrs).every((k) => PLACES.has(k) || a.attrs[k] === b.attrs[k]);
+export const looksTheSame = (a: PMNode, b: PMNode) => a.type === b.type && Object.keys(a.attrs).every((k) => PLACES.has(k) || a.attrs[k] === b.attrs[k]);
 
 const staying: NodeViewConstructor = (node): NodeView => {
   const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.attrs['drawn'] ? drawnEquation(node) : node.type.spec.toDOM!(node));

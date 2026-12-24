@@ -8,7 +8,7 @@ import axe from 'axe-core';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { build, wordAt, wordsIn, wordsInView } from './model.ts';
+import { WordReader, build, wordAt, wordsIn, wordsInView } from './model.ts';
 import type { EditorView } from './model.ts';
 import { SpellingDialog } from './SpellingDialog.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -45,6 +45,15 @@ describe('words', () => {
       { word: 'known', index: 31 },
     ]);
     expect(wordsInView(view)).toEqual(['A', 'recieve', 'of', 'the', 'bold', 'café’s', 'word']);
+  });
+
+  it('looks through a paragraph again only when it reads differently (#314)', () => {
+    const words = new WordReader();
+    const first = words.next().read('The tide turned');
+    expect(first).toEqual(wordsIn('The tide turned'));
+    expect(words.next().read('The tide turned')).toBe(first);
+    words.next();
+    expect(words.next().read('The tide turned')).not.toBe(first);
   });
 
   it('finds the word at a position', () => {

@@ -25,6 +25,7 @@ mod publish;
 mod reviewed;
 pub mod samples;
 pub mod search;
+mod setter;
 pub mod spell;
 pub mod starters;
 mod styles;

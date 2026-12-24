@@ -136,6 +136,10 @@ impl Document {
             return None;
         }
         let text = self.src.text();
+        // Quick to say no: this is asked of every block on every keystroke.
+        if !text[b.range.clone()].starts_with('#') {
+            return None;
+        }
         let end = b.range.start + text[b.range.clone()].trim_end().len();
         let root = LinkedNode::new(self.src.root());
         let mut inside = root

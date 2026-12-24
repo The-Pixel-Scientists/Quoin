@@ -30,7 +30,7 @@ export function useEquations(backend: Backend | null, file: string | null, view:
   if (visit.current.file !== file) visit.current = { file, count: visit.current.count + 1 };
   const defined = useMemo(() => (view ? definitions(view) : ''), [view]);
   const now = JSON.stringify([file, visit.current.count, diskChanges, defined]);
-  const key = JSON.stringify(view ? [...new Set(mathsIn(view).map((m) => m.source))] : []);
+  const key = useMemo(() => JSON.stringify(view ? [...new Set(mathsIn(view).map((m) => m.source))] : []), [view]);
   useEffect(() => {
     const ask = `${now}${key}`;
     live.current = ask;

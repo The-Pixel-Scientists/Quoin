@@ -17,6 +17,7 @@ import type { Reviewed } from '../comments/reviewed.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
 import type { TallyBackend } from '../tally/tally.ts';
 import type { UnsavedBackend } from './unsaved.ts';
+import type { PagePicture } from './pagePictures.ts';
 import type { CompareBackend } from '../versions/comparing.ts';
 import type { VersionsBackend } from '../versions/versions.ts';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
@@ -120,9 +121,13 @@ export interface Finding {
 export interface Compiled {
   /** Missing when the document has errors: keep showing the last good pages. */
   pages?: PageOut[];
+  /** The pictures the drawings name, but for those said to be known. */
+  pictures?: PagePicture[];
+  /** The document changed while its pages were being set, so more are to come. */
+  behind?: boolean;
   diagnostics: Diagnostic[];
   millis: number;
-  /** Missing when the pages are, or when there is no compiler. */
+  /** Missing when the pages are, when they are behind, or when there is no compiler. */
   frames?: PlacedFrame[];
   /** What the accessibility check found on the pages. Missing in the same cases. */
   findings?: Finding[];

@@ -10,7 +10,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
 import type { EditorView, Stands } from './model.ts';
-import { build } from './model.ts';
+import { picturesIn } from './model.ts';
+import { looksTheSame } from './stay.ts';
 
 /** A picture to show, or why there is none. */
 export type Look = { url: string } | { problem: string };
@@ -37,7 +38,7 @@ export function usePictures(backend: Backend | null, file: string | null, view: 
   const held = useRef<Looks>(NO_LOOKS);
   const readFor = useRef('');
   const read = backend?.picture;
-  const key = useMemo(() => JSON.stringify(read && view ? [...new Set(build(view).pictures.map((p) => p.path).filter(kindOf))] : []), [read, view]);
+  const key = useMemo(() => JSON.stringify(read && view ? [...new Set(picturesIn(view).map((p) => p.path).filter(kindOf))] : []), [read, view]);
   useEffect(() => {
     const wanted = JSON.parse(key) as string[];
     if (!read || !file) return;
@@ -90,7 +91,7 @@ export class PictureView implements NodeView {
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
   private image: HTMLImageElement | null = null;
-  private readonly node: PMNode;
+  private node: PMNode;
   private readonly look: (path: string) => Look | undefined;
 
   constructor(node: PMNode, look: (path: string) => Look | undefined) {
@@ -108,12 +109,29 @@ export class PictureView implements NodeView {
       button.type = 'button';
       button.className = 'q-picture-action';
       button.dataset['action'] = does;
-      button.dataset['from'] = String(node.attrs['from']);
-      button.dataset['to'] = String(node.attrs['to']);
     }
+    this.place();
     this.size.textContent = 'Size';
     this.dom.append(this.shown, this.name, this.alt, this.action, this.size);
     this.draw();
+  }
+
+  /** Tells the buttons where in the source the picture is. */
+  private place() {
+    for (const button of [this.action, this.size]) {
+      button.dataset['from'] = String(this.node.attrs['from']);
+      button.dataset['to'] = String(this.node.attrs['to']);
+    }
+  }
+
+  /** Typing above it only moves it, so the picture stays up (issue #238). */
+  update(next: PMNode): boolean {
+    if (next.type !== this.node.type) return false;
+    const same = looksTheSame(this.node, next);
+    this.node = next;
+    this.place();
+    if (!same) this.draw();
+    return true;
   }
 
   /** Draws it again, as when its file has been read. */

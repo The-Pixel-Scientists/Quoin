@@ -12,14 +12,14 @@ import { AllSelection, EditorState, NodeSelection, Selection, TextSelection } fr
 import type { Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readCopied } from './clipboard.ts';
@@ -234,17 +234,19 @@ function grammarMarks(doc: PMNode, found: Grammar): Decoration[] {
 }
 
 /** Underlines each misspelt word, also one that is bold only in part. */
-function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>): DecorationSet {
-  if (misspelt.size === 0) return DecorationSet.empty;
+function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>, words: WordReader): Decoration[] {
   const marks: Decoration[] = [];
+  if (misspelt.size === 0) return marks;
+  words.next();
   doc.descendants((node, pos) => {
-    if (!node.isTextblock) return;
+    if (!node.isTextblock) return true;
     // Atoms count as one character, so offsets match positions.
-    for (const w of wordsIn(node.textBetween(0, node.content.size, undefined, '\ufffc'))) {
+    for (const w of words.read(node.textBetween(0, node.content.size, undefined, '\ufffc'))) {
       if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + 1 + w.index, pos + 1 + w.index + w.word.length, { class: 'q-misspelt' }));
     }
+    return false;
   });
-  return DecorationSet.create(doc, marks);
+  return marks;
 }
 
 const NO_WORDS: ReadonlySet<string> = new Set();
@@ -478,7 +480,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
-  const built = useRef<Built>(build(view, citations, drawings, chapters, elsewhere, equations));
+  // Made once here, not at every render: in a long document it is work.
+  const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations));
+  const built = useRef<Built>(first);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
@@ -830,6 +834,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     built.current = b;
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
+    const words = new WordReader();
     const v = new PMView(host.current, {
       state: (() => {
         const first = EditorState.create({ doc: b.doc });
@@ -850,7 +855,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
+          const marks = [...spellingMarks(state.doc, sp.misspelt, words), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         return sp.set;

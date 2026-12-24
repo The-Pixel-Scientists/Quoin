@@ -206,18 +206,28 @@ impl Document {
                 BlockKind::Locked => vec![w.chip(b.range.clone())],
                 _ => {
                     let mut v = Vec::new();
+                    // Only what is at the block, found by halves: this is
+                    // done for every block on every keystroke.
+                    let first = tops.partition_point(|(o, _)| *o < b.range.start);
+                    let nodes: Vec<(usize, &SyntaxNode)> = tops[first..]
+                        .iter()
+                        .take_while(|(o, n)| o + n.len() <= b.range.end)
+                        .copied()
+                        .collect();
+                    let around = tops.partition_point(|(o, n)| o + n.len() <= b.range.start);
                     let item = [
                         SyntaxKind::ListItem,
                         SyntaxKind::EnumItem,
                         SyntaxKind::TermItem,
                     ]
                     .into_iter()
-                    .find_map(|k| crate::find_node_at(self.src.root(), 0, b.range.start, k));
-                    let nodes: Vec<(usize, &SyntaxNode)> = tops
-                        .iter()
-                        .filter(|(o, n)| *o >= b.range.start && o + n.len() <= b.range.end)
-                        .copied()
-                        .collect();
+                    .find_map(|k| {
+                        let (o, n) = *tops.get(around)?;
+                        if o == b.range.start && n.kind() == k {
+                            return Some(n);
+                        }
+                        crate::find_node_at(n, o, b.range.start, k)
+                    });
                     if let Some(n) = item {
                         // Nested items are blocks of their own: show only
                         // this item's text.
