@@ -4,7 +4,7 @@
 // piece a person typed is quoted or escaped here, so what they write is
 // always words, never Typst.
 
-use crate::{escape_markup, quote};
+use crate::{DataItem, escape_markup, quote};
 
 /// Most rows or columns a new table may start with.
 pub const MOST_CELLS: usize = 50;
@@ -22,6 +22,13 @@ pub fn picture_markup(path: &str, alt: &str, caption: &str) -> String {
         format!("image({}, alt: {})", quote(&path), quote(alt))
     };
     figure(&image, caption)
+}
+
+/// The same with words for people who cannot see it that the page reads
+/// from a file, so they follow the picture when both are changed.
+pub fn described_picture_markup(path: &str, alt: &DataItem, caption: &str) -> String {
+    let path = quote(&format!("/{}", path.trim_start_matches('/')));
+    figure(&format!("image({path}, alt: {})", alt.to_call()), caption)
 }
 
 /// A figure holding an empty table of `rows` by `columns`, the first row
@@ -77,6 +84,15 @@ mod tests {
         assert_eq!(
             picture_markup("a.png", " ", ""),
             "#figure(\n  image(\"/a.png\"),\n)"
+        );
+        let alt = DataItem::Value {
+            file: "tally/a.json".into(),
+            at: vec!["results".into(), "1".into(), "Q1. Age".into()],
+            style: Default::default(),
+        };
+        assert_eq!(
+            described_picture_markup("tally/a.svg", &alt, "Age"),
+            "#figure(\n  image(\"/tally/a.svg\", alt: data-value(\"/tally/a.json\", (\"results\", \"1\", \"Q1. Age\"))),\n  caption: [Age],\n)"
         );
     }
 

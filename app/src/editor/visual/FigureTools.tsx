@@ -74,7 +74,7 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
       open={picture !== null}
       onOpenChange={(open) => !open && onClose()}
       title={at === 'size' ? 'Size of the picture' : picture?.alt ? 'Change alt text' : 'Add alt text'}
-      description={at === 'size' ? name : `Say what ${name} shows, for readers who cannot see it. A sentence or two is plenty.`}
+      description={at === 'size' ? name : `Say what ${name} shows, for readers who cannot see it. A sentence or two is plenty.${picture?.altFrom ? ' These words are from the figures and change with them. If you write your own, they stay as you write them.' : ''}`}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>

@@ -14,6 +14,7 @@ import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
+import type { TallyBackend } from '../tally/tally.ts';
 import type { UnsavedBackend } from './unsaved.ts';
 import type { CompareBackend } from '../versions/comparing.ts';
 import type { VersionsBackend } from '../versions/versions.ts';
@@ -443,6 +444,8 @@ export interface Backend {
     /** Asks for a data file and copies it into the folder; its path there, or null if cancelled. */
     add(): Promise<string | null>;
   };
+  /** Figures from projects saved in Tally (issue #286). */
+  tally?: TallyBackend;
   /** Sources written in Quoin (issue #280). */
   sources?: {
     /** What a publisher says of the work with this DOI. Sends the DOI and nothing else. */
@@ -624,6 +627,16 @@ export const desktopBackend: Backend = {
     files: () => call('data_files'),
     draw: (items, width) => call('draw_data', { items, width }),
     add: () => call('add_file', { kind: 'data' }),
+  },
+  tally: {
+    projects: () => call('tally_projects'),
+    choose: (file) => call('tally_choose', { file: file ?? null }),
+    result: (file, id) => call('tally_result', { file, id }),
+    take: (file, id) => call('tally_take', { file, id }),
+    news: () => call('tally_news'),
+    accept: (chosen) => call('tally_accept', { chosen }),
+    where: (figure) => call('tally_where', { figure }),
+    putBack: () => call('tally_put_back'),
   },
   sources: {
     lookUp: (doi) => call('look_up_doi', { doi }),

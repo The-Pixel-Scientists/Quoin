@@ -17,6 +17,9 @@ the file changes, so does the document, and nobody has to retype a number.
 To change a table or chart later, choose **Change table** or **Change chart**
 under it. For a number, click it.
 
+If the numbers come from an analysis in Tally, choose **From Tally** instead.
+See [Figures from Tally](tally.md).
+
 ## Keep it up to date
 
 Replace the file in the document's folder with a new one of the same name.

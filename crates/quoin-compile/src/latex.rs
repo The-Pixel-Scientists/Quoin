@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use typst::World;
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::colours;
@@ -29,7 +30,11 @@ use crate::numbers::Form;
 use crate::sizes::{self, Wide};
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
-pub(crate) fn latex(document: &HtmlDocument, look: &Look) -> Result<Vec<u8>, String> {
+pub(crate) fn latex(
+    document: &HtmlDocument,
+    look: &Look,
+    world: &dyn World,
+) -> Result<Vec<u8>, String> {
     let root = document.root();
     let mut w = Writer {
         title: root
@@ -40,6 +45,7 @@ pub(crate) fn latex(document: &HtmlDocument, look: &Look) -> Result<Vec<u8>, Str
                 _ => None,
             })
             .map(|title: String| escape(&title)),
+        world: Some(world),
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -50,6 +56,8 @@ pub(crate) fn latex(document: &HtmlDocument, look: &Look) -> Result<Vec<u8>, Str
 #[derive(Default)]
 struct Writer<'a> {
     out: String,
+    /// Where the fonts are, for drawing pictures LaTeX can't take.
+    world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
     title: Option<String>,
     /// (file name in pictures/, bytes, or None for a stand-in).
@@ -635,10 +643,17 @@ impl<'a> Writer<'a> {
                 let wide = sizes::wide(el).unwrap_or_else(|| Wide::Points(own()));
                 self.put_picture(ext, bytes, wide, alt);
             }
-            _ => {
-                // SVG and GIF need converting first; say so where the picture goes.
-                let _ = write!(self.out, "\\fbox{{\\emph{{Picture: {}}}}}", escape(alt));
-            }
+            // Other kinds, such as SVG, are drawn as PNG first.
+            _ => match self.world.and_then(|world| drawn::shown(el, world)) {
+                Some(picture) if picture.ext == "png" => {
+                    let wide = sizes::wide(el).unwrap_or(Wide::Points(picture.width));
+                    self.put_picture(picture.ext, picture.bytes, wide, alt);
+                }
+                // A GIF still needs converting; say so where the picture goes.
+                _ => {
+                    let _ = write!(self.out, "\\fbox{{\\emph{{Picture: {}}}}}", escape(alt));
+                }
+            },
         }
     }
 

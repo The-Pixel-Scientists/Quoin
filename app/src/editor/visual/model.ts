@@ -319,7 +319,7 @@ export type Edit =
   | { op: 'unlinkFrame'; from: number; to: number; rest: boolean }
   | { op: 'insertLink'; at: number; text: string; url: string }
   | { op: 'insertFootnote'; at: number; text: string }
-  | { op: 'insertPicture'; at: number; path: string; alt: string; caption: string }
+  | { op: 'insertPicture'; at: number; path: string; alt: string; /** Where the page reads the alt text instead, so that it follows the picture (issue #286). */ altFrom?: DataItem; caption: string }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -361,6 +361,8 @@ export interface Picture {
   path: string;
   /** The alt text, or null when there is none. */
   alt: string | null;
+  /** The live data its alt text is read from, so that it changes with the picture (issue #286). */
+  altFrom?: SourceRange;
   /** How wide it was made and where it stands, for a picture that can be changed so (issue #276). */
   look?: PictureLook;
 }
@@ -843,8 +845,12 @@ function picture(a: Arg): Picture | null {
   const path = file?.type === 'value' ? stringValue(file.source) : null;
   if (path === null) return null;
   const alt = named(a.args, 'alt');
+  if (alt?.type === 'call' && alt.callee === 'data-value') return { call: a.range, path, alt: null, altFrom: alt.range };
   return { call: a.range, path, alt: alt?.type === 'value' ? stringValue(alt.source) : null };
 }
+
+/** Alt text read from a file, until Typst has said what it is. */
+const FOLLOWS = 'Read from the figures, so it changes with the picture.';
 
 const STANDS: Record<Side, Stands> = { left: 'left', center: 'middle', right: 'right' };
 
@@ -1278,9 +1284,10 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const pic = picture(fig.body);
       if (pic && fig.body.type === 'call') {
         const width = named(fig.body.args, 'width');
+        if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
         const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed };
         pictures.push({ ...pic, look });
-        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt, width: look.width, stands: look.stands }));
+        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands }));
         at += 1;
       } else if (fig.body.type === 'call' && DATA_BLOCKS.includes(fig.body.callee)) {
         const { range, callee, args } = fig.body;

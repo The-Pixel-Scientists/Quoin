@@ -155,6 +155,7 @@ every file in `tests/corpus`.
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
 | Live data | `#data-value(...)` in the sentence, or a figure holding `data-table(...)` or `data-chart(...)` as a block of its own, with the import it needs at the top of the file; undo takes both back in one step |
+| Chart from Tally | A figure holding `image(...)`, whose `alt` is a `#data-value(...)` so that the words change with the picture |
 | Change live data | Rewrites the call from the dialog's choices and keeps arguments the dialog does not know, such as `height` |
 | Paragraph style | Wraps the paragraph in `#style[...]`, renames the style call it has, or removes the call |
 | Write in an empty slot | Leaves an empty line after the slot's marker, adding the marker first when the document has none |

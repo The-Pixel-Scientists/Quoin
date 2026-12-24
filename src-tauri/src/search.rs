@@ -112,24 +112,33 @@ pub(crate) fn find(open: &mut Open, query: &str, match_case: bool) -> Vec<Found>
 }
 
 fn matched(at: &Range<usize>, (before, words, after): (String, String, String)) -> Match {
-    let skip = before.chars().count().saturating_sub(AROUND);
-    let start: String = before.chars().skip(skip).collect();
-    let end: String = after.chars().take(AROUND).collect();
+    let (before, after) = nearest(&before, &after);
     Match {
         from: at.start,
         to: at.end,
-        before: if skip > 0 {
+        before,
+        words,
+        after,
+    }
+}
+
+/// The few words nearest to something, of all those `before` and `after` it.
+pub(crate) fn nearest(before: &str, after: &str) -> (String, String) {
+    let skip = before.chars().count().saturating_sub(AROUND);
+    let start: String = before.chars().skip(skip).collect();
+    let end: String = after.chars().take(AROUND).collect();
+    (
+        if skip > 0 {
             format!("…{start}")
         } else {
             start.trim_start().into()
         },
-        words,
-        after: if end.len() < after.len() {
+        if end.len() < after.len() {
             format!("{end}…")
         } else {
             end.trim_end().into()
         },
-    }
+    )
 }
 
 /// Finds `query` in every file of the open document.

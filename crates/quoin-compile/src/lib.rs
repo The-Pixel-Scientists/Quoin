@@ -807,7 +807,7 @@ impl Compiler {
             ExportFormat::Pptx => ("slides", &pptx::pptx),
             ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
             ExportFormat::Latex => ("LaTeX", &|document, world| {
-                latex::latex(document, &look::Look::of(world))
+                latex::latex(document, &look::Look::of(world), world)
             }),
             ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
         };
