@@ -116,6 +116,14 @@ fn home(now: &str, change: impl Fn(String) -> String) -> Found {
     back(now, &theirs)
 }
 
+/// `text` sent out, changed and brought back with all of it taken.
+fn round(text: &str, change: impl Fn(String) -> String) -> String {
+    let theirs = with(&sent(text, &[]), "word/document.xml", change);
+    let found = back(text, &theirs);
+    assert!(found.changes.iter().all(|c| c.why.is_none()), "{found:#?}");
+    taken(text, &found)
+}
+
 fn back(now: &str, theirs: &[u8]) -> Found {
     let theirs = returned(theirs.to_vec()).unwrap().text;
     let own = returned(sent(now, &[])).unwrap().text;
@@ -330,4 +338,74 @@ fn comments_come_home_to_their_words() {
         .map(|c| &now[c.clone().unwrap().1])
         .collect();
     assert_eq!(words, ["swims", "The quay", "Ten", "old* quay"]);
+}
+
+#[test]
+fn what_is_nested_under_an_item_taken_out_stays() {
+    let list = "Before.\n\n- Fruit\n  - Apples\n    - Red ones\n  - Pears\n- Bread\n";
+    let new = round(list, |xml| {
+        end_of(&swap(&xml, "Fruit", &gone("Fruit")), "Fruit", "del")
+    });
+    assert_eq!(new, "Before.\n\n- Apples\n  - Red ones\n- Pears\n- Bread\n");
+    let new = round(list, |xml| {
+        ["Fruit", "Apples", "Red ones"]
+            .iter()
+            .fold(xml, |xml, w| end_of(&swap(&xml, w, &gone(w)), w, "del"))
+    });
+    assert_eq!(new, "Before.\n\n- Pears\n- Bread\n");
+}
+
+#[test]
+fn words_can_go_from_the_middle_of_one_paragraph_into_the_next() {
+    let new = round("One two three.\n\nFour five.\n\nSix.\n", |xml| {
+        let xml = end_of(&xml, "two three.", "del");
+        let xml = swap(&xml, " two three.", &gone(" two three."));
+        swap(&xml, "Four", &gone("Four"))
+    });
+    assert_eq!(new, "One five.\n\nSix.\n");
+}
+
+#[test]
+fn a_comment_may_end_after_the_last_paragraph() {
+    let remark = Remark {
+        file: "main.typ".into(),
+        at: Some((9, 13)),
+        quote: "last".into(),
+        resolved: false,
+        messages: vec![Said {
+            author: "Ben".into(),
+            at: String::new(),
+            text: "Is it?".into(),
+        }],
+    };
+    let text = "One. The last words.\n";
+    let file = with(&sent(text, &[remark]), "word/document.xml", |xml| {
+        let at = xml.find("<w:commentRangeEnd").unwrap();
+        let end = at + xml[at..].find("/>").unwrap() + 2;
+        let last = xml.rfind("</w:p>").unwrap() + "</w:p>".len();
+        let mark = &xml[at..end];
+        format!("{}{}{mark}{}", &xml[..at], &xml[end..last], &xml[last..])
+    });
+    let read = returned(file).unwrap().text;
+    let found = come_home(&[("main.typ".into(), &document(text))], &read, &read);
+    let place = found.comments[0].clone().unwrap().1;
+    assert_eq!(&text[place], "last words.");
+}
+
+#[test]
+fn a_comment_whose_words_are_gone_comes_back_as_it_was_said() {
+    let remark = Remark {
+        file: "main.typ".into(),
+        at: None,
+        quote: "gone\nfor good".into(),
+        resolved: false,
+        messages: vec![Said {
+            author: "Ben".into(),
+            at: String::new(),
+            text: "Why?\nTell me.".into(),
+        }],
+    };
+    let file = sent("Words.\n", &[remark]);
+    let said = &returned(file).unwrap().remarks[0].messages[0];
+    assert_eq!(said.text, "Why?\nTell me.");
 }

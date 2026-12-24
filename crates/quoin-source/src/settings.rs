@@ -167,7 +167,7 @@ impl Document {
     }
 
     /// The value `#set func(name: ..)` gives the whole document, as written.
-    pub(crate) fn argument(&self, func: &str, name: &str) -> Option<&str> {
+    pub fn argument(&self, func: &str, name: &str) -> Option<&str> {
         self.top_rules()
             .iter()
             .filter(|r| r.func == func && r.leading)

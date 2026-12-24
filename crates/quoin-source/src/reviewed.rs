@@ -27,6 +27,10 @@ use crate::{
 /// words.
 pub const THING: char = '\u{fffc}';
 
+/// Starts the line that a comment gets on its way out to Word when its words
+/// are nowhere in the file. The words follow, in quotation marks.
+pub const NOT_HERE: &str = "On words that are not in this file: ";
+
 /// A Word file as someone sent it back.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reviewed {
@@ -750,6 +754,7 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
         .flat_map(|(from, to)| from.0..=to.0)
         .collect();
     wanted.extend((0..paragraphs.len()).filter(|p| paragraphs[*p].changed()));
+    wanted.retain(|p| *p < paragraphs.len());
     let found = match_up(&paragraphs, &places, &wanted);
 
     let mut out = Found::default();
@@ -963,12 +968,18 @@ fn taking(
             return Err(Why::Structure);
         }
         let range = doc.blocks()[place.block].range.clone();
-        return Ok(Take {
+        let take = Take {
             was: s[range.clone()].to_owned(),
             from: range.start,
             to: range.end,
             act: Act::Remove,
-        });
+        };
+        // What is under a list item stays, where it can stand without it.
+        let nested = doc.subtree(place.block).is_ok_and(|r| r.len() > 1);
+        if nested && doc.clone().take_one(&take).is_err() {
+            return Err(Why::Structure);
+        }
+        return Ok(take);
     }
     // New paragraphs can start at either end of this one.
     let mut lines: Vec<&str> = e.added.split('\n').collect();
@@ -1081,8 +1092,28 @@ impl Document {
         })
     }
 
+    /// Moves what is nested under the list item `block` out to where that is,
+    /// from the last on, so that none ends up under another.
+    fn free_nested(&mut self, block: usize) -> Result<(), EditError> {
+        while let Ok(tree) = self.subtree(block) {
+            let depth = self.blocks()[block].depth + 1;
+            let under = |i: &usize| {
+                let b = &self.blocks()[*i];
+                b.kind != BlockKind::Break && b.depth == depth
+            };
+            let Some(last) = tree.skip(1).rev().find(under) else {
+                break;
+            };
+            let patch = self.outdent_item(last)?;
+            self.apply(&patch)?;
+        }
+        Ok(())
+    }
+
     fn take_one(&mut self, t: &Take) -> Result<(), EditError> {
-        let holds = |b: &crate::Block| b.range.start <= t.from && t.to <= b.range.end;
+        // Words taken out of a paragraph have moved the end of it.
+        let to = if t.act == Act::Join { t.from } else { t.to };
+        let holds = |b: &crate::Block| b.range.start <= t.from && to <= b.range.end;
         let real = |b: &crate::Block| b.kind != BlockKind::Break;
         let block = (self.blocks().iter())
             .position(|b| real(b) && holds(b))
@@ -1090,6 +1121,7 @@ impl Document {
         let refused = |_| EditError::BreaksSyntax;
         let (words, above, below) = match &t.act {
             Act::Remove => {
+                self.free_nested(block)?;
                 let patch = self.remove_block(block).map_err(refused)?;
                 return self.apply(&patch).map(drop);
             }

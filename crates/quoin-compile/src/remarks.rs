@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::Range;
 
+use quoin_source::NOT_HERE;
 use serde::Deserialize;
 use typst::syntax::Span;
 use typst::{World, WorldExt};
@@ -331,14 +332,9 @@ impl<'a> Remarks<'a> {
                 }
                 comments.push('>');
                 let mut lines: Vec<String> = said.text.lines().map(str::to_owned).collect();
-                if m == 0 && !self.met[n] && !remark.quote.trim().is_empty() {
-                    lines.insert(
-                        0,
-                        format!(
-                            "On words that are not in this file: “{}”",
-                            remark.quote.trim()
-                        ),
-                    );
+                let quote: Vec<&str> = remark.quote.split_whitespace().collect();
+                if m == 0 && !self.met[n] && !quote.is_empty() {
+                    lines.insert(0, format!("{NOT_HERE}“{}”", quote.join(" ")));
                 }
                 if lines.is_empty() {
                     lines.push(String::new());

@@ -46,11 +46,14 @@ impl Look {
     }
 
     fn read(text: &str) -> Self {
-        let s = Document::open(text, Config::default()).doc_settings();
+        let document = Document::open(text, Config::default());
+        let s = document.doc_settings();
+        // One further down is for a part of the document.
+        let size = document.argument("text", "size").map(str::to_owned);
         Self {
             font: name(s.font),
             heading_font: name(s.heading_font),
-            size: number(s.size, "pt"),
+            size: number(size, "pt"),
             line: number(s.leading, "em").map(|l| l + LETTERS),
             justify: s.justify.as_deref() == Some("true"),
         }
@@ -149,6 +152,12 @@ mod tests {
             Look::read(ALL).in_word(styles),
             "<w:docDefaults><w:rPr><w:rFonts w:ascii=\"Georgia\" w:hAnsi=\"Georgia\" w:cs=\"Georgia\"/><w:sz w:val=\"24\"/></w:rPr><w:pPr><w:spacing w:line=\"482\"/><w:jc w:val=\"both\"/></w:pPr>\n<w:style w:styleId=\"Heading1\"><w:pPr><w:jc w:val=\"left\"/><w:outlineLvl/></w:pPr><w:rPr><w:rFonts w:ascii=\"Lato\" w:hAnsi=\"Lato\" w:cs=\"Lato\"/><w:sz w:val=\"39\"/></w:rPr>\n<w:style w:styleId=\"Caption\"><w:pPr></w:pPr><w:rPr><w:sz w:val=\"22\"/></w:rPr>"
         );
+    }
+
+    #[test]
+    fn a_size_for_a_part_is_not_for_the_whole() {
+        let part = Look::read("Words.\n\n#set text(size: 8pt)\n\nAn appendix.\n");
+        assert_eq!(part.size, None);
     }
 
     #[test]

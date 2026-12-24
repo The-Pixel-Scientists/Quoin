@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use quoin_source::{Did, LineKind, Paragraph, Reviewed, Spot, THING, Written};
+use quoin_source::{Did, LineKind, NOT_HERE, Paragraph, Reviewed, Spot, THING, Written};
 use roxmltree::{Document, Node};
 use zip::ZipArchive;
 
@@ -90,8 +90,25 @@ pub fn returned(bytes: Vec<u8>) -> Result<Returned, String> {
     let spots = |n: usize| {
         let end = reader.ends.get(&n).or_else(|| reader.starts.get(&n))?;
         let start = reader.starts.get(&n).unwrap_or(end);
-        Some((*start.min(end), *end))
+        // One may start or end after the last paragraph.
+        let last = reader.out.len().checked_sub(1)?;
+        let within = |spot: Spot| match spot.0 > last {
+            true => (last, before(&reader.out[last])),
+            false => spot,
+        };
+        Some((within(*start.min(end)), within(*end)))
     };
+    // The line that Quoin added on the way out is not what somebody said.
+    for said in found
+        .remarks
+        .iter_mut()
+        .filter_map(|r| r.messages.first_mut())
+    {
+        let line = said.text.split('\n').next().unwrap_or_default();
+        if line.starts_with(&format!("{NOT_HERE}“")) && line.ends_with('”') {
+            said.text = said.text[line.len()..].trim_start().to_owned();
+        }
+    }
     Ok(Returned {
         text: Reviewed {
             comments: (0..found.remarks.len()).map(spots).collect(),
