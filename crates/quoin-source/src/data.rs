@@ -643,6 +643,16 @@ impl Document {
             Spot::Split(paragraph) => {
                 let bytes = s.as_bytes();
                 let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
+                // A word is never cut in two: a picture let go of over one
+                // goes after it.
+                let wordy = |c: char| c.is_alphanumeric();
+                let at = match s[paragraph.start..at].ends_with(wordy) {
+                    true => {
+                        let rest = &s[at..paragraph.end];
+                        at + rest.len() - rest.trim_start_matches(wordy).len()
+                    }
+                    false => at,
+                };
                 let mut start = at;
                 while start > paragraph.start && space(bytes[start - 1]) {
                     start -= 1;
