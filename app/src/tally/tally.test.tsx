@@ -137,6 +137,7 @@ function review(found: TallyNews[], over: Partial<TallyBackend> = {}) {
   const tally = backend(over);
   const check = vi.fn(async () => found);
   const onGo = vi.fn();
+  const onBack = vi.fn();
   const onClose = vi.fn();
   // As the page has it: the window closes, and the changes stay until they are read.
   function Page() {
@@ -148,18 +149,18 @@ function review(found: TallyNews[], over: Partial<TallyBackend> = {}) {
         <button type="button" onClick={() => setOpen(true)}>
           Again
         </button>
-        <NewerDialog open={open} done={done} onDone={setDone} tally={tally} check={check} onGo={(at) => (onGo(at), close())} onClose={() => (onClose(), close())} />
+        <NewerDialog open={open} done={done} onDone={setDone} onBack={onBack} tally={tally} check={check} onGo={(at) => (onGo(at), close())} onClose={() => (onClose(), close())} />
       </>
     );
   }
   render(<Page />);
-  return { tally, check, onGo, onClose, user: userEvent.setup() };
+  return { tally, onBack, check, onGo, onClose, user: userEvent.setup() };
 }
 
 describe('newer figures', () => {
   it('shows each before and after, takes them, and says where to read again', async () => {
     const quiet: TallyNewer = { ...newer, id: 'b2', title: 'Means', changes: [] };
-    const { tally, onGo, user } = review(news(newer, quiet));
+    const { tally, onGo, onBack, user } = review(news(newer, quiet));
     const section = await screen.findByRole('region', { name: 'Frequencies' });
     expect(section.textContent).toContain('Of the patients,  was 62%  now 65% were women.');
     expect(section.textContent).toContain('The data has changed. Before, it had “weighted by wt”. Now it has “weighted by wt2”.');
@@ -180,6 +181,7 @@ describe('newer figures', () => {
     expect(screen.getByRole('button', { name: 'Go to Q1. Sex' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Put the old figures back' }));
     expect(tally.putBack).toHaveBeenCalled();
+    await waitFor(() => expect(onBack).toHaveBeenCalled());
   });
 
   it('takes a newer run that reads the same on the page, for what it adds', async () => {

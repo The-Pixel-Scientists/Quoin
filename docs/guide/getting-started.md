@@ -15,7 +15,8 @@ Both work on the same documents, and you can swap at any time in
 
 Choose **New document**, or press Ctrl+N, then pick where it should go. To
 begin from a report, letter or poster, choose **From a template** instead
-([Templates](templates.md)).
+([Templates](templates.md)). In Basic, **More ways to start** has the rest: a whole
+folder, a published document, or one to import.
 
 A Quoin document is a folder. Its text is in `main.typ`, a plain text file in
 the [Typst](https://typst.app/docs/) language, with its pictures and other
@@ -81,6 +82,12 @@ they will in the finished document.
 - An equation looks as it does on the pages. Click it to change it. One that needs
   something Quoin cannot give it there, such as a value the pages work out, shows
   its Typst between dollar signs instead.
+- For a new one, choose **Equation** and type it in: `x^2` for a
+  square, `1/2` for a fraction, `sqrt` for a root. Expert shows the Typst beside it;
+  in Basic, choose **Show the Typst**.
+- Comments are beside the writing, or under it in a small window. **Close** puts them
+  away. **View > Comments**, or the number of comments at the foot of the window,
+  brings them back.
 - A web or mail address becomes a link when you type a space or press Enter after
   it, or paste it on its own. To keep it as plain words, undo once.
 - To cite something new, choose **Citation**, then **New source**, and fill in the
@@ -88,6 +95,7 @@ they will in the finished document.
   only the DOI is sent, and only when you press it. The document keeps its sources in
   `sources.bib`. To change one later, choose it in **Citation**, then **Change this
   source**.
+- If Zotero is open on this computer, **Citation** can look in it too.
 - When you cite something, **Page or part** adds the place in it, such as `p. 14`.
   Click the citation to change that later.
 - You can also drop a file on the writing. A picture or a data file (CSV, TSV or
@@ -230,5 +238,6 @@ when you close without saving.
 
 ## Find anything
 
-Press Ctrl+K and type a few letters of what you want: a file, or an action
-such as "export" or "zoom". Press Ctrl+/ for a list of every keyboard shortcut.
+Press Ctrl+K and type a few letters of what you want: a file, an action
+such as "export" or "zoom", or something to do to the writing, such as "footnote",
+"landscape" or "tally". Press Ctrl+/ for a list of every keyboard shortcut.

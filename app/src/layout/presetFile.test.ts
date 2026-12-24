@@ -45,7 +45,7 @@ describe('preset files (issue #42)', () => {
       'Skipped “ribbon”, which this version of Quoin does not know.',
       'This preset was written by a later version of Quoin. Parts of it may be skipped.',
       'Skipped the panel “notes”, which this version of Quoin does not have.',
-      'Skipped Page preview: “middle” is not a place it can go.',
+      'Skipped Pages: “middle” is not a place it can go.',
       'Skipped Outline: “hidden” is not a place it can go.',
     ]);
   });

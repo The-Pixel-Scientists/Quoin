@@ -83,12 +83,36 @@ describe('a source written here (issue #280)', () => {
 
   it('says why it cannot be kept, and stays as it was written', async () => {
     const { sources, onClose, box, user } = setup(NONE);
-    sources.add.mockRejectedValueOnce(new Error('Give the title.'));
     await user.click(screen.getByRole('button', { name: 'New source' }));
     await user.type(box('Family name, or organisation'), 'Brown{Enter}');
     expect((await screen.findByRole('alert')).textContent).toBe('Give the title.');
     expect(box('Family name, or organisation').value).toBe('Brown');
+    // The box it asks for has the keyboard.
+    expect(document.activeElement).toBe(box('Title'));
+    await user.keyboard('Tides');
+    sources.add.mockRejectedValueOnce(new Error('The disk is full.'));
+    await user.click(screen.getByRole('button', { name: 'Add and cite' }));
+    expect(await screen.findByText('The disk is full.')).toBeTruthy();
+    expect(sources.add).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks for a first source and no more in Basic (#299)', async () => {
+    const search = vi.fn(async () => ({ state: 'closed' as const }));
+    const { user } = setup(NONE, { expert: false, zotero: { search, add: vi.fn(), refresh: vi.fn() } });
+    await waitFor(() => expect(search).toHaveBeenCalled());
+    const buttons = () => screen.getAllByRole('button').map((b) => b.textContent);
+    expect(buttons()).toEqual(['New source', 'Add a file from a reference manager', 'Cancel']);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'New source' }));
+    expect(screen.getByRole('dialog', { name: 'New source' })).toBeTruthy();
+  });
+
+  it('offers Zotero in Basic while it is open', async () => {
+    setup(HERE, { expert: false, zotero: { search: async () => ({ state: 'ready', items: [] }), add: vi.fn(), refresh: vi.fn() } });
+    expect(await screen.findByRole('radio', { name: 'Zotero' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /^Page or part/ })).toBeTruthy();
   });
 
   it('can be changed later, and only one written here', async () => {

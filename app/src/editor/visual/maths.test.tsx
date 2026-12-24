@@ -68,6 +68,25 @@ describe('the maths dialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('starts in the drawn field in Basic, with the Typst a click away (#299)', async () => {
+    const props = { apply: vi.fn(async () => null), onClose: () => {}, load, expert: false };
+    const { rerender } = render(<MathDialog {...props} target={{ at: 12 }} />);
+    const field = await drawn();
+    expect(screen.queryByRole('textbox', { name: 'Typst' })).toBeNull();
+    expect((await axe.run(screen.getByRole('dialog'))).violations.map((v) => v.id)).toEqual([]);
+    field.value = 'x^2';
+    fireEvent(field, new Event('input'));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Show the Typst' }));
+    const typst = screen.getByRole('textbox', { name: 'Typst' }) as HTMLTextAreaElement;
+    expect([typst.value, document.activeElement]).toEqual(['x^2', typst]);
+    await user.click(screen.getByRole('button', { name: 'Add equation' }));
+    expect(props.apply).toHaveBeenCalledWith({ op: 'insertMath', at: 12, math: '$x^2$', alt: '' });
+    // One the field cannot draw is there to be read.
+    rerender(<MathDialog {...props} target={{ range: { start: 1, end: 9 }, source: '$#calc.pi$' }} />);
+    expect(await screen.findByRole('textbox', { name: 'Typst' })).toBeTruthy();
+  });
+
   it('keeps the Typst box working when the drawn field cannot load', async () => {
     render(<MathDialog target={{ at: 0 }} apply={async () => null} onClose={() => {}} load={() => Promise.reject(new Error('offline'))} />);
     expect(await screen.findByText('The drawn editor could not load. The Typst box still works.')).toBeTruthy();

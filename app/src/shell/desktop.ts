@@ -6,7 +6,7 @@
 
 import type { ShellDrop } from '../app/drops.ts';
 
-export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'reviewed' | 'send' | 'open-published' | 'find' | 'shortcuts' | 'licences' | 'updates' | 'preferences' | 'save' | 'export-pdf' | 'print' | 'save-version' | 'versions' | 'toggle-preview' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuAction = 'undo' | 'redo' | 'select-all' | 'new-from-template' | 'import' | 'reviewed' | 'send' | 'open-published' | 'find' | 'shortcuts' | 'licences' | 'updates' | 'preferences' | 'save' | 'export-pdf' | 'print' | 'save-version' | 'versions' | 'toggle-preview' | 'comments' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 

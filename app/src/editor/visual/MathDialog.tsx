@@ -34,18 +34,22 @@ interface Props {
   /** Sends the edit; answers why it was refused, or null. */
   apply: (edit: Edit) => Promise<string | null>;
   onClose: () => void;
+  /** Without it the drawn field comes first, and the Typst is a click away (#299). */
+  expert?: boolean;
   /** Loads the drawn field; tests pass their own. */
   load?: Loader;
 }
 
 const field = 'rounded-md border border-divider bg-surface px-2.5 py-2 font-mono text-sm font-normal';
 
-export function MathDialog({ target, apply, onClose, load = loadMathLive }: Props) {
+export function MathDialog({ target, apply, onClose, expert = true, load = loadMathLive }: Props) {
   const [typst, setTypst] = useState('');
   const [block, setBlock] = useState(false);
   const [alt, setAlt] = useState('');
   const [refused, setRefused] = useState<string | null>(null);
   const [drawn, setDrawn] = useState<'loading' | 'ready' | 'failed'>('loading');
+  /** Whether the Typst was asked for. */
+  const [typstAsked, setTypstAsked] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const mf = useRef<FieldElement | null>(null);
   /** The field is being typed in, so its own input is not written back to it. */
@@ -60,7 +64,13 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
     setBlock(b);
     setAlt('range' in target ? (target.alt ?? '') : '');
     setRefused(null);
+    setTypstAsked(false);
   }, [target]);
+
+  // Code, and what cannot be drawn, is shown in Typst, whoever asks.
+  const typstShown = expert || typstAsked || drawn === 'failed' || refused !== null || typst.includes('#') || toTex(typst) === null;
+  const fieldFirst = useRef(false);
+  fieldFirst.current = !typstShown && !describing;
 
   // Make the drawn field once the dialog is open and its host is there.
   useEffect(() => {
@@ -82,6 +92,7 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
         host.current.replaceChildren(el);
         mf.current = el;
         setDrawn('ready');
+        if (fieldFirst.current) el.focus();
       },
       () => live && setDrawn('failed'),
     );
@@ -116,7 +127,7 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={target && 'range' in target ? 'Edit equation' : 'Add an equation'}
-      description="Write in the drawn field or in Typst; each follows the other. The Typst is what is saved."
+      description={expert ? 'Write in the drawn field or in Typst; each follows the other. The Typst is what is saved.' : 'Type it in the box. Try x^2, 1/2 or sqrt.'}
       wide
       actions={
         <>
@@ -127,23 +138,31 @@ export function MathDialog({ target, apply, onClose, load = loadMathLive }: Prop
         </>
       }
     >
-      <div ref={host} className="min-h-12 rounded-md border border-divider bg-surface px-2 py-1 text-lg" />
+      <div ref={host} {...(typstShown || describing ? {} : { tabIndex: -1, 'data-autofocus': true })} className="min-h-12 rounded-md border border-divider bg-surface px-2 py-1 text-lg" />
       {drawn === 'loading' && <p className="text-sm text-muted">Loading the drawn editor…</p>}
       {drawn === 'failed' && <p className="text-sm text-muted">The drawn editor could not load. The Typst box still works.</p>}
-      <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Typst
-        <textarea
-          data-autofocus={describing ? undefined : true}
-          rows={3}
-          value={typst}
-          onChange={(e) => {
-            fromField.current = false;
-            setTypst(e.target.value);
-          }}
-          spellCheck={false}
-          className={field}
-        />
-      </label>
+      {!typstShown && (
+        <Button variant="quiet" className="self-start" onClick={() => setTypstAsked(true)}>
+          Show the Typst
+        </Button>
+      )}
+      {typstShown && (
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Typst
+          <textarea
+            data-autofocus={describing ? undefined : true}
+            autoFocus={typstAsked}
+            rows={3}
+            value={typst}
+            onChange={(e) => {
+              fromField.current = false;
+              setTypst(e.target.value);
+            }}
+            spellCheck={false}
+            className={field}
+          />
+        </label>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="size-4 accent-(--color-accent)" />
         On its own line

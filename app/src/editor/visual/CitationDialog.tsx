@@ -28,6 +28,8 @@ export interface Bibliography {
 }
 
 interface Props {
+  /** Without it, Zotero is offered only while it is open, and a document with no sources is asked for one and no more (#299). */
+  expert?: boolean;
   open: boolean;
   /** Where the citation goes, in source bytes. */
   at: number | null;
@@ -90,7 +92,7 @@ const SHUT = {
   notAllowed: 'Zotero is open but not letting other programs read it. In Zotero’s settings, under Advanced, tick “Allow other applications on this computer to communicate with Zotero”, then search again.',
 };
 
-export function CitationDialog({ open, at, change = null, bibliography, call, addFile, needs, zotero, sources, onSources, file, listIn = null, list, say, apply, onClose }: Props) {
+export function CitationDialog({ expert = true, open, at, change = null, bibliography, call, addFile, needs, zotero, sources, onSources, file, listIn = null, list, say, apply, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
   /** The page or other place in the work, as the page prints it. */
@@ -104,9 +106,23 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
   const [adding, setAdding] = useState(false);
   /** The source being written, and the key of the one it changes. */
   const [form, setForm] = useState<{ key: string | null; source: Source } | null>(null);
-  const live = zotero !== undefined && inZotero;
+  const formBody = useRef<HTMLDivElement>(null);
+  /** Zotero answers on this computer. */
+  const [zoteroThere, setZoteroThere] = useState(expert);
   useEffect(() => {
-    if (!open || !zotero || !inZotero) return;
+    if (!open || !zotero || expert) return setZoteroThere(expert);
+    let current = true;
+    zotero.search('').then(
+      (found) => current && setZoteroThere(found.state !== 'closed'),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [open, zotero, expert]);
+  const live = zotero !== undefined && inZotero && zoteroThere;
+  useEffect(() => {
+    if (!open || !zotero || !live) return;
     let current = true;
     setAnswer(null);
     const timer = setTimeout(() => {
@@ -123,7 +139,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       current = false;
       clearTimeout(timer);
     };
-  }, [open, zotero, inZotero, filter, again]);
+  }, [open, zotero, live, filter, again]);
   /** Which opening this is, so that an answer to a closed one does nothing. */
   const opening = useRef(0);
   useEffect(() => {
@@ -144,6 +160,8 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
     };
   }, [open, change]);
   const entries = useMemo(() => bibliography?.entries ?? [], [bibliography]);
+  /** Nothing to choose from yet, so nothing to say about it either. */
+  const bare = !expert && !live && !change && bibliography !== null && entries.length === 0;
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return f ? entries.filter((c) => `${c.key} ${c.title} ${c.authors} ${c.year ?? ''}`.toLowerCase().includes(f)) : entries;
@@ -187,8 +205,13 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       if (asked === opening.current) setAdding(false);
     }
   };
-  const saveForm = () =>
-    citeNew(async () => {
+  const saveForm = () => {
+    if (!form!.source.title.trim()) {
+      setRefused('Give the title.');
+      formBody.current?.querySelector<HTMLInputElement>('[data-box="title"]')?.focus();
+      return;
+    }
+    void citeNew(async () => {
       const { key, source } = form!;
       if (key === null) {
         const added = await sources!.add(source, file ?? '');
@@ -201,6 +224,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       setChosen(key);
       return null;
     });
+  };
   const go = async () => {
     if (live) return void (zotero && item && (await citeNew(() => zotero.add(item, file ?? ''))));
     if (!pick || at === null) return;
@@ -264,14 +288,16 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
             >
               Back
             </Button>
-            <Button variant="primary" onClick={() => void saveForm()} disabled={adding}>
+            <Button variant="primary" onClick={saveForm} disabled={adding}>
               {form.key === null ? 'Add and cite' : 'Save source'}
             </Button>
           </>
         }
       >
         <DialogBody>
-          <SourceForm source={form.source} onChange={(source) => setForm((f) => f && { ...f, source })} lookUp={sources.lookUp} onEnter={() => void saveForm()} />
+          <div ref={formBody} className="contents">
+            <SourceForm source={form.source} onChange={(source) => setForm((f) => f && { ...f, source })} lookUp={sources.lookUp} onEnter={saveForm} />
+          </div>
         </DialogBody>
         {refused && (
           <p role="alert" className="text-sm text-danger">
@@ -285,7 +311,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the citation' : 'Add a citation'}
-      description={live ? 'Cite an item from Zotero on this computer. The document keeps a copy, and follows what you change in Zotero.' : 'Cite an entry from the bibliography files in this document’s folder. Typst writes it in the citation style.'}
+      description={live ? 'Cite an item from Zotero on this computer. The document keeps a copy, and follows what you change in Zotero.' : bare ? 'This document has no sources yet. Start with the one you want to cite.' : expert ? 'Cite an entry from the bibliography files in this document’s folder. Typst writes it in the citation style.' : 'Choose what to cite. It is written in the citation style of the document.'}
       wide
       actions={
         <>
@@ -295,13 +321,15 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
             </Button>
           )}
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => void go()} disabled={live ? !item || adding : !pick}>
-            {change ? 'Save citation' : 'Add citation'}
-          </Button>
+          {!bare && (
+            <Button variant="primary" onClick={() => void go()} disabled={live ? !item || adding : !pick}>
+              {change ? 'Save citation' : 'Add citation'}
+            </Button>
+          )}
         </>
       }
     >
-      {zotero && (
+      {zotero && zoteroThere && (
         <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
           <legend className="sr-only">Look in</legend>
           {[
@@ -351,7 +379,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
         </>
       ) : bibliography === null ? (
         <p className="text-sm text-muted">Reading the bibliography…</p>
-      ) : entries.length === 0 ? (
+      ) : bare ? null : entries.length === 0 ? (
         <p className="text-sm text-muted">{sources ? 'No sources yet. Choose New source to fill one in, or add a .bib or .yml file from your reference manager.' : 'No entries yet. Add a .bib or .yml bibliography file, such as an export from your reference manager.'}</p>
       ) : (
         <>
@@ -370,25 +398,27 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
           </fieldset>
         </>
       )}
-      <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Page or part, if you want one
-        <input
-          type="text"
-          value={words}
-          onChange={(e) => setWords(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void go();
-            }
-          }}
-          aria-describedby="cite-words"
-          className={field}
-        />
-        <span id="cite-words" className="font-normal text-muted">
-          Printed after the work as you write it, such as p. 14 or chapter 3.
-        </span>
-      </label>
+      {!bare && (
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Page or part, if you want one
+          <input
+            type="text"
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void go();
+              }
+            }}
+            aria-describedby="cite-words"
+            className={field}
+          />
+          <span id="cite-words" className="font-normal text-muted">
+            Printed after the work as you write it, such as p. 14 or chapter 3.
+          </span>
+        </label>
+      )}
       {(addFile || sources) && !live && (
         <div className="flex flex-wrap gap-2">
           {sources && (
@@ -402,7 +432,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
             </Button>
           )}
           {own && <Button onClick={() => void changeOwn()}>Change this source</Button>}
-          {addFile && <Button onClick={() => void add()}>Add a file</Button>}
+          {addFile && <Button onClick={() => void add()}>{bare ? 'Add a file from a reference manager' : 'Add a file'}</Button>}
         </div>
       )}
       {bibliography?.problems.map((p) => (
@@ -410,7 +440,7 @@ export function CitationDialog({ open, at, change = null, bibliography, call, ad
           {p}
         </p>
       ))}
-      {bibliography && bibliography.styles.length > 0 && (call || !live) && (
+      {bibliography && bibliography.styles.length > 0 && (call || !live) && !bare && (
         <div className="flex flex-col gap-1.5 border-t border-divider pt-3 text-sm">
           {call ? (
             <label className="flex flex-col gap-1.5 font-semibold">

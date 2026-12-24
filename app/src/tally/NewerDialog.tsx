@@ -48,6 +48,8 @@ interface Props {
   /** The changes made, once they are and until the writer has read them. */
   done: TallyChange[] | null;
   onDone: (changes: TallyChange[] | null) => void;
+  /** The old figures are in the document again. */
+  onBack?: () => void;
   tally: TallyBackend;
   /** Reads what Tally has, now. */
   check: () => Promise<TallyNews[]>;
@@ -57,7 +59,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function NewerDialog({ open, tally, check, done, onDone, onGo, onClose }: Props) {
+export function NewerDialog({ open, tally, check, done, onDone, onBack, onGo, onClose }: Props) {
   const [news, setNews] = useState<TallyNews[] | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [wrong, setWrong] = useState<string | null>(null);
@@ -139,6 +141,7 @@ export function NewerDialog({ open, tally, check, done, onDone, onGo, onClose }:
       await tally.putBack();
       void check().catch(() => {});
       finish();
+      onBack?.();
     } catch (e) {
       setWrong(said(e));
     }

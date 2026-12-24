@@ -464,7 +464,7 @@ fn fill(entry: &mut Entry, source: &Source, before: Option<&Source>) -> Result<(
 
 /// Said of something that is not a DOI.
 pub const NOT_A_DOI: &str =
-    "That is not a DOI. One starts with 10 and has a slash in it, such as 10.1000/182.";
+    "That is not a DOI. One starts with 10 and has a slash in it, such as 10.1038/nature12373.";
 
 /// A key for `source` to be cited by, for a file. Nobody has to see it.
 pub fn key(source: &Source) -> String {

@@ -7,6 +7,7 @@
 
 import { Dialog } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
@@ -47,7 +48,7 @@ export function score(text: string, query: string): number {
 const NONE: readonly string[] = [];
 
 /** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
-export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: { open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
+export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NONE }: { /** What can be done to the writing, as it is when this opens. */ tools?: RefObject<Command[]>; open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
   const { doc, chapters, openFile, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
@@ -82,8 +83,8 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
     const files: Command[] = (!doc ? [] : expert ? doc.files : basicFiles(doc, chapters))
       .filter((f) => TEXT_FILE.test(f))
       .map((f) => ({ id: `f-${f}`, group: 'Files', title: nameOf(f), words: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
-    return [...actions, ...looks, ...files];
-  }, [actions, doc, chapters, openFile, expert]);
+    return [...actions, ...(open ? (tools?.current ?? []) : []), ...looks, ...files];
+  }, [open, tools, actions, doc, chapters, openFile, expert]);
 
   const shown = useMemo(() => {
     if (!query.trim()) {
