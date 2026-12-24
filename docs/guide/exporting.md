@@ -25,8 +25,7 @@ way is turned to fit, and a larger one is made smaller.
 | Put pages in something else | PNG or SVG pictures |
 
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
-words and their structure, and leave out page layout such as columns, margins
-and page breaks. Words in columns, a grid or a box follow one another in reading
+words and their structure, and leave out page layout such as columns. Words in columns, a grid or a box follow one another in reading
 order, and centred words stay centred.
 
 ## PDF/UA-1
@@ -53,7 +52,8 @@ Equations can be edited in Word. The header, footer and page numbers you set in
 Settings come across. A header or footer written by hand in Typst does not. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update
 Table** on it there to put them right.
-A page break starts a new page in Word too, though not always a right-hand or
+The paper and its margins are the document's, and pages on their side are so in
+Word too. A page break starts a new page there, though not always a right-hand or
 left-hand one. Drawings and diagrams arrive as pictures.
 
 If the document has comments, tick **With the comments** to send them too, with

@@ -139,6 +139,7 @@ every file in `tests/corpus`.
 | How a numbered list counts | `#set enum(numbering: "a.i.")` as a block before the list, with a sign for each level (`1`, `a`, `A`, `i` or `I`). What held before is set again after it when anything follows, since a table or another file may have lists too. Refused when the template or the main file sets it in Typst that cannot be repeated here. A rule that sets more than this stays, with another after it |
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth`. A list of figures or tables has `target: figure.where(kind: image)` or `kind: table`, and no `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
+| Page break that turns the pages after it | `#set page(flipped: true)` as a block of its own, after the first words, and `false` to turn them upright again. Before the first words it is a setting of the whole document |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Move blocks up or down | Trades places with the block above or below, with the space between them kept. A list item takes those under it, comments go with what they are beside, and settings and slot markers stay |

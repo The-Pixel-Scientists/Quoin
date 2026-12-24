@@ -202,3 +202,13 @@ fn a_file_that_is_not_text_is_refused() {
     folder.write("paper.tex", b"PK\x03\x04\x00\x00\x08");
     assert!(import(&folder.path("paper.tex")).is_err());
 }
+
+#[test]
+fn landscape_pages_are_turned() {
+    let wide = "One.\n\\begin{landscape}Wide.\\end{landscape}\nThree.";
+    let (text, _) = body("\\usepackage{pdflscape}", wide);
+    assert_eq!(
+        text,
+        "One.\n\n#set page(flipped: true)\n\nWide.\n\n#set page(flipped: false)\n\nThree."
+    );
+}

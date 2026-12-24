@@ -32,8 +32,8 @@ interface Props<P extends Piece | null> {
 }
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
-export function PieceDialog({ piece, at, ...rest }: Props<Piece | null> & { at: number }) {
-  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} {...rest} /> : <ContentsForm piece={piece} at={at} {...rest} />;
+export function PieceDialog({ piece, at, onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} {...rest} />;
 }
 
 function Frame({ title, description, done, by, piece, refused, send, onClose, children }: { title: string; description?: string; done: string; by: Edit; children: ReactNode } & Props<Piece | null>) {
@@ -206,21 +206,34 @@ function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }>
   );
 }
 
-function PageBreakForm(rest: Props<Extract<Piece, { name: 'pagebreak' }>>) {
+function PageBreakForm({ onSide, ...rest }: Props<Extract<Piece, { name: 'pagebreak' }>> & { onSide: boolean }) {
   const { piece } = rest;
   const [next, setNext] = useState(piece.next);
+  const [turned, setTurned] = useState(piece.side !== null && piece.side !== onSide);
+  const by: Edit = { op: 'setPageBreak', block: piece.block, next: turned ? 'any' : next, ...(turned ? { side: !onSide } : {}) };
   return (
-    <Frame {...rest} title="Page break" done="Save" by={{ op: 'setPageBreak', block: piece.block, next }}>
-      <fieldset className="flex flex-col gap-2 text-sm">
-        <legend className="mb-1.5 font-semibold">What follows starts on</legend>
-        {PAGES.map((p) => (
-          <label key={p.next} className="flex items-center gap-2">
-            <input type="radio" name="next-page" {...(next === p.next ? { 'data-autofocus': true } : {})} checked={next === p.next} onChange={() => setNext(p.next)} className="size-4 accent-(--color-accent)" />
-            {p.title}
-          </label>
-        ))}
-      </fieldset>
-      <p className="text-sm text-muted">A page is left blank where one is needed to get there.</p>
+    <Frame {...rest} title="Page break" done="Save" by={by}>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+        <span>
+          {onSide ? 'Turn the pages after it upright again' : 'Turn the pages after it on their side'}
+          {!onSide && <span className="block text-muted">For a wide table or picture. A page break further on turns them upright again.</span>}
+        </span>
+      </label>
+      {!turned && (
+        <>
+          <fieldset className="flex flex-col gap-2 text-sm">
+            <legend className="mb-1.5 font-semibold">What follows starts on</legend>
+            {PAGES.map((p) => (
+              <label key={p.next} className="flex items-center gap-2">
+                <input type="radio" name="next-page" {...(next === p.next ? { 'data-autofocus': true } : {})} checked={next === p.next} onChange={() => setNext(p.next)} className="size-4 accent-(--color-accent)" />
+                {p.title}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-sm text-muted">A page is left blank where one is needed to get there.</p>
+        </>
+      )}
     </Frame>
   );
 }

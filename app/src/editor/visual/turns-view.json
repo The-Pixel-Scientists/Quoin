@@ -1,0 +1,404 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 25,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 25,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 27,
+        "start": 25
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 35,
+            "start": 29
+          },
+          "text": "Report",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 35,
+        "start": 27
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 37,
+        "start": 35
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 41,
+            "start": 37
+          },
+          "text": "One.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 41,
+        "start": 37
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 43,
+        "start": 41
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 67,
+            "start": 43
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 67,
+        "start": 43
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 69,
+        "start": 67
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 74,
+            "start": 69
+          },
+          "text": "Wide.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 74,
+        "start": 69
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 76,
+        "start": 74
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "args": [],
+          "marks": [],
+          "name": "pagebreak",
+          "range": {
+            "end": 88,
+            "start": 76
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 88,
+        "start": 76
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 90,
+        "start": 88
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 101,
+            "start": 90
+          },
+          "text": "Wide still.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 101,
+        "start": 90
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 103,
+        "start": 101
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 129,
+            "start": 103
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 129,
+        "start": 103
+      }
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 131,
+        "start": 129
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 134,
+            "start": 131
+          },
+          "text": "Up.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 134,
+        "start": 131
+      }
+    },
+    {
+      "depth": 0,
+      "index": 17,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 136,
+        "start": 134
+      }
+    },
+    {
+      "depth": 0,
+      "index": 18,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 173,
+            "start": 136
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 173,
+        "start": 136
+      }
+    },
+    {
+      "depth": 0,
+      "index": 19,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 175,
+        "start": 173
+      }
+    },
+    {
+      "depth": 0,
+      "index": 20,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 183,
+            "start": 175
+          },
+          "text": "By hand.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 184,
+            "start": 183
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 184,
+        "start": 175
+      }
+    }
+  ],
+  "counts": {
+    "blocks": 7,
+    "characters": 37,
+    "words": 8
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {
+    "flipped": "false",
+    "margin": "1cm"
+  },
+  "source": "#set page(flipped: false)\n\n= Report\n\nOne.\n\n#set page(flipped: true)\n\nWide.\n\n#pagebreak()\n\nWide still.\n\n#set page(flipped: false,)\n\nUp.\n\n#set page(flipped: true, margin: 1cm)\n\nBy hand.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

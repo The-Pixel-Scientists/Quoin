@@ -749,3 +749,52 @@ fn endless_nesting_ends() {
         }
     }
 }
+
+#[test]
+fn sections_on_their_side_are_turned() {
+    let section = |w: u32, h: u32, more: &str| {
+        format!(
+            r#"<w:sectPr>{more}<w:pgSz w:w="{w}" w:h="{h}"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>"#
+        )
+    };
+    let ends =
+        |words: &str, section: &str| format!("<w:p><w:pPr>{section}</w:pPr>{}</w:p>", t(words));
+    let (up, side) = (section(11906, 16838, ""), section(16838, 11906, ""));
+    let same = section(11906, 16838, r#"<w:type w:val="continuous"/>"#);
+    let read = |parts: &[String]| read(&document(&parts.concat())).unwrap();
+    let made = read(&[
+        ends("One.", &up),
+        ends("Wide.", &side),
+        ends("Three.", &up),
+        ends("Four.", &same),
+        p("Normal", &t("Five.")),
+        up.clone(),
+    ]);
+    assert!(made.main.contains("paper: \"a4\""), "{}", made.main);
+    assert!(
+        made.main.ends_with("One.\n\n#set page(flipped: true)\n\nWide.\n\n#set page(flipped: false)\n\nThree.\n\nFour.\n\n#pagebreak()\n\nFive.\n"),
+        "{}",
+        made.main
+    );
+    assert!(!made.notes.iter().any(|n| n.contains("Sections")));
+
+    // How the document starts is how it is set.
+    let made = read(&[ends("Wide.", &side), p("Normal", &t("Up.")), up.clone()]);
+    assert!(made.main.contains("flipped: true"), "{}", made.main);
+    assert!(
+        made.main
+            .ends_with("Wide.\n\n#set page(flipped: false)\n\nUp.\n"),
+        "{}",
+        made.main
+    );
+
+    // A paper without a name is turned from what it is.
+    let (up, side) = (section(8000, 9000, ""), section(9000, 8000, ""));
+    let made = read(&[ends("Wide.", &side), p("Normal", &t("Up.")), up]);
+    assert!(
+        made.main
+            .ends_with("Wide.\n\n#set page(flipped: true)\n\nUp.\n"),
+        "{}",
+        made.main
+    );
+}

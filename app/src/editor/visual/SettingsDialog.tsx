@@ -90,6 +90,7 @@ interface Form {
   title: string;
   author: string;
   paper: string;
+  flipped: string;
   margin: string;
   language: string;
   size: string;
@@ -107,7 +108,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
 }
 
 /** The edits that turn `was` into `now`, one argument each. */
@@ -118,6 +119,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
   if (was.paper !== now.paper) set('page', 'paper', str(now.paper));
+  if (was.flipped !== now.flipped) set('page', 'flipped', now.flipped || null);
   if (was.margin !== now.margin) set('page', 'margin', now.margin || null);
   if (was.size !== now.size) set('text', 'size', now.size || null);
   if (was.headings !== now.headings) set('heading', 'numbering', now.headings || null);
@@ -302,6 +304,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
             <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
           </label>
           {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
+          {!templated && <Choice label="Which way up" value={form.flipped} onChange={put('flipped')} options={[['true', 'On its side']]} none="Upright" />}
           {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
           <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
           {!templated && <Font label="Text font" value={form.font} byHand={settings.fontByHand} fonts={fonts} none={usual('Libertinus Serif')} onChange={put('font')} />}

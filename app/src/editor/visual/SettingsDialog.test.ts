@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '' };
 
   it('changes only what changed, one argument each', () => {
     expect(settingEdits(was, { ...was, title: 'Annual "report"', paper: 'us-letter', size: '12pt' })).toEqual([
@@ -24,6 +24,11 @@ describe('document settings as a form (#124)', () => {
       { op: 'setDocSetting', rule: 'text', name: 'lang', value: '"cy"' },
       { op: 'setDocSetting', rule: 'text', name: 'region', value: null },
     ]);
+  });
+
+  it('lays the paper on its side and stands it up again (#277)', () => {
+    expect(settingEdits(was, { ...was, flipped: 'true' })).toEqual([{ op: 'setDocSetting', rule: 'page', name: 'flipped', value: 'true' }]);
+    expect(settingEdits({ ...was, flipped: 'true' }, was)).toEqual([{ op: 'setDocSetting', rule: 'page', name: 'flipped', value: null }]);
   });
 
   it('sets fonts, line spacing and lined-up edges (#275)', () => {

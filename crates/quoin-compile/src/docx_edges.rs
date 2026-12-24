@@ -40,8 +40,9 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
     out
 }
 
-/// The inside of the header and of the footer, where there is one.
-pub(crate) fn edges(running: &Running) -> [Option<String>; 2] {
+/// The inside of the header and of the footer, where there is one, over
+/// `width` of words.
+pub(crate) fn edges(running: &Running, width: usize) -> [Option<String>; 2] {
     let number = running.numbers.as_deref().map(fields);
     [(true, &running.header), (false, &running.footer)].map(|(top, words)| {
         // One written by hand may be anything, a number or none of it.
@@ -71,11 +72,22 @@ pub(crate) fn edges(running: &Running) -> [Option<String>; 2] {
                 },
             ),
         };
+        let tabs = match inside.contains(TAB) && width != STYLED {
+            true => format!(
+                "<w:tabs><w:tab w:val=\"clear\" w:pos=\"{}\"/><w:tab w:val=\"clear\" w:pos=\"{STYLED}\"/><w:tab w:val=\"center\" w:pos=\"{}\"/><w:tab w:val=\"right\" w:pos=\"{width}\"/></w:tabs>",
+                STYLED / 2,
+                width / 2
+            ),
+            false => String::new(),
+        };
         Some(format!(
-            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{align}</w:pPr>{inside}</w:p>"
+            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{tabs}{align}</w:pPr>{inside}</w:p>"
         ))
     })
 }
+
+/// How far across the last tab stop of the styles is.
+const STYLED: usize = 9026;
 
 const TAB: &str = "<w:r><w:tab/></w:r>";
 

@@ -125,7 +125,7 @@ impl Reader<'_> {
                     inner
                 }
                 // A break before the end shows as an empty line.
-                Block::PageBreak => Vec::new(),
+                Block::PageBreak | Block::Turn(_) => Vec::new(),
                 other => vec![other],
             })
             .collect();

@@ -52,6 +52,9 @@ they will in the finished document.
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
+- For a wide table, put a page break before it, click the break and tick **Turn the
+  pages after it on their side**. Do the same after the table to turn them upright
+  again. To have the whole document on its side, choose that in **Settings**.
 - To put things in another order, press Alt+Shift+Up or Alt+Shift+Down (Control+Shift
   on a Mac). It moves the paragraph, list item, picture, table or chapter you are in,
   or all that you have selected, past the one above or below. **Move up** and **Move

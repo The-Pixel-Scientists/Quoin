@@ -7,7 +7,7 @@ use roxmltree::Node;
 use super::runs::Line;
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Word};
-use crate::model::{Align, Block, Form, Inline, Mark, plain};
+use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
@@ -141,6 +141,7 @@ impl Word<'_> {
         let boxes = std::mem::take(&mut self.boxes);
         if was_contents || self.in_contents() || role == Role::Contents {
             self.contents(out);
+            self.section_end(settings, out);
             return;
         }
 
@@ -156,12 +157,25 @@ impl Word<'_> {
             out.push(Piece::Block(Block::PageBreak));
         }
         out.extend(boxes.into_iter().map(Piece::Block));
-        let section = settings.and_then(|p| child(p, "sectPr"));
-        if let Some(section) = section {
-            let kind = child(section, "type").and_then(|t| attr(t, "val"));
-            if kind != Some("continuous") {
-                out.push(Piece::Block(Block::PageBreak));
-            }
+        self.section_end(settings, out);
+    }
+
+    /// The new page that a paragraph's settings ask for after it, which may
+    /// lie otherwise than the one before.
+    fn section_end(&self, settings: Option<Node>, out: &mut Vec<Piece>) {
+        let Some(section) = settings.and_then(|p| child(p, "sectPr")) else {
+            return;
+        };
+        let at = self.sections.iter().position(|s| s.id == section.id());
+        let Some([here, next, ..]) = at.and_then(|n| self.sections.get(n..)) else {
+            return;
+        };
+        if here.side != next.side {
+            // A size of its own is turned from what it is.
+            let own = matches!(self.size, PageSize::Custom(..)) && self.sections[0].side;
+            out.push(Piece::Block(Block::Turn(next.side != own)));
+        } else if !next.runs_on {
+            out.push(Piece::Block(Block::PageBreak));
         }
     }
 

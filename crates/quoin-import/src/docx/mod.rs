@@ -19,7 +19,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
-use roxmltree::{Document, Node};
+use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::model::{
@@ -94,6 +94,8 @@ fn read_with(
         labels: HashMap::new(),
         signs,
         signs_waiting: String::new(),
+        sections: Vec::new(),
+        size: Page::default().size,
     };
     for (kind, element) in [("footnotes", "footnote"), ("endnotes", "endnote")] {
         if let Some((text, target)) = other(&mut word.package, kind) {
@@ -107,9 +109,11 @@ fn read_with(
     word.relations = relations;
     let tree = Document::parse(&text).map_err(|_| NOT_WORD)?;
     let body = child(tree.root_element(), "body").ok_or(NOT_WORD)?;
+    let page = word.page(body);
+    word.size = page.size.clone();
     let mut doc = Doc {
         blocks: word.story(body),
-        page: word.page(body),
+        page,
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
         language: word.styles.language.clone(),
@@ -177,6 +181,15 @@ fn comments(bytes: &[u8]) -> Option<remarks::Found> {
     Some(remarks::read(&part("comments")?, extended.as_deref()))
 }
 
+/// A part of the file with its own paper, which its last paragraph names.
+struct Section {
+    id: NodeId,
+    /// Whether it lies on its side.
+    side: bool,
+    /// Whether it goes on from the one before on the same page.
+    runs_on: bool,
+}
+
 struct Word<'a> {
     package: Package,
     pictures: &'a mut Pictures,
@@ -204,6 +217,9 @@ struct Word<'a> {
     signs: HashMap<String, usize>,
     /// Signs between paragraphs, which go in the next one.
     signs_waiting: String,
+    sections: Vec<Section>,
+    /// The document's paper.
+    size: PageSize,
     /// What each bookmark is on, by the label that got.
     labels: HashMap<String, Target>,
 }
@@ -243,7 +259,7 @@ impl Word<'_> {
         let mut blocks = self.assemble(pieces);
         if self.depth > 0 {
             // Typst breaks pages only between them, not in a cell or a note.
-            blocks.retain(|b| *b != Block::PageBreak);
+            blocks.retain(|b| !matches!(b, Block::PageBreak | Block::Turn(_)));
         }
         blocks
     }
@@ -317,17 +333,22 @@ impl Word<'_> {
         let sections: Vec<Node> = body
             .descendants()
             .filter(|n| n.tag_name().name() == "sectPr")
+            // One in a change is how it was before that.
+            .filter(|n| !n.ancestors().any(|a| a.tag_name().name() == "sectPrChange"))
             .collect();
+        // Pages on their side are the same paper, with its margins turned.
+        let either = |mut sides: Vec<Option<String>>| {
+            sides.sort();
+            sides
+        };
         let shape = |s: &Node| -> Vec<Option<String>> {
             let get =
                 |name: &str, a: &str| child(*s, name).and_then(|n| attr(n, a)).map(str::to_string);
-            vec![
-                get("pgSz", "w"),
-                get("pgSz", "h"),
-                get("pgMar", "left"),
-                get("pgMar", "right"),
-                get("cols", "num").filter(|n| n != "1"),
-            ]
+            let paper = either(vec![get("pgSz", "w"), get("pgSz", "h")]);
+            let sides = ["left", "right", "top", "bottom"];
+            let margins = either(sides.iter().map(|s| get("pgMar", s)).collect());
+            let columns = get("cols", "num").filter(|n| n != "1");
+            [paper, margins, vec![columns]].concat()
         };
         if sections.windows(2).any(|w| shape(&w[0]) != shape(&w[1])) {
             self.notes.add(Kind::Sections, "");
@@ -371,7 +392,24 @@ impl Word<'_> {
                 }
             }
         }
-        let Some(last) = sections.last() else {
+        let on_side = |s: &Node| {
+            let size = child(*s, "pgSz");
+            let get = |name: &str| size.and_then(|s| twips(s, name));
+            matches!((get("w"), get("h")), (Some(w), Some(h)) if w > h)
+        };
+        let kind = |s: &Node| child(*s, "type").and_then(|t| attr(t, "val").map(str::to_owned));
+        let own = |s: &Node| Section {
+            id: s.id(),
+            side: on_side(s),
+            runs_on: kind(s).as_deref() == Some("continuous"),
+        };
+        self.sections = sections.iter().map(own).collect();
+        // The last of those that lie as the first does, which is how the
+        // document starts.
+        let same = sections
+            .iter()
+            .rfind(|s| on_side(s) == self.sections[0].side);
+        let Some(last) = same else {
             return Page {
                 numbered,
                 ..Default::default()
@@ -558,18 +596,26 @@ fn drop_start(runs: &mut Vec<Inline>, length: &mut usize) {
     }
 }
 
-/// One break where there are several in a row, and none at either end.
+/// One break where there are several in a row, and none at either end. One
+/// that turns the pages counts for more than one that does not.
 fn tidy_page_breaks(blocks: &mut Vec<Block>) {
-    let mut last = true;
-    blocks.retain(|b| {
-        let is = *b == Block::PageBreak;
-        let keep = !(is && last);
-        last = is;
-        keep
-    });
-    if blocks.last() == Some(&Block::PageBreak) {
-        blocks.pop();
+    let is = |b: &Block| matches!(b, Block::PageBreak | Block::Turn(_));
+    let mut tidy: Vec<Block> = Vec::with_capacity(blocks.len());
+    for b in blocks.drain(..) {
+        match tidy.last() {
+            None if b == Block::PageBreak => {}
+            Some(last) if is(last) && b == Block::PageBreak => {}
+            Some(last) if is(last) && is(&b) => {
+                tidy.pop();
+                tidy.push(b);
+            }
+            _ => tidy.push(b),
+        }
     }
+    while tidy.last().is_some_and(is) {
+        tidy.pop();
+    }
+    *blocks = tidy;
 }
 
 /// A paper size by its name, where it has one.

@@ -33,6 +33,7 @@ mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;
 mod stories;
+mod turns;
 mod web;
 
 use std::collections::{HashMap, HashSet};
@@ -726,7 +727,8 @@ impl Compiler {
             let look = look::Look::of(world);
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
-            docx::docx(&document, world, &running, pages, &look, remarks)
+            let paper = turns::Paper::of(world, self.last.as_ref());
+            docx::docx(&document, world, &running, pages, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
@@ -744,6 +746,7 @@ impl Compiler {
                 ExportFormat::Docx => &self.world.word_library,
                 _ => &self.world.html_library,
             },
+            marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
@@ -782,6 +785,7 @@ impl Compiler {
         let world = ExportWorld {
             document: &self.world,
             library: &self.world.library,
+            marked: None,
         };
         let warned = typst::compile::<PagedDocument>(&world);
         let document = warned
@@ -1139,6 +1143,8 @@ impl World for QuoinWorld {
 struct ExportWorld<'a> {
     document: &'a QuoinWorld,
     library: &'a LazyHash<Library>,
+    /// For a Word file, the sources with marks where the pages turn.
+    marked: Option<turns::Marked>,
 }
 
 impl World for ExportWorld<'_> {
@@ -1155,7 +1161,13 @@ impl World for ExportWorld<'_> {
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        self.document.source(id)
+        let source = self.document.source(id)?;
+        Ok(match &self.marked {
+            Some(marked) if *id.root() == VirtualRoot::Project => {
+                marked.read(source, self.document.main())
+            }
+            _ => source,
+        })
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {

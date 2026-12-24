@@ -1449,6 +1449,20 @@ impl Reader<'_> {
                 self.scope().align = before;
                 self.out.extend(blocks);
             }
+            // One in a document that is on its side anyway turns nothing.
+            "landscape" => {
+                let inside = self.input.environment(name);
+                let turns = !matches!(self.doc.page.size, PageSize::Named(_, true));
+                self.end_paragraph();
+                let blocks = self.blocks(&inside);
+                if turns {
+                    self.block(Block::Turn(true));
+                }
+                self.out.extend(blocks);
+                if turns {
+                    self.block(Block::Turn(false));
+                }
+            }
             "abstract" => {
                 let inside = self.input.environment(name);
                 self.block(Block::Paragraph(vec![Inline::Marked(
@@ -1504,7 +1518,6 @@ impl Reader<'_> {
                     "footnotesize",
                     "scriptsize",
                     "large",
-                    "landscape",
                     "titlepage",
                     "spacing",
                     "adjustbox",

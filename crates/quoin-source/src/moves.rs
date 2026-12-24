@@ -86,9 +86,17 @@ impl Document {
         Ok((patch, at as isize - from as isize))
     }
 
-    /// Whether `block` keeps its place: a rule, or the marker of a slot.
+    /// Whether `block` keeps its place: a rule, or the marker of a slot. A
+    /// page break that turns the pages after it is no such rule.
     fn stays(&self, block: &Block) -> bool {
-        block.kind == BlockKind::Locked && is_setting(&self.source()[block.range.clone()])
+        let turn = || {
+            let mut all = self.blocks().iter();
+            let at = all.position(|b| b.range == block.range);
+            at.is_some_and(|i| self.turn(i).is_some())
+        };
+        block.kind == BlockKind::Locked
+            && is_setting(&self.source()[block.range.clone()])
+            && !turn()
             || self.is_marker(block)
     }
 

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 //! Contents lists and page breaks (#199), `#outline()` and `#pagebreak()`,
-//! and chapters (#207), `#include "a.typ"`: each a block of its own.
+//! and chapters (#207), `#include "a.typ"`: each a block of its own. A page
+//! break that turns the pages after it (#277) is `#set page(flipped: true)`,
+//! which starts a page by itself, and `false` turns them upright again.
 
 use serde::Deserialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
@@ -177,18 +179,50 @@ impl Document {
         self.set_piece(block, "outline", contents(of, title, depth)?)
     }
 
-    /// Patch to say which page the words after the page break in `block`
-    /// go on.
-    pub fn set_page_break(&self, block: usize, next: NextPage) -> Result<Patch, EditError> {
-        self.set_piece(block, "pagebreak", break_to(next))
+    /// Patch to say which page the words after the page break in `block` go
+    /// on, or that the pages from there on lie on their side or stand
+    /// upright. Those start on the next page, whichever it is. Apply it with
+    /// [`Document::apply_locked`]: a set rule is locked in the visual editor.
+    pub fn set_page_break(
+        &self,
+        block: usize,
+        next: NextPage,
+        side: Option<bool>,
+    ) -> Result<Patch, EditError> {
+        let turned = self.turn(block).is_some();
+        if side.is_none() && !turned {
+            return self.set_piece(block, "pagebreak", break_to(next));
+        }
+        if !turned && !self.is_page_break(block) {
+            return Err(EditError::WrongKind);
+        }
+        let start = self.blocks()[block].range.start;
+        let whole = self.source()[self.blocks()[block].range.clone()].trim_end();
+        Ok(Patch {
+            range: start..start + whole.len(),
+            text: match side {
+                Some(side) => format!("#set page(flipped: {side})"),
+                None => call("pagebreak", break_to(next), &[]),
+            },
+        })
+    }
+
+    /// Whether the pages from `block` on lie on their side, where turning
+    /// them is all that it does and it is not a setting of the whole document.
+    pub(crate) fn turn(&self, block: usize) -> Option<bool> {
+        let b = self.blocks().get(block)?;
+        let whole = self.source()[b.range.clone()].trim_end();
+        let whole = b.range.start..b.range.start + whole.trim_end_matches(';').len();
+        self.turned_at(&whole)
     }
 
     /// Patch to take out the contents list, page break or chapter in `block`,
     /// with where the cursor goes. A chapter's file stays.
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let callee = self.only_call(block).and_then(|c| c.children().next());
-        let is_piece =
-            callee.is_some_and(|c| ["outline", "pagebreak"].contains(&&c.leaf_text()[..]));
+        let is_piece = callee
+            .is_some_and(|c| ["outline", "pagebreak"].contains(&&c.leaf_text()[..]))
+            || self.turn(block).is_some();
         if !is_piece && !self.is_chapter(block) {
             return Err(EditError::WrongKind);
         }
