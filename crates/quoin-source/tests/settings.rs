@@ -137,3 +137,47 @@ fn headings_are_numbered_for_the_whole_document() {
     );
     assert!(made.ends_with(appendix), "{made}");
 }
+
+#[test]
+fn fonts_and_spacing_are_set_for_the_whole_document() {
+    // Issue #275.
+    let mut doc = open("#set text(lang: \"en\")\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n");
+    assert_eq!(doc.doc_settings().font, None, "that is for a part");
+    for (rule, name, value) in [
+        ("text", "font", "\"Georgia\""),
+        ("heading text", "font", "\"Source Sans 3\""),
+        ("par", "leading", "1.1em"),
+        ("par", "spacing", "1.65em"),
+        ("par", "justify", "true"),
+    ] {
+        let p = doc.set_doc_setting(rule, name, Some(value)).unwrap();
+        doc.apply_locked(&p).unwrap();
+    }
+    assert_eq!(
+        doc.source(),
+        "#set text(lang: \"en\", font: \"Georgia\")\n#show heading: set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
+    );
+    let s = doc.doc_settings();
+    let all = [s.font, s.heading_font, s.leading, s.spacing, s.justify];
+    let all: Vec<_> = all.iter().flatten().map(String::as_str).collect();
+    assert_eq!(all, ["Georgia", "Source Sans 3", "1.1em", "1.65em", "true"]);
+    let p = doc.set_doc_setting("heading text", "font", None).unwrap();
+    doc.apply_locked(&p).unwrap();
+    assert_eq!(doc.doc_settings().heading_font, None);
+    assert_eq!(doc.error_count(), 0);
+
+    // A list gives its first, and other Typst is said to be there.
+    let font = |src: &str| {
+        let s = open(src).doc_settings();
+        (s.font, s.font_by_hand)
+    };
+    let list = "#set text(font: (\"Lato\", \"Arial\"))\n";
+    assert_eq!(font(list), (Some("Lato".into()), false));
+    for by_hand in ["brand", "(name: \"Lato\")", "(brand, \"Lato\")"] {
+        let src = format!("#set text(font: {by_hand})\n");
+        assert_eq!(font(&src), (None, true), "{by_hand}");
+    }
+    // Rules for headings that do more than set their text are not read.
+    let src = "#show heading: it => it\n#show heading.where(level: 1): set text(font: \"A\")\n";
+    assert_eq!(open(src).doc_settings().heading_font, None);
+}

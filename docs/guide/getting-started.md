@@ -104,9 +104,12 @@ Some parts of a document sit in a grey box, such as a table of contents. These
 are written in Typst. Click one to see what it says and change it.
 
 **Settings** at the top changes the whole document: its title, paper, margins,
-language and text size. It also sets the header, the footer and the page
-numbers, which print on every page and go into a Word document. A document made
-from a template has its page numbers under **Template**. **Heading numbers** there
+language, fonts, text size and the space between lines, and whether both edges of
+the text line up. Word and LaTeX files take these with them. A font that is only
+on your computer is marked, because other people will see another in its place.
+**Settings** also sets the header, the footer and the page numbers, which print on
+every page and go into a Word document. A document made from a template has its
+fonts and page numbers under **Template**. **Heading numbers** there
 numbers the headings, and cross-references then show the number. Without it they
 read as the heading's words.
 

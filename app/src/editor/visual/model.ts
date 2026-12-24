@@ -200,6 +200,15 @@ export interface DocSettings {
   size?: string;
   /** How headings are numbered, as Typst: `"1.1"`. */
   headings?: string;
+  font?: string;
+  headingFont?: string;
+  /** Typst other than a name says which font. */
+  fontByHand?: boolean;
+  headingFontByHand?: boolean;
+  /** The space between lines and between paragraphs, as Typst. */
+  leading?: string;
+  spacing?: string;
+  justify?: string;
 }
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
@@ -258,7 +267,7 @@ export type Edit =
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */

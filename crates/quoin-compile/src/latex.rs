@@ -23,10 +23,11 @@ use crate::dom::{
     tag,
 };
 use crate::drawn;
+use crate::look::Look;
 use crate::numbers::Form;
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
-pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
+pub(crate) fn latex(document: &HtmlDocument, look: &Look) -> Result<Vec<u8>, String> {
     let root = document.root();
     let mut w = Writer {
         title: root
@@ -41,7 +42,7 @@ pub fn latex(document: &HtmlDocument) -> Result<Vec<u8>, String> {
     };
     w.look_for_notes(root, false);
     w.children(root);
-    w.package(attr(root, "lang"))
+    w.package(attr(root, "lang"), look)
 }
 
 #[derive(Default)]
@@ -682,9 +683,9 @@ impl<'a> Writer<'a> {
         self.out.push_str("\\hline\n\\end{tabularx}");
     }
 
-    fn package(self, lang: Option<&str>) -> Result<Vec<u8>, String> {
+    fn package(self, lang: Option<&str>, look: &Look) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
-        let mut tex = String::from(PREAMBLE);
+        let mut tex = look.in_latex(PREAMBLE);
         if let Some(lang) = lang.and_then(babel_language) {
             let _ = writeln!(tex, "\\usepackage[{lang}]{{babel}}");
         }

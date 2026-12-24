@@ -32,7 +32,29 @@ pub struct DocSettings {
     /// How headings are numbered, as a Typst value such as `"1.1"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub headings: Option<String>,
+    /// The text's font, the first where there is a list (#275).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// The headings' font, where they have one of their own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading_font: Option<String>,
+    /// Whether other Typst than a name, such as a variable, says which font.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub font_by_hand: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub heading_font_by_hand: bool,
+    /// The space between lines, and between paragraphs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leading: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<String>,
+    /// Whether both edges of the text line up, as Typst.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify: Option<String>,
 }
+
+/// `#show heading: set text(..)`, by the name the form gives that rule.
+const HEADING_TEXT: &str = "heading text";
 
 /// Lets a reference to a heading that has no number read as the heading's
 /// words (#215). Typst itself stops there.
@@ -51,6 +73,11 @@ const ALLOWED: &[(&str, &str)] = &[
     ("text", "region"),
     ("text", "size"),
     ("heading", "numbering"),
+    ("text", "font"),
+    (HEADING_TEXT, "font"),
+    ("par", "leading"),
+    ("par", "spacing"),
+    ("par", "justify"),
 ];
 
 /// A top-level set rule: where it is, its function, and its arguments.
@@ -87,6 +114,12 @@ impl Document {
                     }
                     hash = None;
                 }
+                SyntaxKind::ShowRule => {
+                    if let Some(rule) = heading_text(child, start, hash.unwrap_or(start)) {
+                        out.push(Rule { leading, ..rule });
+                    }
+                    hash = None;
+                }
                 kind => {
                     hash = None;
                     leading &= kind.is_trivia()
@@ -95,7 +128,6 @@ impl Document {
                             SyntaxKind::Space
                                 | SyntaxKind::Parbreak
                                 | SyntaxKind::Semicolon
-                                | SyntaxKind::ShowRule
                                 | SyntaxKind::LetBinding
                                 | SyntaxKind::ModuleImport
                         );
@@ -164,6 +196,19 @@ impl Document {
                     ("heading", "numbering") if rule.leading && raw != "none" => {
                         (&mut d.headings, Some(raw.to_string()))
                     }
+                    // One further down is for a part of the document.
+                    ("text", "font") if rule.leading => {
+                        d.font_by_hand |= d.font.is_none() && first_font(raw).is_none();
+                        (&mut d.font, first_font(raw))
+                    }
+                    (HEADING_TEXT, "font") if rule.leading => {
+                        d.heading_font_by_hand |=
+                            d.heading_font.is_none() && first_font(raw).is_none();
+                        (&mut d.heading_font, first_font(raw))
+                    }
+                    ("par", "leading") if rule.leading => (&mut d.leading, Some(raw.to_string())),
+                    ("par", "spacing") if rule.leading => (&mut d.spacing, Some(raw.to_string())),
+                    ("par", "justify") if rule.leading => (&mut d.justify, Some(raw.to_string())),
                     _ => continue,
                 };
                 if slot.0.is_none() {
@@ -187,7 +232,8 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         // Headings that change their numbers part way are an appendix.
-        self.argument_patch(func, name, value, func == "heading")
+        let whole = matches!(func, "heading" | HEADING_TEXT | "par") || name == "font";
+        self.argument_patch(func, name, value, whole)
     }
 
     /// Patch to set or take out one argument of `#set func(..)`. With
@@ -287,7 +333,10 @@ impl Document {
                 text: format!("{sep}{name}: {v}"),
             });
         }
-        let line = format!("#set {func}({name}: {v})\n");
+        let line = match func {
+            HEADING_TEXT => format!("#show heading: set text({name}: {v})\n"),
+            _ => format!("#set {func}({name}: {v})\n"),
+        };
         Ok(self.rule_patch(&rules, line))
     }
 
@@ -339,6 +388,38 @@ impl Document {
             },
         }
     }
+}
+
+/// The set rule in `#show heading: set text(..)`, for every heading alike.
+fn heading_text(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
+    let mut at = start;
+    let mut of_headings = false;
+    for child in node.children() {
+        let here = at;
+        at += child.len();
+        match child.kind() {
+            SyntaxKind::Ident => of_headings = child.leaf_text() == "heading",
+            SyntaxKind::SetRule if of_headings => {
+                let rule = read_rule(child, here, hash)?;
+                return (rule.func == "text").then(|| Rule {
+                    func: HEADING_TEXT.into(),
+                    ..rule
+                });
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The name of the first of the fonts in a `font` argument, where it is names.
+fn first_font(raw: &str) -> Option<String> {
+    let inner = raw.trim().strip_prefix('(').unwrap_or(raw).trim();
+    let end = inner
+        .get(1..)
+        .and_then(|rest| rest.find('"'))
+        .map_or(0, |i| i + 2);
+    unquote(&inner[..end])
 }
 
 fn read_rule(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {

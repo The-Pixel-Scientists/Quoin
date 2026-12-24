@@ -792,6 +792,34 @@ mod export {
     }
 
     #[test]
+    fn word_and_latex_take_the_documents_fonts_and_spacing() {
+        let text = "#set text(font: \"DejaVu Sans Mono\", size: 12pt)\n#show heading: set text(font: \"Libertinus Serif\")\n#set par(leading: 1.7em, spacing: 2.25em, justify: true)\n\n= One\n\nHello.\n";
+        let folder = Folder::new("docx-look-of-text", &[("main.typ", text)]);
+        let file = open(&folder).export(&ExportFormat::Docx).unwrap().remove(0);
+        let styles = docx_part(&file, "word/styles.xml");
+        let usual = styles.lines().find(|l| l.contains("docDefaults")).unwrap();
+        for says in [
+            "w:ascii=\"DejaVu Sans Mono\"",
+            "<w:sz w:val=\"24\"/>",
+            "w:line=\"482\"",
+            "<w:jc w:val=\"both\"/>",
+        ] {
+            assert!(usual.contains(says), "{says}: {usual}");
+        }
+        let heading = styles.lines().find(|l| l.contains("Heading1")).unwrap();
+        assert!(
+            heading.contains("w:ascii=\"Libertinus Serif\""),
+            "{heading}"
+        );
+        let file = open(&folder)
+            .export(&ExportFormat::Latex)
+            .unwrap()
+            .remove(0);
+        let tex = docx_part(&file, "main.tex");
+        assert!(tex.contains("\\setmainfont{DejaVu Sans Mono}"), "{tex}");
+    }
+
+    #[test]
     fn a_word_document_starts_pages_where_the_document_does() {
         let text =
             "One.\n\n#pagebreak()\n\n== Two\n\nThree.\n\n#pagebreak(to: \"odd\")\n#outline()\n";

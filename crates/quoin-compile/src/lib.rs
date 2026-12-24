@@ -25,6 +25,7 @@ pub mod frames;
 mod laid_out;
 mod latex;
 mod links;
+mod look;
 mod maths;
 mod numbers;
 mod pptx;
@@ -715,14 +716,16 @@ impl Compiler {
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, self.last.as_ref());
             let pages = docx_contents::pages(self.last.as_ref());
-            docx::docx(document, world, &running, pages)
+            docx::docx(document, world, &running, pages, &look::Look::of(world))
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
             ExportFormat::Docx => ("Word document", &word),
             ExportFormat::Pptx => ("slides", &pptx::pptx),
             ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
-            ExportFormat::Latex => ("LaTeX", &|document, _| latex::latex(document)),
+            ExportFormat::Latex => ("LaTeX", &|document, world| {
+                latex::latex(document, &look::Look::of(world))
+            }),
             ExportFormat::Pdf { .. } | ExportFormat::Png { .. } | ExportFormat::Svg => return None,
         };
         let world = ExportWorld {

@@ -1472,6 +1472,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
           settings={(rest.main ?? shown.view).settings ?? {}}
           running={(rest.main ?? shown.view).running}
           design={rest.design ?? null}
+          families={backend.fontFamilies}
           expert={expert}
           templated={hasLook}
           onClose={() => setSettingsOpen(false)}

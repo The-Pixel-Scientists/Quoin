@@ -31,6 +31,7 @@ use crate::dom::{
 };
 use crate::drawn::{self, Picture};
 use crate::laid_out;
+use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
 
@@ -42,6 +43,7 @@ pub(crate) fn docx(
     world: &dyn World,
     running: &Running,
     pages: Pages,
+    look: &Look,
 ) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
     found.look(document.root(), Place::Text);
@@ -83,7 +85,7 @@ pub(crate) fn docx(
     };
     w.block(document.root());
     w.finish_paragraph();
-    w.package()
+    w.package(look)
 }
 
 /// What has to be known before the writing starts.
@@ -1099,7 +1101,7 @@ impl Writer<'_> {
         self.body.push_str("<w:p/>");
     }
 
-    fn package(self) -> Result<Vec<u8>, String> {
+    fn package(self, look: &Look) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options =
@@ -1204,7 +1206,9 @@ impl Writer<'_> {
         };
         put(
             "word/styles.xml",
-            STYLES.replace("{language}", &language).as_bytes(),
+            look.in_word(STYLES)
+                .replace("{language}", &language)
+                .as_bytes(),
         )?;
 
         let mut numbering = numbering_head(&self.forms);
