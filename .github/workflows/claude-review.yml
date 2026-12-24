@@ -161,7 +161,7 @@ jobs:
         run: |
           {
             jq -r .result "$RUNNER_TEMP/review.json"
-            printf '\n---\n_Review by Claude. It is advice: a person still reviews and merges._\n'
+            printf '\n---\n_Review by Claude. It is advice, and blocks nothing._\n'
           } > "$RUNNER_TEMP/comment.md"
           gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" --jq .html_url
       - name: Warn if a step failed
