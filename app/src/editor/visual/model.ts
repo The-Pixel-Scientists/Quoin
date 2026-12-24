@@ -1057,7 +1057,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const label = describeLocked(text) ?? (first ? chipLabel(first).label : '');
       // Settings, rules, names and what brings in the template (#31) or live
       // data print nothing of their own, so Basic hides them (#124, #215).
-      const setting = /^#(set|show|import|let)\b/.test(text.trim());
+      const setting = /^#(set|show|import|let)(?![\w-])/.test(text.trim());
       nodes.push(schema.nodes['fixed']!.create({ ...attrs, label, comment: b.kind.type === 'comment', setting }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;

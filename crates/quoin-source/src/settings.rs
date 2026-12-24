@@ -140,7 +140,7 @@ impl Document {
                     ("text", "lang") => (&mut d.lang, text),
                     ("text", "region") => (&mut d.region, text),
                     ("text", "size") => (&mut d.size, Some(raw.to_string())),
-                    ("heading", "numbering") if raw != "none" => {
+                    ("heading", "numbering") if rule.leading && raw != "none" => {
                         (&mut d.headings, Some(raw.to_string()))
                     }
                     _ => continue,
@@ -165,7 +165,8 @@ impl Document {
         if !ALLOWED.contains(&(func, name)) {
             return Err(EditError::WrongKind);
         }
-        self.argument_patch(func, name, value, false)
+        // Headings that change their numbers part way are an appendix.
+        self.argument_patch(func, name, value, func == "heading")
     }
 
     /// Patch to set or take out one argument of `#set func(..)`. With
@@ -274,28 +275,22 @@ impl Document {
     pub fn ready_references(&self, kind: &str) -> Option<Patch> {
         let rules = self.top_rules();
         let line = match kind {
-            "heading" => {
-                let numbered = self.argument("heading", "numbering");
-                // A function may leave some of them without a number.
-                if numbered.is_some_and(|v| v.starts_with('"')) || self.shows_references() {
-                    return None;
+            // Whatever else is said of headings and references: some may
+            // have no number further on, and this lets all others by.
+            "heading" if !self.source().contains(PLAIN_REFERENCES.trim_end()) => PLAIN_REFERENCES,
+            "equation" => match self.argument("math.equation", "numbering") {
+                None => NUMBER_EQUATIONS,
+                Some("none") => {
+                    let one = Some("\"(1)\"");
+                    return self
+                        .argument_patch("math.equation", "numbering", one, true)
+                        .ok();
                 }
-                PLAIN_REFERENCES
-            }
-            "equation" if self.argument("math.equation", "numbering").is_none() => NUMBER_EQUATIONS,
+                Some(_) => return None,
+            },
             _ => return None,
         };
         Some(self.rule_patch(&rules, line.to_string()))
-    }
-
-    /// Whether the document says itself how references are shown.
-    fn shows_references(&self) -> bool {
-        self.src.root().children().any(|n| {
-            n.kind() == SyntaxKind::ShowRule
-                && n.children()
-                    .find(|c| c.kind() != SyntaxKind::Show && !c.kind().is_trivia())
-                    .is_some_and(|c| c.leaf_text() == "ref")
-        })
     }
 
     /// Patch that adds the rule `line` after the last one before the words,

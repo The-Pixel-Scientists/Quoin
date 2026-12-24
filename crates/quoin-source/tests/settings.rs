@@ -92,8 +92,6 @@ fn references_get_the_rule_they_need_once() {
         "#set math.equation(numbering: \"(1)\")\n\n$ x $ <eq>\n"
     );
     for (src, kind) in [
-        ("#set heading(numbering: \"1.1\")\n\n= A\n", "heading"),
-        ("#show ref: strong\n\n= A\n", "heading"),
         (
             "#set math.equation(numbering: \"(A)\")\n\n$ x $\n",
             "equation",
@@ -102,11 +100,16 @@ fn references_get_the_rule_they_need_once() {
     ] {
         assert_eq!(ready(src, kind), None, "{src}");
     }
-    // A function can leave a heading out, and `none` leaves them all out.
-    for numbering in ["(..n) => numbering(\"1\", ..n)", "none"] {
-        let src = format!("#set heading(numbering: {numbering})\n\n= A\n");
+    // Neither says that every heading has a number, and a later part may
+    // take them away.
+    for rule in ["set heading(numbering: \"1.1\")", "show ref: strong"] {
+        let src = format!("#{rule}\n\n= A\n");
         assert!(ready(&src, "heading").is_some(), "{src}");
     }
+    assert_eq!(
+        ready("#set math.equation(numbering: none)\n\n$ x $\n", "equation").unwrap(),
+        "#set math.equation(numbering: \"(1)\")\n\n$ x $\n"
+    );
 }
 
 #[test]
@@ -120,4 +123,17 @@ fn headings_are_numbered_for_the_whole_document() {
         "#set text(size: 12pt)\n#set heading(numbering: \"1.1\")\n\n= A\n"
     );
     assert_eq!(doc.doc_settings().headings.as_deref(), Some("\"1.1\""));
+    // An appendix with letters keeps them.
+    let appendix = "#set heading(numbering: \"A.1\")\n\n= Tables\n";
+    let mut doc = open(&format!("= A\n\n{appendix}"));
+    assert_eq!(doc.doc_settings().headings, None);
+    assert!(doc.set_doc_setting("heading", "numbering", None).is_err());
+    let patch = doc.set_doc_setting("heading", "numbering", Some("\"1\""));
+    doc.apply_locked(&patch.unwrap()).unwrap();
+    let made = doc.source();
+    assert!(
+        made.starts_with("#set heading(numbering: \"1\")\n\n= A"),
+        "{made}"
+    );
+    assert!(made.ends_with(appendix), "{made}");
 }

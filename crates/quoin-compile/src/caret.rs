@@ -135,36 +135,35 @@ pub(crate) fn before(
 }
 
 /// Puts first the one of `points` that belongs to the writing: the last one
-/// before the next words that are drawn only once.
+/// before the next words that are drawn only once, or with none to follow,
+/// the first one after the words before it.
 pub(crate) fn writing_first(
     document: &PagedDocument,
     source: &Source,
     offset: usize,
     points: &mut [PagePoint],
 ) {
+    let place = |p: &PagePoint| (p.page, p.y);
+    let up = |a: &PagePoint, b: &PagePoint| {
+        let order = place(a).partial_cmp(&place(b));
+        order.unwrap_or(Ordering::Equal)
+    };
     let root = LinkedNode::new(source.root());
-    let mut leaf = root.leaf_at(offset, Side::After);
-    let mut looked = 0;
-    while let Some(node) = leaf {
-        leaf = node.next_leaf();
-        if node.kind() != SyntaxKind::Text || node.offset() <= offset {
-            continue;
-        }
-        if let [next] = places(document, node.span(), 0)[..] {
-            let place = |p: &PagePoint| (p.page, p.y);
-            // Stable, so equal ones stay in the order of the pages.
-            points.sort_by(|a, b| {
-                let before = |p: &PagePoint| place(p) <= place(&next);
-                before(b).cmp(&before(a)).then_with(|| {
-                    let order = place(a).partial_cmp(&place(b)).unwrap_or(Ordering::Equal);
-                    if before(a) { order.reverse() } else { order }
-                })
-            });
-            return;
-        }
-        looked += 1;
-        if looked == LOOK_ON {
-            return;
-        }
+    let next = std::iter::successors(root.leaf_at(offset, Side::After), LinkedNode::next_leaf)
+        .filter(|n| n.kind() == SyntaxKind::Text && n.offset() > offset)
+        .take(LOOK_ON)
+        .find_map(|n| match places(document, n.span(), 0)[..] {
+            [only] => Some(only),
+            _ => None,
+        });
+    if let Some(next) = next {
+        points.sort_by(|a, b| up(b, a));
+        // Stable, so those before it stay in that order.
+        points.sort_by_key(|p| place(p) > place(&next));
+    } else if let Some(last) = before(document, source, offset) {
+        points.sort_by(up);
+        points.sort_by_key(|p| place(p) < place(&last));
+    } else {
+        points.sort_by(|a, b| up(b, a));
     }
 }

@@ -1192,6 +1192,21 @@ fn a_picture_is_found_as_typst_finds_it_and_never_outside_the_folder() {
     }
 }
 
+/// The last heading of a document as it is typed, with no words after it.
+#[test]
+fn a_last_heading_is_found_after_the_words_before_it() {
+    let page = "#set page(width: 10cm, height: 10cm)\n#outline()\n#pagebreak()\n";
+    for (before, page_of) in [("Words before it.\n#pagebreak()\n", 2), ("", 1)] {
+        let main = format!("{page}{before}= Last");
+        let folder = Folder::new("last-heading", &[("main.typ", &main)]);
+        let mut compiler = open(&folder);
+        compiler.compile(&HashSet::new());
+        let found = compiler.jump_from_cursor("main.typ", main.len());
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].page, page_of, "{found:?}");
+    }
+}
+
 /// Issue #215: Typst stops at a reference to a heading or an equation that
 /// has no number, so the document gets a rule for them.
 #[test]
