@@ -142,9 +142,9 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
 
   it('from Quoin itself, with what stands in a line as a chip', () => {
     const chip = (kind: string, shown: string, data = '') => `<span class="q-chip q-chip-${kind}" contenteditable="false" ${data}>${shown}</span>`;
-    const html = `<p class="q-block">Run ${chip('raw', 'x &lt; 1')} ${chip('math', '$x^2$')} at ${chip('link', 'https://a.org')}${chip('linebreak', '↵')}by ${chip('cite', 'Smith, 2020', 'data-target="smith" data-words="p. 3"')}${chip('footnote', '1', 'data-words="A note."')}${chip('label', 'here')}</p>`;
+    const html = `<p class="q-block">Run ${chip('raw', 'x &lt; 1')} ${chip('math', '$x^2$')} at ${chip('link', 'https://a.org')}${chip('linebreak', '↵')}by ${chip('cite', 'Smith, 2020', 'data-target="smith" data-words="p. 3"')}${chip('footnote', '1', 'data-words="A note."')}${chip('entry', 'index', 'data-entry="{&quot;type&quot;:&quot;index&quot;,&quot;word&quot;:&quot;run&quot;,&quot;under&quot;:null}"')}${chip('entry', 'index', 'data-entry="{&quot;type&quot;:&quot;other&quot;}"')}${chip('label', 'here')}</p>`;
     expect(readClipboard(html)).toEqual([
-      p('Run ', { text: 'x < 1', marks: ['code'] }, ' ', { math: '$x^2$' }, ' at ', { text: 'https://a.org', link: 'https://a.org' }, { break: true }, 'by ', { reference: 'smith', words: 'p. 3', shown: 'Smith, 2020' }, { footnote: 'A note.' }),
+      p('Run ', { text: 'x < 1', marks: ['code'] }, ' ', { math: '$x^2$' }, ' at ', { text: 'https://a.org', link: 'https://a.org' }, { break: true }, 'by ', { reference: 'smith', words: 'p. 3', shown: 'Smith, 2020' }, { footnote: 'A note.' }, { entry: { type: 'index', word: 'run' } }),
     ]);
   });
 
@@ -180,7 +180,7 @@ describe('pasting', () => {
       fireEvent(box, event);
       return data;
     };
-    return { edits, onDropFiles, box, paste, said };
+    return { edits, onDropFiles, box, paste, said, ref };
   }
   const copied = { 'text/plain': 'new', 'text/html': '<b>new</b>' };
 
@@ -194,6 +194,26 @@ describe('pasting', () => {
     // Only that once.
     paste(copied);
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
+  });
+
+  it('takes away what was cut, once it is on the clipboard', async () => {
+    const { edits, box, ref } = open();
+    act(() => void ref.current!.find('words', true, 0));
+    const held = { setData: vi.fn(), clearData: vi.fn() };
+    const event = Object.assign(new Event('cut', { bubbles: true, cancelable: true }), { clipboardData: held });
+    fireEvent(box, event);
+    expect(held.setData).toHaveBeenCalledWith('text/plain', 'words');
+    await waitFor(() => expect(edits).toEqual([{ op: 'deleteRange', from: at, to: at + 5 }]));
+  });
+
+  it('cuts nothing that could not be pasted', async () => {
+    const { edits, box, said } = open();
+    box.focus();
+    getSelection()!.selectAllChildren(box);
+    fireEvent(document, new Event('selectionchange'));
+    fireEvent(box, Object.assign(new Event('cut', { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn(), clearData: vi.fn() } }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/^Nothing was cut/)));
+    expect(edits).toEqual([]);
   });
 
   it('says when a picture was left out', async () => {

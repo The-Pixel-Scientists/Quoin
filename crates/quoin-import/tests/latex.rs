@@ -86,6 +86,28 @@ See \ref{{two}}, \ref{{three}} and \ref{{four}}.
 }
 
 #[test]
+fn an_index_is_made_again_from_the_words_marked_for_it() {
+    let imported = with(
+        "\\usepackage{makeidx}\n\\makeindex",
+        r#"The wall\index{harbour!walls} of \emph{Elan}\index{elan@\'Elan|textbf}, \index{ships|(}ships\index{ships|)} and quays\index{quay|see{harbour}}\index{what"!}.
+
+\printindex"#,
+    );
+    check(&imported);
+    assert!(
+        imported.main.ends_with(
+            "#import \"/quoin-index.typ\": index-mark, index-list\n\n\
+             The wall#index-mark(\"walls\", under: \"harbour\") of _Elan_#index-mark(\"\u{c9}lan\"), \
+             #index-mark(\"ships\")ships and quays#index-mark(\"what!\").\n\n\
+             #index-list(title: none, columns: 2)\n"
+        ),
+        "{}",
+        imported.main
+    );
+    assert_eq!(body("", "None. \\printindex").0, "None.");
+}
+
+#[test]
 fn endless_macros_stop() {
     for setup in [
         "\\newcommand{\\a}{\\a}",

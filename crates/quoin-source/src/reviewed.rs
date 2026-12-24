@@ -233,6 +233,10 @@ fn stretches(inlines: &[Inline], out: &mut Vec<Vec<Cell>>) {
             Inline::Call {
                 name, args, range, ..
             } => {
+                // Word hides one, and it is no part of what is read.
+                if crate::MARKS.contains(&name.as_str()) {
+                    continue;
+                }
                 let note = name == "footnote";
                 if note || !words {
                     held(args, &mut apart);

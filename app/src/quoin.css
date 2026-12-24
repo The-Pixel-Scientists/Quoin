@@ -303,6 +303,14 @@
   padding: 0 0.3em;
   color: var(--color-accent);
 }
+/* A word marked for the index or the glossary (issue #307). */
+.q-visual .q-chip-entry {
+  vertical-align: super;
+  font-family: inherit;
+  font-size: 0.6em;
+  padding: 0 0.35em;
+  color: var(--color-muted);
+}
 .q-visual .q-chip-ref {
   font-family: inherit;
   color: var(--color-accent);

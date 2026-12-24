@@ -20,6 +20,7 @@ mod data;
 pub use data::{
     ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, EACH_FUNCTION, NumberStyle, Row,
 };
+mod entries;
 mod find;
 pub use find::Counts;
 mod frame_looks;
@@ -60,6 +61,7 @@ mod running;
 mod settings;
 mod styles;
 pub use across::Across;
+pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
 pub use insert::{MOST_CELLS, described_picture_markup, picture_markup, table_markup};
 pub use marks::Dressing;
 pub use pictures::{PictureLook, PictureUse, Stands};
@@ -123,6 +125,11 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "data-table",
     "data-chart",
     "data-each",
+    // Words marked for the index and the glossary, and the two lists (#307).
+    "index-mark",
+    "glossary-mark",
+    "index-list",
+    "glossary-list",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and

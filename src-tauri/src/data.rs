@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use quoin_compile::data::{self, DATA_FILE, DATA_LIBRARY, DataDrawing, DataFile, with_each};
 use quoin_compile::equations::EquationDrawing;
-use quoin_source::DataItem;
+use quoin_source::{DataItem, INDEX_FILE, INDEX_TYPST};
 use serde::Deserialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -72,6 +72,23 @@ pub fn add_library(root: &Path, each: bool) -> Result<Option<Brought>, String> {
     crate::words::there(root).map_err(crate::words::words)?;
     write_atomic(&path, text.as_bytes()).map_err(failed)?;
     Ok(Some(Brought { path, was }))
+}
+
+/// Puts the functions for the index and the glossary (#307) in the
+/// document's folder, unless it has a file of that name, which is its own.
+pub fn add_index(root: &Path) -> Result<Option<Brought>, String> {
+    let path = root.join(INDEX_FILE);
+    if path.exists() {
+        return Ok(None);
+    }
+    crate::words::there(root).map_err(crate::words::words)?;
+    write_atomic(&path, INDEX_TYPST.as_bytes()).map_err(|e| {
+        format!(
+            "{INDEX_FILE} could not be put in the document’s folder: {}",
+            crate::words::words(e)
+        )
+    })?;
+    Ok(Some(Brought { path, was: None }))
 }
 
 /// The data files in the open document and what is in them.

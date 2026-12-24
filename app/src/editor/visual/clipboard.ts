@@ -6,6 +6,8 @@
 // Only a colour given to words in Quoin comes along (issue #281).
 // The shell writes these as Typst (src-tauri/src/clip.rs).
 
+import type { Entry } from './model.ts';
+
 export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' | 'super' | 'sub' | 'code';
 
 export type RichRun =
@@ -14,6 +16,8 @@ export type RichRun =
   | { reference: string; words?: string; shown: string }
   | { math: string }
   | { footnote: string }
+  /** A mark for the index or the glossary (issue #307). */
+  | { entry: Entry }
   | { break: true };
 
 export type Rich =
@@ -104,6 +108,19 @@ function sideOf(el: HTMLElement, around: Around): Around['side'] {
   return /center$/i.test(set) ? 'center' : /^(right|end)$/i.test(set) ? 'right' : undefined;
 }
 
+/** The mark in a copy, which anybody could have written. */
+function entryIn(json: string): Entry | null {
+  try {
+    const e = JSON.parse(json) as Record<string, unknown> | null;
+    const words = (...of: unknown[]) => of.every((w) => typeof w === 'string');
+    if (e?.['type'] === 'index' && words(e['word'], e['under'] ?? '')) return { type: 'index', word: e['word'] as string, ...(e['under'] ? { under: e['under'] as string } : {}) };
+    if (e?.['type'] === 'glossary' && words(e['word'], e['meaning'])) return { type: 'glossary', word: e['word'] as string, meaning: e['meaning'] as string };
+  } catch {
+    // Not one of Quoin's.
+  }
+  return null;
+}
+
 class Reader {
   blocks: (Rich | Item)[] = [];
   runs: RichRun[] = [];
@@ -131,7 +148,7 @@ class Reader {
   /** One of Quoin's own chips, which stand in a line for what is not plain words. */
   chip(el: HTMLElement, around: Around) {
     const shown = el.textContent ?? '';
-    const { target, words } = el.dataset;
+    const { target, words, entry } = el.dataset;
     const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
     if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), shown });
     else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
@@ -139,7 +156,10 @@ class Reader {
     else if (is('math')) this.runs.push({ math: shown });
     else if (is('linebreak')) this.runs.push({ break: true });
     else if (is('footnote') && words) this.runs.push({ footnote: words });
-    else if (is('data') || is('fixed-text')) this.text(shown, around);
+    else if (is('entry')) {
+      const read = entry && entryIn(entry);
+      if (read) this.runs.push({ entry: read });
+    } else if (is('data') || is('fixed-text')) this.text(shown, around);
   }
 
   within(node: Node, around: Around) {

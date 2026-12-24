@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::STYLES_FILE;
+use quoin_source::{INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Inline, Mark, Numbered, Page, PageSize, Picture, Reference,
@@ -83,6 +83,9 @@ pub fn write(doc: &Doc) -> String {
     if !doc.styles.is_empty() {
         let names: Vec<&str> = doc.styles.iter().map(|s| s.name.as_str()).collect();
         let _ = writeln!(out, "\n#import \"/{STYLES_FILE}\": {}", names.join(", "));
+    }
+    if doc.index {
+        let _ = writeln!(out, "\n#import \"/{INDEX_FILE}\": index-mark, index-list");
     }
 
     if let Some(title) = &doc.title {
@@ -323,6 +326,7 @@ fn block(b: &Block) -> String {
         Block::PageBreak => "#pagebreak()".into(),
         Block::Turn(side) => format!("#set page(flipped: {side})"),
         Block::Outline => "#outline()".into(),
+        Block::Index(columns) => format!("#index-list(title: none, columns: {columns})"),
         Block::Math { typst, label } => {
             let label = label
                 .as_ref()
@@ -883,6 +887,7 @@ impl Writer {
                     self.call(&format!("text(fill: rgb(\"#{colour}\"))[{body}]"));
                 }
             }
+            Inline::Call(call) => self.call(call),
             Inline::FootnoteAgain(name) => self.call(&format!("footnote(<{name}>)")),
             Inline::Picture(p) => {
                 let image = image(p);

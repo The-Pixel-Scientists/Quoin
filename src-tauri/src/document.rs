@@ -1442,6 +1442,7 @@ pub(crate) fn make_edit(
         .ok_or("The visual editor is not open on that file.")?;
     let brought = match needs {
         Needs::Nothing => None,
+        Needs::Index(_) => crate::data::add_index(&open.location.root)?,
         needs => crate::data::add_library(&open.location.root, needs == Needs::Each)?,
     };
     let view = match make(doc) {

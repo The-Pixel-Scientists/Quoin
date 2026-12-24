@@ -26,6 +26,7 @@ import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../edit
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
+import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
@@ -54,7 +55,7 @@ import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import { styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -163,7 +164,7 @@ function kindId(kind: BlockKind | null): string | null {
 }
 
 /** Whether a person writes in this file: not a template's, nor one Quoin puts in the folder. */
-const isWriting = (f: string) => f.endsWith('.typ') && !f.startsWith('template/') && !['quoin-data.typ', 'quoin-frames.typ', 'quoin-styles.typ'].includes(f);
+const isWriting = (f: string) => f.endsWith('.typ') && !f.startsWith('template/') && !['quoin-data.typ', 'quoin-frames.typ', 'quoin-index.typ', 'quoin-styles.typ'].includes(f);
 
 /** A header button that is on. */
 const PRESSED = 'bg-accent-soft! font-semibold';
@@ -435,6 +436,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** The colour the selected words have, and those of the template (issue #281). */
   const [colourNow, setColourNow] = useState<string | null>(null);
   const [lookColours, setLookColours] = useState<Record<string, LookValue>>({});
+  /** The mark for the index or the glossary being made or changed (issue #307). */
+  const [entryAt, setEntryAt] = useState<{ use: EntryUse | null; at: number; words: string } | null>(null);
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
   const numberedAt = block?.type === 'enum_item' ? place!.index : -1;
   const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt) : null), [shown, numberedAt]);
@@ -475,6 +478,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           );
         return setAsking(what);
       }
+      if (what === 'entry') {
+        const [from, to] = charRange(text, [sel.from, sel.to]);
+        const words = text.slice(from, to).replace(/[*_\\]/g, '').replace(/\s+/g, ' ').replace(/^[\s.,;:]+|[\s.,;:]+$/g, '');
+        // Words with something else in them, or a sentence, are not what a list calls them.
+        setEntryAt({ use: null, at: sel.to, words: /[#$@<]/.test(words) || words.length > 80 ? '' : words });
+        return setAsking(what);
+      }
       // A reference manager may have written the file a moment ago.
       if (what === 'citation') readBibliography();
       void askRest();
@@ -487,6 +497,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     ({ kind, from, to, target, words }: ChipToChange) => {
       const note = kind === 'footnote' ? shown?.view.notes?.find((n) => n.range.start === from) : undefined;
       if (kind === 'footnote' && !note) return say('This footnote is written by hand in Typst. Change it in the Typst view.', 'neutral');
+      if (kind === 'entry') {
+        const use = shown?.view.entries?.find((u) => u.range.start === from);
+        if (!use?.entry) return say('This mark is written by hand in Typst. Change it in the Typst view.', 'neutral');
+        pane.current?.focus();
+        setEntryAt({ use, at: to, words: '' });
+        return setAsking('entry');
+      }
       pane.current?.focus();
       if (kind === 'cite') readBibliography();
       setAskedAt({ from, to, block: null, change: { from, to, now: note ? note.words : target, ...(kind === 'link' ? { bare: true } : {}), ...(words ? { words } : {}) } });
@@ -1283,6 +1300,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           Contents
         </Button>
       ) },
+    expert && onBar('index') && { id: 'index', group: 'Add', fold: Infinity, node: (
+        <Button variant="quiet" onClick={() => ask('entry')} title="Mark a word for the index or the glossary">
+          Index
+        </Button>
+      ) },
     onBar('pagebreak') && { id: 'pagebreak', group: 'Add', fold: 9, node: (
         <Button variant="quiet" onClick={addPageBreak} aria-keyshortcuts="Control+Enter Meta+Enter" title={`Page break (${pageBreakKeys().join('+')})`}>
           Page break
@@ -1391,6 +1413,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Add a table of contents…', 'list of figures tables insert', addContents],
+      expert && ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
+      expert && ['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents],
       ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       ['Move up', 'paragraph picture reorder arrange', () => pane.current?.move(true)],
@@ -1591,6 +1615,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           onClose={doneAsking}
         />
       )}
+      {asking === 'entry' && entryAt && (
+        <EntryDialog
+          {...entryAt}
+          there={shown?.view.entries ?? []}
+          apply={applyHere}
+          onMade={(type) => {
+            // Said once in a file: the list is somewhere else.
+            if (!shown?.view.entries?.some((u) => u.entry?.type === type)) say(`Marked for the ${type}. To print the ${type}, put the cursor where it goes and choose Contents.`, 'success');
+          }}
+          onClose={doneAsking}
+        />
+      )}
       <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <CitationDialog
         expert={expert}
@@ -1700,7 +1736,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       {chapterAt !== null && <ChapterDialog at={chapterAt} here={titles.filter((t) => t.file !== file && t.file !== doc.main && ![...chapterFiles.values()].includes(t.file))} lettered={shown !== null && letteredAt(shown.view, chapterAt)} main={file === doc.main} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
-      {pieceAt && <PieceDialog {...pieceAt} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
+      {pieceAt && <PieceDialog {...pieceAt} expert={expert} refused={addRefused} send={sendAdd} onClose={doneAdding} />}
       <PictureDialog open={adding?.kind === 'picture'} at={adding?.at ?? null} path={adding?.path ?? null} refused={addRefused} send={sendAdd} onClose={() => {
         takeBack(adding?.path);
         doneAdding();

@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
-    Dressing, EditError, FramePicture, Geometry, Layer, Listed, Listing, Look, NextPage, Note,
-    Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles, Take, Target,
+    Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed, Listing, Look,
+    MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles,
+    Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -431,6 +432,18 @@ pub enum Edit {
         #[serde(default)]
         depth: Option<u8>,
     },
+    /// Marks the words that end at `at` for the index or the glossary
+    /// (#307).
+    InsertEntry {
+        at: usize,
+        entry: Entry,
+    },
+    /// Changes what the mark at exactly `from..to` says.
+    SetEntry {
+        from: usize,
+        to: usize,
+        entry: Entry,
+    },
     InsertPageBreak {
         at: usize,
     },
@@ -603,7 +616,7 @@ impl Edit {
         }
     }
 
-    /// Which of the live data functions the document needs after this.
+    /// Which of the functions Quoin brings the document needs after this.
     pub fn needs(&self) -> Needs {
         match self {
             Self::InsertData { item, .. } | Self::ReplaceData { item, .. } => match item {
@@ -613,18 +626,35 @@ impl Edit {
             Self::InsertPicture {
                 alt_from: Some(_), ..
             } => Needs::Data,
+            Self::InsertContents {
+                of: Some(of @ (Listed::Index | Listed::Glossary)),
+                ..
+            } => match of {
+                Listed::Index => Needs::Index(&["index-list"]),
+                _ => Needs::Index(&["glossary-list"]),
+            },
+            Self::InsertEntry { entry, .. } | Self::SetEntry { entry, .. } => {
+                Needs::Index(match entry {
+                    Entry::Index { .. } => &MARKS[..1],
+                    Entry::Glossary { .. } => &MARKS[1..],
+                })
+            }
+            Self::PasteRich { blocks, .. } if crate::clip::marks(blocks) => Needs::Index(&MARKS),
             _ => Needs::Nothing,
         }
     }
 }
 
-/// The live data functions an edit uses.
+/// The functions of Quoin's own Typst files that an edit uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Needs {
     Nothing,
+    /// The live data functions.
     Data,
     /// Those, and the one for a copy of each row.
     Each,
+    /// These for the index or the glossary.
+    Index(&'static [&'static str]),
 }
 
 /// A line round a frame.
@@ -704,6 +734,9 @@ pub struct View {
     /// Every number, table and chart that comes from a data file.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataUse>,
+    /// Every mark for the index or the glossary (#307).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<EntryUse>,
     /// Every footnote with its words, for changing them (#186).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
@@ -948,6 +981,7 @@ impl EditorDoc {
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             notes: self.doc.notes(),
+            entries: self.doc.entries(),
             counting: Some(self.doc.counting_start())
                 .filter(|c| **c != Counting::default())
                 .map(|c| c.pattern().to_owned()),
@@ -1385,6 +1419,8 @@ impl EditorDoc {
                 title,
                 depth,
             } => d.set_contents(*block, *of, title.as_deref(), *depth),
+            Edit::InsertEntry { at, entry } => d.insert_entry(*at, entry),
+            Edit::SetEntry { from, to, entry } => d.set_entry(*from..*to, entry),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
             Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
             // The window's command turns it into the next (chapters.rs).
@@ -1530,6 +1566,7 @@ impl EditorDoc {
             }
             // On an empty line, what keeps the next paragraph off comes after.
             Edit::InsertFootnote { .. }
+            | Edit::InsertEntry { .. }
             | Edit::InsertLink { .. }
             | Edit::InsertMath { .. }
             | Edit::InsertReference { .. } => {
@@ -1543,6 +1580,7 @@ impl EditorDoc {
                 Some(patch.range.start + before_rest(&patch.text).len())
             }
             Edit::SetNote { to, .. }
+            | Edit::SetEntry { to, .. }
             | Edit::PointReference { to, .. }
             | Edit::SetLink { to, .. }
             | Edit::RemoveLink { to, .. } => Some(*to - patch.range.len() + patch.text.len()),
@@ -1639,6 +1677,7 @@ impl EditorDoc {
             | Edit::SetCharacterStyle { style: name, .. } => self.doc.import_style(name),
             _ => match edit.needs() {
                 Needs::Nothing => None,
+                Needs::Index(functions) => self.doc.import_index(functions),
                 needs => self.doc.import_data(needs == Needs::Each),
             },
         };
@@ -2097,6 +2136,64 @@ mod tests {
                 .count();
             assert_eq!(paragraphs, 3, "{:?}", v.source);
         }
+    }
+
+    #[test]
+    fn a_mark_brings_its_import_and_undoes_in_one_step() {
+        let start = "Hello world.\n";
+        let mut doc = EditorDoc::open(start, None);
+        let read = |json: &str| -> Edit { serde_json::from_str(json).unwrap() };
+        let v = edit(
+            &mut doc,
+            read(r#"{"op":"insertEntry","at":11,"entry":{"type":"index","word":"world"}}"#),
+        );
+        let import = "#import \"/quoin-index.typ\": index-mark\n\n";
+        let made = format!("{import}Hello world#index-mark(\"world\").\n");
+        assert_eq!(v.source, made);
+        assert_eq!(v.caret, Some(made.len() - 2));
+        assert_eq!(
+            &v.source[v.entries[0].range.clone()],
+            "#index-mark(\"world\")"
+        );
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source.as_str(), v.entries.len()), (start, 0));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.source, made);
+
+        // Pasted ones too, and the list, which adds to the same import.
+        let at = v.source.len() - 1;
+        let v = edit(
+            &mut doc,
+            read(&format!(
+                r#"{{"op":"pasteRich","at":{at},"text":" WRP","blocks":[{{"type":"paragraph","runs":[{{"text":" WRP"}},{{"entry":{{"type":"glossary","word":"WRP","meaning":"A *poll*"}}}}]}}]}}"#
+            )),
+        );
+        assert!(
+            v.source
+                .starts_with("#import \"/quoin-index.typ\": index-mark, glossary-mark\n")
+                && v.source
+                    .ends_with(" WRP#glossary-mark(\"WRP\", [A \\*poll\\*])\n"),
+            "{}",
+            v.source
+        );
+        let at = v.source.len();
+        let v = edit(
+            &mut doc,
+            read(&format!(
+                r#"{{"op":"insertContents","at":{at},"of":"index","title":"Index"}}"#
+            )),
+        );
+        assert_eq!(v.source.matches("#import").count(), 1);
+        assert!(
+            v.source.contains("glossary-mark, index-list\n"),
+            "{}",
+            v.source
+        );
+        assert!(
+            v.source.contains("#index-list(title: [Index]"),
+            "{}",
+            v.source
+        );
     }
 
     #[test]

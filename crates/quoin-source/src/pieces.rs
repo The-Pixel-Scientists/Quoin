@@ -26,7 +26,26 @@ pub enum Listed {
     Headings,
     Figures,
     Tables,
+    /// The words marked for the index (#307).
+    Index,
+    /// The words marked for the glossary, with what they mean.
+    Glossary,
 }
+
+impl Listed {
+    /// The function that makes the list: Typst's own, or one of
+    /// [`crate::INDEX_FILE`].
+    pub fn function(self) -> &'static str {
+        match self {
+            Self::Headings | Self::Figures | Self::Tables => "outline",
+            Self::Index => "index-list",
+            Self::Glossary => "glossary-list",
+        }
+    }
+}
+
+/// The calls that are contents lists.
+const LISTS: [&str; 3] = ["outline", "index-list", "glossary-list"];
 
 /// What makes the headings after it an appendix: letters, from A.
 const APPENDIX: &str =
@@ -58,6 +77,10 @@ fn contents(
             Listed::Headings => None,
             Listed::Figures => kind("image"),
             Listed::Tables => kind("table"),
+            Listed::Index | Listed::Glossary => {
+                set.truncate(1);
+                return Ok(set);
+            }
         };
         set.insert(1, ("target", target));
     }
@@ -128,7 +151,8 @@ impl Document {
         title: Option<&str>,
         depth: Option<u8>,
     ) -> Result<(Patch, usize), EditError> {
-        self.insert_piece(at, &call("outline", contents(of, title, depth)?, &[]))
+        let name = of.unwrap_or(Listed::Headings).function();
+        self.insert_piece(at, &call(name, contents(of, title, depth)?, &[]))
     }
 
     /// Patch to put a page break at byte `at`, with where the cursor goes.
@@ -176,7 +200,22 @@ impl Document {
         title: Option<&str>,
         depth: Option<u8>,
     ) -> Result<Patch, EditError> {
-        self.set_piece(block, "outline", contents(of, title, depth)?)
+        let there = self
+            .only_call(block)
+            .and_then(|c| Some(c.children().next()?.leaf_text().to_string()));
+        let name = there
+            .as_deref()
+            .and_then(|n| LISTS.iter().find(|l| **l == n));
+        let name = *name.ok_or(EditError::WrongKind)?;
+        // An index stays one: it is another file's, with settings of its own.
+        if of.is_some_and(|of| of.function() != name) {
+            return Err(EditError::WrongKind);
+        }
+        let mut arguments = contents(of, title, depth)?;
+        if name != "outline" {
+            arguments.truncate(1);
+        }
+        self.set_piece(block, name, arguments)
     }
 
     /// Patch to say which page the words after the page break in `block` go
@@ -221,7 +260,7 @@ impl Document {
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let callee = self.only_call(block).and_then(|c| c.children().next());
         let is_piece = callee
-            .is_some_and(|c| ["outline", "pagebreak"].contains(&&c.leaf_text()[..]))
+            .is_some_and(|c| c.leaf_text() == "pagebreak" || LISTS.contains(&&c.leaf_text()[..]))
             || self.turn(block).is_some();
         if !is_piece && !self.is_chapter(block) {
             return Err(EditError::WrongKind);

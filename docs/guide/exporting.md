@@ -88,7 +88,8 @@ at the foot of the page, and Word numbers them. A link to a figure, table or hea
 Equations can be edited in Word. The header, footer and page numbers you set in
 Settings come across. A header or footer written by hand in Typst does not. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update
-Table** on it there to put them right.
+Table** on it there to put them right. An [index](index-glossary.md) is Word's own
+too: click in it and press F9.
 The paper and its margins are the document's, and pages on their side are so in
 Word too. A page break starts a new page there, though not always a right-hand or
 left-hand one. Drawings and diagrams arrive as pictures.

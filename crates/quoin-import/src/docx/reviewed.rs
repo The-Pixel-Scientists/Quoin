@@ -273,10 +273,10 @@ impl Reader {
 
     fn paragraph(&mut self, node: Node, doing: Option<&Doing>, depth: usize) {
         let settings = child(node, "pPr");
-        // The document makes its lists of contents and figures itself.
+        // The document makes its lists of contents and figures itself, and its index.
         let style = settings.and_then(|p| child(p, "pStyle"));
         let style = style.and_then(|s| attr(s, "val"));
-        if style.is_some_and(|s| self.styles.role(s) == Role::Contents) {
+        if style.is_some_and(|s| matches!(self.styles.role(s), Role::Contents | Role::Index)) {
             return;
         }
         self.looks += usize::from(settings.is_some_and(|s| child(s, "pPrChange").is_some()));

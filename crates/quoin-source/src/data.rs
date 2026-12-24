@@ -533,7 +533,7 @@ impl Document {
     }
 
     /// Patch to put the call `call` into the text at `at`.
-    fn insert_code(&self, at: usize, call: &str) -> Result<Patch, EditError> {
+    pub(crate) fn insert_code(&self, at: usize, call: &str) -> Result<Patch, EditError> {
         let s = self.source();
         if let Spot::Blank(blank) = self.spot(at)? {
             return Ok(self.in_blank(&blank, at, &format!("#{call}")));

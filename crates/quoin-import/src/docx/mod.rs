@@ -89,6 +89,7 @@ fn read_with(
         styled: Vec::new(),
         depth: 0,
         outline: false,
+        index: None,
         boxes: Vec::new(),
         waiting: Vec::new(),
         labels: HashMap::new(),
@@ -110,6 +111,13 @@ fn read_with(
     let tree = Document::parse(&text).map_err(|_| NOT_WORD)?;
     let body = child(tree.root_element(), "body").ok_or(NOT_WORD)?;
     let page = word.page(body);
+    let marked = body.descendants().any(|n| {
+        n.tag_name().name() == "instrText"
+            && n.text().is_some_and(|t| t.trim_start().starts_with("XE "))
+    });
+    if marked {
+        word.index.get_or_insert(1);
+    }
     word.size = page.size.clone();
     let mut doc = Doc {
         blocks: word.story(body),
@@ -117,6 +125,7 @@ fn read_with(
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
         language: word.styles.language.clone(),
+        index: word.index.is_some(),
         ..Default::default()
     };
     if let Some(core) = word.package.part("docProps/core.xml")
@@ -209,6 +218,8 @@ struct Word<'a> {
     depth: usize,
     /// The table of contents is written.
     outline: bool,
+    /// The columns of the index, when the document marks words for one.
+    index: Option<u8>,
     /// Text boxes found in the paragraph being read.
     boxes: Vec<Block>,
     /// Bookmarks between paragraphs, which go on the next one.

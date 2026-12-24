@@ -6,7 +6,7 @@ use roxmltree::Node;
 
 use super::styles::Look;
 use super::{MAX_DEPTH, Word, remarks};
-use crate::model::{Inline, Mark, Picture, Width, plain};
+use crate::model::{Inline, Mark, Picture, Width, index_mark, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
@@ -19,6 +19,8 @@ pub(super) struct Field {
     pub(super) showing: bool,
     /// How many wraps were open when what it shows began.
     pub(super) wraps: usize,
+    /// Among hidden text, as Word's own marks for an index are.
+    pub(super) hidden: bool,
 }
 
 pub(super) enum Wrap {
@@ -26,6 +28,8 @@ pub(super) enum Wrap {
     Jump(String),
     /// What a field shows, with nothing to add to it.
     Nothing,
+    /// What it shows is made anew.
+    Dropped,
 }
 
 /// The runs of one paragraph.
@@ -38,6 +42,8 @@ pub(super) struct Line {
     /// they take up.
     pub(super) caption: Option<(String, usize)>,
     pub(super) page_break: bool,
+    /// The index begins after this many runs.
+    pub(super) index: Option<usize>,
     /// Starts of comments, waiting for the next words.
     pub(super) signs: String,
 }
@@ -108,6 +114,7 @@ impl Line {
                     body: without_link_look(body),
                 }),
                 Wrap::Nothing => body.into_iter().for_each(|i| self.push(i)),
+                Wrap::Dropped => {}
             }
         }
     }
@@ -168,6 +175,7 @@ impl Word<'_> {
                         instruction,
                         showing: false,
                         wraps: 0,
+                        hidden: false,
                     });
                     self.field_shows(line);
                     self.runs(n, line, depth + 1);
@@ -247,7 +255,15 @@ impl Word<'_> {
             }
         }
         if look.hidden == Some(true) {
-            self.notes.add(Kind::HiddenText, "");
+            let (fields, rest): (Vec<_>, Vec<_>) = elements(node)
+                .filter(|n| n.tag_name().name() != "rPr")
+                .partition(|n| matches!(n.tag_name().name(), "fldChar" | "instrText"));
+            if !rest.is_empty() {
+                self.notes.add(Kind::HiddenText, "");
+            }
+            for n in fields {
+                self.run_part(n, line, &mut Vec::new(), &look, None, 0);
+            }
             return;
         }
         let mut runs = Vec::new();
@@ -294,6 +310,7 @@ impl Word<'_> {
                         instruction: String::new(),
                         showing: false,
                         wraps: line.open.len(),
+                        hidden: look.hidden == Some(true),
                     }),
                     Some("separate") => self.field_shows(line),
                     Some("end") => self.field_ends(line),
@@ -353,7 +370,8 @@ impl Word<'_> {
         f.wraps = line.open.len();
         let words = instruction(&f.instruction);
         let mut rest = words.iter().skip(1);
-        let wrap = match words.first().map(|w| w.to_ascii_uppercase()).as_deref() {
+        let name = words.first().map(|w| w.to_ascii_uppercase());
+        let wrap = match name.as_deref().filter(|_| !f.hidden) {
             Some("HYPERLINK") => {
                 let mut url = None;
                 let mut anchor = None;
@@ -378,6 +396,16 @@ impl Word<'_> {
                 Some(name) => Wrap::Jump(name.clone()),
                 None => Wrap::Nothing,
             },
+            Some("INDEX") => {
+                let columns = rest.skip_while(|w| *w != "\\c").nth(1);
+                match (&mut self.index, columns) {
+                    (Some(index), Some(n)) => *index = n.parse().unwrap_or(1).clamp(1, 4),
+                    (Some(_), None) => {}
+                    (None, _) => return line.open.push((Wrap::Nothing, Vec::new())),
+                }
+                line.index = Some(line.done.len());
+                Wrap::Dropped
+            }
             _ => Wrap::Nothing,
         };
         line.open.push((wrap, Vec::new()));
@@ -392,14 +420,23 @@ impl Word<'_> {
         if f.showing {
             line.close_to(f.wraps);
         }
+        if f.hidden && name.as_deref() != Some("XE") {
+            return;
+        }
         match name.as_deref() {
             Some("SEQ") if line.open.is_empty() && line.caption.is_none() => {
                 let name = words.get(1).cloned().unwrap_or_default();
                 line.caption = Some((name, line.done.len()));
             }
+            Some("XE") => {
+                if let Some(mark) = indexed(&f.instruction) {
+                    self.index.get_or_insert(1);
+                    line.push(mark);
+                }
+            }
             Some(
                 "TOC" | "HYPERLINK" | "REF" | "PAGEREF" | "SEQ" | "STYLEREF" | "PAGE" | "NUMPAGES"
-                | "INDEX" | "XE" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
+                | "INDEX" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
             )
             | None => {}
             Some("CITATION" | "ADDIN" | "BIBLIOGRAPHY") => {
@@ -628,6 +665,29 @@ pub(super) fn instruction(text: &str) -> Vec<String> {
         out.push(word);
     }
     out
+}
+
+/// The mark that an XE field is: `XE "harbour:north wall"`. One that sends the
+/// reader to another word has no page, and is left out.
+fn indexed(field: &str) -> Option<Inline> {
+    let said = field.trim_start().get(2..)?.trim();
+    let quoted = said.starts_with(['"', '“', '”']);
+    let mut levels = vec![String::new()];
+    let mut letters = said.chars().skip(usize::from(quoted));
+    while let Some(c) = letters.next() {
+        match c {
+            '\\' if quoted => levels.last_mut()?.extend(letters.next()),
+            ':' => levels.push(String::new()),
+            '"' | '“' | '”' if quoted => break,
+            c if c.is_whitespace() && !quoted => break,
+            c => levels.last_mut()?.push(c),
+        }
+    }
+    let rest: String = letters.collect();
+    if rest.contains("\\t") {
+        return None;
+    }
+    index_mark(&levels)
 }
 
 pub(super) fn is_page_field(text: &str) -> bool {

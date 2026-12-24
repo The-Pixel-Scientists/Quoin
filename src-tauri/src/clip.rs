@@ -6,7 +6,7 @@
 
 use quoin_import::model::{Align, Block, Cell, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
-use quoin_source::{Document, EditError, Patch};
+use quoin_source::{Document, EditError, Entry, Patch};
 use serde::Deserialize;
 
 use crate::editor::SideName;
@@ -71,6 +71,10 @@ pub enum Run {
         link: Option<String>,
         /// The colour the words were given in Quoin, as `#rrggbb`.
         colour: Option<String>,
+    },
+    /// A mark for the index or the glossary, copied within Quoin (#307).
+    Entry {
+        entry: Entry,
     },
     /// A reference or citation, copied within Quoin.
     Reference {
@@ -161,12 +165,21 @@ pub fn settle(blocks: &mut [Rich], known: &impl Fn(&str) -> bool) {
 
 /// Whether there is a reference in `blocks`.
 pub fn refers(blocks: &[Rich]) -> bool {
-    let runs = |runs: &[Run]| runs.iter().any(|r| matches!(r, Run::Reference { .. }));
+    any(blocks, &|r| matches!(r, Run::Reference { .. }))
+}
+
+/// Whether there is a mark for the index or the glossary in `blocks`.
+pub fn marks(blocks: &[Rich]) -> bool {
+    any(blocks, &|r| matches!(r, Run::Entry { .. }))
+}
+
+fn any(blocks: &[Rich], is: &dyn Fn(&Run) -> bool) -> bool {
+    let runs = |runs: &[Run]| runs.iter().any(is);
     blocks.iter().any(|b| match b {
         Rich::Paragraph { runs: r } | Rich::Heading { runs: r, .. } => runs(r),
-        Rich::List { items, .. } => items.iter().any(|i| refers(i)),
-        Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => refers(blocks),
-        Rich::Table { rows, .. } => rows.iter().flatten().any(|c| refers(&c.blocks)),
+        Rich::List { items, .. } => items.iter().any(|i| any(i, is)),
+        Rich::Quote { blocks } | Rich::Aligned { blocks, .. } => any(blocks, is),
+        Rich::Table { rows, .. } => rows.iter().flatten().any(|c| any(&c.blocks, is)),
         Rich::Code { .. } | Rich::Rule => false,
     })
 }
@@ -299,6 +312,9 @@ fn is_name(text: &str) -> bool {
 fn inlines(runs: &[Run]) -> Vec<Inline> {
     let one = |r: &Run| match r {
         Run::Break { .. } => Inline::LineBreak,
+        Run::Entry { entry } => entry
+            .to_call()
+            .map_or(Inline::Text(String::new()), Inline::Call),
         Run::Reference { reference, .. } if !is_name(reference) => {
             Inline::Text(format!("@{reference}"))
         }

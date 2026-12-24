@@ -4,7 +4,7 @@
 
 use roxmltree::Node;
 
-use super::runs::Line;
+use super::runs::{Line, Wrap};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Word};
 use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
@@ -107,9 +107,21 @@ impl Word<'_> {
     }
 
     pub(super) fn in_contents(&self) -> bool {
+        self.in_field("TOC")
+    }
+
+    /// Typst makes the index too, from the words marked for it.
+    fn index(&mut self, out: &mut Vec<Piece>) {
+        let same = matches!(out.last(), Some(Piece::Block(Block::Index(_))));
+        if let Some(columns) = self.index.filter(|_| !same) {
+            out.push(Piece::Block(Block::Index(columns)));
+        }
+    }
+
+    fn in_field(&self, name: &str) -> bool {
         self.fields
             .iter()
-            .any(|f| f.showing && f.instruction.trim_start().starts_with("TOC"))
+            .any(|f| f.showing && f.instruction.trim_start().starts_with(name))
     }
 
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
@@ -127,11 +139,15 @@ impl Word<'_> {
         }
 
         let was_contents = self.in_contents();
+        let was_index = self.index.is_some() && self.in_field("INDEX");
         let mut line = Line {
             bookmarks: std::mem::take(&mut self.waiting),
             ..Default::default()
         };
         line.sign_start(&std::mem::take(&mut self.signs_waiting));
+        if was_index {
+            line.open.push((Wrap::Dropped, Vec::new()));
+        }
         self.runs(node, &mut line, 0);
         line.signs_alone();
         line.close_to(0);
@@ -150,6 +166,19 @@ impl Word<'_> {
             .is_some_and(is_on);
         if breaks {
             out.push(Piece::Block(Block::PageBreak));
+        }
+        // The lines of the index are made again, and words beside them stay.
+        if was_index || line.index.is_some() {
+            let after = line.done.split_off(line.index.unwrap_or(0));
+            let before = Line {
+                done: std::mem::replace(&mut line.done, after),
+                ..Default::default()
+            };
+            self.place(before, role.clone(), style.as_deref(), settings, out);
+            self.index(out);
+        } else if self.index.is_some() && role == Role::Index {
+            self.index(out);
+            line.done.clear();
         }
         let page_break = line.page_break;
         self.place(line, role, style.as_deref(), settings, out);

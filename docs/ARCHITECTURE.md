@@ -225,7 +225,8 @@ The work is done by three Typst functions, `data-value`, `data-table` and
 folder on first use and never changes it afterwards. The document then
 compiles anywhere Typst does, needs no package or network, and keeps drawing
 as it did when it was written. The file is under MIT-0, so it places no
-conditions on the document it is copied into.
+conditions on the document it is copied into. `quoin-index.typ`, for an index
+and a glossary (#307), is made and licensed the same way.
 
 ```typst
 #import "/quoin-data.typ": data-value, data-table, data-chart

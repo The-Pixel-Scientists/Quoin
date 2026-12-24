@@ -5,10 +5,11 @@ The software in this repository is licensed under the GNU Affero General
 Public License, version 3 or (at your option) any later version (see
 LICENSE).
 
-Two files are not. Quoin copies them into people's documents:
+Three files are not. Quoin copies them into people's documents:
 crates/quoin-source/typst/quoin-frames.typ into those with frames on the
-page, and crates/quoin-compile/typst/quoin-data.typ into those that use live
-data. Both are under MIT-0 (MIT No Attribution), so that they place no
+page, crates/quoin-source/typst/quoin-index.typ into those with words marked for
+an index or a glossary, and crates/quoin-compile/typst/quoin-data.typ into those
+that use live data. All three are under MIT-0 (MIT No Attribution), so that they place no
 conditions on those documents.
 
 The files Quoin copies into a document made from a template are under MIT-0 too:

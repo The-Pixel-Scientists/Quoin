@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::StyleLook;
+use quoin_source::{Entry, StyleLook};
 
 pub use crate::numbers::Form;
 
@@ -32,6 +32,8 @@ pub struct Doc {
     pub equations: Equations,
     /// The document's own styles, in the order they are first used.
     pub styles: Vec<Style>,
+    /// Words are marked for the index.
+    pub index: bool,
     pub blocks: Vec<Block>,
 }
 
@@ -144,6 +146,8 @@ pub enum Block {
     Turn(bool),
     /// The table of contents.
     Outline,
+    /// The index, in this many columns, of the words marked for it.
+    Index(u8),
     /// The works cited, from a file in the document folder.
     Bibliography {
         path: String,
@@ -250,6 +254,9 @@ pub enum Inline {
         body: Vec<Block>,
     },
     FootnoteAgain(String),
+    /// A call in Typst that prints nothing where it stands, with no `#`. None
+    /// of it is taken from a file.
+    Call(String),
     /// "Figure 2" and the like, written by Typst from the label.
     Reference(String, Reference),
     /// A work in the bibliography.
@@ -286,6 +293,26 @@ pub enum Mark {
     Colour([u8; 3]),
 }
 
+/// The mark that puts a word in the index (#307), from the word and what goes
+/// under it. Quoin's index goes no deeper than that.
+pub fn index_mark(levels: &[String]) -> Option<Inline> {
+    let levels: Vec<&str> = levels.iter().map(|l| l.trim()).collect();
+    let (first, below) = levels.split_first()?;
+    let below: Vec<&str> = below.iter().copied().filter(|l| !l.is_empty()).collect();
+    let entry = if below.is_empty() {
+        Entry::Index {
+            word: (*first).into(),
+            under: None,
+        }
+    } else {
+        Entry::Index {
+            word: below.join(", "),
+            under: Some((*first).into()),
+        }
+    };
+    entry.to_call().map(Inline::Call)
+}
+
 /// The words of `inlines` with the marks taken off.
 pub fn plain(inlines: &[Inline]) -> String {
     let mut out = String::new();
@@ -308,6 +335,7 @@ fn push_plain(inlines: &[Inline], out: &mut String) {
             Inline::LineBreak => out.push(' '),
             Inline::Footnote { .. }
             | Inline::FootnoteAgain(_)
+            | Inline::Call(_)
             | Inline::Reference(..)
             | Inline::Cite { .. } => {}
         }
@@ -350,7 +378,8 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Rule
             | Block::PageBreak
             | Block::Turn(_)
-            | Block::Outline => {}
+            | Block::Outline
+            | Block::Index(_) => {}
         }
     }
 }

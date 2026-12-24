@@ -16,7 +16,11 @@ const LISTS: readonly { of: Listed; label: string; title: string }[] = [
   { of: 'headings', label: 'Headings', title: '' },
   { of: 'figures', label: 'Figures that have a caption', title: 'Figures' },
   { of: 'tables', label: 'Tables that have a caption', title: 'Tables' },
+  { of: 'index', label: 'Index of the words you marked', title: 'Index' },
+  { of: 'glossary', label: 'Glossary of the words you marked', title: 'Glossary' },
 ];
+/** Whether a list is of marked words (issue #307). */
+const isMarked = (of: Listed) => of === 'index' || of === 'glossary';
 const PAGES: readonly { next: NextPage; title: string }[] = [
   { next: 'any', title: 'The next page' },
   { next: 'odd', title: 'The next right-hand page' },
@@ -32,8 +36,8 @@ interface Props<P extends Piece | null> {
 }
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
-export function PieceDialog({ piece, at, onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
-  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} {...rest} />;
+export function PieceDialog({ piece, at, expert = false, onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} expert={expert} {...rest} />;
 }
 
 function Frame({ title, description, done, by, piece, refused, send, onClose, children }: { title: string; description?: string; done: string; by: Edit; children: ReactNode } & Props<Piece | null>) {
@@ -142,7 +146,7 @@ export function ChapterDialog({ at, here, lettered = false, main = true, refused
   );
 }
 
-function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }> | null> & { at: number }) {
+function ContentsForm({ at, expert, ...rest }: Props<Extract<Piece, { name: 'outline' }> | null> & { at: number; expert: boolean }) {
   const { piece } = rest;
   const [of, setOf] = useState<Listed>(piece?.of ?? 'headings');
   const [titled, setTitled] = useState(piece?.title !== '');
@@ -155,19 +159,24 @@ function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }>
     setOf(next);
   };
   const what = { ...(of === (piece?.of ?? 'headings') ? {} : { of }), ...(words === undefined ? {} : { title: words }), ...(depth === null || of !== 'headings' ? {} : { depth }) };
+  const marked = isMarked(of);
+  // One that is there lists what comes from the same place.
+  const lists = LISTS.filter((l) => (piece ? (marked ? l.of === of : !isMarked(l.of)) : expert || !isMarked(l.of)));
   const by: Edit = piece ? { op: 'setContents', block: piece.block, ...what } : { op: 'insertContents', at, ...what };
   return (
-    <Frame {...rest} title={piece ? 'Table of contents' : 'Add a table of contents'} description="It lists the document’s headings, figures or tables with their page numbers, and keeps up as they change." done={piece ? 'Save' : 'Add contents'} by={by}>
+    <Frame {...rest} title={of === 'index' && piece ? 'Index' : of === 'glossary' && piece ? 'Glossary' : piece ? 'Table of contents' : 'Add a table of contents'} description={marked ? 'It lists the words marked for it, in every chapter, and keeps up as they change. To mark one, select it and choose Index.' : 'It lists the document’s headings, figures or tables with their page numbers, and keeps up as they change.'} done={piece ? 'Save' : of === 'index' ? 'Add index' : of === 'glossary' ? 'Add glossary' : 'Add contents'} by={by}>
+      {lists.length > 1 && (
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         What to list
         <select value={of} onChange={(e) => list(e.target.value as Listed)} className={field}>
-          {LISTS.map((l) => (
+          {lists.map((l) => (
             <option key={l.of} value={l.of}>
               {l.label}
             </option>
           ))}
         </select>
       </label>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={titled} onChange={(e) => setTitled(e.target.checked)} className="size-4 accent-(--color-accent)" />
         Show a title above it
@@ -175,7 +184,7 @@ function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }>
       {titled && (
         <label className="flex flex-col gap-1.5 text-sm font-semibold">
           Title
-          <span className="font-normal text-muted">Left empty, it says “Contents” in the document’s language.</span>
+          <span className="font-normal text-muted">{marked ? `Left empty, it says “${of === 'index' ? 'Index' : 'Glossary'}”.` : 'Left empty, it says “Contents” in the document’s language.'}</span>
           <input
             data-autofocus
             value={title}
