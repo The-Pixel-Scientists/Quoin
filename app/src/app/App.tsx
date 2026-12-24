@@ -282,7 +282,7 @@ function Window() {
       setExporting(false);
       if (!doc) return;
       const kind = choice.ext.toUpperCase();
-      void pickSavePath(`Export ${choice.label}`, `${doc.name}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
+      void pickSavePath(choice.format.kind === 'pdf' && choice.format.copies?.by ? 'Where to save the copies' : `Export ${choice.label}`, `${doc.name}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
     },
     [doc, exportAs, failed],
   );
@@ -636,7 +636,7 @@ function Window() {
       />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} onCheck={() => {
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} onCheck={() => {
         setExporting(false);
         if (!checkShown) toggle('check');
       }} />

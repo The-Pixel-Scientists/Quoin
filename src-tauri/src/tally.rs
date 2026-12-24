@@ -994,6 +994,7 @@ fn uses(open: &mut Open) -> Vec<Use> {
             let Some(
                 DataItem::Value { file: from, at, .. }
                 | DataItem::Cell { file: from, at, .. }
+                | DataItem::Each { file: from, at, .. }
                 | DataItem::Table { file: from, at, .. }
                 | DataItem::Chart { file: from, at, .. },
             ) = used.item

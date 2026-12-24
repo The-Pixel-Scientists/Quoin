@@ -5,6 +5,7 @@ pub mod assistant;
 pub mod chapters;
 mod clip;
 pub mod compare;
+pub mod copies;
 pub mod data;
 pub mod dialogs;
 pub mod document;
@@ -124,6 +125,9 @@ pub fn run() {
             document::citation_needs,
             document::font_families,
             data::data_files,
+            copies::copies,
+            copies::show_copy,
+            copies::export_copies,
             data::draw_data,
             data::draw_equations,
             files::add_file,

@@ -90,7 +90,7 @@ impl Desk {
     fn with_figures(&self) -> Open {
         let file = self.choose().file;
         let pictures = bring(&self.tally, &self.root(), &file, ID, None).unwrap();
-        crate::data::add_library(&self.root()).unwrap();
+        crate::data::add_library(&self.root(), false).unwrap();
         self.write(&page(&pictures["Sex"]));
         Open::for_test(&self.root())
     }

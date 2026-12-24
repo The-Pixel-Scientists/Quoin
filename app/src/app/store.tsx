@@ -105,6 +105,8 @@ interface Store {
   stale: boolean;
   /** The pages once every change made so far is on them. */
   drawnPages: () => Promise<Drawn>;
+  /** Draws the pages again, when something other than the writing has changed. */
+  redraw: () => Promise<void>;
   openPath: (path: string) => Promise<void>;
   createAt: (path: string, starter?: string) => Promise<void>;
   /** Imports `source` as a new document at `path`; answers what did not come across, or null if it failed. */
@@ -703,9 +705,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     async (path: string, format: ExportFormat) => {
       try {
         await queue.current;
-        const written = await ((format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
+        const copies = format.kind === 'pdf' ? format.copies : undefined;
+        if (copies) say('Making the copies. You can go on writing.');
+        const written = await (copies ? backend.copies!.export(path, copies.by) : (format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
         const name = (p: string) => p.split(/[\\/]/).pop();
-        say(written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success');
+        say(copies?.by ? `Exported ${written.length === 1 ? 'a PDF' : `${written.length} PDFs`} to the folder ${written[0]!.split(/[\\/]/).at(-2)}.` : written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success');
       } catch (e) {
         // Say what Typst found, which for a standard is what to change.
         const first = e instanceof ExportFailed ? e.diagnostics.find((d) => d.severity === 'error') : undefined;
@@ -859,8 +863,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -147,7 +147,17 @@ export interface GrammarFinding {
   rule: string;
 }
 
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+
+/** The table a document has a copy for each row of. */
+export interface Copies {
+  file: string;
+  at: string[];
+  columns: string[];
+  count: number;
+  /** Why there can be no copies, when there cannot. */
+  problem?: string;
+}
 
 /** A comment for a Word file, on the bytes `at` of `file`; null when its words have gone (issue #278). */
 export interface Remark {
@@ -400,6 +410,15 @@ export interface Backend {
   compile(known: string[]): Promise<Compiled>;
   /** Writes the document as `format` to `path`; answers the files written. A Word file and a PDF take `remarks` as their comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** A copy of the document for each row of a data file. */
+  copies?: {
+    /** What the document has copies for, or null when it is only itself. */
+    find(): Promise<Copies | null>;
+    /** Has the pages show the copy for a row, from 1, when they are next drawn. */
+    show(row: number): Promise<void>;
+    /** Writes a PDF for each row to a new folder with the name in `path`, each named by a column, or one PDF with them all. */
+    export(path: string, by: string | null): Promise<string[]>;
+  };
   /** Sending the document as one file (issue #279). */
   parcel?: { contents(): Promise<ParcelContents>; send(path: string, chosen: ParcelWith): Promise<void> };
   /** What a reviewed Word file changes in the open document, and its comments (issue #278). */
@@ -556,6 +575,11 @@ export const desktopBackend: Backend = {
   write: (file, text, seen) => call('write_file', { path: file, text, seen: seen ?? null }),
   setSource: (file, text) => call('set_source', { path: file, text }),
   compile: (known) => call('compile', { known }),
+  copies: {
+    find: () => call('copies'),
+    show: (row) => call('show_copy', { row }),
+    export: (path, by) => call('export_copies', { path, by }),
+  },
   exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
   parcel: { contents: () => call('parcel_contents'), send: (path, chosen) => call('send_parcel', { path, with: chosen }) },
   readReviewed: (path) => call('read_reviewed', { path }),

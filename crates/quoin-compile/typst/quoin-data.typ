@@ -4,13 +4,14 @@
 // folder. The page always shows what the file says now: change the file and
 // the next compile follows. This is plain Typst with nothing to install, so
 // the document compiles anywhere Typst does. Quoin adds this file when you
-// first use live data and never changes it afterwards, so edit it if you
-// like.
+// first use live data. It never changes what is here afterwards, so edit it if
+// you like.
 //
 //   #data-value("/data/results.json", "response.rate", digits: 1)
 //   #data-value("/data/survey.csv", row: "Wales", column: "share")
 //   #data-table("/data/survey.csv", columns: ("region", "share"))
 //   #data-chart("/data/survey.csv", kind: "bar", x: "region", y: "share")
+//   #data-each("/data/people.csv", "name")
 //
 // When a file no longer has what the document asks for, Typst stops with a
 // message that says so, rather than printing a wrong or empty number.
@@ -494,4 +495,25 @@
   } else {
     layout(size => block(width: 100%, breakable: false, align(left, drawing(size.width))))
   }
+}
+
+// Copies -----------------------------------------------------------------
+
+// What this copy's row says, as text: the name on a certificate, or the
+// address on a letter. Quoin makes a copy for each row of the file, and so
+// does Typst, one at a time:
+//
+//   typst compile main.typ --input row=2
+//
+// Until then the pages show the first row. An empty cell leaves nothing.
+//
+// at: where the table is inside a JSON file.
+// digits, percent, thousands: as for data-value.
+#let data-each(file, column, at: none, ..written) = {
+  let table = _table(file, at: at)
+  let row = int(sys.inputs.at("row", default: "1"))
+  assert(row >= 1 and row <= table.rows.len(), message: _name(file) + " has no row " + str(row) + ". It has " + str(table.rows.len()))
+  let cell = table.rows.at(row - 1).at(_column(table, column, file), default: none)
+  if _blank(cell) { return "" }
+  if at == none { data-value(file, row: row, column: column, ..written) } else { data-value(file, at, row: row, column: column, ..written) }
 }

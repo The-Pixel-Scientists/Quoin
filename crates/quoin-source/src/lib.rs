@@ -17,7 +17,9 @@ pub use clip::is_plain_equation;
 mod counting;
 pub use counting::{Counting, counting_at_start};
 mod data;
-pub use data::{ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, NumberStyle, Row};
+pub use data::{
+    ChartKind, DATA_FILE, DATA_FUNCTIONS, DataItem, DataUse, EACH_FUNCTION, NumberStyle, Row,
+};
 mod find;
 pub use find::Counts;
 mod frame_looks;
@@ -116,6 +118,7 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "data-value",
     "data-table",
     "data-chart",
+    "data-each",
 ];
 
 /// Bare names the editor accepts as argument values: figure kinds and

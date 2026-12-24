@@ -20,10 +20,24 @@ use typst::utils::LazyHash;
 use typst::{Library, World};
 use typst_layout::PagedDocument;
 
+use quoin_source::EACH_FUNCTION;
+
 use crate::{Compiler, QuoinWorld, project_file};
 
 /// The live data functions, as put in a document's folder.
 pub const DATA_LIBRARY: &str = include_str!("../typst/quoin-data.typ");
+
+/// Where in it the function for a copy of each row starts, which documents
+/// written before it do not have.
+const COPIES: &str = "// Copies ---";
+
+/// `library`, a document's own, with the function for a copy of each row
+/// after it, or nothing when it has one.
+pub fn with_each(library: &str) -> Option<String> {
+    let from = DATA_LIBRARY.find(COPIES)?;
+    let has = library.contains(&format!("#let {EACH_FUNCTION}("));
+    (!has).then(|| format!("{}\n\n{}", library.trim_end(), &DATA_LIBRARY[from..]))
+}
 
 /// The file they go in, at the top of the folder.
 pub const DATA_FILE: &str = "quoin-data.typ";
@@ -88,6 +102,10 @@ pub fn is_data(file: &str) -> bool {
     [".csv", ".tsv", ".json"].iter().any(|e| lower.ends_with(e))
 }
 
+pub(crate) fn is_json(file: &str) -> bool {
+    file.to_ascii_lowercase().ends_with(".json")
+}
+
 /// Reads the data file `file` in the folder `root`.
 pub fn read(root: &Path, file: &str) -> DataFile {
     let mut out = DataFile {
@@ -110,10 +128,11 @@ pub fn read(root: &Path, file: &str) -> DataFile {
             })
         })
         .and_then(|text| {
-            if file.to_ascii_lowercase().ends_with(".json") {
+            if is_json(file) {
                 read_json(&text, &mut out)
             } else {
-                read_csv(file, &text).map(|t| out.tables.push(t))
+                csv_rows(file, &text)
+                    .map(|(names, rows)| out.tables.push(table(Vec::new(), names, &rows)))
             }
         });
     if let Err(problem) = result {
@@ -201,7 +220,8 @@ fn table(at: Vec<String>, names: Vec<String>, rows: &[Vec<String>]) -> DataTable
     }
 }
 
-fn read_csv(file: &str, text: &str) -> Result<DataTable, String> {
+/// The names and rows of a CSV or TSV file.
+pub(crate) fn csv_rows(file: &str, text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let first = text.lines().next().unwrap_or("");
     let delimiter = if file.to_ascii_lowercase().ends_with(".tsv") {
         b'\t'
@@ -237,7 +257,7 @@ fn read_csv(file: &str, text: &str) -> Result<DataTable, String> {
         .iter()
         .map(|n| n.trim().to_string())
         .collect();
-    Ok(table(Vec::new(), names, &rows))
+    Ok((names, rows))
 }
 
 /// A single JSON value as text, or nothing for a list or a record.
@@ -254,7 +274,7 @@ fn scalar(v: &Value) -> Option<String> {
 /// `v` as a table, if it is one: a list of records, a list of lists with
 /// the names first, or a record of columns. As `_table` in
 /// `quoin-data.typ`.
-fn as_table(v: &Value) -> Option<(Vec<String>, Vec<Vec<String>>)> {
+pub(crate) fn as_table(v: &Value) -> Option<(Vec<String>, Vec<Vec<String>>)> {
     match v {
         Value::Array(items) if !items.is_empty() => {
             if items.iter().all(Value::is_object) {
@@ -423,11 +443,14 @@ impl Compiler {
     /// the page would now, tables and charts `width` points wide.
     pub fn draw_data(&self, calls: &[String], width: f64) -> Vec<DataDrawing> {
         let library_id = project_file(DATA_FILE).expect("a plain name");
-        let library = self
-            .world
-            .source(library_id)
-            .is_err()
-            .then(|| Source::new(library_id, DATA_LIBRARY.to_string()));
+        let library = match self.world.source(library_id) {
+            Err(_) => Some(DATA_LIBRARY.to_string()),
+            Ok(source) if calls.iter().any(|c| c.starts_with(EACH_FUNCTION)) => {
+                with_each(source.text())
+            }
+            Ok(_) => None,
+        };
+        let library = library.map(|text| Source::new(library_id, text));
         calls
             .iter()
             .map(|call| self.draw_one(call, width, library.clone()))
@@ -435,7 +458,7 @@ impl Compiler {
     }
 
     fn draw_one(&self, call: &str, width: f64, library: Option<Source>) -> DataDrawing {
-        let inline = call.starts_with("data-value");
+        let inline = call.starts_with("data-value") || call.starts_with(EACH_FUNCTION);
         let page_width = if inline {
             "auto".to_string()
         } else {

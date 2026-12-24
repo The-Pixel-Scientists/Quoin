@@ -25,6 +25,10 @@ pub const DATA_FILE: &str = "quoin-data.typ";
 /// The functions in it, which the editor owns.
 pub const DATA_FUNCTIONS: &[&str] = &["data-value", "data-table", "data-chart"];
 
+/// The one for a document of which there is a copy for each row of a file.
+/// It came later, so a document has it only once it is used.
+pub const EACH_FUNCTION: &str = "data-each";
+
 /// The kinds of chart `data-chart` draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -102,6 +106,15 @@ pub enum DataItem {
         at: Vec<String>,
         column: String,
         row: Row,
+        #[serde(flatten)]
+        style: NumberStyle,
+    },
+    /// What each copy's own row of a table says, as a name in a letter.
+    Each {
+        file: String,
+        #[serde(default)]
+        at: Vec<String>,
+        column: String,
         #[serde(flatten)]
         style: NumberStyle,
     },
@@ -196,6 +209,7 @@ impl DataItem {
     fn callee(&self) -> &'static str {
         match self {
             Self::Value { .. } | Self::Cell { .. } => "data-value",
+            Self::Each { .. } => EACH_FUNCTION,
             Self::Table { .. } => "data-table",
             Self::Chart { .. } => "data-chart",
         }
@@ -220,6 +234,7 @@ impl DataItem {
         };
         let (Self::Value { file, .. }
         | Self::Cell { file, .. }
+        | Self::Each { file, .. }
         | Self::Table { file, .. }
         | Self::Chart { file, .. }) = self;
         // From the folder's top, so it reads the same from any chapter.
@@ -248,6 +263,15 @@ impl DataItem {
                 };
                 named(&mut args, "row", row);
                 named(&mut args, "column", string_literal(column));
+                style
+            }
+            Self::Each {
+                at, column, style, ..
+            } => {
+                args.push(string_literal(column));
+                if !at.is_empty() {
+                    named(&mut args, "at", path_literal(at));
+                }
                 style
             }
             Self::Table {
@@ -387,6 +411,12 @@ impl DataItem {
                     _ => return None,
                 }
             }
+            EACH_FUNCTION => Self::Each {
+                file,
+                at: steps(find("at"))?,
+                column: text_of(place?)?,
+                style,
+            },
             "data-table" if place.is_none() => Self::Table {
                 file,
                 at: steps(find("at"))?,
@@ -556,10 +586,16 @@ impl Document {
         })
     }
 
-    /// Patch to import the live data functions, or nothing when the file
-    /// already does. Apply it with [`Document::apply_locked`]: it may
-    /// change an import that is there.
-    pub fn import_data(&self) -> Option<Patch> {
+    /// Patch to import the live data functions, with the one for copies
+    /// where there is one for `each` row, or nothing when the file already
+    /// does. Apply it with [`Document::apply_locked`]: it may change an
+    /// import that is there.
+    pub fn import_data(&self, each: bool) -> Option<Patch> {
+        let functions: Vec<&str> = DATA_FUNCTIONS
+            .iter()
+            .copied()
+            .chain(each.then_some(EACH_FUNCTION))
+            .collect();
         let root = LinkedNode::new(self.src.root());
         let ours = root.children().find(|n| {
             n.get()
@@ -580,7 +616,7 @@ impl Document {
                     .collect(),
                 None => Vec::new(),
             };
-            let missing: Vec<&str> = DATA_FUNCTIONS
+            let missing: Vec<&str> = functions
                 .iter()
                 .copied()
                 .filter(|f| !have.iter().any(|h| h == f))
@@ -626,7 +662,7 @@ impl Document {
             range: at..at,
             text: format!(
                 "#import \"/{DATA_FILE}\": {}{}",
-                DATA_FUNCTIONS.join(", "),
+                functions.join(", "),
                 if code_next { "\n" } else { "\n\n" }
             ),
         })
@@ -802,7 +838,9 @@ fn splits(kind: SyntaxKind) -> bool {
 fn data_call(node: &SyntaxNode) -> bool {
     node.cast::<ast::FuncCall>()
         .is_some_and(|c| match c.callee() {
-            Expr::Ident(i) => DATA_FUNCTIONS.contains(&i.get().as_str()),
+            Expr::Ident(i) => {
+                i.get() == EACH_FUNCTION || DATA_FUNCTIONS.contains(&i.get().as_str())
+            }
             _ => false,
         })
 }

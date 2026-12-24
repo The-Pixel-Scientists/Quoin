@@ -19,7 +19,7 @@ use quoin_source::{Config, Document};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
-use crate::editor::{Edit, EditorDoc, View};
+use crate::editor::{Edit, EditorDoc, Needs, View};
 use crate::frames::{self, Drawn};
 use crate::watch::{self, OwnWrites, Watch};
 
@@ -1136,15 +1136,15 @@ mod tests {
         let mut blocked = library.clone().into_os_string();
         blocked.push(".quoin-tmp");
         fs::create_dir_all(PathBuf::from(&blocked).join("x")).unwrap();
-        assert!(make_edit(&mut open, "main.typ", true, |d| d.edit(&edit)).is_err());
+        assert!(make_edit(&mut open, "main.typ", Needs::Data, |d| d.edit(&edit)).is_err());
         assert_eq!(open.editors["main.typ"].source(), text);
         fs::remove_dir_all(&blocked).unwrap();
 
         // The edit is refused.
-        let refused = make_edit(&mut open, "main.typ", true, |_| Err("No.".into()));
+        let refused = make_edit(&mut open, "main.typ", Needs::Data, |_| Err("No.".into()));
         assert!(refused.is_err() && !library.exists());
 
-        let view = make_edit(&mut open, "main.typ", true, |d| d.edit(&edit)).unwrap();
+        let view = make_edit(&mut open, "main.typ", Needs::Data, |d| d.edit(&edit)).unwrap();
         assert!(library.is_file() && view.source.contains("#data-value(\"/a.csv\""));
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1387,8 +1387,8 @@ pub fn editor_edit<R: Runtime>(
             doc.starts_counting(counting);
         }
     }
-    let uses_data = edit.uses_data();
-    make_edit(open, &path, uses_data, |doc| match edit {
+    let needs = edit.needs();
+    make_edit(open, &path, needs, |doc| match edit {
         Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
         edit => doc.edit(&edit),
     })
@@ -1422,24 +1422,27 @@ fn known_names(open: &Open, path: &str) -> HashSet<String> {
 pub(crate) fn make_edit(
     open: &mut Open,
     path: &str,
-    uses_data: bool,
+    needs: Needs,
     make: impl FnOnce(&mut EditorDoc) -> Result<View, String>,
 ) -> Result<View, String> {
     let doc = open
         .editors
         .get_mut(path)
         .ok_or("The visual editor is not open on that file.")?;
-    let brought = uses_data && crate::data::add_library(&open.location.root)?;
+    let brought = match needs {
+        Needs::Nothing => None,
+        needs => crate::data::add_library(&open.location.root, needs == Needs::Each)?,
+    };
     let view = match make(doc) {
         Ok(view) => view,
         Err(why) => {
-            if brought {
-                let _ = fs::remove_file(open.location.root.join(quoin_source::DATA_FILE));
+            if let Some(brought) = brought {
+                brought.take_back();
             }
             return Err(why);
         }
     };
-    if uses_data {
+    if needs != Needs::Nothing {
         open.compiler.refresh();
     }
     open.compiler

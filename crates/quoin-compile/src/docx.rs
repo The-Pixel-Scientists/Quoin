@@ -275,9 +275,9 @@ const PAGE_BREAK: &str = "quoin-page-break";
 
 /// Typst's library for a Word document, which has pages where a web page
 /// has none.
-pub(crate) fn library() -> Library {
+pub(crate) fn library(row: Option<usize>) -> Library {
     let mark = HtmlElem::new(typst_html::tag::div).with_attr(typst_html::attr::class, PAGE_BREAK);
-    let mut library = crate::html_library();
+    let mut library = crate::html_library(row);
     library.styles.push(Recipe::new(
         Some(Selector::Elem(PagebreakElem::ELEM, None)),
         Transformation::Content(mark.pack()),

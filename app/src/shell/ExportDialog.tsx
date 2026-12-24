@@ -13,7 +13,7 @@ import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
 import { Icon } from '../ui/icons.tsx';
-import type { ExportFormat, Remark } from '../app/backend.ts';
+import type { Copies, ExportFormat, Remark } from '../app/backend.ts';
 import { countFindings } from '../app/findings.ts';
 
 export interface ExportChoice {
@@ -104,8 +104,14 @@ const FIRST = ['pdf', 'docx', 'pptx', 'html'];
 const COMMON = FIRST.map((id) => EXPORT_CHOICES.find((c) => c.id === id)!);
 const REST = EXPORT_CHOICES.filter((c) => !FIRST.includes(c.id));
 
+const COPIES = [
+  { id: 'each', label: (count: number, file: string) => (count === 1 ? `A PDF for the one row in ${file}` : `A PDF for each of the ${count} rows in ${file}`) },
+  { id: 'all', label: (count: number) => `All ${count} in one PDF, to print` },
+  { id: 'one', label: () => 'Only the copy on the pages' },
+] as const;
+
 /** `preset` is the workspace preset's choice, which it starts on instead of the last one used. */
-export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks }: { /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
+export function ExportDialog({ open, onClose, onChoose, expert = true, preset, findings = 0, onCheck, remarks, copies }: { /** What the document has a copy for each row of, if anything. */ copies?: (() => Promise<Copies | null>) | undefined; /** The document's comments, which a Word file or a PDF can take along. */ remarks?: () => Promise<Remark[]>; /** How many things the accessibility check found. */ findings?: number; onCheck?: () => void; open: boolean; onClose: () => void; onChoose: (choice: ExportChoice) => void; /** Expert lists every format at once. */ expert?: boolean; preset?: ExportDefault }) {
   const [more, setMore] = useState(false);
   const [id, setId] = useState('pdf');
   const [ppi, setPpi] = useState(150);
@@ -131,12 +137,34 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
       live = false;
     };
   }, [open, remarks]);
+  const [table, setTable] = useState<Copies | null>(null);
+  /** A PDF for each row, one with them all, or only the copy on the pages. */
+  const [which, setWhich] = useState<'each' | 'all' | 'one'>('each');
+  const [by, setBy] = useState('');
+  useEffect(() => {
+    setTable(null);
+    setWhich('each');
+    if (!open || !copies) return;
+    let live = true;
+    copies().then(
+      (found) => {
+        if (!live) return;
+        setTable(found);
+        setBy(found?.columns[0] ?? '');
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, copies]);
+  const many = id === 'pdf' && table !== null && table.count > 0 && which !== 'one';
   const choice = EXPORT_CHOICES.find((c) => c.id === id)!;
   /** Not in the PDFs that are held to a standard: a comment is not part of what they are kept or checked for. */
-  const carries = id === 'docx' || id === 'pdf';
+  const carries = id === 'docx' || (id === 'pdf' && !many);
   const go = () => {
     localStorage.setItem(KEY, JSON.stringify({ id, ppi }));
-    onChoose(choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : carries && comments ? { ...choice, format: { kind: id, comments } } : choice);
+    onChoose(many ? { ...choice, format: { kind: 'pdf', copies: { by: which === 'each' ? by : null } } } : choice.format.kind === 'png' ? { ...choice, format: { kind: 'png', ppi } } : carries && comments ? { ...choice, format: { kind: id, comments } } : choice);
   };
   const row = (c: ExportChoice) => (
     <label key={c.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-sunken">
@@ -178,6 +206,35 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
           )}
           {!expert && more && REST.map(row)}
         </fieldset>
+        {table && !table.problem && id !== 'pdf' && table.count > 1 && <p className="rounded-md bg-sunken px-3 py-2 text-sm">This makes only the copy that is on the pages. Choose PDF to have all {table.count}.</p>}
+        {table && (table.problem || id === 'pdf') && (
+          <div role="group" aria-labelledby="copies-heading" className="flex flex-col gap-1 rounded-md bg-sunken px-3 py-2 text-sm">
+            <p id="copies-heading" className="font-semibold">Copies</p>
+            {table.problem ? (
+              <p>{table.problem}</p>
+            ) : (
+              <>
+                {COPIES.filter((c) => c.id !== 'all' || table.count > 1).map((c) => (
+                  <label key={c.id} className="flex min-h-7 cursor-pointer items-center gap-2.5">
+                    <input type="radio" name="copies" checked={which === c.id} onChange={() => setWhich(c.id)} />
+                    {c.label(table.count, table.file)}
+                  </label>
+                ))}
+                {which === 'each' && (
+                  <label className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1">
+                    Name each one by
+                    <select value={by} onChange={(e) => setBy(e.target.value)} className="rounded-md border border-divider bg-surface px-2 py-1">
+                      {[...new Set(table.columns)].map((name) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                    <span className="basis-full text-muted">They go in a new folder. If you name it Letter, the PDFs in it are Letter - Ann Jones and so on.</span>
+                  </label>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {findings > 0 && onCheck && (
           <p className="flex flex-wrap items-baseline gap-x-2 rounded-md bg-sunken px-3 py-2 text-sm">
             <span>

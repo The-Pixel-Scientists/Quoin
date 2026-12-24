@@ -603,18 +603,28 @@ impl Edit {
         }
     }
 
-    /// Whether the document needs the live data functions after this.
-    pub fn uses_data(&self) -> bool {
-        matches!(
-            self,
-            Self::InsertData { .. }
-                | Self::ReplaceData { .. }
-                | Self::InsertPicture {
-                    alt_from: Some(_),
-                    ..
-                }
-        )
+    /// Which of the live data functions the document needs after this.
+    pub fn needs(&self) -> Needs {
+        match self {
+            Self::InsertData { item, .. } | Self::ReplaceData { item, .. } => match item {
+                DataItem::Each { .. } => Needs::Each,
+                _ => Needs::Data,
+            },
+            Self::InsertPicture {
+                alt_from: Some(_), ..
+            } => Needs::Data,
+            _ => Needs::Nothing,
+        }
     }
+}
+
+/// The live data functions an edit uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Needs {
+    Nothing,
+    Data,
+    /// Those, and the one for a copy of each row.
+    Each,
 }
 
 /// A line round a frame.
@@ -1607,8 +1617,10 @@ impl EditorDoc {
             | Edit::PointReference {
                 ready: Some(kind), ..
             } => self.doc.ready_references(kind),
-            _ if edit.uses_data() => self.doc.import_data(),
-            _ => None,
+            _ => match edit.needs() {
+                Needs::Nothing => None,
+                needs => self.doc.import_data(needs == Needs::Each),
+            },
         };
         let mut needed: Vec<Change> = needed
             .map(|patch| Change {

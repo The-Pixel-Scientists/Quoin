@@ -145,6 +145,8 @@ export type DataItem = { file: string; at?: string[] } & NumberStyle &
   (
     | { type: 'value'; at: string[] }
     | { type: 'cell'; column: string; row: number | string }
+    /** What each copy's own row says, where there is a copy for each. */
+    | { type: 'each'; column: string }
     | { type: 'table'; columns?: string[] | null; headings?: string[] | null; rows?: number | null }
     | { type: 'chart'; kind: ChartKind; x: string; y: string[]; names?: string[] | null; xTitle?: string | null; yTitle?: string | null }
   );
@@ -823,13 +825,14 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     case 'linebreak':
       return { label: '↵', kind: 'linebreak', title: 'A new line in the same paragraph.' };
     case 'call':
-      if (i.name === 'data-value' && ctx) {
+      if ((i.name === 'data-value' || i.name === 'data-each') && ctx) {
         // The view's range has the `#`; the use's has not.
         const use = ctx.data.get(i.range.start + 1) ?? ctx.data.get(i.range.start);
         const drawing = use ? ctx.drawings.get(use.source) : undefined;
         const where = use?.item ? dataWhere(use.item) : 'a data file';
         if (drawing?.problem && !use?.item) return { label: 'Live data', kind: 'data', title: `${BY_HAND} The pages show it. Click to edit it.` };
         if (drawing?.problem) return { label: 'Not found', kind: 'data-problem', title: `${drawing.problem}. Click to change it.` };
+        if (use?.item?.type === 'each') return { label: use.item.column, kind: 'data', title: `Each copy has its own ${where} here.${drawing?.text ? ` The pages show “${drawing.text}” now.` : ''} Click to change it.` };
         return { label: drawing?.text || '…', kind: 'data', title: `From ${where}. It follows the file. Click to change it.` };
       }
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
@@ -906,6 +909,7 @@ function putAside(callee: string, args: Arg[]): { stands: Stands; body: Arg } | 
 export function dataWhere(item: DataItem): string {
   if (item.type === 'value') return `${item.at.join(' › ')} in ${item.file}`;
   if (item.type === 'cell') return `${typeof item.row === 'number' ? `row ${item.row}` : item.row}, ${item.column} in ${item.file}`;
+  if (item.type === 'each') return `${item.column} from ${item.file}`;
   return item.file;
 }
 
