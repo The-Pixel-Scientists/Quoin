@@ -77,6 +77,7 @@ import { useArrange } from '../frames/useArrange.ts';
 import { LOOK_FILE, readLook } from '../template/look.ts';
 import type { LookValue } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
+import { CopyBar } from '../preview/CopyBar.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
 import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
@@ -87,6 +88,7 @@ import { useGrammar } from './grammar.ts';
 import { fileNames, useStore } from './store.tsx';
 import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
+import { useCopies } from './useCopies.ts';
 import { useRest } from './useRest.ts';
 
 /** Said once each time Tally has newer figures than the document (issue #286). */
@@ -173,7 +175,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, followWrites, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -196,6 +198,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const warnComments = useCallback((m: string) => say(m, 'neutral'), [say]);
   const comments = useComments({ backend, root: doc?.root ?? null, file, text, diskChanges, author: prefs.author.trim() || (gitAuthor ?? ''), warn: warnComments });
   const { keepPlaces } = comments;
+  const copyFailed = useCallback((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'), [say]);
+  const copy = useCopies({ backend, doc, text, diskChanges, drawn: drawnPages, redraw, failed: copyFailed });
   useEffect(() => {
     followWrites(keepPlaces);
     return () => followWrites(null);
@@ -1353,7 +1357,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a cross-reference…', 'link see heading figure insert', () => ask('reference'), 'reference'],
       ['Add a citation…', 'source reference bibliography cite doi zotero insert', () => ask('citation'), 'citation'],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
-      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table insert', () => ask('data')],
+      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
       ['Add a link…', 'web address url insert', () => ask('link'), 'link'],
       ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
@@ -1560,6 +1564,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           at={askedAt?.to ?? null}
           use={dataUse}
           start={dataFile}
+          copies={copy?.copies.file ?? null}
           data={dataFiles}
           onTally={backend.tally && (() => setAsking('tally'))}
           apply={applyHere}
@@ -1799,8 +1804,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                 onFit={onFit}
                 onPoint={arrange.on ? undefined : onPoint}
                 carets={arrange.on ? NO_CARETS : carets}
-                bar={
-                  arrange.available && (
+                bar={<>
+                  {copy && <CopyBar {...copy} />}
+                  {arrange.available && (
                     <FrameBar
                       on={arrange.on}
                       setOn={arrange.setOn}
@@ -1829,8 +1835,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                       onRemove={() => arrange.chosen && arrange.actions.remove(arrange.chosen.index)}
                       onWrite={() => arrange.chosen && arrange.actions.write(arrange.chosen.index)}
                     />
-                  )
-                }
+                  )}
+                </>}
                 layer={
                   arrange.on
                     ? (page, scale) => (

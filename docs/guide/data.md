@@ -20,6 +20,26 @@ under it. For a number, click it.
 If the numbers come from an analysis in Tally, choose **From Tally** instead.
 See [Figures from Tally](tally.md).
 
+## A letter or certificate for each person
+
+A document can have a copy for each row of a file: a letter for each person,
+or a certificate for each name.
+
+1. Put the cursor where a name or an address should go, and choose **Data**.
+2. Choose the file, then **A copy for each row**, and choose the column.
+3. Do the same for anything else that differs. Take it all from one file.
+
+The writing shows the name of each column. The pages show the copy for the
+first row, and the buttons above them go to the others. A cell with nothing in
+it leaves nothing.
+
+To make the copies, choose **Export** and **PDF**. You can have a PDF for each
+row, in a new folder and each named by a column, or all of them in one PDF to print. That one has
+no tags for screen readers, so send people a PDF of their own. The other
+formats export the copy on the pages.
+
+Without Quoin, `typst compile main.typ --input row=2` makes the second.
+
 ## Keep it up to date
 
 Replace the file in the document's folder with a new one of the same name.

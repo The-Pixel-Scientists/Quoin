@@ -15,6 +15,7 @@ pub mod bibliography;
 mod caret;
 pub mod check;
 mod colours;
+pub mod copies;
 pub mod data;
 mod docx;
 mod docx_contents;
@@ -49,7 +50,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use typst::diag::{FileError, FileResult, PackageError, Severity, SourceDiagnostic};
+use typst::diag::{
+    FileError, FileResult, PackageError, Severity, SourceDiagnostic, SourceResult, Warned,
+};
 use typst::foundations::{Bytes, Datetime, Dict, Duration, Value};
 use typst::introspection::PagedPosition;
 use typst::layout::{Abs, Frame, FrameItem, Point};
@@ -473,11 +476,17 @@ pub enum FontHome {
     Computer,
 }
 
+/// How many compiles what Typst has worked out is kept for without being
+/// used, as in Typst's own `watch`.
+const KEPT: usize = 10;
+
 /// One open document.
 pub struct Compiler {
     world: QuoinWorld,
     /// The last document that compiled, for jumps between page and source.
     last: Option<PagedDocument>,
+    /// The row the pages are for, in a document with a copy for each.
+    row: usize,
 }
 
 impl Compiler {
@@ -499,22 +508,15 @@ impl Compiler {
         Ok(Self {
             world: QuoinWorld {
                 main,
-                library: LazyHash::new(Library::default()),
-                preview_library: LazyHash::new(
-                    Library::builder().with_inputs(preview_inputs()).build(),
-                ),
-                html_library: LazyHash::new(html_library()),
-                word_library: LazyHash::new(docx::library()),
+                libraries: Libraries::new(None),
                 fonts,
                 own_fonts,
-                files: FileStore::new(FolderLoader {
-                    root: FsRoot::new(location.root.clone()),
-                    packages: package_folders(),
-                }),
+                files: files_of(&location.root),
                 overlay: HashMap::new(),
                 time: Time::system(),
             },
             last: None,
+            row: 1,
         })
     }
 
@@ -623,7 +625,7 @@ impl Compiler {
     /// `known` come back without their SVG.
     pub fn compile(&mut self, known: &HashSet<String>) -> Compiled {
         let started = Instant::now();
-        let warned = typst::compile::<PagedDocument>(&self.world);
+        let warned = self.typeset();
         let mut diagnostics: Vec<Diagnostic> =
             warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
         let pages = match warned.output {
@@ -648,7 +650,7 @@ impl Compiler {
     /// or nothing when it has errors. The pages stand alone, so they can be
     /// drawn while the document is edited further.
     pub fn pages(&mut self) -> (Option<Pages>, Vec<Diagnostic>) {
-        let warned = typst::compile::<PagedDocument>(&self.world);
+        let warned = self.typeset();
         let mut diagnostics: Vec<Diagnostic> =
             warned.warnings.iter().map(|d| self.diagnostic(d)).collect();
         match warned.output {
@@ -664,6 +666,16 @@ impl Compiler {
     pub fn unsaved(&self, path: &str) -> Option<&str> {
         let id = project_file(path).ok()?;
         self.world.overlay.get(&id).map(Source::text)
+    }
+
+    /// The pages by Typst. It keeps what it works out, to do the next one
+    /// sooner, and never lets go of it by itself: in a short report that was
+    /// most of a megabyte for each letter typed. What the last few did not
+    /// use goes.
+    fn typeset(&self) -> Warned<SourceResult<PagedDocument>> {
+        let made = typst::compile(&self.world);
+        typst::comemo::evict(KEPT);
+        made
     }
 
     /// Compiles without drawing, to see where things land. Answers whether
@@ -683,7 +695,7 @@ impl Compiler {
     pub fn made_of(&self) -> Option<MadeOf> {
         let world = ExportWorld {
             document: &self.world,
-            library: &self.world.library,
+            library: &self.world.libraries.pages,
             marked: None,
             read: Some(Mutex::default()),
         };
@@ -817,8 +829,8 @@ impl Compiler {
         let world = ExportWorld {
             document: &self.world,
             library: match format {
-                ExportFormat::Docx => &self.world.word_library,
-                _ => &self.world.html_library,
+                ExportFormat::Docx => &self.world.libraries.word,
+                _ => &self.world.libraries.html,
             },
             marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
             read: None,
@@ -872,7 +884,7 @@ impl Compiler {
         }
         let world = ExportWorld {
             document: &self.world,
-            library: &self.world.library,
+            library: &self.world.libraries.pages,
             marked: None,
             read: None,
         };
@@ -896,10 +908,7 @@ impl Compiler {
                 })?;
                 let options = typst_pdf::PdfOptions {
                     standards,
-                    // The archive standards need a date; this is used only
-                    // when the document does not set its own.
-                    timestamp: now_utc().map(typst_pdf::Timestamp::new_utc),
-                    ..Default::default()
+                    ..pdf_options()
                 };
                 let file = typst_pdf::pdf(&document, &options)
                     .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
@@ -1090,6 +1099,16 @@ fn png(page: &typst_layout::Page, ppi: u32) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())
 }
 
+/// How every PDF is written.
+fn pdf_options() -> typst_pdf::PdfOptions {
+    typst_pdf::PdfOptions {
+        // The archive standards need a date; this is used only when the
+        // document does not set its own.
+        timestamp: now_utc().map(typst_pdf::Timestamp::new_utc),
+        ..Default::default()
+    }
+}
+
 /// The time now, in UTC.
 fn now_utc() -> Option<Datetime> {
     let secs = std::time::SystemTime::now()
@@ -1168,13 +1187,7 @@ fn file_name(id: FileId) -> String {
 
 struct QuoinWorld {
     main: FileId,
-    library: LazyHash<Library>,
-    /// The library with [`preview_inputs`], for the page preview.
-    preview_library: LazyHash<Library>,
-    /// The same library with Typst's HTML features, for web pages.
-    html_library: LazyHash<Library>,
-    /// That one for Word documents, which keep page breaks.
-    word_library: LazyHash<Library>,
+    libraries: Libraries,
     fonts: Arc<FontStore>,
     /// How many of them, from the first, are in the document's folder.
     own_fonts: usize,
@@ -1185,8 +1198,38 @@ struct QuoinWorld {
     time: Time,
 }
 
-fn html_library() -> Library {
+/// Typst's library as each kind of drawing or export needs it.
+struct Libraries {
+    /// For the page preview.
+    preview: LazyHash<Library>,
+    /// For pages that are exported.
+    pages: LazyHash<Library>,
+    /// With Typst's HTML features, for web pages.
+    html: LazyHash<Library>,
+    /// That one for Word documents, which keep page breaks.
+    word: LazyHash<Library>,
+}
+
+impl Libraries {
+    /// Those for the copy that is for row `row` of a data file, or for a
+    /// document of which there is one.
+    fn new(row: Option<usize>) -> Self {
+        let pages = |preview| {
+            let library = Library::builder().with_inputs(inputs(preview, row));
+            LazyHash::new(library.build())
+        };
+        Self {
+            preview: pages(true),
+            pages: pages(false),
+            html: LazyHash::new(html_library(row)),
+            word: LazyHash::new(docx::library(row)),
+        }
+    }
+}
+
+fn html_library(row: Option<usize>) -> Library {
     let mut library = Library::builder()
+        .with_inputs(inputs(false, row))
         .with_features([Feature::Html].into_iter().collect())
         .build();
     laid_out::keep_words(&mut library);
@@ -1196,18 +1239,18 @@ fn html_library() -> Library {
 
 /// What `sys.inputs` holds in the page preview: `quoin: "preview"`. A
 /// template shows its empty slots when it finds this (issue #30). Exports
-/// do not set it, so an empty slot never reaches a finished document.
-fn preview_inputs() -> Dict {
-    [("quoin".into(), Value::Str("preview".into()))]
-        .into_iter()
-        .collect()
+/// do not set it, so an empty slot never reaches a finished document. In
+/// one copy of many, `row` is the row of the data file it is for.
+fn inputs(preview: bool, row: Option<usize>) -> Dict {
+    let preview = preview.then(|| ("quoin".into(), Value::Str("preview".into())));
+    let row = row.map(|row| ("row".into(), Value::Str(row.to_string().into())));
+    preview.into_iter().chain(row).collect()
 }
 
 /// The page preview's world.
 impl World for QuoinWorld {
-    #[allow(clippy::misnamed_getters)]
     fn library(&self) -> &LazyHash<Library> {
-        &self.preview_library
+        &self.libraries.preview
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
@@ -1308,6 +1351,13 @@ impl IdeWorld for QuoinWorld {
 
 /// Reads project files from the document folder and packages from the
 /// folders Typst keeps them in.
+fn files_of(root: &Path) -> FileStore<FolderLoader> {
+    FileStore::new(FolderLoader {
+        root: FsRoot::new(root.to_path_buf()),
+        packages: package_folders(),
+    })
+}
+
 struct FolderLoader {
     root: FsRoot,
     packages: Vec<PathBuf>,

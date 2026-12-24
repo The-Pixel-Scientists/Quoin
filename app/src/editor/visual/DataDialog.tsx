@@ -25,7 +25,7 @@ export interface Choice {
   shape: Shape;
   /** Which table or single value of the file: its way in, as JSON, after `t` or `v`. */
   place: string;
-  /** For a number from a table: a row's number, or `=` and what its first column says. */
+  /** For a number from a table: a row's number, `=` and what its first column says, or `*` for each copy's own. */
   row: string;
   column: string;
   /** For a table: the columns shown, and what to call the renamed ones. */
@@ -43,6 +43,9 @@ export interface Choice {
   /** What goes between thousands, or nothing. */
   thousands: string;
 }
+
+/** The row that is another in each copy of the document. */
+const EACH = '*';
 
 const placeOf = (kind: 't' | 'v', at: readonly string[]) => kind + JSON.stringify(at);
 const pathOf = (place: string): string[] => (place ? (JSON.parse(place.slice(1)) as string[]) : []);
@@ -95,6 +98,13 @@ export function firstChoice(file: DataFile | undefined, shape?: Shape): Choice {
   };
 }
 
+/** What another copy of the document has from another row of `file`'s first table. */
+export function forEach(file: DataFile | undefined): Choice {
+  const table = file?.tables[0];
+  const first = firstChoice(file, 'number');
+  return table ? { ...first, place: placeOf('t', table.at), row: EACH, column: table.columns[0]?.name ?? '' } : first;
+}
+
 /** The form for one already in the document. */
 export function choiceOf(item: DataItem, files: readonly DataFile[]): Choice {
   const file = files.find((f) => f.file === item.file);
@@ -114,6 +124,8 @@ export function choiceOf(item: DataItem, files: readonly DataFile[]): Choice {
       return { ...base, shape: 'number' };
     case 'cell':
       return { ...base, shape: 'number', column: item.column, row: typeof item.row === 'number' ? String(item.row) : `=${item.row}` };
+    case 'each':
+      return { ...base, shape: 'number', column: item.column, row: EACH };
     case 'table': {
       const columns = item.columns ?? all;
       return { ...base, shape: 'table', columns, headings: renamed(columns, item.headings), rows: item.rows == null ? '' : String(item.rows) };
@@ -144,6 +156,7 @@ export function itemOf(c: Choice, file: DataFile | undefined): DataItem | null {
   const base = { file: c.file, at, ...style };
   if (c.shape === 'number') {
     if (c.place.startsWith('v')) return { ...base, type: 'value' };
+    if (c.row === EACH) return c.column ? { ...base, type: 'each', column: c.column } : null;
     return c.column && c.row ? { ...base, type: 'cell', column: c.column, row: c.row.startsWith('=') ? c.row.slice(1) : Number(c.row) } : null;
   }
   const table = tableOf(file, c.place);
@@ -165,10 +178,12 @@ const KINDS: { id: ChartKind; label: string }[] = [
   { id: 'points', label: 'Points' },
 ];
 
-const SHAPES: { id: Shape; label: string }[] = [
+/** One that is another in each copy is a number or word too, with no row of its own. */
+const SHAPES: { id: Shape | 'each'; label: string }[] = [
   { id: 'number', label: 'One number or word' },
   { id: 'table', label: 'Table' },
   { id: 'chart', label: 'Chart' },
+  { id: 'each', label: 'A copy for each row' },
 ];
 
 /** The rows of a long table drawn in the dialog; the page has them all. */
@@ -220,6 +235,8 @@ interface Props {
   use: DataUse | null;
   /** The file to begin with, for something new. */
   start?: string | null;
+  /** The file whose rows the document has copies for. */
+  copies?: string | null;
   data: NonNullable<Backend['data']>;
   /** Takes figures from a Tally project instead, where the app can (issue #286). */
   onTally?: (() => void) | undefined;
@@ -228,7 +245,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function DataDialog({ open, at, use, start = null, data, onTally, apply, onClose }: Props) {
+export function DataDialog({ open, at, use, start = null, copies = null, data, onTally, apply, onClose }: Props) {
   const [files, setFiles] = useState<DataFile[] | null>(null);
   const [choice, setChoice] = useState<Choice>(() => firstChoice(undefined));
   const [caption, setCaption] = useState('');
@@ -255,7 +272,8 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
     data.files().then(
       (found) => {
         if (!live) return;
-        const first = use?.item ? choiceOf(use.item, found) : firstChoice(found.find((f) => f.file === start) ?? found.find((f) => !f.problem) ?? found[0]);
+        const rows = start === null && copies !== null ? found.find((f) => f.file === copies && f.tables.length > 0) : undefined;
+        const first = use?.item ? choiceOf(use.item, found) : rows ? forEach(rows) : firstChoice(found.find((f) => f.file === start) ?? found.find((f) => !f.problem) ?? found[0]);
         setFiles(found);
         setChoice(first);
         setDetailed(Boolean(first.xTitle || first.yTitle || first.digits || first.percent || first.thousands));
@@ -326,10 +344,12 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
     set({ place, row, column, columns, headings: {}, x, y, names: {} });
   };
 
-  const chooseShape = (shape: Shape) => {
+  const each = choice.shape === 'number' && choice.row === EACH;
+  const chooseShape = (shape: Shape | 'each') => {
+    if (shape === 'each') return setChoice((c) => ({ ...forEach(file), digits: c.digits, percent: c.percent, thousands: c.thousands }));
     // A table or chart needs a table to draw from.
     if (shape !== 'number' && !choice.place.startsWith('t') && file?.tables[0]) return setChoice({ ...firstChoice(file, shape), digits: choice.digits, percent: choice.percent, thousands: choice.thousands });
-    set({ shape });
+    set({ shape, ...(each && table ? { row: rowKey(table, 0) } : {}) });
   };
 
   const go = async () => {
@@ -344,7 +364,7 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
   const numbers = table?.columns.filter((c) => c.numeric).map((c) => c.name) ?? [];
   const noun = choice.shape === 'chart' ? 'chart' : choice.shape === 'table' ? 'table' : 'number';
   const places = file ? [...(choice.shape === 'number' ? file.values.map((v) => ({ id: placeOf('v', v.at), label: `${v.at.join(' › ')}: ${v.text}` })) : []), ...file.tables.map((t) => ({ id: placeOf('t', t.at), label: t.at.length ? `The table ${t.at.join(' › ')}` : 'The whole file' }))] : [];
-  const unknownRow = table && choice.shape === 'number' && !table.rows.some((_, i) => rowKey(table, i) === choice.row);
+  const unknownRow = table && choice.shape === 'number' && !each && !table.rows.some((_, i) => rowKey(table, i) === choice.row);
 
   const written = (
     <div className="flex flex-wrap items-end gap-x-5 gap-y-2 text-sm">
@@ -373,14 +393,14 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title={use ? `Change this ${noun}` : 'Add data from a file'}
+      title={use ? (each ? 'Change what each copy has here' : `Change this ${noun}`) : 'Add data from a file'}
       description="It is drawn from the file each time, so when the file changes, the page does too."
       wide
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={() => void go()} disabled={!item || Boolean(drawing?.problem)}>
-            {use ? 'Save changes' : `Add ${noun}`}
+            {use ? 'Save changes' : each ? 'Add to each copy' : `Add ${noun}`}
           </Button>
         </>
       }
@@ -421,7 +441,7 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
                   <legend className="mb-1 font-semibold">Show it as</legend>
                   {SHAPES.map((s) => (
                     <label key={s.id} className={cx('flex items-center gap-2', s.id !== 'number' && file.tables.length === 0 ? 'text-muted' : 'cursor-pointer')}>
-                      <input type="radio" name="shape" checked={choice.shape === s.id} disabled={(s.id !== 'number' && file.tables.length === 0) || (use !== null && (s.id === 'number') !== (choice.shape === 'number'))} onChange={() => chooseShape(s.id)} />
+                      <input type="radio" name="shape" checked={each ? s.id === 'each' : choice.shape === s.id} disabled={(s.id !== 'number' && file.tables.length === 0) || (use !== null && (s.id === 'number' || s.id === 'each') !== (choice.shape === 'number'))} onChange={() => chooseShape(s.id)} />
                       {s.label}
                     </label>
                   ))}
@@ -441,16 +461,18 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
 
                 {choice.shape === 'number' && table && (
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Row">
-                      <select className={field} value={choice.row} onChange={(e) => set({ row: e.target.value })}>
-                        {unknownRow && <option value={choice.row}>{choice.row.startsWith('=') ? choice.row.slice(1) : `Row ${choice.row}`}</option>}
-                        {table.rows.map((r, i) => (
-                          <option key={i} value={rowKey(table, i)}>
-                            {r[0] || `Row ${i + 1}`}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
+                    {!each && (
+                      <Field label="Row">
+                        <select className={field} value={choice.row} onChange={(e) => set({ row: e.target.value })}>
+                          {unknownRow && <option value={choice.row}>{choice.row.startsWith('=') ? choice.row.slice(1) : `Row ${choice.row}`}</option>}
+                          {table.rows.map((r, i) => (
+                            <option key={i} value={rowKey(table, i)}>
+                              {r[0] || `Row ${i + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    )}
                     <Field label="Column">
                       <select className={field} value={choice.column} onChange={(e) => set({ column: e.target.value })}>
                         {names.map((n) => (
@@ -458,6 +480,7 @@ export function DataDialog({ open, at, use, start = null, data, onTally, apply, 
                         ))}
                       </select>
                     </Field>
+                    {each && <p className="text-sm text-muted sm:col-span-2">For letters, certificates and the like. Add each thing that differs, such as a name, where it goes. The pages show one copy, and Export makes {table.count === 1 ? 'one for the row' : `one for each of the ${table.count} rows`}.</p>}
                   </div>
                 )}
 

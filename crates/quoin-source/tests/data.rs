@@ -232,10 +232,10 @@ fn a_call_with_code_in_it_is_found_and_not_guessed_at() {
 
 fn imported(s: &str) -> String {
     let mut doc = open(s);
-    if let Some(p) = doc.import_data() {
+    if let Some(p) = doc.import_data(false) {
         let undo = doc.apply_locked(&p).unwrap();
         let after = doc.source().to_string();
-        assert_eq!(doc.import_data(), None, "{after}");
+        assert_eq!(doc.import_data(false), None, "{after}");
         doc.apply_locked(&undo).unwrap();
         assert_eq!(doc.source(), s);
         return after;
@@ -259,4 +259,40 @@ fn the_import_goes_at_the_top_once() {
         imported("#set page(\"a4\")\n#import \"/quoin-data.typ\": data-value\nText.\n"),
         format!("#set page(\"a4\")\n{LINE}Text.\n")
     );
+}
+
+#[test]
+fn what_each_copy_takes_from_its_row_is_written_and_read_back() {
+    let item = DataItem::Each {
+        file: "people.csv".into(),
+        at: vec!["staff".into(), "a.b".into()],
+        column: "First \"name\"".into(),
+        style: NumberStyle {
+            digits: Some(1),
+            ..NumberStyle::default()
+        },
+    };
+    let call = item.to_call();
+    assert_eq!(
+        call,
+        r#"data-each("/people.csv", "First \"name\"", at: ("staff", "a.b"), digits: 1)"#
+    );
+    let doc = open(&format!("Dear #{call},\n"));
+    let used = doc.data_uses();
+    assert_eq!(used[0].item.as_ref(), Some(&item));
+
+    // The function comes into the import only where it is used.
+    let import = |text: &str, each| {
+        let mut doc = open(text);
+        let patch = doc.import_data(each)?;
+        doc.apply_locked(&patch).unwrap();
+        Some(doc.source().to_string())
+    };
+    let one = import("Dear\n", false).unwrap();
+    assert!(!one.contains("data-each"), "{one}");
+    assert_eq!(import(&one, false), None);
+    let both = import(&one, true).unwrap();
+    assert!(both.contains("data-chart, data-each"), "{both}");
+    assert_eq!(import(&both, true), None);
+    assert_eq!(import(&both, false), None);
 }
