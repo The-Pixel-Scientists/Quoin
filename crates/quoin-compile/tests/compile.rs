@@ -977,7 +977,7 @@ mod export {
 
     #[test]
     fn latex_keeps_the_columns_of_a_table_with_merged_cells() {
-        let text = "#table(columns: 3, table.header(table.cell(rowspan: 2)[Port], table.cell(colspan: 2)[Boats], [Sail], [Motor]), [Ellis], [3], [42], table.cell(rowspan: 2, colspan: 2)[Shut], [9], [8])\n";
+        let text = "#table(columns: 3, table.header(table.cell(rowspan: 2)[Port], table.cell(colspan: 2)[Boats], [Sail], [Motor]), [Ellis], [3], [42], table.cell(rowspan: 2, colspan: 2, align: center)[Shut], [9], [8])\n";
         let folder = Folder::new("latex-merged", &[("main.typ", text)]);
         let file = open(&folder)
             .export(&ExportFormat::Latex)
@@ -988,10 +988,10 @@ mod export {
         assert_eq!(
             rows,
             [
-                "\\textbf{Port} & \\multicolumn{2}{l}{\\textbf{Boats}} \\\\",
+                "\\textbf{Port} & \\multicolumn{2}{p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{\\textbf{Boats}} \\\\",
                 " & \\textbf{Sail} & \\textbf{Motor} \\\\",
                 "Ellis & 3 & 42 \\\\",
-                "\\multicolumn{2}{l}{Shut} & 9 \\\\",
+                "\\multicolumn{2}{>{\\centering\\arraybackslash}p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{Shut} & 9 \\\\",
                 " &  & 8 \\\\",
             ],
             "{tex}"

@@ -267,15 +267,15 @@ describe('comments', () => {
   async function commentsOn(backend: Backend, now: { text?: string } = {}) {
     let comments!: Comments;
     const said: string[] = [];
-    function Probe({ text = 'One', unsaved = false }: { text?: string; unsaved?: boolean }) {
-      comments = useComments({ backend, root: '/a', file: 'main.typ', text, diskChanges: 0, unsaved, author: 'Bea', warn: (m) => said.push(m) });
+    function Probe({ text = 'One' }: { text?: string }) {
+      comments = useComments({ backend, root: '/a', file: 'main.typ', text, diskChanges: 0, author: 'Bea', warn: (m) => said.push(m) });
       return null;
     }
     await backend.open('/a');
     const { rerender } = render(<Probe {...now} />);
     await act(async () => {});
-    /** The writing as it is after a change, or after saving it. */
-    const write = (text: string, unsaved = true) => act(async () => rerender(<Probe text={text} unsaved={unsaved} />));
+    /** The writing as it is after a change. */
+    const write = (text: string) => act(async () => rerender(<Probe text={text} />));
     return { comments: () => comments, said, write };
   }
 
@@ -299,7 +299,7 @@ describe('comments', () => {
     for (const text of steps) await write(text);
     expect(comments().placed[0]!.words).toBe('the almanac on the wall');
     expect(readComments(folders['/a']![COMMENTS_FILE]!).threads[0]!.suffix).toBe(on.suffix);
-    await write(steps[3]!, false);
+    await act(() => comments().keepPlaces());
     const [kept] = readComments(folders['/a']![COMMENTS_FILE]!).threads;
     expect(kept).toMatchObject({ quote: 'the tide table', suffix: ' has told them to.' });
     expect(said).toEqual([]);

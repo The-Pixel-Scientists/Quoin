@@ -439,6 +439,37 @@ fn a_comment_may_end_after_the_last_paragraph() {
 }
 
 #[test]
+fn a_comment_at_a_point_is_on_the_word_beside_it() {
+    let text = "One two *bold* three (four).\n";
+    for (point, word) in [("bold", "two"), ("three", "three"), ("four", "(four")] {
+        let at = text.find(point).unwrap();
+        let remark = Remark {
+            file: "main.typ".into(),
+            at: Some((at, at + point.len())),
+            quote: point.into(),
+            resolved: false,
+            messages: vec![Said {
+                author: "Ben".into(),
+                at: String::new(),
+                text: "Here.".into(),
+            }],
+        };
+        // Word puts both marks in one place when nothing was selected.
+        let file = with(&sent(text, &[remark]), "word/document.xml", |xml| {
+            let past = |at: usize| at + xml[at..].find("/>").unwrap() + 2;
+            let start = past(xml.find("<w:commentRangeStart").unwrap());
+            let end = xml.find("<w:commentRangeEnd").unwrap();
+            let (words, mark) = (&xml[start..end], &xml[end..past(end)]);
+            format!("{}{mark}{words}{}", &xml[..start], &xml[past(end)..])
+        });
+        let read = returned(file).unwrap().text;
+        let found = come_home(&[("main.typ".into(), &document(text))], &read, &read);
+        let place = found.comments[0].clone().unwrap().1;
+        assert_eq!(&text[place], word, "before {point}");
+    }
+}
+
+#[test]
 fn a_comment_whose_words_are_gone_comes_back_as_it_was_said() {
     let remark = Remark {
         file: "main.typ".into(),

@@ -33,6 +33,8 @@ export interface Comments {
   remove: (id: string) => void;
   /** Saves the threads as `how` makes them, and answers whether they were saved. */
   change: (how: (all: CommentThread[]) => CommentThread[]) => Promise<boolean>;
+  /** Saves where the threads stand whose words have changed. It is part of saving the document, or closing it would lose them. */
+  keepPlaces: () => Promise<void>;
 }
 
 /** What the comments file holds; nothing when there is none yet. */
@@ -44,7 +46,6 @@ export function useComments({
   file,
   text,
   diskChanges,
-  unsaved,
   author,
   warn,
 }: {
@@ -54,8 +55,6 @@ export function useComments({
   file: string | null;
   text: string;
   diskChanges: number;
-  /** Whether the document has changes that are not on the disk. */
-  unsaved: boolean;
   author: string;
   warn: (message: string) => void;
 }): Comments {
@@ -165,10 +164,9 @@ export function useComments({
     [backend, follow, setThreads],
   );
 
-  // Saved with the document, so that they are still in place next time.
-  useEffect(() => {
-    if (!unsaved && [...moved.current.values()].some((m) => m.altered)) void change((all) => all);
-  }, [unsaved, change]);
+  const keepPlaces = useCallback(async () => {
+    if ([...moved.current.values()].some((m) => m.altered)) await change((all) => all);
+  }, [change]);
 
   const message = useCallback((body: string, by = '') => ({ author: by || author.trim() || 'Someone', text: body.trim(), at: new Date().toISOString() }), [author]);
 
@@ -211,5 +209,5 @@ export function useComments({
 
   const elsewhere = useMemo(() => threads.filter((t) => t.file !== file && !t.resolved).sort((a, b) => a.file.localeCompare(b.file)), [threads, file]);
 
-  return { threads, placed, elsewhere, add, reply, setResolved, remove, change };
+  return { threads, placed, elsewhere, add, reply, setResolved, remove, change, keepPlaces };
 }

@@ -95,6 +95,14 @@ struct Writer<'a> {
 }
 
 /// Text with LaTeX's special characters made ordinary.
+fn standing(side: Option<&str>) -> &'static str {
+    match side {
+        Some("right") => ">{\\raggedleft\\arraybackslash}",
+        Some("center") => ">{\\centering\\arraybackslash}",
+        _ => "",
+    }
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -690,11 +698,7 @@ impl<'a> Writer<'a> {
                     .flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1))
                     .map(|c| crate::laid_out::side(c.cell));
                 let side = sides.next().flatten();
-                match side.filter(|_| sides.all(|s| s == side)) {
-                    Some("right") => ">{\\raggedleft\\arraybackslash}X",
-                    Some("center") => ">{\\centering\\arraybackslash}X",
-                    _ => "X",
-                }
+                format!("{}X", standing(side.filter(|_| sides.all(|s| s == side))))
             })
             .collect();
         let _ = write!(
@@ -711,7 +715,14 @@ impl<'a> Writer<'a> {
                 let next = " & ".repeat(c.at.saturating_sub(done.max(1) - 1));
                 self.out.push_str(&next);
                 if c.across > 1 {
-                    let _ = write!(self.out, "\\multicolumn{{{}}}{{l}}{{", c.across);
+                    // As wide as the columns it takes, which are all as
+                    // wide as each other, so that its words wrap.
+                    let _ = write!(
+                        self.out,
+                        "\\multicolumn{{{0}}}{{{1}p{{\\dimexpr\\linewidth*{0}/{columns}-2\\tabcolsep\\relax}}}}{{",
+                        c.across,
+                        standing(crate::laid_out::side(c.cell)),
+                    );
                 }
                 if c.head {
                     self.wrap("textbf", c.cell);

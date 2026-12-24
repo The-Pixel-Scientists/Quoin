@@ -886,14 +886,21 @@ pub fn come_home(files: &[(String, &Document)], theirs: &Reviewed, own: &Reviewe
 /// The whole of the word that `at` is in.
 fn word_at(source: &str, at: &Range<usize>) -> Range<usize> {
     let gap = |c: char| !c.is_alphanumeric();
-    // Beside a space it is the word after that, without the space.
-    let at = match source[at.clone()].trim().is_empty() {
-        true => at.end..at.end,
-        false => at.clone(),
+    let round = |at: Range<usize>| {
+        let before = source[..at.start].trim_end_matches(|c| !gap(c)).len();
+        let after = source[at.end..].find(gap).unwrap_or(source.len() - at.end);
+        before..at.end + after
     };
-    let before = source[..at.start].trim_end_matches(|c| !gap(c)).len();
-    let after = source[at.end..].find(gap).unwrap_or(source.len() - at.end);
-    before..at.end + after
+    if !source[at.clone()].trim().is_empty() {
+        return round(at.clone());
+    }
+    // Beside a space it is the word after that, without the space, or the
+    // one before it where a mark such as a star comes next.
+    let next = round(at.end..at.end);
+    match next.is_empty() {
+        true => round(at.start..at.start),
+        false => next,
+    }
 }
 
 /// A paragraph added or taken out without a word of who did it. It may as
