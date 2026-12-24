@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { chapterFile, chaptersIn, fileFrom } from './model.ts';
+import { chapterFile, chaptersIn, describeLocked, fileFrom, letteredAt } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { ChapterDialog } from './PageTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -68,5 +68,18 @@ describe('chapters (issue #207)', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     await user.click(add);
     expect(sent[1]).toEqual({ op: 'addChapter', at: 7, chapter: 'chapters/two.typ', new: false });
+    await user.click(screen.getByRole('checkbox', { name: /^It is an appendix/ }));
+    await user.click(add);
+    expect(sent[2]).toEqual({ op: 'addChapter', at: 7, chapter: 'chapters/two.typ', new: false, appendix: true });
+  });
+
+  it('knows where the appendices start', () => {
+    const start = '#set heading(numbering: "A.1", supplement: [Appendix])';
+    const source = `Café.\n\n${start}\n`;
+    const from = new TextEncoder().encode('Café.\n\n').length;
+    const book = { source, blocks: [{ index: 0, kind: { type: 'locked' }, range: { start: from, end: from + start.length }, inlines: [] }] } as unknown as Parameters<typeof letteredAt>[0];
+    expect([letteredAt(book, 0), letteredAt(book, from + start.length)]).toEqual([false, true]);
+    expect(describeLocked(start)).toBe('Appendices start here, with letters');
+    expect(describeLocked('#counter(heading).update(0)')).toBe('Heading numbers start again');
   });
 });

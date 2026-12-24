@@ -7,12 +7,13 @@
 
 import type { ReactNode } from 'react';
 
-export function DialogBody({ children }: { children: ReactNode }) {
+export function DialogBody({ children, label }: { children: ReactNode; /** Names a body with no controls, which takes the keyboard itself so that it can be scrolled. */ label?: string }) {
   return (
-    // Its controls take focus, and focus scrolls them into view, so the
-    // keyboard reaches everything without the region itself taking focus.
+    // Its controls take focus, so the keyboard reaches everything without the
+    // region itself taking focus. When Tab goes round from the last control
+    // to the first, Radix asks for no scrolling, so that is done here.
     // `relative` keeps visually hidden inputs, which are placed absolutely,
     // inside the scrolling box rather than stretching the dialog.
-    <div className="relative -mx-1 min-h-0 shrink overflow-y-auto px-1 py-0.5">{children}</div>
+    <div {...(label === undefined ? {} : { role: 'region', 'aria-label': label, tabIndex: 0, 'data-autofocus': true })} onFocus={(e) => e.target !== e.currentTarget && e.target.scrollIntoView?.({ block: 'nearest' })} className="relative -mx-1 min-h-0 shrink overflow-y-auto px-1 py-0.5">{children}</div>
   );
 }

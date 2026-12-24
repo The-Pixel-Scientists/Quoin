@@ -261,6 +261,57 @@ function pastHidden(state: EditorState, hide: boolean, back = false): Selection 
   return null;
 }
 
+/**
+ * Where an arrow key leads when the name of one of the template's slots is
+ * in the way. The web view stops beside a name, where the next words would
+ * go in the slot before it.
+ */
+function pastSlot(view: PMView, key: string): Selection | null {
+  const back = key === 'ArrowUp' || key === 'ArrowLeft';
+  if (!back && key !== 'ArrowDown' && key !== 'ArrowRight') return null;
+  const { doc, selection: sel } = view.state;
+  const across = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (sel instanceof TextSelection && (!sel.empty || !view.endOfTextblock(across ? (back ? 'backward' : 'forward') : back ? 'up' : 'down'))) return null;
+  const $at = back ? sel.$from : sel.$to;
+  const $edge = $at.depth > 0 ? doc.resolve(back ? $at.before(1) : $at.after(1)) : $at;
+  if ((back ? $edge.nodeBefore : $edge.nodeAfter)?.type.name !== 'slot') return null;
+  return Selection.findFrom($edge, back ? -1 : 1);
+}
+
+/**
+ * Where an arrow key leads from the edge of a table's cell: the cell above
+ * or below, or the one beside. The web view takes each cell for a line of
+ * its own, so Down went along the row, and Right could miss one out (#265).
+ */
+function acrossCells(view: PMView, key: string): Selection | null {
+  const back = key === 'ArrowUp' || key === 'ArrowLeft';
+  const beside = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (!back && !beside && key !== 'ArrowDown') return null;
+  const { doc, selection: sel } = view.state;
+  if (!(sel instanceof TextSelection) || !sel.empty || sel.$head.parent.type.name !== 'cell') return null;
+  if (!view.endOfTextblock(beside ? (back ? 'backward' : 'forward') : back ? 'up' : 'down')) return null;
+  const { $head } = sel;
+  if (beside) return Selection.findFrom(doc.resolve(back ? $head.before() : $head.after()), back ? -1 : 1);
+  const table = $head.node(-2);
+  const row = $head.index(-2) + (back ? -1 : 1);
+  // Out of the table: what is above it, or its caption, or what is below.
+  if (row < 0 || row >= table.childCount) return Selection.findFrom(doc.resolve(back ? $head.before(-2) : $head.after(-2)), back ? -1 : 1);
+  const span = (cell: PMNode) => cell.attrs['span'] as number;
+  const column = $head.node(-1).children.slice(0, $head.index(-1)).reduce((n, c) => n + span(c), 0);
+  let at = $head.start(-2);
+  for (let i = 0; i < row; i += 1) at += table.child(i).nodeSize;
+  let passed = 0;
+  // Into the row, then past each cell that ends before this column.
+  at += 1;
+  const cells = table.child(row).children;
+  for (const [i, cell] of cells.entries()) {
+    passed += span(cell);
+    if (passed > column || i === cells.length - 1) return TextSelection.create(doc, at + 1 + Math.min($head.parentOffset, cell.content.size));
+    at += cell.nodeSize;
+  }
+  return null;
+}
+
 const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', chapter: 'Chapter' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
@@ -1009,6 +1060,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }).then((refused) => refused === null && ended());
           return true;
         }
+        if (!e.shiftKey && !e.altKey && !isMod(e)) {
+          const over = pastSlot(view, key) ?? acrossCells(view, key);
+          if (over) {
+            view.dispatch(view.state.tr.setSelection(over).scrollIntoView());
+            return true;
+          }
+        }
         // Down from a figure with nothing under it starts a paragraph there.
         if (key === 'ArrowDown' && !e.shiftKey && !e.altKey && !isMod(e)) {
           const sel = view.state.selection;
@@ -1048,6 +1106,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.side) return [{ op: 'setSide', first: block.index, last: block.index, side: null, at: block.runs[0]?.src.start ?? block.empty }];
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
+            // A heading with no words prints its number over nothing. With no
+            // paragraph before it to join, it becomes an empty paragraph.
+            if (block.kind.type === 'heading' && block.pmFrom === block.pmTo && (key === 'Delete' || !bb.blocks[bb.blocks.indexOf(block) - 1]?.editable)) {
+              return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
+            }
             // A page break goes in one press, as it came. A table of contents
             // is selected first, and the next press takes it out.
             const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
@@ -1140,6 +1203,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return false;
       },
     });
+    // A dialog that closes gives the keyboard back with a plain `focus()`, and
+    // the page is taller than its window, so the browser goes to its top (#263).
+    const focus = v.dom.focus;
+    v.dom.focus = (options) => focus.call(v.dom, options ?? { preventScroll: true });
     pm.current = v;
     tellCaret(v.state);
     return () => {

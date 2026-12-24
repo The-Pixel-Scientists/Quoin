@@ -9,9 +9,14 @@ import type { ReactNode } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { Edit, NextPage, Piece } from './model.ts';
+import type { Edit, Listed, NextPage, Piece } from './model.ts';
 
 const DEPTHS = ['Heading 1 only', 'Down to heading 2', 'Down to heading 3', 'Down to heading 4', 'Down to heading 5', 'Down to heading 6'];
+const LISTS: readonly { of: Listed; label: string; title: string }[] = [
+  { of: 'headings', label: 'Headings', title: '' },
+  { of: 'figures', label: 'Figures that have a caption', title: 'Figures' },
+  { of: 'tables', label: 'Tables that have a caption', title: 'Tables' },
+];
 const PAGES: readonly { next: NextPage; title: string }[] = [
   { next: 'any', title: 'The next page' },
   { next: 'odd', title: 'The next right-hand page' },
@@ -66,11 +71,12 @@ function Frame({ title, description, done, by, piece, refused, send, onClose, ch
 }
 
 /** Adds a chapter at `at`: a new one, or one of the files in `here`. Drawn only while it is open. */
-export function ChapterDialog({ at, here, refused, send, onClose }: Omit<Props<null>, 'piece'> & { at: number; here: readonly { file: string; title: string | null }[] }) {
+export function ChapterDialog({ at, here, lettered = false, refused, send, onClose }: Omit<Props<null>, 'piece'> & { at: number; here: readonly { file: string; title: string | null }[]; /** Whether the headings at `at` are lettered already. */ lettered?: boolean }) {
   const [name, setName] = useState('');
+  const [appendix, setAppendix] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const chapter = chosen ?? name.trim();
-  const add = () => void (chapter && send({ op: 'addChapter', at, chapter, new: chosen === null }));
+  const add = () => void (chapter && send({ op: 'addChapter', at, chapter, new: chosen === null, ...(appendix ? { appendix } : {}) }));
   return (
     <Dialog
       open
@@ -116,6 +122,17 @@ export function ChapterDialog({ at, here, refused, send, onClose }: Omit<Props<n
           />
         </label>
       )}
+      {lettered ? (
+        <p className="text-sm text-muted">It goes after the start of the appendices, so it gets a letter.</p>
+      ) : (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={appendix} onChange={(e) => setAppendix(e.target.checked)} className="mt-0.5 size-4 accent-(--color-accent)" />
+          <span>
+            It is an appendix
+            <span className="block text-muted">Its heading gets the letter A, and every chapter after it the next one.</span>
+          </span>
+        </label>
+      )}
       {refused && (
         <p role="alert" className="text-sm text-danger">
           {refused}
@@ -127,14 +144,30 @@ export function ChapterDialog({ at, here, refused, send, onClose }: Omit<Props<n
 
 function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }> | null> & { at: number }) {
   const { piece } = rest;
+  const [of, setOf] = useState<Listed>(piece?.of ?? 'headings');
   const [titled, setTitled] = useState(piece?.title !== '');
   const [title, setTitle] = useState(piece?.title ?? '');
   const [depth, setDepth] = useState(piece?.depth ?? null);
   const words = titled ? title.trim() || undefined : '';
-  const what = { ...(words === undefined ? {} : { title: words }), ...(depth === null ? {} : { depth }) };
+  const list = (next: Listed) => {
+    // Typst calls every list "Contents", so one of figures starts with a title of its own.
+    if (LISTS.some((l) => l.title === title.trim())) setTitle(LISTS.find((l) => l.of === next)!.title);
+    setOf(next);
+  };
+  const what = { ...(of === (piece?.of ?? 'headings') ? {} : { of }), ...(words === undefined ? {} : { title: words }), ...(depth === null || of !== 'headings' ? {} : { depth }) };
   const by: Edit = piece ? { op: 'setContents', block: piece.block, ...what } : { op: 'insertContents', at, ...what };
   return (
-    <Frame {...rest} title={piece ? 'Table of contents' : 'Add a table of contents'} description="It lists the document’s headings with their page numbers, and keeps up as they change." done={piece ? 'Save' : 'Add contents'} by={by}>
+    <Frame {...rest} title={piece ? 'Table of contents' : 'Add a table of contents'} description="It lists the document’s headings, figures or tables with their page numbers, and keeps up as they change." done={piece ? 'Save' : 'Add contents'} by={by}>
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        What to list
+        <select value={of} onChange={(e) => list(e.target.value as Listed)} className={field}>
+          {LISTS.map((l) => (
+            <option key={l.of} value={l.of}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={titled} onChange={(e) => setTitled(e.target.checked)} className="size-4 accent-(--color-accent)" />
         Show a title above it
@@ -156,17 +189,19 @@ function ContentsForm({ at, ...rest }: Props<Extract<Piece, { name: 'outline' }>
           />
         </label>
       )}
-      <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Headings to list
-        <select value={depth ?? ''} onChange={(e) => setDepth(e.target.value === '' ? null : Number(e.target.value))} className={field}>
-          <option value="">All of them</option>
-          {DEPTHS.map((name, i) => (
-            <option key={name} value={i + 1}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {of === 'headings' && (
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          Headings to list
+          <select value={depth ?? ''} onChange={(e) => setDepth(e.target.value === '' ? null : Number(e.target.value))} className={field}>
+            <option value="">All of them</option>
+            {DEPTHS.map((name, i) => (
+              <option key={name} value={i + 1}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </Frame>
   );
 }

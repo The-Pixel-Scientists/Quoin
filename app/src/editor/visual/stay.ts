@@ -27,4 +27,4 @@ const staying: NodeViewConstructor = (node): NodeView => {
 };
 
 /** Only nodes that draw nothing of their place. */
-export const STAYING: Record<string, NodeViewConstructor> = Object.fromEntries(['paragraph', 'heading', 'item', 'fixed', 'piece', 'slot', 'figure', 'table', 'cell', 'caption', 'frame', 'part', 'chip'].map((name) => [name, staying]));
+export const STAYING: Record<string, NodeViewConstructor> = Object.fromEntries(['paragraph', 'heading', 'item', 'fixed', 'piece', 'slot', 'figure', 'table', 'row', 'cell', 'caption', 'frame', 'part', 'chip'].map((name) => [name, staying]));

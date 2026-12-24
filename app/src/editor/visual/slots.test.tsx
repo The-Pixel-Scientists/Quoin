@@ -4,6 +4,7 @@
 // the slot's name, and an empty slot keeps a line to write on.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { EditorView as PMView } from 'prosemirror-view';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,12 +12,14 @@ import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import { describeLocked } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
+import bareSample from './bare-heading-view.json';
 import sample from './slots-view.json';
 
 const view = sample as EditorView;
+const bare = bareSample as EditorView;
 const blank = view.source.indexOf('#slot("summary")') + '#slot("summary")'.length + 2;
 
-function setup(at: number) {
+function setup(at: number, view = sample as EditorView) {
   const edits: Edit[] = [];
   const send = vi.fn(async (edit: Edit) => {
     edits.push(edit);
@@ -51,11 +54,40 @@ describe('slots in the visual editor', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'undo' }]));
   });
 
+  it('stays where it was scrolled to when a closed dialog gives the keyboard back', () => {
+    const asked = vi.spyOn(HTMLElement.prototype, 'focus');
+    const { box } = setup(0);
+    asked.mockClear();
+    box.focus();
+    expect(asked).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(box);
+    asked.mockRestore();
+  });
+
   it('never joins writing to the slot before it', async () => {
     const { box, edits } = setup(view.source.indexOf('Harbour'));
     fireEvent.keyDown(box, { key: 'Backspace' });
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(edits).toEqual([{ op: 'undo' }]));
+  });
+
+  it('goes past a slot’s name with the arrow keys, so words never land in the slot before', () => {
+    // There is no layout here to tell the last line of a paragraph from.
+    const atEdge = vi.spyOn(PMView.prototype, 'endOfTextblock').mockReturnValue(true);
+    try {
+      const body = view.source.indexOf('Background');
+      const { box, ref } = setup(blank);
+      const at = () => ref.current!.selection()!.from;
+      fireEvent.keyDown(box, { key: 'ArrowUp' });
+      expect(at()).toBeLessThan(blank);
+      expect(view.source.slice(at()).trimStart()).toMatch(/^#slot\("summary"\)/);
+      fireEvent.keyDown(box, { key: 'ArrowRight' });
+      expect(at()).toBe(blank);
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(at()).toBe(body);
+    } finally {
+      atEdge.mockRestore();
+    }
   });
 
   it('writes on the line of an empty slot', async () => {
@@ -65,5 +97,11 @@ describe('slots in the visual editor', () => {
       await ref.current!.apply({ op: 'insertText', at: blank, text: 'It is safe.' });
     });
     expect(edits).toEqual([{ op: 'insertText', at: blank, text: 'It is safe.' }]);
+  });
+
+  it.each(['Backspace', 'Delete'])('takes away a heading with no words between a slot and a chapter with %s', async (key) => {
+    const { box, edits } = setup(bare.source.indexOf('= ') + 1, bare);
+    fireEvent.keyDown(box, { key });
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: bare.blocks.find((b) => b.kind.type === 'heading')!.index, kind: { type: 'paragraph' } }]));
   });
 });

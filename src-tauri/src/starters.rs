@@ -827,6 +827,15 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_slot_has_one_line_and_no_more() {
+        // Another line would stay behind as an empty paragraph once the
+        // first is written on.
+        for s in SHIPPED {
+            assert!(!s.main.contains("\n\n\n\n\n"), "{}", s.id);
+        }
+    }
+
+    #[test]
     fn empty_slots_show_in_the_preview_and_never_in_an_export() {
         let dir = temp("slots");
         for s in SHIPPED.iter().filter(|s| s.template.is_some()) {

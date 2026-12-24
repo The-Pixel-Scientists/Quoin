@@ -309,7 +309,7 @@ function tableOf(el: HTMLElement, around: Around): Rich | null {
     // Quoin's cells follow one another; how many go in a row is in the style.
     const columns = Number(/repeat\((\d+)/.exec(el.getAttribute('style') ?? '')?.[1]) || 1;
     let filled = columns;
-    for (const c of el.children as unknown as Iterable<HTMLElement>) {
+    for (const c of el.querySelectorAll<HTMLElement>('.q-cell')) {
       const made = cell(c);
       if (filled + made.columns > columns) {
         rows.push({ cells: [], header: c.classList.contains('q-cell-header') });

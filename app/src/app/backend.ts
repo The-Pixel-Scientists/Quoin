@@ -9,7 +9,7 @@ import { NotSaved } from './notSaved.ts';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { PublishBackend, Why } from '../versions/publishing.ts';
@@ -283,6 +283,8 @@ export interface Rest {
   files: number;
   words: number;
   targets: RefTarget[];
+  /** What a reference could point at, but for a name, in every file. */
+  nameless?: Unnamed[];
   /** The other file that holds the list of references. */
   bibliography: string | null;
   /** The document's settings, when it is another file that holds them. */

@@ -76,7 +76,7 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
 
   const rest = tools.filter((t) => under.includes(t.id));
   return (
-    <div role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
+    <div data-part="tools" role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
       <div ref={row} className="flex items-center gap-1">
         {tools
           .filter((t) => !under.includes(t.id))

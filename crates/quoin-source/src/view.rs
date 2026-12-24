@@ -236,7 +236,12 @@ impl Document {
                     let shown = v.iter().map(Inline::end).max().unwrap_or(b.range.start);
                     // The last of them may be bold, so end before its `*`.
                     let words = self.source()[b.range.clone()].trim_end_matches([' ', '\t']);
-                    let tail = shown.max(b.range.start + words.len())..b.range.end;
+                    let mut tail = shown.max(b.range.start + words.len())..b.range.end;
+                    // With no words, the first of them belongs to the sign
+                    // that makes a heading or an item.
+                    if v.is_empty() && !tail.is_empty() && b.kind != BlockKind::Paragraph {
+                        tail.start += 1;
+                    }
                     if !tail.is_empty() && !after_break(&mut v, &tail, self.source()) {
                         w.text(
                             self.source()[tail.clone()].to_string(),

@@ -160,6 +160,37 @@ describe('a table of contents and page breaks (issue #199)', () => {
     ]);
   });
 
+  it('adds a list of figures or tables, with a title of its own', async () => {
+    const { sent, user } = form(null);
+    const list = screen.getByRole('combobox', { name: 'What to list' });
+    await user.selectOptions(list, 'Figures that have a caption');
+    expect(screen.queryByRole('combobox', { name: 'Headings to list' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    await user.selectOptions(list, 'Tables that have a caption');
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    // A title the person wrote stays.
+    await user.type(screen.getByRole('textbox', { name: /Title/ }), ' in full');
+    await user.selectOptions(list, 'Headings');
+    await user.click(screen.getByRole('button', { name: 'Add contents' }));
+    expect(sent).toEqual([
+      { op: 'insertContents', at: 7, of: 'figures', title: 'Figures' },
+      { op: 'insertContents', at: 7, of: 'tables', title: 'Tables' },
+      { op: 'insertContents', at: 7, title: 'Tables in full' },
+    ]);
+  });
+
+  it('reads what a list is of', () => {
+    const arg = (name: string, source: string) => ({ type: 'value', name, source, range: { start: 0, end: 0 } });
+    const outline = (...args: unknown[]) => pieceOf({ index: 3, kind: { type: 'paragraph' }, range: { start: 0, end: 9 }, inlines: [{ type: 'call', name: 'outline', range: { start: 0, end: 9 }, args }] } as unknown as Parameters<typeof pieceOf>[0]);
+    expect(outline()).toMatchObject({ of: 'headings', plain: true });
+    expect(outline(arg('target', 'figure.where(kind: image)'))).toMatchObject({ of: 'figures', plain: true });
+    expect(outline(arg('target', 'figure.where(kind: table)'))).toMatchObject({ of: 'tables', plain: true });
+    expect(outline(arg('target', 'heading.where(level: 1)'))).toMatchObject({ plain: false });
+    const at = found[0]!.block;
+    const figures = { ...view, blocks: view.blocks.map((b) => (b.index === at ? { ...b, inlines: [{ type: 'call', name: 'outline', range: b.range, marks: [], args: [arg('target', 'figure.where(kind: image)')] }] } : b)) } as unknown as EditorView;
+    expect(build(figures).doc.child(1).attrs).toMatchObject({ label: 'List of figures', detail: null });
+  });
+
   it('changes and takes out the ones that are there', async () => {
     const { sent, user } = form(found[0]!);
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: /Title/ }).value).toBe('What is in it');

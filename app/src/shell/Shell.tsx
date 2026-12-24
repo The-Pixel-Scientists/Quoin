@@ -34,7 +34,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
   return (
     <div data-density="compact" data-focus={focus || undefined} className={cx('fixed inset-0 grid bg-canvas text-ink', focus ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>
       <SkipLink targetId={MAIN_ID}>Skip to the document</SkipLink>
-      <aside hidden={focus} className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
+      <aside data-part="files" hidden={focus} className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
         <p className="flex items-center gap-2.5 px-2 pt-1 text-lg font-semibold tracking-tight">
           <QuoinMark />
           Quoin
@@ -89,7 +89,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
             </span>
           </div>
           {doc && (
-            <ul aria-label="Files" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+            <ul aria-label="Files" className="-m-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1">
               {files.map((f) => {
                 const current = f === file;
                 const text = TEXT_FILE.test(f);

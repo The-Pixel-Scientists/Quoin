@@ -575,7 +575,7 @@ fn links_footnotes_and_references() {
     assert_eq!(doc.labels(), vec!["fig:a"]);
     let at = doc.source().find(" for more").unwrap();
     let p = doc.insert_reference(at, "fig:a", "").unwrap();
-    assert_eq!(p.text, "@fig:a");
+    assert_eq!(p.text, " @fig:a");
     doc.clone().apply(&p).unwrap();
     let at = doc.source().find("more.").unwrap();
     let p = doc.insert_reference(at, "fig:a", "").unwrap();
@@ -1177,4 +1177,35 @@ fn a_number_at_the_start_of_a_link_or_a_note_starts_no_list() {
     let link = "#link(\"https://a.org\")[1\\. Tides]";
     assert_eq!(text(doc.insert_link(4, "1. Tides", "https://a.org")), link);
     assert_eq!(text(doc.make_link(4..12, "https://a.org")), link);
+}
+
+/// Deletes from `from` to the end of `to`, both of which `text` holds once.
+fn without(text: &str, from: &str, to: &str) -> String {
+    let mut doc = open(text);
+    let range = text.find(from).unwrap()..text.find(to).unwrap() + to.len();
+    doc.apply(&doc.delete_range(range).unwrap()).unwrap();
+    doc.source().to_string()
+}
+
+#[test]
+fn a_heading_deleted_with_what_follows_leaves_no_empty_heading() {
+    let text = "Before.\n\n= Tides\n\nHigh and low.\n\n== Neap tides\n\nAfter.\n";
+    assert_eq!(
+        without(text, "Tides", "High and low."),
+        "Before.\n\n\n\n== Neap tides\n\nAfter.\n"
+    );
+    // The rest of a paragraph stays one, and of a heading.
+    assert_eq!(
+        without(text, "Tides", "High and "),
+        "Before.\n\nlow.\n\n== Neap tides\n\nAfter.\n"
+    );
+    assert_eq!(
+        without(text, "Tides", "Neap "),
+        "Before.\n\n== tides\n\nAfter.\n"
+    );
+    // From partway into it, what is left is still a heading.
+    assert_eq!(
+        without(text, "des\n", "High and "),
+        "Before.\n\n= Tilow.\n\n== Neap tides\n\nAfter.\n"
+    );
 }

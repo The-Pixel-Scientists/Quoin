@@ -215,7 +215,8 @@ describe('the document', () => {
     await user.click(await screen.findByRole('button', { name: 'Show me' }));
     const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' });
     await waitFor(() => expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('#nope'));
-    expect(screen.getAllByRole('status').some((s) => s.textContent?.includes('1 error'))).toBe(true);
+    // It is said once it has stayed a while (SaidProblems).
+    await waitFor(() => expect(screen.getAllByRole('status').some((s) => s.textContent === '1 error: unknown variable: nope')).toBe(true), { timeout: 3000 });
   });
 });
 
@@ -963,7 +964,8 @@ describe('every command from the keyboard (issue #44)', () => {
     expect(within(save).getByLabelText(/^Shortcut Ctrl S$/)).toBeTruthy();
     // In a browser the desktop-only commands are absent; every other
     // shortcut also has a palette entry, for anyone who forgets the keys.
-    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && !x.inEditor && x.chord !== 'Mod+K')) {
+    // Going to a part of the window means nothing once the palette is over it.
+    for (const s of Object.values(SHORTCUTS).filter((x) => !x.desktopOnly && !x.inEditor && !['Mod+K', 'F6', 'Shift+F6'].includes(x.chord))) {
       expect(options.queryAllByLabelText(`Shortcut ${chordKeys(s.chord).join(' ')}`), s.does).toHaveLength(1);
     }
   });

@@ -14,7 +14,7 @@ import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 
 /** Commands with a shortcut, by the id they carry in the palette. */
-export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'underline' | 'superscript' | 'subscript' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version';
+export type ShortcutCommand = 'find' | 'new' | 'open' | 'open-folder' | 'window' | 'save-as' | 'export' | 'print' | 'save' | 'preferences' | 'shortcuts' | 'focus' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'preview' | 'bold' | 'italic' | 'underline' | 'superscript' | 'subscript' | 'quotation' | 'heading-1' | 'heading-2' | 'heading-3' | 'plain' | 'find-text' | 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'spelling' | 'comment' | 'save-version' | 'next-part' | 'previous-part';
 
 /** Changed keys, by command, as a preset carries them. */
 export type ShortcutOverrides = Partial<Record<ShortcutCommand, string>>;
@@ -35,6 +35,8 @@ export const SHORTCUTS: Record<ShortcutCommand, { chord: string; does: string; d
   print: { chord: 'Mod+P', does: 'Print the pages', desktopOnly: true, fixed: true },
   save: { chord: 'Mod+S', does: 'Save', fixed: true },
   'save-version': { chord: 'Mod+Alt+S', does: 'Save a version', desktopOnly: true },
+  'next-part': { chord: 'F6', does: 'Go to the next part of the window' },
+  'previous-part': { chord: 'Shift+F6', does: 'Go to the part before' },
   focus: { chord: 'Mod+Shift+F', does: 'Enter or leave focus view' },
   preferences: { chord: 'Mod+,', does: 'Open Preferences', fixed: true },
   shortcuts: { chord: 'Mod+/', does: 'Show the keyboard shortcuts', fixed: true },
@@ -95,7 +97,7 @@ export const MENU_KEYS: readonly { chord: string; item: string; command?: Shortc
 const RESERVED = ['Mod+Z', 'Mod+Shift+Z', 'Mod+Y', 'Mod+C', 'Mod+V', 'Mod+X', 'Mod+A', 'Mod+Q', 'Mod+W', 'Mod+Shift+V'];
 
 const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
-  { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'focus', 'preferences', 'shortcuts'] },
+  { title: 'Anywhere', commands: ['find', 'new', 'open', 'open-folder', 'window', 'save-as', 'export', 'print', 'save', 'save-version', 'next-part', 'previous-part', 'focus', 'preferences', 'shortcuts'] },
   { title: 'Visual editor', commands: ['bold', 'italic', 'underline', 'superscript', 'subscript', 'quotation', 'heading-1', 'heading-2', 'heading-3', 'plain', 'find-text', 'footnote', 'reference', 'citation', 'link', 'math', 'comment', 'spelling'] },
   { title: 'Page preview', commands: ['zoom-in', 'zoom-out', 'zoom-reset', 'preview'] },
 ];

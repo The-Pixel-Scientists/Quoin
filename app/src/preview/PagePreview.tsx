@@ -37,7 +37,10 @@ const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page
         onPoint({ page: index, x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale });
       }}
       // Typst's SVG of the person's own document: no script, drawn as is.
-      dangerouslySetInnerHTML={{ __html: page.svg }}
+      // Its letters are shapes and its links go nowhere from here, so neither
+      // the keyboard nor a screen reader stops at them.
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: page.svg.replace(/<a(?=\s)/g, '<a tabindex="-1"') }}
     />
   );
 });
@@ -105,7 +108,7 @@ export function PagePreview({ pages, zoom, stale, onFit, onPoint, carets = [], b
   return (
     <section aria-label="Pages" className="flex min-h-0 min-w-0 flex-1 flex-col bg-desk">
       {bar}
-      <ol ref={pane} data-pages tabIndex={0} onScroll={(e) => (away.current = caretIn(e.currentTarget)?.seen === false)} className={cx('-outline-offset-2 flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
+      <ol ref={pane} data-pages aria-label={pages.length === 1 ? '1 page' : `${pages.length} pages`} tabIndex={0} onScroll={(e) => (away.current = caretIn(e.currentTarget)?.seen === false)} className={cx('-outline-offset-2 flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto p-8 transition-opacity duration-(--motion-fast)', stale && 'opacity-60')}>
         {pages.map((p, i) => (
           // Keyed by place, so what is over a page keeps its focus when the page is drawn again.
           <li key={i} aria-label={`Page ${i + 1}`} className="relative shrink-0">

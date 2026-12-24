@@ -113,6 +113,17 @@ impl Document {
         later.any(|r| r.named.iter().any(|(n, ..)| names.contains(&&n[..])))
     }
 
+    /// Whether the headings from before `at` on are lettered, as appendices.
+    pub(crate) fn appendices_before(&self, at: usize) -> bool {
+        let s = self.src.text();
+        self.top_rules().iter().any(|r| {
+            let mut named = r.named.iter();
+            r.func == "heading"
+                && r.range.end <= at
+                && named.any(|(n, _, v)| n == "numbering" && s[v.clone()].starts_with("\"A"))
+        })
+    }
+
     /// The value `#set func(name: ..)` gives the whole document, as written.
     pub(crate) fn argument(&self, func: &str, name: &str) -> Option<&str> {
         self.top_rules()

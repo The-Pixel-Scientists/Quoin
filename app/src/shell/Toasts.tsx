@@ -115,17 +115,19 @@ export function Toasts({ hidden = false }: { hidden?: boolean }) {
   const others = visible.filter((t) => t.tone !== 'danger');
   return (
     <div
+      data-part="messages"
       data-placement={dialogOpen ? 'top' : 'bottom'}
       className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto', dialogOpen ? 'top-5' : 'bottom-5')}
     >
-      <div role="alert">
+      {/* A dialog hides the rest of the window from a screen reader, except what says it is live. */}
+      <div role="alert" aria-live="assertive">
         <ul className="flex flex-col gap-2">
           {failures.map((t) => (
             <One key={t.id} toast={t} onDone={() => dismiss(t.id)} />
           ))}
         </ul>
       </div>
-      <div role="status">
+      <div role="status" aria-live="polite">
         <ul className="flex flex-col gap-2">
           {others.map((t) => (
             <One key={t.id} toast={t} onDone={() => dismiss(t.id)} />

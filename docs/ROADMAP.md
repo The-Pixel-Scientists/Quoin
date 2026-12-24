@@ -14,7 +14,7 @@ Last updated 24 December 2026.
 - **Done:** the [plan](PLAN.md), and most of the features planned up to v1.0,
   built ahead of the dates below.
 - **Now:** using the app on real documents and fixing what that finds.
-- **Next:** signed installers and updates, then the independent accessibility
+- **Next:** a first release, then the independent accessibility
   and security audits.
 - **Beta:** 14 May 2027, with v0.5.
 - **v1.0:** 10 September 2027.
@@ -31,11 +31,11 @@ not moved, and nothing has been released yet.
 | Foundations | 8 February to 26 March 2027 | The Tauri shell with Typst in-process, live preview, folder documents and locked code blocks | v0.2, internal | Any Typst file opens and saves safely |
 | Writer | 29 March to 14 May 2027 | Styles, tables, figures, maths, citations; PDF, Word, web and LaTeX export; Word and Markdown import | v0.5, beta | A 30-page report written without the source view |
 | Templates | 17 May to 18 June 2027 | The template format with slots, the slot panel, the starter gallery and the template editor | v0.8 | A template made without writing code |
-| Free frames and release | 21 June to 10 September 2027 | Frames dragged on the page with snapping, accessibility and security testing, guides, signed installers | v1.0 | Accessibility and security audits pass |
+| Free frames and release | 21 June to 10 September 2027 | Frames dragged on the page with snapping, accessibility and security testing, guides, installers | v1.0 | Accessibility and security audits pass |
 
 The dates leave room for what does not speed up with the code: a beta of
 about eight weeks, booking and fixing after the independent accessibility and
-security tests, and identity checks for the signing certificates.
+security tests.
 
 ## Before the beta
 

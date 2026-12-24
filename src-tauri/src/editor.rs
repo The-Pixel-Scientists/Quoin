@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
-    Dressing, EditError, FramePicture, Geometry, Layer, Listing, Look, NextPage, Note, Patch,
-    PhraseError, Running, Side, Slot, Styles, Target,
+    Dressing, EditError, FramePicture, Geometry, Layer, Listed, Listing, Look, NextPage, Note,
+    Patch, PhraseError, Running, Side, Slot, Styles, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -287,6 +287,9 @@ pub enum Edit {
         /// As for `InsertReference`.
         #[serde(default)]
         ready: Option<String>,
+        /// As for `InsertReference`.
+        #[serde(default)]
+        names: Option<usize>,
     },
     /// Sends the link at `from..to` to `url`.
     SetLink {
@@ -314,6 +317,10 @@ pub enum Edit {
         /// reference to one needs ([`Document::ready_references`]).
         #[serde(default)]
         ready: Option<String>,
+        /// The block of this file it points at, which has no name yet and
+        /// becomes `label`.
+        #[serde(default)]
+        names: Option<usize>,
     },
     /// Has the document ready for references to a `kind` of thing in its
     /// other files (#215).
@@ -380,6 +387,9 @@ pub enum Edit {
     /// empty one is none.
     InsertContents {
         at: usize,
+        /// Headings when missing, or what it lists already.
+        #[serde(default)]
+        of: Option<Listed>,
         #[serde(default)]
         title: Option<String>,
         #[serde(default)]
@@ -387,6 +397,8 @@ pub enum Edit {
     },
     SetContents {
         block: usize,
+        #[serde(default)]
+        of: Option<Listed>,
         #[serde(default)]
         title: Option<String>,
         #[serde(default)]
@@ -405,12 +417,16 @@ pub enum Edit {
         at: usize,
         chapter: String,
         new: bool,
+        /// Lettered, as are those after it.
+        #[serde(default)]
+        appendix: bool,
     },
     /// The same once there is a file, named as the one written in names it.
     #[serde(skip)]
     IncludeFile {
         at: usize,
         path: String,
+        appendix: bool,
     },
     /// Moves the blocks `first` to `last` past the one above or below them
     /// (issue #224). What was selected in them, `from..to`, still is.
@@ -1241,21 +1257,27 @@ impl EditorDoc {
                     ));
                 }
             },
-            Edit::InsertContents { at, title, depth } => with_caret(
-                d.insert_contents(*at, title.as_deref(), *depth),
+            Edit::InsertContents {
+                at,
+                of,
+                title,
+                depth,
+            } => with_caret(
+                d.insert_contents(*at, *of, title.as_deref(), *depth),
                 &mut set_caret,
             ),
             Edit::SetContents {
                 block,
+                of,
                 title,
                 depth,
-            } => d.set_contents(*block, title.as_deref(), *depth),
+            } => d.set_contents(*block, *of, title.as_deref(), *depth),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
             Edit::SetPageBreak { block, next } => d.set_page_break(*block, *next),
             // The window's command turns it into the next (chapters.rs).
             Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),
-            Edit::IncludeFile { at, path } => {
-                with_caret(d.insert_chapter(*at, path), &mut set_caret)
+            Edit::IncludeFile { at, path, appendix } => {
+                with_caret(d.insert_chapter(*at, path, *appendix), &mut set_caret)
             }
             Edit::RemovePiece { block } => with_caret(d.remove_piece(*block), &mut set_caret),
             Edit::InsertData {
@@ -1411,6 +1433,13 @@ impl EditorDoc {
             | Edit::PointReference { to, .. }
             | Edit::SetLink { to, .. }
             | Edit::RemoveLink { to, .. } => Some(*to - patch.range.len() + patch.text.len()),
+            // What is left of a heading starts after its signs.
+            Edit::DeleteRange { .. }
+                if patch.text.contains('=')
+                    && patch.text.trim().trim_start_matches('=').is_empty() =>
+            {
+                Some(patch.range.start + patch.text.len())
+            }
             // A link goes with the last of its words.
             Edit::DeleteRange { from, .. } => Some(patch.range.start.min(*from)),
             Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
@@ -1444,6 +1473,19 @@ impl EditorDoc {
                 | Edit::MoveBlocks { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
+        let naming = match edit {
+            Edit::InsertReference {
+                label,
+                names: Some(block),
+                ..
+            }
+            | Edit::PointReference {
+                label,
+                names: Some(block),
+                ..
+            } => Some(self.doc.add_label(*block, label).map_err(describe)?),
+            _ => None,
+        };
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         back.moved = moved;
@@ -1475,11 +1517,23 @@ impl EditorDoc {
             _ if edit.uses_data() => self.doc.import_data(),
             _ => None,
         };
-        if let Some(patch) = needed {
-            let needed = [Change {
+        let mut needed: Vec<Change> = needed
+            .map(|patch| Change {
                 patch,
                 locked: true,
-            }];
+            })
+            .into_iter()
+            .collect();
+        // Read before the change, so it moves with what came before it.
+        if let Some(mut patch) = naming {
+            let at = moved_by(moved_by(patch.range.start, &changes), &needed);
+            patch.range = at..at;
+            needed.push(Change {
+                patch,
+                locked: false,
+            });
+        }
+        if !needed.is_empty() {
             match apply_all(&mut self.doc, &needed) {
                 Ok(first) => back.changes.splice(0..0, first.changes),
                 Err(e) => {
@@ -2105,6 +2159,24 @@ mod tests {
     }
 
     #[test]
+    fn words_typed_over_a_heading_and_part_of_the_next_go_into_the_next() {
+        let source = "= Tides\n\nHigh.\n\n== Neap tides\n";
+        let gone = |to: &str| Edit::DeleteRange {
+            from: 2,
+            to: source.find(to).unwrap(),
+            then: true,
+            pressed: false,
+        };
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(&mut doc, gone("tides"));
+        assert_eq!((v.source.as_str(), v.caret), ("== tides\n", Some(3)));
+        let mut doc = EditorDoc::open(source, None);
+        let v = edit(&mut doc, gone("High"));
+        assert_eq!(v.source, "High.\n\n== Neap tides\n");
+        assert_eq!(v.caret, Some(0));
+    }
+
+    #[test]
     fn a_list_item_that_cannot_move_says_why_in_the_persons_terms() {
         // Issue #174.
         let mut doc = EditorDoc::open("- One\n- Two\n", None);
@@ -2436,13 +2508,14 @@ mod tests {
                 words: String::new(),
                 file: Some("zotero.bib".into()),
                 ready: None,
+                names: None,
             },
         );
         assert_eq!(
             v.source,
-            "As shown#ref(<ada>).\n\n#bibliography((\"refs.bib\", \"/zotero.bib\"))\n"
+            "As shown @ada.\n\n#bibliography((\"refs.bib\", \"/zotero.bib\"))\n"
         );
-        assert_eq!(v.caret, Some(8 + "#ref(<ada>)".len()));
+        assert_eq!(v.caret, Some(8 + " @ada".len()));
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
 
         // One it cannot follow: it says so, and leaves the text alone.
@@ -2455,6 +2528,7 @@ mod tests {
                 words: String::new(),
                 file: Some("zotero.bib".into()),
                 ready: None,
+                names: None,
             })
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
@@ -2469,15 +2543,13 @@ mod tests {
             words: String::new(),
             file: None,
             ready: Some("heading".into()),
+            names: None,
         };
         let source = "= Tides <tides>\n\nSee.\n";
         let mut doc = EditorDoc::open(source, None);
         let v = edit(&mut doc, point(20));
         assert!(v.source.starts_with("#show ref: it => "), "{}", v.source);
-        assert!(
-            v.source
-                .ends_with("\n\n= Tides <tides>\n\nSee#ref(<tides>).\n")
-        );
+        assert!(v.source.ends_with("\n\n= Tides <tides>\n\nSee @tides.\n"));
         assert_eq!(v.caret, Some(v.source.len() - 2));
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
         // For one in another file, once.
@@ -2485,6 +2557,43 @@ mod tests {
         let once = edit(&mut doc, ready("heading")).source;
         assert_eq!(edit(&mut doc, ready("heading")).source, once);
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
+    fn a_reference_names_what_has_no_name_yet_in_one_step() {
+        let point = |at: usize, names: usize| Edit::InsertReference {
+            at,
+            label: "sec:tides".into(),
+            words: String::new(),
+            file: None,
+            ready: Some("heading".into()),
+            names: Some(names),
+        };
+        // Before the words that point at it, and after them.
+        for (source, now) in [
+            (
+                "= Tides\n\nSee.\n",
+                "= Tides <sec:tides>\n\nSee @sec:tides.\n",
+            ),
+            (
+                "See.\n\n= Tides\n",
+                "See @sec:tides.\n\n= Tides <sec:tides>\n",
+            ),
+        ] {
+            let mut doc = EditorDoc::open(source, None);
+            let heading = doc.document().nameless()[0].block;
+            let at = source.find("See").unwrap() + 3;
+            let v = edit(&mut doc, point(at, heading));
+            assert!(v.source.ends_with(now), "{}", v.source);
+            let caret = v.source.find("@sec:tides").unwrap() + "@sec:tides".len();
+            assert_eq!(v.caret, Some(caret));
+            assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+            assert_eq!(edit(&mut doc, Edit::Redo).source, v.source);
+        }
+        // Not twice.
+        let mut doc = EditorDoc::open("= Tides <a>\n\nSee.\n", None);
+        assert!(doc.edit(&point(16, 0)).is_err());
+        assert_eq!(doc.source(), "= Tides <a>\n\nSee.\n");
     }
 
     #[test]
@@ -2526,6 +2635,7 @@ mod tests {
                 words: None,
                 file: None,
                 ready: None,
+                names: None,
             },
         );
         assert!(v.source.contains("and @b.#foot"));
@@ -2571,6 +2681,7 @@ mod tests {
                 words: String::new(),
                 file: None,
                 ready: None,
+                names: None,
             },
         );
         assert!(

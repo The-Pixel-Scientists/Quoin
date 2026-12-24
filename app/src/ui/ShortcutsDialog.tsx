@@ -38,7 +38,7 @@ export function ShortcutsDialog({ open, onOpenChange, groups, description }: Sho
         </Button>
       }
     >
-      <DialogBody>
+      <DialogBody label="Shortcuts">
         {groups.map((group) => (
           <section key={group.title} className="flex flex-col gap-1">
             <h3 className="text-body font-semibold text-ink">{group.title}</h3>

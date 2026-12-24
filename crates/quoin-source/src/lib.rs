@@ -28,14 +28,14 @@ pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
-pub use labels::Target;
+pub use labels::{Nameless, Target};
 mod insert;
 mod marks;
 mod moves;
 mod notes;
 pub use notes::Note;
 mod pieces;
-pub use pieces::{DEEPEST, NextPage};
+pub use pieces::{DEEPEST, Listed, NextPage};
 mod across;
 mod pour;
 mod quotes;
@@ -891,7 +891,8 @@ impl Document {
 
     /// Patch to add a reference to `label` at `at`: `@label`, or
     /// `#ref(<label>)` where text runs straight on after it. `words` are
-    /// what a citation says after the work, such as `p. 14`, or empty.
+    /// what a citation says after the work, such as `p. 14`, or empty. One
+    /// put straight after a word gets the space the page would lack.
     pub fn insert_reference(
         &self,
         at: usize,
@@ -902,25 +903,24 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         self.insert_in_line(at, |before, after| {
-            Ok(notes::reference(label, words, before, after))
+            let ends_words = |c: char| {
+                c.is_alphanumeric()
+                    || matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '”' | '’')
+            };
+            Ok(
+                if before.ends_with(ends_words) && !after.starts_with(char::is_alphanumeric) {
+                    format!(" {}", notes::reference(label, words, " ", after))
+                } else {
+                    notes::reference(label, words, before, after)
+                },
+            )
         })
     }
 
     /// Every label the document defines, such as `<fig:cat>`, in source
     /// order, for a reference picker.
     pub fn labels(&self) -> Vec<String> {
-        fn walk(node: &SyntaxNode, out: &mut Vec<String>) {
-            if node.kind() == SyntaxKind::Label {
-                let t = node.leaf_text();
-                out.push(t.trim_start_matches('<').trim_end_matches('>').to_string());
-            }
-            for c in node.children() {
-                walk(c, out);
-            }
-        }
-        let mut out = Vec::new();
-        walk(self.src.root(), &mut out);
-        out
+        self.targets().into_iter().map(|t| t.name).collect()
     }
 
     /// Patch to type `text` at `at` in bold or another mark, as after Ctrl+B with nothing selected (#123). The cursor goes after
@@ -1629,6 +1629,33 @@ impl Document {
         {
             return Err(EditError::OutOfBounds);
         }
+        // The signs that make a heading, up to its words.
+        let signs = |b: &Block| {
+            let of = &s[b.range.clone()];
+            let words = of.trim_start_matches('=').trim_start_matches([' ', '\t']);
+            b.range.start..b.range.end - words.len()
+        };
+        let heading_at = |at: usize, inside: bool| {
+            self.blocks.iter().find(|b| {
+                matches!(b.kind, BlockKind::Heading(_))
+                    && if inside {
+                        signs(b).end <= at && at < b.range.end
+                    } else {
+                        signs(b).end == at
+                    }
+            })
+        };
+        // A heading whose words all go is a heading no more, or it would
+        // print its number over nothing. What is left of the last block
+        // keeps being what it was.
+        let mut lead = "";
+        let mut range = range;
+        if let Some(first) = heading_at(range.start, false) {
+            range.start = first.range.start;
+            if let Some(last) = heading_at(range.end, true) {
+                lead = &s[signs(last)];
+            }
+        }
         let mut kept: Vec<&str> = Vec::new();
         for b in self
             .blocks
@@ -1662,6 +1689,7 @@ impl Document {
                 text.push_str("\n\n");
             }
         }
+        text.push_str(lead);
         // Deleting everything after the settings leaves a blank line to
         // type on, which the editor shows as an empty paragraph.
         let rest = &s[range.end..];

@@ -6,22 +6,29 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InsertDialogs, nameOk, suggestName } from './InsertTools.tsx';
 import type { Asking, At } from './InsertTools.tsx';
-import type { Edit, RefTarget } from './model.ts';
+import type { Edit, RefTarget, Unnamed } from './model.ts';
 
 const targets: RefTarget[] = [
   { name: 'intro', kind: 'heading', text: 'Café notes', range: { start: 14, end: 21 } },
   { name: 'fig:dot', kind: 'figure', text: 'A small dot', range: { start: 175, end: 184 } },
 ];
 
+const nameless: Unnamed[] = [
+  { file: 'main.typ', block: 6, kind: 'table', text: 'Boats by harbour', start: 90 },
+  { file: 'two.typ', block: 0, kind: 'heading', text: 'Café notes', start: 0 },
+];
+
 function setup(asking: Asking, at: At, refuse: string | null = null) {
   const edits: Edit[] = [];
-  const apply = vi.fn(async (e: Edit) => {
+  const named: (Unnamed | undefined)[] = [];
+  const apply = vi.fn(async (e: Edit, names?: Unnamed) => {
     edits.push(e);
+    named.push(names);
     return refuse;
   });
   const onClose = vi.fn();
-  render(<InsertDialogs asking={asking} at={at} targets={targets} apply={apply} onClose={onClose} />);
-  return { edits, onClose, user: userEvent.setup() };
+  render(<InsertDialogs asking={asking} at={at} targets={targets} nameless={nameless} files={['main.typ', 'two.typ']} file="main.typ" apply={apply} onClose={onClose} />);
+  return { edits, named, onClose, user: userEvent.setup() };
 }
 
 describe('names', () => {
@@ -50,11 +57,19 @@ describe('the insert dialogs (issue #19)', () => {
 
   it('finds a target by its words and points at it', async () => {
     const { edits, user } = setup('reference', { from: 40, to: 40, block: 2 });
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent!.trim())).toEqual(['Heading Café notes @intro', 'Table Boats by harbour', 'Figure A small dot @fig:dot', 'Heading Café notes']);
     await user.type(screen.getByRole('searchbox', { name: 'Find' }), 'dot');
     expect(screen.getAllByRole('radio')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'fig:dot' }]));
+  });
+
+  it('points at what has no name yet, and gives it one', async () => {
+    const { edits, named, user } = setup('reference', { from: 40, to: 40, block: 2 });
+    await user.click(screen.getAllByRole('radio', { name: 'Heading Café notes' }).at(-1)!);
+    await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'cafe-notes' }]));
+    expect(named).toEqual([nameless[1]]);
   });
 
   it('keeps the dialog open and says why when the shell refuses', async () => {

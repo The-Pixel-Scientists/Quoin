@@ -350,15 +350,5 @@
     "character": [],
     "paragraph": []
   },
-  "targets": [
-    {
-      "kind": "other",
-      "name": "key",
-      "range": {
-        "end": 183,
-        "start": 178
-      },
-      "text": ""
-    }
-  ]
+  "targets": []
 }

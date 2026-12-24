@@ -1319,8 +1319,14 @@ pub fn editor_edit<R: Runtime>(
         let known = known_names(open, &path);
         crate::clip::settle(blocks, &|name| known.contains(name));
     }
-    if let Edit::AddChapter { at, chapter, new } = &edit {
-        return crate::chapters::add(open, &path, *at, chapter, *new);
+    if let Edit::AddChapter {
+        at,
+        chapter,
+        new,
+        appendix,
+    } = &edit
+    {
+        return crate::chapters::add(open, &path, *at, chapter, *new, *appendix);
     }
     if matches!(edit, Edit::SetCounting { .. }) {
         let counting = crate::chapters::counting(open, &path);

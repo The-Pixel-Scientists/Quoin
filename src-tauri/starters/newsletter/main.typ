@@ -6,9 +6,7 @@
 
 
 
-
 #slot("issue")
-
 
 
 
@@ -16,9 +14,7 @@
 
 
 
-
 #slot("lead")
-
 
 
 
@@ -37,7 +33,6 @@ Two or three short paragraphs are plenty.
 End with what the reader can do next.
 
 #slot("dates")
-
 
 
 

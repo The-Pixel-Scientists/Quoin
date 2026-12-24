@@ -6,9 +6,7 @@
 
 
 
-
 #slot("details")
-
 
 
 
@@ -16,9 +14,7 @@
 
 
 
-
 #slot("ask")
-
 
 
 

@@ -75,7 +75,7 @@ it('adds a chapter, names it by its heading, opens it and comes back', async () 
   // A file that is in the document already is not offered again.
   expect(screen.queryByRole('combobox', { name: 'Which chapter' })).toBeNull();
   await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'No{Enter}');
-  expect((await screen.findByRole('alert')).textContent).toBe('It cannot go there.');
+  expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toBe('It cannot go there.');
   await user.clear(screen.getByRole('textbox', { name: /^Name/ }));
   await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Tides{Enter}');
   await waitFor(() => expect(boxes()).toEqual(['The old harbour', 'gone.typ', 'Tides']));
@@ -258,6 +258,29 @@ describe('from inside a chapter (issue #212)', () => {
     // The rule a reference to a heading without a number needs goes where it reaches every chapter (#215).
     await waitFor(() => expect(edits).toMatchObject([['main.typ', { op: 'readyReferences', kind: 'heading' }], ['chapters/one.typ', { op: 'insertReference', label: 'tides' }]]));
     expect(edits[1]![1]).not.toHaveProperty('ready');
+  });
+
+  it('names what has no name yet as it points at it, here or in another chapter', async () => {
+    const nameless = [
+      { file: 'chapters/one.typ', block: 0, kind: 'heading', text: 'Boats', start: 0 },
+      { file: 'main.typ', block: 4, kind: 'figure', text: 'Tide heights', start: 60 },
+    ] as const;
+    const { edits, user } = await inChapter((backend) => {
+      backend.restOfDocument = async (f) => (f === 'main.typ' ? { ...REST, words: 5, main: null } : { ...REST, nameless: [...nameless] });
+    });
+    for (const name of [/Boats/, /Tide heights/]) {
+      await user.click(screen.getByRole('button', { name: 'Cross-reference' }));
+      await user.click(await screen.findByRole('radio', { name }));
+      await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(edits).toMatchObject([
+      ['main.typ', { op: 'readyReferences', kind: 'heading' }],
+      ['chapters/one.typ', { op: 'insertReference', label: 'boats', names: 0 }],
+      ['main.typ', { op: 'addLabel', block: 4, name: 'fig:tide-heights' }],
+      ['chapters/one.typ', { op: 'insertReference', label: 'fig:tide-heights' }],
+    ]);
+    expect(edits[3]![1]).not.toHaveProperty('names');
   });
 
   it('numbers the headings, and keeps references readable without the numbers (issue #215)', async () => {

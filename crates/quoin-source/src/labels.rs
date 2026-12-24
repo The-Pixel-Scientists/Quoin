@@ -6,7 +6,7 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
-use crate::{BlockKind, Document, EditError, Patch};
+use crate::{Block, BlockKind, Document, EditError, Patch};
 
 /// A label and the thing it names, for a reference picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -19,6 +19,19 @@ pub struct Target {
     pub text: String,
     /// The label itself, `<name>` included.
     pub range: Range<usize>,
+}
+
+/// Something a cross-reference could point at once it has a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Nameless {
+    /// The block it is, for [`Document::add_label`].
+    pub block: usize,
+    /// `heading`, `figure`, `table` or `equation`.
+    pub kind: &'static str,
+    /// As for [`Target`].
+    pub text: String,
+    /// Where it starts.
+    pub start: usize,
 }
 
 /// Whether `name` can be a label that `@name` refers to.
@@ -55,10 +68,31 @@ fn named_by<'a>(node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
     None
 }
 
-/// The callee name of a call, such as `figure` for `figure(...)`.
+/// The callee name of a call, such as `figure` for `figure(...)`, or
+/// `math.equation` as Quoin writes one with words for a screen reader.
 fn callee(call: &LinkedNode) -> Option<String> {
     let first = call.children().next()?;
-    (first.kind() == SyntaxKind::Ident).then(|| first.get().leaf_text().to_string())
+    match first.kind() {
+        SyntaxKind::Ident => Some(first.get().leaf_text().to_string()),
+        SyntaxKind::FieldAccess => Some(first.get().full_text().to_string()),
+        _ => None,
+    }
+}
+
+/// The maths a call of `math.equation` sets on a line of its own.
+fn display_maths<'a>(call: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
+    let args = call.children().find(|c| c.kind() == SyntaxKind::Args)?;
+    let block = args.children().any(|a| {
+        a.kind() == SyntaxKind::Named
+            && a.children()
+                .next()
+                .is_some_and(|n| n.leaf_text() == "block")
+            && a.children()
+                .next_back()
+                .is_some_and(|v| v.leaf_text() == "true")
+    });
+    let maths = args.children().find(|a| a.kind() == SyntaxKind::Equation)?;
+    block.then_some(maths)
 }
 
 /// The `caption:` argument of a figure call, and whether its body is a table.
@@ -100,6 +134,15 @@ fn figure_parts(call: &LinkedNode, source: &str) -> (Option<Range<usize>>, bool)
     (caption, table)
 }
 
+/// Whether `node` is a label that names what it follows. One handed to a
+/// call, as in `#ref(<method>)`, points at a name and gives none.
+fn names(node: &LinkedNode) -> bool {
+    node.kind() == SyntaxKind::Label
+        && node
+            .parent_kind()
+            .is_some_and(|p| matches!(p, SyntaxKind::Markup | SyntaxKind::Code))
+}
+
 impl Document {
     /// Every label with what it names, in source order, for a
     /// cross-reference picker.
@@ -108,7 +151,7 @@ impl Document {
         let root = LinkedNode::new(self.src.root());
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
-            if node.kind() == SyntaxKind::Label {
+            if names(&node) {
                 out.push(self.target(&node));
             }
             let mut kids: Vec<_> = node.children().collect();
@@ -138,28 +181,7 @@ impl Document {
                 .map_or(h.range().start, |m| m.range().start);
             ("heading", self.plain_text(start..range.start))
         } else {
-            match named_by(label) {
-                Some(p) if p.kind() == SyntaxKind::Heading => {
-                    let body = p
-                        .children()
-                        .find(|c| c.kind() == SyntaxKind::Markup)
-                        .map_or(p.range(), |m| m.range());
-                    ("heading", self.plain_text(body))
-                }
-                Some(p) if p.kind() == SyntaxKind::FuncCall => match callee(&p).as_deref() {
-                    Some("figure") => {
-                        let (caption, table) = figure_parts(&p, self.src.text());
-                        let text = caption.map(|r| self.plain_text(r)).unwrap_or_default();
-                        (if table { "table" } else { "figure" }, text)
-                    }
-                    Some("table") => ("table", String::new()),
-                    _ => ("other", String::new()),
-                },
-                Some(p) if p.kind() == SyntaxKind::Equation => {
-                    ("equation", self.src.text()[p.range()].to_string())
-                }
-                _ => ("other", String::new()),
-            }
+            named_by(label).map_or(("other", String::new()), |p| self.said_of(&p))
         };
         Target {
             name,
@@ -169,29 +191,96 @@ impl Document {
         }
     }
 
-    /// Patch to name block `block` `name`, so that `@name` refers to it.
-    /// Only a heading, or a block that is one figure, table or display
-    /// equation, can take a name, and only one it does not have yet.
-    pub fn add_label(&self, block: usize, name: &str) -> Result<Patch, EditError> {
-        if !label_name_ok(name) {
-            return Err(EditError::BadName);
+    /// What `node` is to a reference, and words to show for it.
+    fn said_of(&self, node: &LinkedNode) -> (&'static str, String) {
+        let source = self.src.text();
+        match node.kind() {
+            SyntaxKind::Heading => {
+                let body = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::Markup)
+                    .map_or(node.range(), |m| m.range());
+                ("heading", self.plain_text(body))
+            }
+            SyntaxKind::Equation => ("equation", source[node.range()].to_string()),
+            SyntaxKind::FuncCall => match callee(node).as_deref() {
+                Some("figure") => {
+                    let (caption, table) = figure_parts(node, source);
+                    let text = caption.map(|r| self.plain_text(r)).unwrap_or_default();
+                    (if table { "table" } else { "figure" }, text)
+                }
+                Some("table") => ("table", String::new()),
+                Some("math.equation") => match display_maths(node) {
+                    Some(maths) => ("equation", source[maths.range()].to_string()),
+                    None => ("other", String::new()),
+                },
+                _ => ("other", String::new()),
+            },
+            _ => ("other", String::new()),
         }
-        if self.labels().iter().any(|l| l == name) {
-            return Err(EditError::NameTaken);
+    }
+
+    /// Every heading with words, figure and display equation that has no
+    /// name yet, in source order. A table outside a figure has no number
+    /// for a reference to show, so it is left out.
+    pub fn nameless(&self) -> Vec<Nameless> {
+        let mut out = Vec::new();
+        let root = LinkedNode::new(self.src.root());
+        let mut blocks = self.blocks.iter().enumerate().peekable();
+        for node in root.children() {
+            let bare_table =
+                || node.kind() == SyntaxKind::FuncCall && callee(&node).as_deref() == Some("table");
+            if !matches!(
+                node.kind(),
+                SyntaxKind::Heading | SyntaxKind::FuncCall | SyntaxKind::Equation
+            ) || bare_table()
+            {
+                continue;
+            }
+            while blocks
+                .next_if(|(_, b)| b.range.end <= node.range().start)
+                .is_some()
+            {}
+            let Some(&(block, b)) = blocks.peek() else {
+                break;
+            };
+            if self.name_place(b, &node).is_err() {
+                continue;
+            }
+            let (kind, text) = self.said_of(&node);
+            if kind == "other" || (kind == "heading" && text.trim().is_empty()) {
+                continue;
+            }
+            out.push(Nameless {
+                block,
+                kind,
+                text: short(&text),
+                start: b.range.start,
+            });
         }
-        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        out
+    }
+
+    /// Where the name of block `b`, which ends with `node`, goes.
+    fn name_place(&self, b: &Block, node: &LinkedNode) -> Result<usize, EditError> {
         let text = self.src.text();
         let end = b.range.start + text[b.range.clone()].trim_end().len();
         // A label straight after the block, on its line, names it already.
         if text[end..].trim_start_matches([' ', '\t']).starts_with('<') {
             return Err(EditError::NameTaken);
         }
-        // The top-level piece the block ends with.
-        let root = LinkedNode::new(self.src.root());
-        let node = root
-            .children()
-            .find(|n| n.range().start < end && end <= n.range().end)
-            .ok_or(EditError::OutOfBounds)?;
+        if node.range().start >= end || node.range().end < end {
+            // It ends with something else, which may be its name.
+            let named = node.parent().is_some_and(|p| {
+                p.children()
+                    .any(|n| n.kind() == SyntaxKind::Label && n.range().end == end)
+            });
+            return Err(if named {
+                EditError::NameTaken
+            } else {
+                EditError::WrongKind
+            });
+        }
         let fits = match (&b.kind, node.kind()) {
             (BlockKind::Heading(_), SyntaxKind::Heading) => {
                 let named = node
@@ -216,17 +305,42 @@ impl Document {
                 alone
                     && match kind {
                         SyntaxKind::Equation => text[node.range()].starts_with("$ "),
-                        SyntaxKind::FuncCall => {
-                            callee(&node).is_some_and(|c| c == "figure" || c == "table")
-                        }
+                        SyntaxKind::FuncCall => match callee(node).as_deref() {
+                            Some("figure" | "table") => true,
+                            Some("math.equation") => display_maths(node).is_some(),
+                            _ => false,
+                        },
                         _ => false,
                     }
             }
             _ => false,
         };
-        if !fits {
-            return Err(EditError::WrongKind);
+        if fits {
+            Ok(end)
+        } else {
+            Err(EditError::WrongKind)
         }
+    }
+
+    /// Patch to name block `block` `name`, so that `@name` refers to it.
+    /// Only a heading, or a block that is one figure, table or display
+    /// equation, can take a name, and only one it does not have yet.
+    pub fn add_label(&self, block: usize, name: &str) -> Result<Patch, EditError> {
+        if !label_name_ok(name) {
+            return Err(EditError::BadName);
+        }
+        if self.labels().iter().any(|l| l == name) {
+            return Err(EditError::NameTaken);
+        }
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        let end = b.range.start + self.src.text()[b.range.clone()].trim_end().len();
+        // The top-level piece the block ends with.
+        let root = LinkedNode::new(self.src.root());
+        let node = root
+            .children()
+            .find(|n| n.range().start < end && end <= n.range().end)
+            .ok_or(EditError::OutOfBounds)?;
+        let end = self.name_place(b, &node)?;
         Ok(Patch {
             range: end..end,
             text: format!(" <{name}>"),

@@ -2,7 +2,7 @@
 //
 //! Contents lists and page breaks (#199).
 
-use quoin_source::{Config, Document, EditError, NextPage, Patch};
+use quoin_source::{Config, Document, EditError, Listed, NextPage, Patch};
 
 fn open(source: &str) -> Document {
     Document::open(source, Config::default())
@@ -93,14 +93,14 @@ fn a_page_does_not_start_in_a_slot_that_may_be_a_box() {
         assert_eq!(made, Err(EditError::PageBreakInSlot), "{word}");
     }
     assert!(doc.insert_page_break(at("you")).is_ok());
-    assert!(doc.insert_contents(at("e."), None, None).is_ok());
+    assert!(doc.insert_contents(at("e."), None, None, None).is_ok());
 }
 
 #[test]
 fn a_contents_list_has_a_title_and_a_depth() {
     let made = |title, depth| {
         let source = "One.\n";
-        done(source, open(source).insert_contents(0, title, depth))
+        done(source, open(source).insert_contents(0, None, title, depth))
     };
     assert_eq!(made(None, None), "#outline()\n\n|One.\n");
     assert_eq!(
@@ -108,7 +108,11 @@ fn a_contents_list_has_a_title_and_a_depth() {
         "#outline(title: [What is \\*in\\* it], depth: 2)\n\n|One.\n"
     );
     assert_eq!(made(Some(""), None), "#outline(title: none)\n\n|One.\n");
-    assert!(open("One.\n").insert_contents(0, None, Some(0)).is_err());
+    assert!(
+        open("One.\n")
+            .insert_contents(0, None, None, Some(0))
+            .is_err()
+    );
 }
 
 #[test]
@@ -120,7 +124,7 @@ fn what_the_form_does_not_know_is_kept() {
     };
     let source = "#outline(\n  title: [Old],\n  indent: 1em,\n)\n\nOne.\n";
     assert_eq!(
-        set(source, open(source).set_contents(0, None, Some(3))).unwrap(),
+        set(source, open(source).set_contents(0, None, None, Some(3))).unwrap(),
         "#outline(depth: 3, indent: 1em)\n\nOne.\n"
     );
     let source = "One.\n\n#pagebreak(weak: true)\n";
@@ -136,7 +140,7 @@ fn what_the_form_does_not_know_is_kept() {
         "#outline(/* all */)\n",
     ] {
         assert!(
-            open(source).set_contents(0, None, None).is_err(),
+            open(source).set_contents(0, None, None, None).is_err(),
             "{source}"
         );
     }
@@ -169,7 +173,7 @@ fn a_chapter_goes_in_and_comes_out_as_a_block() {
         let source = source.replace('|', "");
         done(
             &source,
-            open(&source).insert_chapter(at, "chapters/a \"b\".typ"),
+            open(&source).insert_chapter(at, "chapters/a \"b\".typ", false),
         )
     };
     let line = r#"#include "chapters/a \"b\".typ""#;
@@ -201,4 +205,56 @@ fn a_chapter_goes_in_and_comes_out_as_a_block() {
     // Which file it is may be worked out, and then it is not Quoin's to take.
     let by_code = open("#include \"a\" + \".typ\"\n");
     assert_eq!(by_code.remove_piece(0), Err(EditError::WrongKind));
+}
+
+#[test]
+fn a_contents_list_can_be_of_figures_or_tables() {
+    let source = "One.\n";
+    let put = |of, title| {
+        done(
+            source,
+            open(source).insert_contents(0, Some(of), title, None),
+        )
+    };
+    let figures = "#outline(title: [Figures], target: figure.where(kind: image))";
+    assert_eq!(
+        put(Listed::Figures, Some("Figures")),
+        format!("{figures}\n\n|One.\n")
+    );
+    assert_eq!(put(Listed::Headings, None), "#outline()\n\n|One.\n");
+    // Changed, or left as it is when it was not said.
+    let set = |of| {
+        let mut doc = open(&format!("{figures}\n"));
+        let patch = doc.set_contents(0, of, Some("T"), None).unwrap();
+        doc.apply(&patch).unwrap();
+        doc.source().to_owned()
+    };
+    assert_eq!(
+        set(Some(Listed::Tables)),
+        "#outline(title: [T], target: figure.where(kind: table))\n"
+    );
+    assert_eq!(set(Some(Listed::Headings)), "#outline(title: [T])\n");
+    assert_eq!(
+        set(None),
+        "#outline(title: [T], target: figure.where(kind: image))\n"
+    );
+}
+
+#[test]
+fn the_first_appendix_starts_the_letters_and_the_next_goes_on_with_them() {
+    let source = "#include \"a.typ\"\n\nEnd.\n";
+    let mut doc = open(source);
+    let end = source.find("End.").unwrap() + 4;
+    let (patch, caret) = doc.insert_chapter(end, "b.typ", true).unwrap();
+    doc.apply(&patch).unwrap();
+    let start =
+        "#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)";
+    let one = format!("#include \"a.typ\"\n\nEnd.\n\n{start}\n\n#include \"b.typ\"\n\n");
+    assert_eq!(doc.source(), format!("{one}\n"));
+    assert_eq!(caret, one.len());
+    let (patch, _) = doc.insert_chapter(caret, "c.typ", true).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), format!("{one}#include \"c.typ\"\n\n\n"));
+    // The numbers of the chapters are still their own.
+    assert_eq!(doc.doc_settings().headings, None);
 }
