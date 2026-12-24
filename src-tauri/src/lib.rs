@@ -32,6 +32,7 @@ pub mod versions;
 pub mod watch;
 pub mod whole;
 
+mod sources;
 mod zotero;
 
 use quoin_versions::words;
@@ -123,6 +124,10 @@ pub fn run() {
             data::draw_data,
             files::add_file,
             files::take_back_file,
+            sources::look_up_doi,
+            sources::add_source,
+            sources::read_source,
+            sources::change_source,
             zotero::zotero_search,
             zotero::zotero_add,
             zotero::zotero_refresh,

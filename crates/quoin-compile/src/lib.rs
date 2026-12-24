@@ -32,6 +32,7 @@ mod pptx;
 mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;
+pub mod sources;
 mod stories;
 mod turns;
 mod web;

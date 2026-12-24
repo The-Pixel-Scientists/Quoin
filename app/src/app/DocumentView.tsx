@@ -1379,6 +1379,8 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         addFile={backend.addBibliography && (() => backend.addBibliography!().then((path) => (path && readBibliography(), path !== null)))}
         needs={backend.citationNeeds}
         zotero={backend.zotero}
+        sources={backend.sources}
+        onSources={readBibliography}
         file={file}
         listIn={rest?.bibliography ?? null}
         list={(holder, add) => editIn(holder, { op: 'listBibliography', file: add })}

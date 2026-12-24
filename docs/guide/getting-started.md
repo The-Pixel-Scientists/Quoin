@@ -76,6 +76,11 @@ they will in the finished document.
   link, put the cursor in its words and choose **Change link**.
 - A web or mail address becomes a link when you type a space or press Enter after
   it, or paste it on its own. To keep it as plain words, undo once.
+- To cite something new, choose **Citation**, then **New source**, and fill in the
+  form. With a DOI, **Look it up** fills it in from [doi.org](https://doi.org);
+  only the DOI is sent, and only when you press it. The document keeps its sources in
+  `sources.bib`. To change one later, choose it in **Citation**, then **Change this
+  source**.
 - When you cite something, **Page or part** adds the place in it, such as `p. 14`.
   Click the citation to change that later.
 - You can also drop a file on the writing. A picture or a data file (CSV, TSV or
