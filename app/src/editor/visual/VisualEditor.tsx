@@ -38,6 +38,18 @@ function range(doc: PMNode, a: number, b: number): Selection {
   return from instanceof TextSelection && to instanceof TextSelection ? TextSelection.create(doc, from.head, to.head) : to;
 }
 
+/** Somewhere in the source to come back to; `whole` when it is a block chosen as one thing, such as a chapter. */
+type Spot = { from: number; to: number; whole?: boolean };
+
+/** The place of a selection, or undefined where the source has none for it. */
+function spotIn(built: Built, { from, to }: Selection): Spot | undefined {
+  const whole = built.blocks.find((b) => !b.editable && b.pmFrom === from && b.pmTo === to);
+  return whole ? { from: whole.src.start, to: whole.src.start, whole: true } : toSourceRange(built, from, to);
+}
+
+/** Where the block that begins at `at` stands when it is one thing, not text to write in. */
+const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
+
 export interface VisualEditorHandle {
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
@@ -409,7 +421,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** Redraws from a view, putting the cursor at `caret` (source bytes) or where it was. */
   const show = useCallback(
-    (next: EditorView, keep?: { from: number; to: number }) => {
+    (next: EditorView, keep?: Spot) => {
       const v = pm.current;
       if (!v) return;
       const b = build(next, cites.current, looks.current, names.current, others.current);
@@ -425,7 +437,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       } else if (next.caret !== undefined) {
         selection = near(b.doc, toPm(b, next.caret));
       } else if (keep) {
-        selection = range(b.doc, toPm(b, keep.from), toPm(b, keep.to));
+        const whole = keep.whole ? wholeAt(b, keep.from) : undefined;
+        selection = whole === undefined ? range(b.doc, toPm(b, keep.from), toPm(b, keep.to)) : near(b.doc, whole);
       }
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
@@ -970,8 +983,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const now = [citations, drawings, chapters, elsewhere];
     if (!v || drawn.current.every((d, i) => d === now[i])) return;
     drawn.current = now;
-    const r = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
-    show(shownView.current, r ? { from: r.from, to: r.to } : undefined);
+    show(shownView.current, spotIn(built.current, v.state.selection));
   }, [citations, drawings, chapters, elsewhere, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
@@ -993,8 +1005,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const v = pm.current;
     const was = shownSource.current;
     if (!v || view.source === was) return;
-    const at = toSourceRange(built.current, v.state.selection.from, v.state.selection.to);
-    show(view, at ? movedWith(was, view.source, at) : { from: 0, to: 0 });
+    const at = spotIn(built.current, v.state.selection);
+    show(view, at ? { ...movedWith(was, view.source, at), whole: at.whole === true } : { from: 0, to: 0 });
   }, [view, show]);
 
   useImperativeHandle(
@@ -1013,8 +1025,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const v = pm.current;
         if (!v) return;
         // A chapter or other fixed block is chosen itself, not what follows it.
-        const fixed = built.current.blocks.find((b) => !b.editable && b.src.start === offset);
-        const at = fixed ? fixed.pmFrom : toPm(built.current, offset);
+        const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
         v.dispatch(v.state.tr.setSelection(near(v.state.doc, at)).scrollIntoView());
         if (!quiet) v.focus();
       },

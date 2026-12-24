@@ -14,17 +14,21 @@ const ALONE: Rest = { files: 0, words: 0, targets: [], bibliography: null, main:
 /** Long enough for a run of typing to end. */
 const PAUSE_MS = 400;
 
-/** Null until it is known for `file`. `now` asks again at once, and `drawn` changes as the pages do. */
+/** Null until it is known for `file`. `now` asks again at once, and `drawn` changes at every drawing, one that fails too. */
 export function useRest(backend: Backend, file: string | null, root: string | undefined, drawn: unknown): { rest: Rest | null; targets: RefTarget[]; now: () => Promise<void> } {
   const [held, setHeld] = useState<{ file: string; json: string } | null>(null);
   const asked = useRef(0);
+  /** The newest question answered so far. */
+  const landed = useRef(0);
   const now = useCallback(async () => {
     if (!file || !root) return;
     const n = ++asked.current;
     const rest = (await backend.restOfDocument?.(file).catch(() => undefined)) ?? ALONE;
     const json = JSON.stringify(rest);
+    if (n < landed.current) return;
+    landed.current = n;
     // The same answer again leaves what is made from it as it is.
-    if (n === asked.current) setHeld((old) => (old?.file === file && old.json === json ? old : { file, json }));
+    setHeld((old) => (old?.file === file && old.json === json ? old : { file, json }));
   }, [backend, file, root]);
   useEffect(() => void now(), [now]);
   useEffect(() => {

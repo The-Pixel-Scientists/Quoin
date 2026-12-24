@@ -291,7 +291,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
   /** What the document's other files say (#212). */
-  const { rest, targets: elsewhere, now: askRest } = useRest(backend, file, root, pages);
+  const { rest, targets: elsewhere, now: askRest } = useRest(backend, file, root, diagnostics);
+  /** The form reads the settings as it opens, and from a chapter they are in another file. */
+  const openSettings = async () => {
+    if (file !== doc?.main) await askRest();
+    setSettingsOpen(true);
+  };
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** What each of the document's files is called (#207), read again on coming back from one. */
   const [titles, setTitles] = useState<readonly Chapter[]>([]);
@@ -1026,7 +1031,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
             </select>
           )}
           {writing && shown?.file === file && (
-            <Button onClick={() => setSettingsOpen(true)} title="Title, paper, margins, language and text size">
+            <Button onClick={() => void openSettings()} title="Title, paper, margins, language and text size">
               Settings
             </Button>
           )}

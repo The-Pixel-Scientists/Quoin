@@ -48,7 +48,8 @@ const NONE: readonly string[] = [];
 
 /** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
 export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: { open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
-  const { doc, openFile } = useStore();
+  const { doc, openFile, prefs } = useStore();
+  const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -78,10 +79,10 @@ export function CommandPalette({ open, onOpenChange, actions, pinned = NONE }: {
       { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
     ];
     const files: Command[] = (doc?.files ?? [])
-      .filter((f) => TEXT_FILE.test(f) && !OWN_FILE.test(f))
+      .filter((f) => TEXT_FILE.test(f) && (expert || !OWN_FILE.test(f)))
       .map((f) => ({ id: `f-${f}`, group: 'Files', title: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
     return [...actions, ...looks, ...files];
-  }, [actions, doc, openFile]);
+  }, [actions, doc, openFile, expert]);
 
   const shown = useMemo(() => {
     if (!query.trim()) {

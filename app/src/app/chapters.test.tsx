@@ -165,11 +165,59 @@ describe('from inside a chapter (issue #212)', () => {
     // Basic calls it by its heading.
     expect(document.querySelector('header h1')?.textContent).toBe('The old harbour');
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const title = screen.getByRole('textbox', { name: 'Title' }) as HTMLInputElement;
+    const title = (await screen.findByRole('textbox', { name: 'Title' })) as HTMLInputElement;
     expect(title.value).toBe('The book');
     await user.type(title, 's');
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'setDocSetting', rule: 'document', name: 'title', value: '"The books"' }]]));
+  });
+
+  it('opens Settings with what was last saved, while the document has an error', async () => {
+    let title = 'The book';
+    const { user } = await inChapter((backend) => {
+      backend.compile = async () => ({ pages: null, diagnostics: [{ severity: 'error', message: 'No.', file: null, range: null, hints: [], package: null }], millis: 1, frames: [], findings: [] }) as never;
+      backend.restOfDocument = async (f) => (f === 'main.typ' ? { ...REST, words: 5, main: null } : { ...REST, main: { ...REST.main!, settings: { title } } });
+    });
+    title = 'Another book';
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(((await screen.findByRole('textbox', { name: 'Title' })) as HTMLInputElement).value).toBe('Another book');
+  });
+
+  it('keeps the chapter chosen when the rest of the document is known late', async () => {
+    const { backend } = shell({ ...BOOK });
+    let known = () => {};
+    backend.restOfDocument = async (f) => {
+      if (f === 'main.typ') await new Promise<void>((done) => (known = done));
+      return { ...REST, main: null };
+    };
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await editor('main.typ');
+    await user.click(screen.getByRole('button', { name: /chapters\/one\.typ/ }));
+    await editor('chapters/one.typ');
+    await user.click(screen.getByRole('button', { name: 'Back to Book' }));
+    await editor('main.typ');
+    const chosen = () => expect(document.querySelector('.q-piece-chapter.ProseMirror-selectednode')).toBeTruthy();
+    await waitFor(chosen);
+    known();
+    await screen.findByText('1,501 words');
+    chosen();
+  });
+
+  it('keeps the files Quoin writes for itself out of the way in Basic', async () => {
+    for (const mode of ['basic', 'expert']) {
+      localStorage.setItem('quoin.mode', mode);
+      const { backend } = shell({ ...BOOK, 'quoin-data.typ': '', 'quoin-frames.typ': '' });
+      const { unmount } = render(<App backend={backend} />);
+      const user = userEvent.setup();
+      await editor('main.typ');
+      const n = mode === 'basic' ? 0 : 2;
+      expect(screen.queryAllByRole('button', { name: /quoin-(data|frames)/ })).toHaveLength(n);
+      await user.keyboard('{Control>}k{/Control}');
+      await user.type(await screen.findByRole('combobox'), 'quoin-');
+      expect(screen.queryAllByRole('option', { name: /quoin-(data|frames)/ })).toHaveLength(n);
+      unmount();
+    }
   });
 
   it('points at a heading in another chapter', async () => {

@@ -2,11 +2,12 @@
 //! What a file needs to know of the rest of the document (issue #212). The
 //! visual editor holds one file; a book is written in several.
 
-use quoin_source::{Config, DocSettings, Document, Running, Target, reads};
+use quoin_source::{DocSettings, Running, Target, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
 use crate::document::Documents;
+use crate::editor::EditorDoc;
 use crate::search::is_writing;
 use crate::zotero::made_of;
 
@@ -40,14 +41,17 @@ pub struct Rest {
     pub main: Option<Main>,
 }
 
-/// The document around `writing`, whose main file is `main`.
-fn rest(main: &str, writing: &str, parts: Vec<(String, String)>) -> Rest {
+/// The document around `writing`, whose main file is `main`. Each file is
+/// read with the names `declarations` hold, as it is when it is on screen, or
+/// its words would count differently from there.
+fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, declarations: &[String]) -> Rest {
     let mut out = Rest::default();
     for (file, source) in parts {
         if file == writing {
             continue;
         }
-        let doc = Document::open(source.as_str(), Config::default());
+        let opened = EditorDoc::open(&source, declarations.iter().map(String::as_str));
+        let doc = opened.document();
         if file == main {
             out.main = Some(Main {
                 settings: doc.doc_settings(),
@@ -80,7 +84,7 @@ pub async fn rest_of_document<R: Runtime>(
 ) -> Result<Rest, String> {
     let open = documents.get(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (main, parts) = {
+        let (main, parts, declarations) = {
             let open = open.lock().map_err(|e| e.to_string())?;
             let main = open.location.main.clone();
             let text = |file: &str| open.compiler.source(file);
@@ -89,10 +93,10 @@ pub async fn rest_of_document<R: Runtime>(
                 // A document of its own beside the open one.
                 parts = made_of(&path, &text);
             }
-            (main, parts)
+            (main, parts, open.declarations())
         };
         // Read with the document let go, so that nobody's typing waits.
-        Ok(rest(&main, &path, parts))
+        Ok(rest(&main, &path, parts, &declarations))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -109,7 +113,7 @@ mod tests {
                 .find(|(name, _)| *name == f)
                 .map(|(_, s)| s.to_string())
         };
-        rest("main.typ", writing, made_of("main.typ", &text))
+        rest("main.typ", writing, made_of("main.typ", &text), &[])
     }
 
     const BOOK: &[(&str, &str)] = &[
@@ -143,6 +147,17 @@ mod tests {
         let main = rest.main.unwrap();
         assert_eq!(main.settings.title.as_deref(), Some("Tides"));
         assert_eq!(main.running.numbers.as_deref(), Some("\"1\""));
+    }
+
+    #[test]
+    fn words_in_a_declared_function_count_from_everywhere() {
+        let source = "#import \"/template/lib.typ\": *\n\n#aside[Four words in here.]\n";
+        let settings = "[editor]\nfunctions = [\"aside\"]\n".to_string();
+        let parts = || vec![("one.typ".to_string(), source.to_string())];
+        let words = |declared: &[String]| rest("main.typ", "main.typ", parts(), declared).words;
+        let on_screen = EditorDoc::open(source, [settings.as_str()]);
+        assert_eq!(on_screen.document().counts().words, 4);
+        assert_eq!((words(&[settings]), words(&[])), (4, 0));
     }
 
     #[test]
