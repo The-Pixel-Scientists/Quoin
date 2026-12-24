@@ -37,7 +37,7 @@ const BATCH: usize = 50;
 
 /// Why Zotero did not answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Trouble {
+pub(crate) enum Trouble {
     /// Nothing is listening: Zotero is not running.
     Closed,
     /// It is running and its owner has not let other programs in.
@@ -106,7 +106,7 @@ struct Link {
 // `ring` has no post-quantum algorithms, which is why its use is deprecated.
 // It is the updater's choice too, and nothing here is encrypted.
 #[allow(deprecated)]
-fn client() -> Result<reqwest::Client, Trouble> {
+pub(crate) fn client() -> Result<reqwest::Client, Trouble> {
     // Building a client fails without a TLS provider, though this one only
     // speaks plain HTTP. The updater sets the same one when it runs first.
     if rustls::crypto::CryptoProvider::get_default().is_none() {

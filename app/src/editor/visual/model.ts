@@ -15,6 +15,7 @@
 import { Schema } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
 
+import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
 
 export interface SourceRange {
@@ -1843,6 +1844,34 @@ export function reach(doc: PMNode, pos: number, back: boolean, word: boolean): n
     length = parts.slice(0, n).join('').length;
   }
   return back ? pos - length : pos + length;
+}
+
+/** A paragraph's words as they are read, one letter for each position in it. What is not words is U+FFFC. */
+export function readOut(block: PMNode): string {
+  // A character the source writes with a backslash is a chip that shows it.
+  const shown = (leaf: PMNode) => (leaf.attrs['kind'] === 'fixed-text' && String(leaf.attrs['label']).length === 1 ? String(leaf.attrs['label']) : '\ufffc');
+  return block.textBetween(0, block.content.size, undefined, shown);
+}
+
+/** Each paragraph of the page with words to check for grammar (issue #288), once. */
+export function paragraphsIn(doc: PMNode): string[] {
+  const out = new Set<string>();
+  doc.descendants((node) => {
+    if (!node.isTextblock) return true;
+    const text = readOut(node);
+    if (/\p{L}\s+\p{L}/u.test(text)) out.add(text);
+    return false;
+  });
+  return [...out];
+}
+
+/** What was found at a ProseMirror position, with its paragraph and its ProseMirror range. */
+export function findingAt(doc: PMNode, pos: number, found: ReadonlyMap<string, readonly GrammarFinding[]>): { paragraph: string; finding: GrammarFinding; from: number; to: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  if (!$pos.parent.isTextblock) return null;
+  const paragraph = readOut($pos.parent);
+  const finding = found.get(paragraph)?.find((f) => f.from <= $pos.parentOffset && $pos.parentOffset <= f.to);
+  return finding ? { paragraph, finding, from: $pos.start() + finding.from, to: $pos.start() + finding.to } : null;
 }
 
 /** The word at a ProseMirror position, with its ProseMirror range. */

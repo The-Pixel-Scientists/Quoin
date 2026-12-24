@@ -669,6 +669,18 @@
   }
 }
 
+/* Grammar has two straight lines, where a spelling has a wavy one. */
+.q-visual .q-grammar {
+  text-decoration: underline double var(--color-accent);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.2em;
+}
+@media (forced-colors: active) {
+  .q-visual .q-grammar {
+    text-decoration-color: CanvasText;
+  }
+}
+
 /* The drawn maths field (issue #20) fills its box. */
 .q-mathfield {
   display: block;

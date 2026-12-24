@@ -21,7 +21,7 @@ import { wordsIn } from '../layout/wordsIn.ts';
 import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
-import type { ChipToChange, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
+import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
@@ -31,6 +31,7 @@ import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, pieceIn, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
@@ -80,6 +81,7 @@ import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts'
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
+import { useGrammar } from './grammar.ts';
 import { fileNames, useStore } from './store.tsx';
 import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
 import { countFindings } from './findings.ts';
@@ -315,6 +317,14 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   );
   const doneSpelling = useCallback(() => {
     setSpellingAt(null);
+    requestAnimationFrame(() => pane.current?.focus());
+  }, []);
+  /** What the grammar check found, and the one being asked about (issue #288). */
+  const grammar = useGrammar({ backend, prefs, on: visual, page: shown?.view ?? null, root: doc?.root, paragraphs: () => pane.current?.paragraphs() ?? [], say });
+  const [grammarAt, setGrammarAt] = useState<GrammarAsked | null>(null);
+  const ignoreGrammar = useCallback((asked: GrammarAsked) => grammar.ignore(asked.paragraph, asked.finding), [grammar.ignore]);
+  const doneGrammar = useCallback(() => {
+    setGrammarAt(null);
     requestAnimationFrame(() => pane.current?.focus());
   }, []);
   /** The document's bibliography entries (issue #21), read again when a file changes outside Quoin. */
@@ -756,7 +766,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
   const inEditor = visual && shown?.file === file;
   /** A dialog is open that remembers where in the text it was asked for. */
   const holding = useRef(false);
-  holding.current = asking !== null || mathAt !== null || spellingAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null || figures !== null;
+  holding.current = asking !== null || mathAt !== null || spellingAt !== null || grammarAt !== null || adding !== null || pieceAt !== null || chapterAt !== null || lockedAt !== null || commentOn !== null || altFor !== null || dataUse !== null || framePicture !== null || packageWanted !== null || figures !== null;
   const isHeld = useCallback(() => holding.current || choosing.current, []);
   useEffect(() => {
     if (!inEditor || !file) return;
@@ -1420,6 +1430,12 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         addWord={addWord}
         onClose={doneSpelling}
       />
+      <GrammarDialog
+        asked={grammarAt}
+        replace={(from, to, text) => pane.current?.apply({ op: 'replaceText', from, to, text }, true) ?? Promise.resolve('The visual editor is not open.')}
+        ignore={ignoreGrammar}
+        onClose={doneGrammar}
+      />
       <ColourDialog open={asking === 'colour'} at={askedAt} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
       <CitationDialog
         open={asking === 'citation'}
@@ -1621,7 +1637,7 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
                   {!visual ? (
                     <SourceEditor ref={editor} file={file} text={text} onChange={edit} onCaret={onCaret} colourise={backend.highlight} />
                   ) : shown?.file === file ? (
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} chapters={chapters} elsewhere={elsewhere} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} chapters={chapters} elsewhere={elsewhere} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
                   )}

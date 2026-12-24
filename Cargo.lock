@@ -4026,6 +4026,7 @@ dependencies = [
  "percent-encoding",
  "plist",
  "quoin-compile",
+ "quoin-grammar",
  "quoin-import",
  "quoin-source",
  "quoin-versions",
@@ -4074,6 +4075,13 @@ dependencies = [
  "typst-render",
  "typst-svg",
  "zip",
+]
+
+[[package]]
+name = "quoin-grammar"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

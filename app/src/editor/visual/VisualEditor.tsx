@@ -19,7 +19,8 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, inLastLine, inText, lastFigure, linkAt, reach, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, SIDE_WORDS, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
+import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
@@ -63,6 +64,8 @@ function pictureAt(doc: PMNode, at: number): NodeSelection | null {
 }
 
 export interface VisualEditorHandle {
+  /** The page's paragraphs, for the grammar check. */
+  paragraphs: () => string[];
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
   /** Puts the cursor at a source byte offset. */
@@ -196,6 +199,34 @@ interface Props {
   shortcuts?: Record<ShortcutCommand, string>;
   /** The person asked about a word's spelling (F7, or a right-click on an underlined word); its range is in source bytes. */
   onSpelling?: (word: { word: string; from: number; to: number }) => void;
+  /** What the grammar check found, by the paragraph it is in (issue #288). */
+  grammar?: Grammar;
+  /** The person asked about one of those, with the same key or click as for spelling. */
+  onGrammar?: (asked: GrammarAsked) => void;
+}
+
+type Grammar = ReadonlyMap<string, readonly GrammarFinding[]>;
+
+/** A finding asked about: its words, and their range in source bytes, or null where they cannot be changed in one go. */
+export interface GrammarAsked {
+  paragraph: string;
+  finding: GrammarFinding;
+  words: string;
+  at: { from: number; to: number } | null;
+}
+
+const NO_GRAMMAR: Grammar = new Map();
+
+/** Two lines under what the grammar check found, so that it does not look like a spelling. */
+function grammarMarks(doc: PMNode, found: Grammar): Decoration[] {
+  const marks: Decoration[] = [];
+  if (found.size === 0) return marks;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    for (const f of found.get(readOut(node)) ?? []) marks.push(Decoration.inline(pos + 1 + f.from, pos + 1 + f.to, { class: 'q-grammar' }));
+    return false;
+  });
+  return marks;
 }
 
 /** Underlines each misspelt word, also one that is bold only in part. */
@@ -411,7 +442,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -436,7 +467,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
   const pastePlain = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -469,9 +500,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
-  const spelling = useRef({ misspelt, commented, doc: null as PMNode | null, set: DecorationSet.empty });
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
+  const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
+  spelling.current.grammar = grammar;
   spelling.current.commented = commented;
   /** Matches shown while finding (#125), drawn even while the find box has focus. */
   const finds = useRef<{ all: { from: number; to: number }[]; current: number }>({ all: [], current: -1 });
@@ -482,6 +514,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const r = toSourceRange(built.current, w.from, w.to);
     if (!r || !latest.current.onSpelling) return false;
     latest.current.onSpelling({ word: w.word, from: r.from, to: r.to });
+    return true;
+  }, []);
+
+  /** Asks about what the grammar check found at a ProseMirror position, if anything. */
+  const askGrammar = useCallback((doc: PMNode, pos: number) => {
+    const at = findingAt(doc, pos, spelling.current.grammar);
+    if (!at || !latest.current.onGrammar) return false;
+    const { paragraph, finding } = at;
+    latest.current.onGrammar({ paragraph, finding, words: paragraph.slice(finding.from, finding.to), at: toSourceRange(built.current, at.from, at.to) ?? null });
     return true;
   }, []);
 
@@ -770,7 +811,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const sp = spelling.current;
         if (sp.doc !== state.doc) {
           sp.doc = state.doc;
-          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
+          const marks = [...spellingMarks(state.doc, sp.misspelt).find(), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
         return sp.set;
@@ -913,10 +954,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           latest.current.onDrag?.(null);
           return false;
         },
-        // A right-click on an underlined word offers spellings.
+        // A right-click on an underlined word offers spellings, or says what is wrong with its grammar.
         contextmenu(view, e) {
           const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
-          if (!at || !askSpelling(view.state.doc, at.pos, true)) return false;
+          if (!at || !(askSpelling(view.state.doc, at.pos, true) || askGrammar(view.state.doc, at.pos))) return false;
           e.preventDefault();
           return true;
         },
@@ -1010,7 +1051,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         pastePlain.current = isMod(e) && e.shiftKey && !e.altKey && key.toLowerCase() === 'v';
         const keys = latest.current.shortcuts;
         if (matches(e, keys.spelling)) {
-          askSpelling(view.state.doc, view.state.selection.head, false);
+          // A word that is spelt right has nothing to ask about but its grammar.
+          const at = view.state.selection.head;
+          if (!askSpelling(view.state.doc, at, true) && !askGrammar(view.state.doc, at)) askSpelling(view.state.doc, at, false);
           return true;
         }
         if (key === 'Enter' && isMod(e) && !e.shiftKey && !e.altKey) {
@@ -1258,7 +1301,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (!v) return;
     spelling.current.doc = null;
     v.updateState(v.state);
-  }, [misspelt, commented]);
+  }, [misspelt, grammar, commented]);
 
   // A picture that has been read is drawn where it stands.
   useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
@@ -1323,6 +1366,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       focus: () => pm.current?.focus(),
       composing: () => composing.current !== null,
       source: () => shownSource.current,
+      paragraphs: () => (pm.current ? paragraphsIn(pm.current.state.doc) : []),
       apply: (edit, quiet) => {
         if (edit.op !== 'assistant') return run(() => [edit], quiet);
         // An assistant's change never breaks into a word an input method is

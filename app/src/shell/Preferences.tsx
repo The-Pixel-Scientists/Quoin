@@ -16,8 +16,8 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { useStore } from '../app/store.tsx';
-import { READING_SIZES } from '../app/prefs.ts';
-import type { Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
+import { LANGUAGETOOL, READING_SIZES } from '../app/prefs.ts';
+import type { Grammar, Mode, PageColour, ReadingFont, Spelling } from '../app/prefs.ts';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import type { Starter } from '../app/backend.ts';
 import { fileNameFor } from '../layout/presetFile.ts';
@@ -78,8 +78,76 @@ function Choices<T extends string | number>({ label, value, options, onChange }:
   );
 }
 
+/** Who looks for slips of grammar, and where LanguageTool is (issue #288). */
+function GrammarSettings() {
+  const { prefs, setPrefs, backend } = useStore();
+  const [there, setThere] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const find = async () => {
+    setLooking(true);
+    setThere('Looking for LanguageTool. The first time can take a minute.');
+    const answer = await backend.grammar!.find(prefs.languagetool).then(
+      () => 'LanguageTool is there and answers.',
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    setThere(answer);
+    setLooking(false);
+  };
+  return (
+    <section aria-labelledby="pref-grammar" className="flex flex-col gap-4">
+      <h3 id="pref-grammar" className="font-semibold">
+        Grammar
+      </h3>
+      <p className="-mt-2 text-sm text-muted">Puts two lines under what may be a slip, such as “could of” or “the the”. Press F7 on one, or right-click it, to see why. Your words stay on this computer.</p>
+      <Choices<Grammar>
+        label="Checked by"
+        value={prefs.grammar}
+        options={[
+          { id: 'off', label: 'Off' },
+          { id: 'own', label: 'Quoin' },
+          { id: 'languagetool', label: 'LanguageTool' },
+        ]}
+        onChange={(grammar) => {
+          setPrefs({ grammar });
+          setThere(null);
+        }}
+      />
+      {prefs.grammar === 'own' && <p className="text-sm text-muted">A short list of common slips in English. LanguageTool finds more, once it is on this computer.</p>}
+      {prefs.grammar === 'languagetool' && (
+        <div className="flex flex-col gap-2">
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Address of LanguageTool on this computer
+            <input
+              type="text"
+              inputMode="url"
+              spellCheck={false}
+              value={prefs.languagetool}
+              maxLength={200}
+              onChange={(e) => {
+                setPrefs({ languagetool: e.target.value });
+                setThere(null);
+              }}
+              placeholder={LANGUAGETOOL}
+              className="min-h-control rounded-md border border-divider bg-surface px-2.5 text-sm font-normal"
+            />
+          </label>
+          <p className="text-xs text-muted">LanguageTool is a free program that you install and start yourself. “Getting started” in the guides says how.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button aria-disabled={looking || undefined} onClick={() => !looking && void find()}>
+              See if it answers
+            </Button>
+            <p role="status" className="text-sm">
+              {there}
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PreferencesDialog({ open, onOpenChange, workspace, starters = [] }: { open: boolean; onOpenChange: (open: boolean) => void; workspace?: Workspace; starters?: Starter[] }) {
-  const { prefs, setPrefs, say } = useStore();
+  const { prefs, setPrefs, say, backend } = useStore();
   return (
     <Dialog
       open={open}
@@ -205,6 +273,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
               onChange={(spelling) => setPrefs({ spelling })}
             />
           </section>
+          {backend.grammar && <GrammarSettings />}
           {prefs.mode === 'expert' && workspace && <WorkspaceSettings workspace={workspace} starters={starters} />}
           <ShortcutSettings workspace={prefs.mode === 'expert' ? workspace : undefined} />
           <AssistantSettings />
