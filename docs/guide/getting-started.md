@@ -42,6 +42,10 @@ they will in the finished document.
 - **Contents** adds a table of contents, with the title and the depth of heading
   you choose. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
+- To put things in another order, press Alt+Shift+Up or Alt+Shift+Down (Control+Shift
+  on a Mac). It moves the paragraph, list item, picture, table or chapter you are in,
+  or all that you have selected, past the one above or below. **Move up** and **Move
+  down** do the same.
 - For a long document, **Chapter** adds one as a file of its own. Give it a name,
   then click it in the writing to open it. **Back to** at the top goes back to the
   document. To take a chapter out, put the cursor just after it and press Backspace

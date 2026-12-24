@@ -295,6 +295,7 @@ export type Edit =
   | { op: 'setPageBreak'; block: number; next: NextPage }
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean }
+  | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }

@@ -16,7 +16,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 
 
 import { movedWith } from '../../assistant/edits.ts';
 import { setVisualEditCommands } from '../../shell/editCommands.ts';
-import { matches, resolveShortcuts } from '../../shell/shortcuts.ts';
+import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { DRESSINGS, NO_CHAPTERS, NO_TARGETS, blockAt, build, chipText, inLastLine, lastFigure, linkAt, toPm, toSource, toSourceRange, wordAt, wordsIn } from './model.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
@@ -71,6 +71,8 @@ export interface VisualEditorHandle {
   toggleMark: (mark: Dressing) => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
+  /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
+  move: (up: boolean) => void;
   /** Puts the cursor in a slot of the template, making a line there if it is empty. */
   openSlot: (name: string) => void;
   /** What is selected, as source bytes, or null: words, or a picture or other fixed block. */
@@ -435,7 +437,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (next.selection) {
         selection = range(b.doc, toPm(b, next.selection[0]), toPm(b, next.selection[1]));
       } else if (next.caret !== undefined) {
-        selection = near(b.doc, toPm(b, next.caret));
+        const whole = keep?.whole ? wholeAt(b, next.caret) : undefined;
+        selection = near(b.doc, whole ?? toPm(b, next.caret));
       } else if (keep) {
         const whole = keep.whole ? wholeAt(b, keep.from) : undefined;
         selection = whole === undefined ? range(b.doc, toPm(b, keep.from), toPm(b, keep.to)) : near(b.doc, whole);
@@ -459,6 +462,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (edits.length === 0) return null;
         const sel = v.state.selection;
         const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        // What is chosen as one thing still is after it has moved.
+        const whole = edits.some((e) => ['moveBlocks', 'undo', 'redo'].includes(e.op));
         const before = shownSource.current;
         let answer: EditorView | null = null;
         let refused: string | null = null;
@@ -481,7 +486,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // writes above.
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
-          show(answer, movedWith(before, answer.source, keep));
+          show(answer, { ...movedWith(before, answer.source, keep), whole });
           latest.current.onView(answer);
         }
         return refused;
@@ -552,6 +557,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, at }];
       }),
+    [run],
+  );
+
+  /** Moves whole blocks up or down (issue #224). */
+  const moveBlocks = useCallback(
+    (up: boolean) =>
+      void run((bb, state) => {
+        const { from, to } = state.selection;
+        // A selection that only touches the edge of a block has nothing in it.
+        const first = from === to ? blockAt(bb, from) : bb.blocks.find((x) => x.pmTo > from);
+        const last = from === to ? first : bb.blocks.findLast((x) => x.pmFrom < to);
+        if (!first || !last || first.index < 0 || last.index < first.index) return [];
+        const start = (first.editable ? toSource(bb, Math.max(from, first.pmFrom), 'after') : undefined) ?? first.src.start;
+        const end = state.selection.empty || !first.editable ? start : (toSource(bb, to) ?? last.src.end);
+        return [{ op: 'moveBlocks', first: first.index, last: last.index, up, from: start, to: end }];
+      }).then(() => pm.current && pm.current.dispatch(pm.current.state.tr.scrollIntoView())),
     [run],
   );
 
@@ -920,6 +941,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           latest.current.onAsk(ask);
           return true;
         }
+        const way = moveOf(e);
+        if (way) return moveBlocks(way === 'up'), true;
         if (matches(e, keys.bold)) return toggleMark('strong'), true;
         if (matches(e, keys.italic)) return toggleMark('emph'), true;
         if (matches(e, keys.underline)) return toggleMark('underline'), true;
@@ -1088,6 +1111,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       toggleQuotation: () => {
         toggleQuotation();
+        pm.current?.focus();
+      },
+      move: (up) => {
+        moveBlocks(up);
         pm.current?.focus();
       },
       openSlot: (name) => {

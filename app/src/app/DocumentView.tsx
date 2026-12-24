@@ -65,7 +65,7 @@ import { LOOK_FILE } from '../template/look.ts';
 import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
-import { keysOf, matches, pageBreakKeys } from '../shell/shortcuts.ts';
+import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -1093,6 +1093,15 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
         <Button variant="quiet" onClick={addChapter}>
           Chapter
         </Button>
+      ) },
+    onBar('move') && { id: 'move', fold: 20, node: (
+        <>
+          {[true, false].map((up) => (
+            <Button key={String(up)} variant="quiet" onClick={() => pane.current?.move(up)} title={`Move the paragraph, picture or chapter ${up ? 'up' : 'down'} (${moveKeys(up).join('+')})`}>
+              {up ? 'Move up' : 'Move down'}
+            </Button>
+          ))}
+        </>
       ) },
     onBar('footnote') && { id: 'footnote', fold: 6, node: (
         <Button variant="quiet" onClick={() => ask('footnote')} aria-keyshortcuts="Control+Alt+F Meta+Alt+F" title={tip('Footnote', 'footnote')}>

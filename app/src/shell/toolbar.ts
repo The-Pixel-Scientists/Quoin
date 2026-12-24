@@ -15,6 +15,7 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'contents', title: 'Table of contents' },
   { id: 'pagebreak', title: 'Page break' },
   { id: 'chapter', title: 'Chapter' },
+  { id: 'move', title: 'Move up and down' },
   { id: 'footnote', title: 'Footnote' },
   { id: 'reference', title: 'Cross-reference' },
   { id: 'citation', title: 'Citation' },

@@ -234,7 +234,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger', action?: Toast['action']) => {
     const id = nextToast.current++;
     // Only the newest message keeps a button: an older Undo would undo the wrong step.
-    setToasts((all) => [...(action ? all.filter((t) => !t.action) : all).slice(-3), { id, text: words, tone, urgent, ...(action ? { action } : {}) }]);
+    // One said again, such as by a key held down, takes the place of the last.
+    setToasts((all) => [...all.filter((t) => t.text !== words && !(action && t.action)).slice(-3), { id, text: words, tone, urgent, ...(action ? { action } : {}) }]);
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 

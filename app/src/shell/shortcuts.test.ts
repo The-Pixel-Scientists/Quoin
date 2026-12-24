@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { MENU_KEYS, SHORTCUTS, checkShortcut, chordKeys, chordOf, matches, normalChord, resolveShortcuts } from './shortcuts.ts';
+import { MENU_KEYS, SHORTCUTS, checkShortcut, chordKeys, chordOf, matches, moveOf, normalChord, resolveShortcuts } from './shortcuts.ts';
 
 const press = (key: string, code: string, mods: { ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean } = {}) => ({
   key,
@@ -35,6 +35,13 @@ describe('chords (issue #42)', () => {
     expect(chordOf(press('j', 'KeyJ', { ctrl: true }))).toBe('Mod+J');
     expect(chordOf(press('Control', 'ControlLeft', { ctrl: true }))).toBeNull();
     expect(chordOf(press('j', 'KeyJ'))).toBeNull();
+  });
+
+  it('moves a paragraph with Alt+Shift and an arrow, and with nothing else held', () => {
+    expect(moveOf(press('ArrowUp', 'ArrowUp', { alt: true, shift: true }))).toBe('up');
+    expect(moveOf(press('ArrowDown', 'ArrowDown', { alt: true, shift: true }))).toBe('down');
+    expect(moveOf(press('ArrowLeft', 'ArrowLeft', { alt: true, shift: true }))).toBeNull();
+    for (const held of [{ alt: true }, { shift: true }, { ctrl: true, shift: true }, { ctrl: true, alt: true, shift: true }]) expect(moveOf(press('ArrowUp', 'ArrowUp', held))).toBeNull();
   });
 
   it('goes by the letter the layout types, and by its place only where that is not a Latin one', () => {
