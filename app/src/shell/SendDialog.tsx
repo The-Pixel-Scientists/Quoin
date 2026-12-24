@@ -68,12 +68,17 @@ export function SendDialog({ open, contents, remarks, onClose, onChoose }: { ope
             <>
               <p className="text-sm">
                 {found.unsure
-                  ? `The document has an error, so Quoin cannot tell which files it needs. All ${found.files} files in its folder go.`
+                  ? `The document has an error, so Quoin cannot tell which files it needs. All ${found.files} files in its folder go, except hidden ones.`
                   : 'The writing goes, with its pictures, data, bibliography and template.'}
               </p>
               {found.fonts.length > 0 && (
                 <p className="rounded-md bg-sunken px-3 py-2 text-sm">
                   {several(found.fonts)} {found.fonts.length === 1 ? 'is a font' : 'are fonts'} on your computer and will not go. Without {found.fonts.length === 1 ? 'it' : 'them'}, the pages will look different on theirs.
+                </p>
+              )}
+              {found.packages.length > 0 && (
+                <p className="rounded-md bg-sunken px-3 py-2 text-sm">
+                  {several(found.packages)} {found.packages.length === 1 ? 'is a package' : 'are packages'} on your computer and will not go. Without {found.packages.length === 1 ? 'it' : 'them'}, the pages cannot be drawn on theirs.
                 </p>
               )}
               {found.comments > 0 && tick('comments', found.comments === 1 ? 'With the comment' : `With the ${found.comments} comments`, 'Names, dates and answers go too.')}

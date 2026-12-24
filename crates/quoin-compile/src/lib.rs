@@ -174,6 +174,17 @@ fn inside_folder(path: &str) -> bool {
         })
 }
 
+/// What a document is made of, for sending it to somebody (issue #279).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MadeOf {
+    /// The files in its folder that it reads, sorted.
+    pub files: Vec<String>,
+    /// Fonts it prints that are on this computer only.
+    pub fonts: Vec<String>,
+    /// Packages it uses that are on this computer only.
+    pub packages: Vec<String>,
+}
+
 /// Where a document lives: its folder, and the file Typst starts from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -662,10 +673,9 @@ impl Compiler {
         }
     }
 
-    /// The files in the document's folder that it is made of, sorted, and
-    /// the fonts in it that are on this computer only. Nothing when the
-    /// document has errors, since a file named after one is never read.
-    pub fn made_of(&self) -> Option<(Vec<String>, Vec<String>)> {
+    /// What the document is made of. Nothing when it has errors, since a
+    /// file named after one is never read.
+    pub fn made_of(&self) -> Option<MadeOf> {
         let world = ExportWorld {
             document: &self.world,
             library: &self.world.library,
@@ -674,11 +684,20 @@ impl Compiler {
         };
         let document = typst::compile::<PagedDocument>(&world).output.ok()?;
         let read = world.read?.into_inner().unwrap_or_else(|p| p.into_inner());
-        let mut files: Vec<String> = (read.into_iter())
-            .filter(|id| *id.root() == VirtualRoot::Project)
-            .map(file_name)
-            .collect();
-        files.sort();
+        let mut files = BTreeSet::new();
+        let mut packages = BTreeSet::new();
+        for id in read {
+            match id.root() {
+                VirtualRoot::Project => {
+                    files.insert(file_name(id));
+                }
+                // Those of Typst Universe can be fetched anywhere.
+                VirtualRoot::Package(spec) if spec.namespace != "preview" => {
+                    packages.insert(spec.to_string());
+                }
+                VirtualRoot::Package(_) => {}
+            }
+        }
 
         fn walk<'a>(frame: &'a Frame, out: &mut BTreeSet<&'a str>) {
             for (_, item) in frame.items() {
@@ -705,7 +724,11 @@ impl Compiler {
             .filter(|f| !shipped.contains(*f) && !own(f))
             .map(str::to_owned)
             .collect();
-        Some((files, fonts))
+        Some(MadeOf {
+            files: files.into_iter().collect(),
+            fonts,
+            packages: packages.into_iter().collect(),
+        })
     }
 
     /// The text of the file at `path` as it is compiled: what is being
@@ -773,7 +796,7 @@ impl Compiler {
             let look = look::Look::of(world);
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
-            let paper = turns::Paper::of(world, self.last.as_ref());
+            let paper = turns::Paper::of(world, document.root(), self.last.as_ref());
             docx::docx(&document, world, &running, pages, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {

@@ -1451,15 +1451,15 @@ function turnOf(view: EditorView, b: BlockView, raw?: Uint8Array): Piece | null 
   return { name: 'pagebreak', block: b.index, next: 'any', side: side[1] === 'true', plain: true };
 }
 
-/** The table of contents or page break at `block`, or null, and whether the pages before it lie on their side. */
-export function pieceIn(view: EditorView, block: number): { piece: Piece; before: boolean } | null {
+/** The table of contents or page break at `block`, or null, and whether the pages before it lie on their side. `whole` is whether the whole document's do, which in a chapter is another file's to say. */
+export function pieceIn(view: EditorView, block: number, whole = view.settings?.flipped === 'true'): { piece: Piece; before: boolean } | null {
   const at = view.blocks[block];
   const raw = new TextEncoder().encode(view.source);
   const piece = at && (pieceOf(at) ?? turnOf(view, at, raw));
   if (!piece) return null;
   const turns = view.blocks.slice(0, block).map((b) => turnOf(view, b, raw));
   const last = turns.findLast((t) => t !== null);
-  return { piece, before: last?.name === 'pagebreak' ? last.side === true : view.settings?.flipped === 'true' };
+  return { piece, before: last?.name === 'pagebreak' ? last.side === true : whole };
 }
 
 /** Which file is all there is in a block, as it is written there: a chapter (issue #207). */

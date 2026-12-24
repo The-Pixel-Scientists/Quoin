@@ -52,7 +52,7 @@ function setup() {
     setSource: async () => {},
     compile: async () => ({ diagnostics: [], millis: 1, pages: [] }),
     exportDocument: async () => [],
-    parcel: { contents: async () => ({ files: 1, unsure: false, others: ['pay.csv'], versions: false, fonts: [] }), send },
+    parcel: { contents: async () => ({ files: 1, unsure: false, others: ['pay.csv'], versions: false, fonts: [], packages: [] }), send },
     visual: true,
     editorView: async () => view,
     editorEdit: async () => view,

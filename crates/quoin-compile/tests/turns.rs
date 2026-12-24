@@ -116,6 +116,36 @@ fn a_chapter_turns_only_its_own_pages() {
 }
 
 #[test]
+fn a_first_page_on_its_side_is_not_the_papers_own_shape() {
+    let chapter = "#set page(flipped: true)\n\nWide.\n";
+    let files = [
+        ("main.typ", "#include \"b.typ\"\n\nAfter.\n"),
+        ("b.typ", chapter),
+    ];
+    for drawn in [true, false] {
+        assert_eq!(
+            pages(&word(&files, drawn)("word/document.xml")),
+            [&format!("Wide.{SIDE}"), "After.", UP]
+        );
+    }
+    // A template that turns them all, where a break then changes nothing.
+    let files = [
+        (
+            "main.typ",
+            "#import \"look.typ\": look\n#show: look\n\nOne.\n\n#set page(flipped: true);\n\nTwo.\n\n#set page(flipped: false)\n\nThree.\n",
+        ),
+        (
+            "look.typ",
+            "#let look(body) = {\n  set page(flipped: true)\n  body\n}\n",
+        ),
+    ];
+    assert_eq!(
+        pages(&word(&files, true)("word/document.xml")),
+        ["One.", &format!("> Two.{SIDE}"), "Three.", UP]
+    );
+}
+
+#[test]
 fn the_header_reaches_across_pages_on_their_side() {
     let text = "#set page(header: [Report #h(1fr) #context counter(page).display()])\n\nOne.\n\n#set page(flipped: true)\n\nTwo.\n";
     let part = word(&[("main.typ", text)], true);

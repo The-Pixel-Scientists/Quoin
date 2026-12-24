@@ -662,13 +662,13 @@ export function DocumentView({ layout, shortcuts, toolbar, snippets = NO_SNIPPET
       const chapter = chapterFiles.get(block);
       if (chapter === null) return say('That file is outside this document’s folder, so Quoin cannot open it.', 'neutral');
       if (chapter !== undefined) return void openChapter(chapter);
-      const found = shown && pieceIn(shown.view, block);
+      const found = shown && pieceIn(shown.view, block, (shown.view.settings?.flipped ?? rest?.main?.settings?.flipped) === 'true');
       if (!found) return;
       setAddRefused(null);
       pane.current?.focus();
       setPieceAt({ piece: found.piece, onSide: found.before, at: 0 });
     },
-    [shown, chapterFiles, openChapter, say],
+    [shown, rest, chapterFiles, openChapter, say],
   );
   /** Goes back to the main file, to just after this chapter where it is in there (#207). */
   const back = useCallback(async () => {

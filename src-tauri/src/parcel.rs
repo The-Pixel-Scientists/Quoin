@@ -16,7 +16,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Location, MAIN_FILE, SETTINGS_FILE, Settings};
+use quoin_compile::{Location, MAIN_FILE, MadeOf, SETTINGS_FILE, Settings};
 use quoin_versions::Versions;
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
@@ -40,6 +40,13 @@ const OWN: &[&str] = &[".quoin/words.txt", document::DOCUMENT_PRESETS];
 
 /// Where the document's versions are.
 const VERSIONS: &str = ".git";
+const VERSIONS_IN: &[&str] = &[
+    ".git/HEAD",
+    ".git/packed-refs",
+    ".git/refs/heads/",
+    ".git/refs/tags/",
+    ".git/objects/",
+];
 
 /// How much one may open out to, and to how many files.
 const MOST: u64 = 2 << 30;
@@ -60,6 +67,8 @@ pub struct Contents {
     versions: bool,
     /// Fonts in it that are on this computer only.
     fonts: Vec<String>,
+    /// Packages it uses that are on this computer only.
+    packages: Vec<String>,
 }
 
 /// What the person chose to send as well.
@@ -71,26 +80,54 @@ pub struct With {
     versions: bool,
 }
 
-/// The files under `folder`, which is in `root`, by their names from there.
+/// The files under `folder`, which is in `root` or is all of it when empty,
+/// by their names from there. A link counts as what it leads to, as it does
+/// for Typst. Hidden ones are left out.
 fn under(root: &Path, folder: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut ahead = vec![folder.to_owned()];
+    // A link may lead back to a folder it is in.
+    let mut seen = BTreeSet::new();
     while let Some(at) = ahead.pop() {
-        let Ok(entries) = fs::read_dir(root.join(&at)) else {
+        let path = root.join(&at);
+        let new = fs::canonicalize(&path).is_ok_and(|p| seen.insert(p));
+        let Some(entries) = fs::read_dir(path).ok().filter(|_| new) else {
             continue;
         };
         for entry in entries.flatten() {
-            let name = format!("{at}/{}", entry.file_name().to_string_lossy());
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => ahead.push(name),
-                Ok(kind) if kind.is_file() => out.push(name),
-                // A link leads somewhere else.
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || out.len() >= MOST_FILES {
+                continue;
+            }
+            let name = match &at[..] {
+                "" => name,
+                at => format!("{at}/{name}"),
+            };
+            match fs::metadata(entry.path()) {
+                Ok(what) if what.is_dir() => ahead.push(name),
+                Ok(what) if what.is_file() => out.push(name),
                 _ => {}
             }
         }
     }
     out.sort();
     out
+}
+
+/// A folder as `quoin.toml` names it, `./type/`, the way files are named.
+fn folder_name(written: &str) -> String {
+    let parts = written.split(['/', '\\']);
+    let parts: Vec<&str> = parts.filter(|p| !matches!(*p, "" | ".")).collect();
+    parts.join("/")
+}
+
+/// Whether a file in a folder of fonts goes: a font, or its licence.
+fn with_fonts(name: &str) -> bool {
+    let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    [".ttf", ".otf", ".ttc", ".otc"]
+        .iter()
+        .any(|e| name.ends_with(e))
+        || ["licen", "ofl", "copying"].iter().any(|l| name.contains(l))
 }
 
 /// Whether `name` is a part of the versions that holds them, and not a
@@ -126,10 +163,11 @@ fn contents(open: &Open) -> (Vec<String>, Contents) {
     let all = document::list_files(root);
     let made = open.compiler.made_of();
     let unsure = made.is_none();
-    let (mut files, fonts) = match made {
-        Some((files, fonts)) => (files.into_iter().collect::<BTreeSet<_>>(), fonts),
-        None => (all.iter().cloned().collect(), Vec::new()),
-    };
+    let made = made.unwrap_or_else(|| MadeOf {
+        files: under(root, ""),
+        ..MadeOf::default()
+    });
+    let mut files: BTreeSet<String> = made.files.into_iter().collect();
     // What was typed and is not saved yet may be of a file nothing uses.
     files.insert(open.location.main.clone());
     let folders: BTreeSet<&str> = files
@@ -145,8 +183,9 @@ fn contents(open: &Open) -> (Vec<String>, Contents) {
         with.extend(near);
     }
     let settings = Settings::read(root).unwrap_or_default();
-    let fonts_in = settings.font_folders();
-    with.extend(fonts_in.iter().flat_map(|folder| under(root, folder)));
+    let folders = settings.font_folders();
+    let fonts = folders.iter().flat_map(|f| under(root, &folder_name(f)));
+    with.extend(fonts.filter(|f| with_fonts(f)));
     for own in OWN {
         match root.join(own).is_dir() {
             true => with.extend(under(root, own)),
@@ -164,7 +203,8 @@ fn contents(open: &Open) -> (Vec<String>, Contents) {
         unsure,
         others: others.collect(),
         versions: has_versions(root),
-        fonts,
+        fonts: made.fonts,
+        packages: made.packages,
     };
     (files.into_iter().collect(), contents)
 }
@@ -180,11 +220,14 @@ fn pack(open: &Open, with: With, out: impl Write + Seek) -> Result<(), String> {
         files.push(COMMENTS_FILE.into());
     }
     if with.versions && contents.versions {
-        files.extend(
-            under(root, VERSIONS)
-                .into_iter()
-                .filter(|f| holds_versions(f)),
-        );
+        for at in VERSIONS_IN {
+            let these = match at.strip_suffix('/') {
+                Some(folder) => under(root, folder),
+                None => vec![(*at).to_owned()],
+            };
+            let held = |f: &String| holds_versions(f) && root.join(f).is_file();
+            files.extend(these.into_iter().filter(held));
+        }
     }
     let folder = open.name();
     let mut zip = ZipWriter::new(out);
@@ -471,6 +514,64 @@ mod tests {
         open.compiler.set_source("main.typ", "#nothing").unwrap();
         let all = contents(&open).1;
         assert!(all.unsure && all.others.is_empty(), "{all:?}");
+    }
+
+    #[test]
+    fn fonts_beside_the_writing_bring_nothing_else_along() {
+        for folder in [".", "./type/", "type"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("Report");
+            document(&root);
+            Versions::start(&root).unwrap();
+            let settings = format!("fonts = [\"{folder}\"]\n");
+            fs::write(root.join("quoin.toml"), settings).unwrap();
+            let place = root.join(folder);
+            fs::create_dir_all(&place).unwrap();
+            fs::write(place.join("Own.ttf"), "").unwrap();
+            fs::write(place.join("OFL.txt"), "").unwrap();
+            let open = Open::for_test(&root);
+            let (files, all) = contents(&open);
+            assert_eq!(all.others, ["old/draft.typ", "pay.csv"], "{files:?}");
+            assert_eq!(files.iter().filter(|f| f.ends_with("Own.ttf")).count(), 1);
+            assert!(files.iter().any(|f| f.ends_with("OFL.txt")));
+            let hidden = |f: &&String| f.contains("/.git") || f.starts_with('.');
+            let hidden: Vec<_> = files.iter().filter(hidden).collect();
+            assert_eq!(hidden, [".quoin/words.txt"]);
+            let everything = With {
+                others: true,
+                ..With::default()
+            };
+            let bytes = packed(&open, everything);
+            unpack(Cursor::new(bytes), &tmp.path().join("There")).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_an_error_every_file_goes_that_is_not_hidden() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Report");
+        document(&root);
+        fs::create_dir(root.join("build")).unwrap();
+        fs::write(root.join("build/map.svg"), "").unwrap();
+        fs::write(root.join(".secret"), "").unwrap();
+        fs::write(tmp.path().join("shared.bib"), "").unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("shared.bib"), root.join("refs.bib")).unwrap();
+        // One that never ends.
+        std::os::unix::fs::symlink(&root, root.join("again")).unwrap();
+        let mut open = Open::for_test(&root);
+        open.compiler.set_source("main.typ", "#nothing").unwrap();
+        let (files, all) = contents(&open);
+        assert!(all.unsure);
+        for name in ["build/map.svg", "refs.bib", "pay.csv"] {
+            assert!(files.iter().any(|f| f == name), "{files:?}");
+        }
+        assert!(
+            !files
+                .iter()
+                .any(|f| f.contains("secret") || f.contains(".git"))
+        );
+        assert_eq!(all.files, files.len());
     }
 
     #[test]

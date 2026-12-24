@@ -328,6 +328,8 @@ export interface ParcelContents {
   versions: boolean;
   /** Fonts in it that are on this computer only. */
   fonts: string[];
+  /** Packages it uses that are on this computer only. */
+  packages: string[];
 }
 
 /** What the person chose to send with it. */

@@ -17,10 +17,10 @@ use typst::introspection::MetadataElem;
 use typst::layout::{Abs, Paper as Known};
 use typst::syntax::{FileId, Source, Span};
 use typst::{Library, World};
-use typst_html::{HtmlElem, HtmlElement};
+use typst_html::{HtmlElem, HtmlElement, HtmlNode};
 use typst_layout::PagedDocument;
 
-use crate::dom::attr;
+use crate::dom::{attr, tag};
 
 /// What the pages do from a place on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,10 +65,13 @@ fn marked(text: &str, main: bool) -> Option<String> {
     }
     let mut out = text.to_owned();
     for (range, side) in turns.into_iter().rev() {
+        // Made as long inside its brackets, since a semicolon may follow
+        // them. Lines stay lines, for what tells them by their number.
         let mut mark = mark(to(side, !main));
-        // Lines stay lines, for what tells them by their number.
-        let rest = text[range.clone()].get(mark.len()..)?;
-        mark.extend(rest.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }));
+        let more = range.len().checked_sub(mark.len())?;
+        let lines = text[range.clone()].matches('\n').count().min(more);
+        mark.insert_str(mark.len() - 1, &"\n".repeat(lines));
+        mark.insert_str(mark.len() - 1, &" ".repeat(more - lines));
         out.replace_range(range, &mark);
     }
     if !main {
@@ -128,14 +131,69 @@ fn twips(length: Abs) -> u32 {
 
 const A4: (u32, u32) = (11906, 16838);
 
+/// Whether a page of this size is a known paper, turned.
+fn on_its_side((w, h): (u32, u32)) -> bool {
+    const PAPERS: [&str; 13] = [
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "iso-b3",
+        "iso-b4",
+        "iso-b5",
+        "us-letter",
+        "us-legal",
+        "us-tabloid",
+        "us-executive",
+    ];
+    let near = |a: u32, b: u32| a.abs_diff(b) < 20;
+    let known = PAPERS.iter().filter_map(|name| name.parse::<Known>().ok());
+    w > h
+        && known
+            .into_iter()
+            .any(|p| near(twips(p.width()), h) && near(twips(p.height()), w))
+}
+
+/// What the pages were last turned to before anything is on them. An error
+/// where something is, which ends the search.
+fn first_turn(el: &HtmlElement) -> Result<Option<bool>, Option<bool>> {
+    let mut last = None;
+    for child in &el.children {
+        let found = match child {
+            HtmlNode::Text(text, _) if !text.trim().is_empty() => Err(None),
+            HtmlNode::Frame(_) => Err(None),
+            HtmlNode::Element(e) => match turn(e) {
+                Some(Turn::To { side, .. }) => Ok(Some(side)),
+                Some(Turn::Back) => {
+                    last = None;
+                    Ok(None)
+                }
+                None if ["head", "style", "script"].contains(&&tag(e)[..]) => Ok(None),
+                None if ["img", "hr", "table", "svg"].contains(&&tag(e)[..]) => Err(None),
+                None => first_turn(e),
+            },
+            _ => Ok(None),
+        };
+        match found {
+            Ok(turned) => last = turned.or(last),
+            Err(turned) => return Err(turned.or(last)),
+        }
+    }
+    Ok(last)
+}
+
 /// The paper of a Word document and the space round its words, in
 /// twentieths of a point.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Paper {
-    /// Across and down, as most of the document has them.
+    /// Across and down, as the first page has them.
     size: (u32, u32),
-    /// Whether that is on its side by the document's own settings.
+    /// Whether that is on its side.
     pub(crate) side: bool,
+    /// Whether the pages are, by the document's own settings.
+    pub(crate) usual: bool,
     /// Top, right, bottom and left.
     margins: [u32; 4],
 }
@@ -143,25 +201,34 @@ pub(crate) struct Paper {
 impl Paper {
     /// The paper of `world`'s document. What a template sets is only known
     /// from the pages as they were last drawn.
-    pub(crate) fn of(world: &dyn World, drawn: Option<&PagedDocument>) -> Self {
+    pub(crate) fn of(world: &dyn World, html: &HtmlElement, drawn: Option<&PagedDocument>) -> Self {
         let source = world.source(world.main());
         let text = source.map_or(String::new(), |s| s.text().to_string());
         let document = Document::open(text, Config::default());
-        let side = document.argument("page", "flipped") == Some("true");
+        let own = document.argument("page", "flipped").map(|f| f == "true");
         let drawn = drawn.and_then(|d| d.pages().first()).map(|p| {
             let size = p.frame.size();
             (twips(size.x), twips(size.y))
         });
+        // A template may turn them all, which only shows on the page.
+        let template = || drawn.is_some_and(on_its_side);
+        let first = first_turn(html).unwrap_or_else(|turned| turned);
+        let usual = own.unwrap_or_else(|| first.is_none() && template());
+        let side = first.unwrap_or(usual);
+        let turned = |(w, h): (u32, u32)| if side { (h, w) } else { (w, h) };
         let named = || {
             let paper: Known = document.doc_settings().paper?.parse().ok()?;
             let (w, h) = (twips(paper.width()), twips(paper.height()));
-            Some(if side { (h, w) } else { (w, h) })
+            Some(turned((w, h)))
         };
         // Word has no paper smaller or larger.
         let fits = |(w, h): &(u32, u32)| (144..=31680).contains(w) && (144..=31680).contains(h);
-        let size = drawn.or_else(named).filter(fits).unwrap_or(A4);
+        let size = drawn.or_else(named).filter(fits).unwrap_or(turned(A4));
         let margins = document.argument("page", "margin").and_then(margins);
-        Self::new(size, side, margins.unwrap_or_default())
+        Self {
+            usual,
+            ..Self::new(size, side, margins.unwrap_or_default())
+        }
     }
 
     fn new(size: (u32, u32), side: bool, margins: [Smart<u32>; 4]) -> Self {
@@ -177,6 +244,7 @@ impl Paper {
         Self {
             size,
             side,
+            usual: side,
             margins,
         }
     }
@@ -270,12 +338,16 @@ mod tests {
             "One.\n\n#set page(flipped:true)\n\nTwo.\n\n#set page(\n  flipped: false,\n)\nThree.\n";
         let main = marked(text, true).unwrap();
         assert_eq!(main.len(), text.len());
-        assert_eq!(main.matches('\n').count(), text.matches('\n').count() - 1);
-        assert!(main.contains("\n#metadata(\"q-side\") "), "{main}");
-        assert!(main.contains("#metadata(\"q-up\")"), "{main}");
+        assert_eq!(main.matches('\n').count(), text.matches('\n').count());
+        assert!(main.contains("\n#metadata(\"q-side\"    )"), "{main}");
+        assert!(main.contains("#metadata(\"q-up\"\n\n "), "{main}");
         let chapter = marked(text, false).unwrap();
-        assert!(chapter.starts_with("One.\n\n#metadata(\"q-side-in\")"));
+        assert!(chapter.starts_with("One.\n\n#metadata(\"q-side-in\" )"));
         assert!(chapter.ends_with("\nThree.\n\n#metadata(\"q-back\")"));
+
+        // A semicolon has to follow the bracket.
+        let ended = marked("One.\n\n#set page(flipped: true);\n\nTwo.\n", true).unwrap();
+        assert!(ended.contains(" );\n\nTwo."), "{ended}");
 
         // The whole document's own, and words.
         let whole = "#set page(flipped: true)\n\nA #emph[flipped] one.\n";

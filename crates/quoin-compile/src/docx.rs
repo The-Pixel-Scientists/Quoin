@@ -56,7 +56,7 @@ pub(crate) fn docx(
         world,
         running,
         edges: docx_edges::edges(running, paper.text_width(paper.side)),
-        sideways: [paper.side; 2],
+        sideways: [paper.usual; 2],
         turned: false,
         section: 0,
         ended: None,

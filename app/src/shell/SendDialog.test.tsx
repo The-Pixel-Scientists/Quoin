@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ParcelContents, Remark } from '../app/backend.ts';
 import { SendDialog } from './SendDialog.tsx';
 
-const PLAIN: ParcelContents = { files: 4, unsure: false, others: [], versions: false, fonts: [] };
+const PLAIN: ParcelContents = { files: 4, unsure: false, others: [], versions: false, fonts: [], packages: [] };
 const remark: Remark = { file: 'main.typ', at: null, quote: 'Words', resolved: false, messages: [] };
 
 function show(contents: Partial<ParcelContents>, remarks: Remark[] = []) {
@@ -44,7 +44,12 @@ describe('sending a copy as one file (issue #279)', () => {
 
   it('says when an error keeps it from telling what the document needs', async () => {
     show({ unsure: true, files: 9 });
-    expect(await screen.findByText(/All 9 files in its folder go/)).toBeTruthy();
+    expect(await screen.findByText(/All 9 files in its folder go, except hidden ones/)).toBeTruthy();
+  });
+
+  it('names a package that cannot go', async () => {
+    show({ packages: ['@local/house:1.0.0'] });
+    expect(await screen.findByText(/^@local\/house:1\.0\.0 is a package on your computer and will not go/)).toBeTruthy();
   });
 
   it('says when it cannot look through the document', async () => {

@@ -222,6 +222,9 @@ describe('a table of contents and page breaks (issue #199)', () => {
     expect(there.map((t) => [t.piece.name === 'pagebreak' && t.piece.side, t.before])).toEqual([[true, false], [null, true], [false, true]]);
     expect(pieceIn({ ...turned, settings: { flipped: 'true' } }, there[0]!.piece.block)?.before).toBe(true);
 
+    // In a chapter the whole document's is in another file.
+    expect(pieceIn(turned, there[0]!.piece.block, true)?.before).toBe(true);
+
     const first = form(there[0]!.piece);
     const box1 = screen.getByRole<HTMLInputElement>('checkbox', { name: /on their side/ });
     expect(box1.checked).toBe(true);
