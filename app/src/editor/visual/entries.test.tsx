@@ -62,7 +62,7 @@ it('changes a mark and takes it away', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(apply).toHaveBeenLastCalledWith({ op: 'setEntry', from: 4, to: 30, entry: { type: 'index', word: 'walls' } });
   await user.click(screen.getByRole('button', { name: 'Remove the mark' }));
-  expect(apply).toHaveBeenLastCalledWith({ op: 'deleteRange', from: 4, to: 30 });
+  expect(apply).toHaveBeenLastCalledWith({ op: 'deleteRange', from: 4, to: 40 });
   expect(onMade).not.toHaveBeenCalled();
 });
 

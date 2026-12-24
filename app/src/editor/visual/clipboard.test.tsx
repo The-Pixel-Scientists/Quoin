@@ -206,6 +206,16 @@ describe('pasting', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'deleteRange', from: at, to: at + 5 }]));
   });
 
+  it('cuts nothing that could not be pasted', async () => {
+    const { edits, box, said } = open();
+    box.focus();
+    getSelection()!.selectAllChildren(box);
+    fireEvent(document, new Event('selectionchange'));
+    fireEvent(box, Object.assign(new Event('cut', { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn(), clearData: vi.fn() } }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/^Nothing was cut/)));
+    expect(edits).toEqual([]);
+  });
+
   it('says when a picture was left out', async () => {
     const { paste, said } = open();
     paste({ 'text/plain': 'new', 'text/html': '<b>new</b><img src="file:///x.png">' });

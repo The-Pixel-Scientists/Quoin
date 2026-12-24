@@ -180,3 +180,57 @@ fn an_empty_document_has_empty_lists() {
         assert!(compiler.export(&format).is_ok(), "{format:?}");
     }
 }
+
+#[test]
+fn page_numbers_are_the_first_number_of_their_pattern() {
+    for (pattern, pages) in [
+        ("\"\u{2014} 1 \u{2014}\"", "1, 3"),
+        ("\"(1)\"", "1, 3"),
+        ("\"1 / 1\"", "1, 3"),
+        ("\"i\"", "i, iii"),
+        (
+            "(n, ..all) => [p. #n of #all.at(0, default: 0)]",
+            "p. 1 of 3, p. 3 of 3",
+        ),
+        ("none", "1, 3"),
+    ] {
+        let text = format!(
+            "#import \"/quoin-index.typ\": index-mark, index-list\n#set page(numbering: {pattern})\n\
+             A#index-mark(\"quay\")\n#pagebreak()\nB\n#pagebreak()\nC#index-mark(\"quay\")\n#index-list()\n"
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let mut compiler = open(folder.path(), &text);
+        let last = compiler.page_text(2).unwrap_or_else(|| {
+            panic!(
+                "{pattern} does not compile: {:?}",
+                compiler.compile(&Default::default()).diagnostics
+            )
+        });
+        let last: String = last.split_whitespace().collect();
+        assert!(
+            last.contains(&format!("quay,{pages}").replace(' ', "")),
+            "{pattern}: {last}"
+        );
+        assert!(compiler.export(&ExportFormat::Docx).is_ok(), "{pattern}");
+    }
+}
+
+#[test]
+fn headings_that_read_alike_are_places_of_their_own() {
+    let part = "= The captain's _Log_ #footnote[1]\nThe quay#index-mark(\"quay\"), again#index-mark(\"quay\").\n";
+    let text = format!(
+        "#import \"/quoin-index.typ\": index-mark, index-list\n{part}{part}= _Index_\n#index-list(title: none)\n"
+    );
+    let page = made_of(&text, &ExportFormat::Html, None);
+    let list = words(&page[page.find("role=\"doc-index\"").unwrap()..]);
+    assert_eq!(
+        list.matches("The captain\u{2019}s Log").count(),
+        2,
+        "{list}"
+    );
+    let tex = made_of(&text, &ExportFormat::Latex, Some("main.tex"));
+    assert!(
+        tex.contains("\\renewcommand{\\indexname}{\\emph{Index}}\n"),
+        "{tex}"
+    );
+}

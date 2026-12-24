@@ -276,8 +276,8 @@ impl<'a> Writer<'a> {
                 let (words, id) = match title.strip_prefix("\\section{") {
                     Some(rest) if !rest.contains('\n') => {
                         self.out.truncate(start);
-                        let (words, id) = rest.rsplit_once("}\\label{").unwrap_or((rest, ""));
-                        (words.trim_end_matches('}'), id.trim_end_matches('}'))
+                        let rest = rest.strip_suffix('}').unwrap_or(rest);
+                        rest.rsplit_once("}\\label{").unwrap_or((rest, ""))
                     }
                     _ => ("", ""),
                 };

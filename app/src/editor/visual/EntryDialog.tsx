@@ -63,7 +63,7 @@ export function EntryDialog({ at, words, use, there, apply, onMade, onClose }: P
       actions={
         <>
           {use && (
-            <Button className="mr-auto" onClick={() => void send({ op: 'deleteRange', from: use.range.start, to: use.range.end })}>
+            <Button className="mr-auto" onClick={() => void send({ op: 'deleteRange', from: use.range.start, to: at })}>
               Remove the mark
             </Button>
           )}

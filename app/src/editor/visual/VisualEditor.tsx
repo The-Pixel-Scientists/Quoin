@@ -440,6 +440,22 @@ const DEFAULT_KEYS = resolveShortcuts();
 /** Chips that are not deleted while selected: Typst the editor leaves alone, and calls it has no dialog for. */
 const LEFT_ALONE: readonly string[] = ['chip', 'call', 'comment', 'label'];
 
+/** Whether pasting what is selected would leave something out, or make plain words of it. */
+function losesInPaste(state: EditorState, view: EditorView): boolean {
+  const { from, to } = state.selection;
+  let lost = false;
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    // Of what is only partly selected, just the words inside go.
+    if (pos < from || pos + node.nodeSize > to) return !lost;
+    const { kind, callee, note, from: at } = node.attrs as Record<string, unknown>;
+    if (['fixed', 'piece', 'slot', 'figure', 'picture', 'data'].includes(node.type.name)) lost = true;
+    else if (node.type.name === 'frame') lost ||= callee !== 'quote' && callee !== 'align';
+    else if (node.type.name === 'chip') lost ||= [...LEFT_ALONE, 'parbreak', 'data', 'data-problem'].includes(kind as string) || (kind === 'entry' && !note) || (kind === 'footnote' && !view.notes?.some((n) => n.range.start === at));
+    return !lost;
+  });
+  return lost;
+}
+
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
   const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
@@ -843,7 +859,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       dispatchTransaction(tr) {
         if (tr.docChanged) {
           // By now the browser holds what was cut.
-          if (tr.getMeta('uiEvent') === 'cut') void run(takeSelection);
+          if (tr.getMeta('uiEvent') !== 'cut') return;
+          void run((b, state) => {
+            if (!losesInPaste(state, shownView.current)) return takeSelection(b, state);
+            latest.current.onRefused('Nothing was cut. Something you selected cannot be pasted, such as a picture, live data or a piece of Typst. The rest is copied, and it is all still here.');
+            return [];
+          });
           return;
         }
         const before = v.state.selection.from;

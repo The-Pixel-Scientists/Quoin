@@ -452,6 +452,29 @@ fn an_index_is_made_again_from_the_words_marked_for_it() {
         "{}",
         imported.main
     );
+    // Words that share a line with it stay.
+    let (text, _) = body(
+        &[
+            p("Normal", &marked),
+            p(
+                "Normal",
+                &format!("{}{start}{}", t("Before."), t("clock, 1")),
+            ),
+            p(
+                "Normal",
+                &format!(
+                    "{}{}",
+                    t("quay, 2"),
+                    r#"<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>After.</w:t></w:r>"#
+                ),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.ends_with("Before.\n\n#index-list(title: none, columns: 3)\n\nAfter."),
+        "{text}"
+    );
     // One with nothing to make it from is kept as it reads.
     let (text, _) = body(&list);
     assert_eq!(text, "clock: \"old\", 1\n\nharbour");

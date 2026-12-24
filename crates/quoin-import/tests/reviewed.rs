@@ -502,3 +502,21 @@ fn an_index_that_word_made_again_is_not_a_change() {
     let found = come_home(&[("main.typ".into(), &document(text))], &read, &own);
     assert!(found.changes.is_empty(), "{:?}", found.changes);
 }
+
+#[test]
+fn a_change_beside_a_mark_comes_back() {
+    let marks =
+        "harbour#index-mark(\"harbour\") and WRP#glossary-mark(\"WRP\", [World Risk Poll]) here";
+    let text = format!("The {marks} now.\n");
+    let sent = sent("The harbour and WRP here now.\n", &[]);
+    let own = returned(sent.clone()).unwrap().text;
+    let file = with(&sent, "word/document.xml", |xml| {
+        xml.replace("WRP here now", "WRP there now")
+    });
+    let read = returned(file).unwrap().text;
+    let doc = document(&text);
+    let found = come_home(&[("main.typ".into(), &doc)], &read, &own);
+    assert_eq!(found.changes.len(), 1, "{:?}", found.changes);
+    let said = format!("{:?}", found.changes);
+    assert!(said.contains("there") && !said.contains("World"), "{said}");
+}

@@ -28,6 +28,8 @@ pub(super) enum Wrap {
     Jump(String),
     /// What a field shows, with nothing to add to it.
     Nothing,
+    /// What it shows is made anew.
+    Dropped,
 }
 
 /// The runs of one paragraph.
@@ -40,6 +42,8 @@ pub(super) struct Line {
     /// they take up.
     pub(super) caption: Option<(String, usize)>,
     pub(super) page_break: bool,
+    /// The index begins after this many runs.
+    pub(super) index: Option<usize>,
     /// Starts of comments, waiting for the next words.
     pub(super) signs: String,
 }
@@ -110,6 +114,7 @@ impl Line {
                     body: without_link_look(body),
                 }),
                 Wrap::Nothing => body.into_iter().for_each(|i| self.push(i)),
+                Wrap::Dropped => {}
             }
         }
     }
@@ -393,10 +398,13 @@ impl Word<'_> {
             },
             Some("INDEX") => {
                 let columns = rest.skip_while(|w| *w != "\\c").nth(1);
-                if let (Some(index), Some(n)) = (&mut self.index, columns) {
-                    *index = n.parse().unwrap_or(1).clamp(1, 4);
+                match (&mut self.index, columns) {
+                    (Some(index), Some(n)) => *index = n.parse().unwrap_or(1).clamp(1, 4),
+                    (Some(_), None) => {}
+                    (None, _) => return line.open.push((Wrap::Nothing, Vec::new())),
                 }
-                Wrap::Nothing
+                line.index = Some(line.done.len());
+                Wrap::Dropped
             }
             _ => Wrap::Nothing,
         };

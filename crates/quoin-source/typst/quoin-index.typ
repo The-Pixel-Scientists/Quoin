@@ -67,9 +67,16 @@
 #let _page(loc) = {
   let n = loc.page-numbering()
   if n == none { return str(loc.page()) }
-  // Of "1 of 9", only the first.
+  // Of "1 of 9" or "– 1 –", only the first number.
   let first = counter(page).at(loc).first()
-  if type(n) == str { numbering(n.replace(regex("[^\p{L}\p{N}*].*[\p{L}\p{N}*].*$"), ""), first) } else { numbering(n, first) }
+  if type(n) == str {
+    let one = n.match(regex("[1aAiIαΑ一壹あいアイא가ㄱ*١۱१১ক①⓵]"))
+    if one != none { n = one.text }
+    numbering(n, first)
+  } else {
+    // As a page itself does, which gives a function the last number too.
+    n(first, counter(page).final().first())
+  }
 }
 
 // The pages in `places`, each once, and three or more in a row as "4–6",
@@ -90,6 +97,8 @@
 #let _words(it) = {
   if type(it) == str { it } else if it.has("text") { _words(it.text) } else if it.has("children") {
     it.children.map(_words).join()
+  } else if it.func() == smartquote {
+    if it.at("double", default: true) { "\"" } else { "’" }
   } else if it.has("body") { _words(it.body) } else if it.has("child") { _words(it.child) } else if it == [ ] { " " } else { "" }
 }
 
@@ -100,10 +109,10 @@
   let out = ()
   for loc in places {
     let above = query(selector(heading).before(loc))
-    let name = if above.len() == 0 { "Start" } else { _words(above.last().body) }
-    if name in seen { continue }
-    seen.push(name)
-    out.push(link(loc, name))
+    let at = if above.len() > 0 { above.last().location() }
+    if at in seen { continue }
+    seen.push(at)
+    out.push(link(loc, if at == none { "Start" } else { _words(above.last().body) }))
   }
   out.join(", ")
 }
