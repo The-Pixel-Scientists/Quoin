@@ -526,9 +526,9 @@ fn settings_name_the_main_file() {
 }
 
 #[test]
-fn bad_settings_are_named_not_ignored() {
+fn bad_settings_are_named_and_the_document_still_opens() {
     for (text, says) in [
-        ("main = ", "quoin.toml could not be read"),
+        ("main = ", "is damaged"),
         (
             "main = \"../elsewhere.typ\"",
             "inside the document's folder",
@@ -537,12 +537,34 @@ fn bad_settings_are_named_not_ignored() {
             "fonts = [\"/usr/share/fonts\"]",
             "inside the document's folder",
         ),
-        ("main = 3", "quoin.toml could not be read"),
+        ("main = 3", "is damaged"),
+        ("main = \"gone.typ\"", "starts from gone.typ"),
     ] {
-        let folder = Folder::new("bad-settings", &[("quoin.toml", text), ("main.typ", "Hi")]);
-        let err = Location::find(folder.path()).unwrap_err().to_string();
-        assert!(err.contains(says), "{text:?} gave {err}");
+        let files = [("quoin.toml", text), ("main.typ", "Hi"), ("b.typ", "B")];
+        let folder = Folder::new("bad-settings", &files);
+        let found = Location::find(folder.path()).unwrap();
+        assert_eq!(found.main, "main.typ", "{text:?}");
+        let why = found.trouble().unwrap();
+        assert!(why.contains(says), "{text:?} gave {why}");
+        assert!(Compiler::open(&found).is_ok(), "{text:?}");
+        // By its file, too.
+        let by_file = Location::find(&folder.path().join("main.typ")).unwrap();
+        assert_eq!(by_file.main, "main.typ", "{text:?}");
+
+        // Nothing else says where the document starts.
+        std::fs::remove_file(folder.path().join("main.typ")).unwrap();
+        std::fs::write(folder.path().join("c.typ"), "C").unwrap();
+        let why = Location::find(folder.path()).unwrap_err().to_string();
+        assert!(
+            why.contains("quoin.toml") || why.contains("gone.typ"),
+            "{text:?} gave {why}"
+        );
     }
+    let good = Folder::new(
+        "good-settings",
+        &[("quoin.toml", "main = \"a.typ\""), ("a.typ", "")],
+    );
+    assert_eq!(Location::find(good.path()).unwrap().trouble(), None);
 }
 
 #[test]

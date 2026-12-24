@@ -326,9 +326,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       setUnsaved([]);
       setStale(false);
       look();
+      if (info.note) say(info.note, 'neutral', true);
       await compile();
     },
-    [load, present, compile, look],
+    [load, present, compile, look, say],
   );
 
   const replaceAsk = useRef<(() => Promise<boolean>) | null>(null);

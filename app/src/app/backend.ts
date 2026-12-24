@@ -169,6 +169,8 @@ export interface DocumentInfo {
   main: string;
   name: string;
   files: string[];
+  /** Something to tell the person as it opens. */
+  note?: string;
 }
 
 /** The assistant connection as Preferences shows it (issue #50). */

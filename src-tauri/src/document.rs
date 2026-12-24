@@ -43,6 +43,9 @@ pub struct DocumentInfo {
     pub name: String,
     /// Files in the folder, relative, with forward slashes, sorted.
     pub files: Vec<String>,
+    /// Something the person should be told about the document as it opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 pub(crate) struct Open {
@@ -408,6 +411,7 @@ fn info(location: &Location) -> DocumentInfo {
         main: location.main.clone(),
         name: folder_name(location),
         files: list_files(&location.root),
+        note: location.trouble(),
     }
 }
 
