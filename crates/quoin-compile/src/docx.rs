@@ -26,8 +26,8 @@ use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 use crate::docx_contents::{self, Pages};
 use crate::docx_edges;
 use crate::dom::{
-    attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block, tag,
-    text_of, words_of,
+    Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
+    tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
 use crate::laid_out;
@@ -69,6 +69,7 @@ pub(crate) fn docx(
         paragraph: None,
         lists: Vec::new(),
         nums: Vec::new(),
+        counters: Vec::new(),
         rels: Vec::new(),
         media: Vec::new(),
         title: None,
@@ -227,6 +228,15 @@ enum ListKind {
     Plain = 2,
 }
 
+/// A numbering instance: a run of items that count on from one another.
+#[derive(Clone, Copy)]
+struct Num {
+    /// Which abstract numbering it follows.
+    kind: ListKind,
+    level: usize,
+    start: i64,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RunStyle {
     bold: bool,
@@ -278,8 +288,10 @@ pub(crate) struct Writer<'a> {
     paragraph: Option<Paragraph>,
     /// Lists being written: numbering instance of each, innermost last.
     lists: Vec<usize>,
-    /// Numbering instances, by the abstract numbering each follows.
-    nums: Vec<ListKind>,
+    /// Numbering instances, whose ids count from 1.
+    nums: Vec<Num>,
+    /// The numbers of each open list's items.
+    counters: Vec<Counter>,
     /// Relationships beyond the fixed ones: (id, kind, target, external).
     rels: Vec<Rel>,
     media: Vec<(String, Vec<u8>)>,
@@ -519,13 +531,20 @@ impl Writer<'_> {
                 } else {
                     ListKind::Bullet
                 };
-                self.nums.push(kind);
+                self.nums.push(Num {
+                    kind,
+                    level: self.lists.len().min(8),
+                    start: 1,
+                });
                 self.lists.push(self.nums.len());
+                self.counters.push(Counter::of(el));
                 self.children(el);
+                self.counters.pop();
                 self.lists.pop();
                 self.finish_paragraph();
             }
             "li" => {
+                self.count(el);
                 self.start_paragraph(Some("ListParagraph"));
                 // An item's first paragraph carries its number; later ones continue it.
                 let mut first = true;
@@ -592,6 +611,21 @@ impl Writer<'_> {
                 self.finish_paragraph();
             }
             _ => self.children(el),
+        }
+    }
+
+    /// Counts an item. One that is not the next one starts Word's numbers
+    /// again from there.
+    fn count(&mut self, item: &HtmlElement) {
+        let (Some(list), Some(counter)) = (self.lists.last_mut(), self.counters.last_mut()) else {
+            return;
+        };
+        if let Some(start) = counter.count(item) {
+            self.nums.push(Num {
+                start,
+                ..self.nums[*list - 1]
+            });
+            *list = self.nums.len();
         }
     }
 
@@ -1149,11 +1183,11 @@ impl Writer<'_> {
         )?;
 
         let mut numbering = numbering_head();
-        for (i, kind) in self.nums.iter().enumerate() {
+        for (i, Num { kind, level, start }) in self.nums.iter().enumerate() {
             let abstract_id = *kind as usize;
             let _ = write!(
                 numbering,
-                "<w:num w:numId=\"{}\"><w:abstractNumId w:val=\"{abstract_id}\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>",
+                "<w:num w:numId=\"{}\"><w:abstractNumId w:val=\"{abstract_id}\"/><w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>",
                 i + 1
             );
         }
@@ -1256,7 +1290,6 @@ fn numbering_head() -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
     );
     const BULLETS: [&str; 3] = ["\u{2022}", "\u{25e6}", "\u{25aa}"];
-    const NUMBERS: [&str; 3] = ["decimal", "lowerLetter", "lowerRoman"];
     for kind in [ListKind::Bullet, ListKind::Number, ListKind::Plain] {
         let _ = write!(
             out,
@@ -1267,7 +1300,8 @@ fn numbering_head() -> String {
             let (format, text, indent) = match kind {
                 ListKind::Bullet => ("bullet", BULLETS[level % 3].to_owned(), "w:hanging=\"360\""),
                 ListKind::Number => (
-                    NUMBERS[level % 3],
+                    // As the pages have it, at every level.
+                    "decimal",
                     format!("%{}.", level + 1),
                     "w:hanging=\"360\"",
                 ),

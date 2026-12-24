@@ -19,7 +19,8 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::docx::leads_to;
 use crate::dom::{
-    attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size, tag,
+    Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, pixel_size,
+    tag,
 };
 use crate::drawn;
 
@@ -56,6 +57,8 @@ struct Writer<'a> {
     /// Inside a heading, bold words or a link, where LaTeX allows no
     /// paragraph to end.
     in_line: bool,
+    /// How many numbered lists it is inside.
+    numbered: usize,
     /// The footnotes' text, by the id their marks lead to.
     notes: HashMap<&'a str, &'a HtmlElement>,
     /// The first footnote's mark, which says how they count.
@@ -221,9 +224,19 @@ impl<'a> Writer<'a> {
                     "itemize"
                 };
                 self.paragraph_break();
+                self.numbered += usize::from(env == "enumerate");
+                let mut counter = Counter::of(el);
                 let _ = writeln!(self.out, "\\begin{{{env}}}");
                 for child in &el.children {
                     if let HtmlNode::Element(li) = child {
+                        // LaTeX has four levels.
+                        let level = ["i", "ii", "iii", "iv"].get(self.numbered.wrapping_sub(1));
+                        if env == "enumerate"
+                            && let (Some(number), Some(level)) = (counter.count(li), level)
+                        {
+                            let _ =
+                                write!(self.out, "\\setcounter{{enum{level}}}{{{}}}", number - 1);
+                        }
                         self.out
                             .push_str(if plain { "\\item[] " } else { "\\item " });
                         self.anchor(attr(li, "id").map(label));
@@ -234,6 +247,7 @@ impl<'a> Writer<'a> {
                     }
                 }
                 let _ = write!(self.out, "\\end{{{env}}}");
+                self.numbered -= usize::from(env == "enumerate");
                 self.paragraph_break();
             }
             "table" => {
