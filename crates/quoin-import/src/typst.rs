@@ -86,6 +86,14 @@ pub fn write(doc: &Doc) -> String {
     if let Some(title) = &doc.title {
         let _ = write!(out, "\n#title[{}]\n", content(title));
     }
+    // A title among the blocks has the names under it too.
+    let (above, below) = doc.blocks.split_at(match doc.blocks.first() {
+        Some(Block::Heading { level: 0, .. }) if doc.byline => 1,
+        _ => 0,
+    });
+    if !above.is_empty() {
+        let _ = write!(out, "\n{}\n", blocks(above));
+    }
     if doc.byline {
         let mut by = doc.authors.join(", ");
         if let Some(date) = &doc.date {
@@ -98,7 +106,7 @@ pub fn write(doc: &Doc) -> String {
             let _ = write!(out, "\n{}\n", content(&[Inline::Text(by)]));
         }
     }
-    let body = blocks(&doc.blocks);
+    let body = blocks(below);
     if !body.is_empty() {
         out.push('\n');
         out.push_str(&body);

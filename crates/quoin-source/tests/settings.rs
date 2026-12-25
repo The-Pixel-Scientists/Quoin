@@ -166,6 +166,23 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     assert_eq!(doc.doc_settings().heading_font, None);
     assert_eq!(doc.error_count(), 0);
 
+    // Where `title` is a name of the document's own, the rule leaves it out.
+    for own in [
+        "#let title = \"Annual report\"\n#set document(title: title)\n",
+        "#import \"@preview/thing:1.0.0\": *\n",
+        "#import \"names.typ\": title\n",
+    ] {
+        let mut doc = open(&format!("{own}\n= A\n"));
+        let p = doc.set_doc_setting("heading text", "font", Some("\"Lato\""));
+        doc.apply_locked(&p.unwrap()).unwrap();
+        assert!(
+            doc.source()
+                .contains("#show heading: set text(font: \"Lato\")\n"),
+            "{}",
+            doc.source()
+        );
+    }
+
     // One that leaves the title out is read and changed as it is.
     let mut doc = open("#show heading: set text(font: \"Lato\")\n\n= A\n");
     assert_eq!(doc.doc_settings().heading_font.as_deref(), Some("Lato"));

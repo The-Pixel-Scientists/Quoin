@@ -38,6 +38,17 @@ impl Document {
             && !named(&local_names(self.syntax()))
     }
 
+    /// Whether `title` is Typst's own in a rule of this file too, where a
+    /// value by that name would stop the pages. A file or package that is
+    /// imported whole may have one that is not known here.
+    pub(crate) fn title_names_typsts(&self) -> bool {
+        let whole = |n: &SyntaxNode| {
+            n.kind() == SyntaxKind::ModuleImport
+                && n.children().any(|c| c.kind() == SyntaxKind::Star)
+        };
+        self.title_is_typsts() && !self.syntax().children().any(whole)
+    }
+
     /// The words of the title that `block` is, and that it holds only them.
     pub(crate) fn title_words(&self, block: usize) -> Option<(Range<usize>, bool)> {
         if self.paragraph_style(block)? != TITLE || !self.title_is_typsts() {

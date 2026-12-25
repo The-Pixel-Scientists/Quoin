@@ -374,7 +374,10 @@ impl Document {
             });
         }
         let line = match func {
-            HEADING_TEXT => format!("#show {HEADINGS}: set text({name}: {v})\n"),
+            HEADING_TEXT if self.title_names_typsts() => {
+                format!("#show {HEADINGS}: set text({name}: {v})\n")
+            }
+            HEADING_TEXT => format!("#show heading: set text({name}: {v})\n"),
             _ => format!("#set {func}({name}: {v})\n"),
         };
         Ok(self.rule_patch(&rules, line))

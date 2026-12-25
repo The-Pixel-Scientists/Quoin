@@ -108,6 +108,15 @@ fn links_and_footnotes() {
         "One[^a] two[^b] three[^a]\\(x).\n\n[^a]: First *note*.\n[^b]: Second.",
         "One#footnote[First _note_.]<note-1> two#footnote[Second.]<note-2> three#footnote(<note-1>);(x).",
     );
+    // The title may have a note, and be the place a link goes to.
+    converts(
+        "# Report[^1]\n\n## One\n\n[^1]: A *draft*.",
+        "#title[Report#footnote[A _draft_.]<note-1>]\n\n= One",
+    );
+    converts(
+        "# Report\n\n## One\n\n[Top](#report)",
+        "#title[Report] <report>\n\n= One\n\n#link(<report>)[Top]",
+    );
 }
 
 #[test]
@@ -149,11 +158,12 @@ fn front_matter_gives_one_title() {
     check(&got);
     folder.write(
         "b.md",
-        b"---\ntitle: My report\n---\n# My report\n\n## Two\n",
+        b"---\ntitle: My report\nauthor: Ann\n---\n# My report\n\n## Two\n",
     );
     let got = quoin_import::import(&folder.path("b.md")).unwrap();
     assert!(
-        got.main.ends_with("\n\n#title[My report]\n\n= Two\n"),
+        got.main
+            .ends_with("\n\n#title[My report]\n\nAnn\n\n= Two\n"),
         "{}",
         got.main
     );

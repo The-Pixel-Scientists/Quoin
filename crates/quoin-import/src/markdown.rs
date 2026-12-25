@@ -758,21 +758,25 @@ fn settle_title(doc: &mut Doc) {
             .as_ref()
             .is_none_or(|t| plain(t).trim().eq_ignore_ascii_case(plain(body).trim()))
     {
-        doc.title = Some(body.clone());
-        doc.blocks.remove(0);
-    }
-    if doc.title.is_none() {
+        // It stays among the blocks, for the notes in it and links to it.
+        doc.title = None;
+        if let Some(Block::Heading { level, .. }) = doc.blocks.first_mut() {
+            *level = 0;
+        }
+    } else if doc.title.is_none() {
         return;
     }
-    let levels = doc.blocks.iter().filter_map(|b| match b {
-        Block::Heading { level, .. } => Some(*level),
-        _ => None,
-    });
-    let above = levels.min().unwrap_or(1) - 1;
-    for b in &mut doc.blocks {
-        if let Block::Heading { level, .. } = b {
-            *level -= above;
-        }
+    let mut levels: Vec<&mut u8> = doc
+        .blocks
+        .iter_mut()
+        .filter_map(|b| match b {
+            Block::Heading { level, .. } if *level > 0 => Some(level),
+            _ => None,
+        })
+        .collect();
+    let above = levels.iter().map(|l| **l).min().unwrap_or(1) - 1;
+    for level in &mut levels {
+        **level -= above;
     }
 }
 

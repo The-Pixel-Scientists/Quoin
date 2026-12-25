@@ -1829,15 +1829,26 @@ impl EditorDoc {
         self.keep_run(back, edit, run, joining);
         // A step of its own, so one Undo gives back what was typed (#269).
         if let (Some(mut patch), Some(typed)) = (signs, caret) {
-            patch.range.end = typed;
+            patch.range = moved_by(patch.range.start, &changes[1..])..typed;
             let after = patch.range.start + patch.text.len();
             let change = Change {
                 patch,
                 locked: false,
             };
-            if let Ok(back) = apply_all(&mut self.doc, &[change]) {
-                self.keep(back);
+            let titled = self.doc.title_in_both();
+            if let Ok(mut back) = apply_all(&mut self.doc, &[change]) {
                 caret = Some(after);
+                if let Some(patch) = titled.and_then(|t| self.doc.title_again(&t)) {
+                    let again = [Change {
+                        patch,
+                        locked: true,
+                    }];
+                    if let Ok(first) = apply_all(&mut self.doc, &again) {
+                        back.changes.splice(0..0, first.changes);
+                        caret = Some(moved_by(after, &again));
+                    }
+                }
+                self.keep(back);
             }
         }
         let mut view = self.view(caret);
@@ -2110,6 +2121,34 @@ mod tests {
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
         let v = edit(&mut doc, Edit::Redo);
         assert_eq!(v.source, now);
+
+        // So do the dashes and dots that come of signs, each a step to undo.
+        for (typed, shown) in [
+            (" -- 20", "Tides – 20"),
+            ("--a", "Tides—a"),
+            ("... b", "Tides… b"),
+        ] {
+            let mut doc = EditorDoc::open(source, []);
+            let mut at = source.find("]").unwrap();
+            for letter in typed.chars() {
+                at = type_at(&mut doc, at, &letter.to_string()).caret.unwrap();
+            }
+            let now = doc.doc.source().to_string();
+            let title = doc.doc.title_in_both();
+            assert_eq!(title.as_deref(), Some(shown), "{now}");
+            assert_eq!(now.find(']'), Some(at), "{now}");
+            while doc.doc.source() != source {
+                edit(&mut doc, Edit::Undo);
+                assert!(doc.doc.title_in_both().is_some(), "{}", doc.doc.source());
+            }
+        }
+        // In the middle, what is on both sides stays.
+        let mut doc = EditorDoc::open(source, []);
+        let mut at = source.find("des]").unwrap();
+        for letter in "--x".chars() {
+            at = type_at(&mut doc, at, &letter.to_string()).caret.unwrap();
+        }
+        assert_eq!(doc.doc.title_in_both().as_deref(), Some("Ti—xdes"));
 
         // Taken out and written again, they still match.
         let mut doc = EditorDoc::open(source, []);
