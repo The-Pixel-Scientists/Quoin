@@ -2056,3 +2056,30 @@ fn late_pages_do_not_replace_newer_ones() {
     let there = compiler.jump_from_cursor("main.typ", 18);
     assert_eq!(there.first().map(|at| at.page), Some(1));
 }
+
+#[test]
+fn the_cursor_is_found_after_a_save() {
+    let folder = Folder::new("saved-cursor", &[("main.typ", "= Tides\n\nSea.\n")]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let found = |compiler: &Compiler, text: &str| {
+        let at = |words: &str| text.find(words).unwrap() + 2;
+        ["Tides", "Sea"].map(|w| compiler.jump_from_cursor("main.typ", at(w)).len())
+    };
+    // The first letters typed, and more after them, then what is on disk.
+    let text = "= Tides\n\nThe tide.\n\nThe Sea is in.\n";
+    for typed in ["= Tides\n\nT\n\nSea.\n", text] {
+        compiler.set_source("main.typ", typed).unwrap();
+        // What is above it is where it was, before the pages are set again.
+        assert_eq!(found(&compiler, typed)[0], 1);
+        compiler.compile(&HashSet::new());
+    }
+    fs::write(folder.path().join("main.typ"), text).unwrap();
+    compiler.saved_source("main.typ", text);
+    assert!(compiler.all_unsaved().is_empty());
+    assert_eq!(found(&compiler, text), [1, 1]);
+    // Something else writes the file.
+    fs::write(folder.path().join("main.typ"), "Other.").unwrap();
+    compiler.refresh();
+    assert_eq!(compiler.source("main.typ").as_deref(), Some("Other."));
+}

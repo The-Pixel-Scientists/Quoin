@@ -6,7 +6,7 @@
 // node and draws it again, so in a long file each letter cost a redraw of
 // the rest of the document. These keep the drawing while a node looks the same.
 
-import { DOMSerializer } from 'prosemirror-model';
+import { DOMSerializer, Fragment } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { NodeView, NodeViewConstructor } from 'prosemirror-view';
 
@@ -30,3 +30,29 @@ const staying: NodeViewConstructor = (node): NodeView => {
 
 /** Only nodes that draw nothing of their place. */
 export const STAYING: Record<string, NodeViewConstructor> = Object.fromEntries(['paragraph', 'heading', 'item', 'fixed', 'piece', 'slot', 'figure', 'pictures', 'several', 'table', 'row', 'cell', 'caption', 'frame', 'part', 'chip'].map((name) => [name, staying]));
+
+/** The same size and words, so that a place in one is the same place in the other. */
+const readsTheSame = (a: PMNode, b: PMNode) => looksTheSame(a, b) && a.nodeSize === b.nodeSize && a.textContent === b.textContent;
+
+/**
+ * `next` with the blocks of `shown` put back wherever they read the same, or
+ * null when no block is new or drawn another way. ProseMirror draws again all
+ * that follows a block it cannot keep, unless what follows are the very nodes
+ * it has. So this is shown first, which draws only the blocks that differ, and
+ * then `next`, which only moves the places. Both have the same positions.
+ */
+export function halfway(shown: PMNode, next: PMNode): PMNode | null {
+  const was = shown.childCount;
+  const now = next.childCount;
+  let same = 0;
+  while (same < was && same < now && looksTheSame(shown.child(same), next.child(same))) same++;
+  if (same === was && same === now) return null;
+  const blocks: PMNode[] = [];
+  next.forEach((block, _, i) => {
+    // From the first difference on, blocks are paired from the end.
+    const at = i < same ? i : was - (now - i);
+    const old = at >= (i < same ? 0 : same) ? shown.child(at) : null;
+    blocks.push(old && readsTheSame(old, block) ? old : block);
+  });
+  return next.copy(Fragment.from(blocks));
+}

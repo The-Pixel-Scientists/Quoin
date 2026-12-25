@@ -18,6 +18,9 @@ const view = sample as EditorView;
 const at = (piece: string) => new TextEncoder().encode(view.source.slice(0, view.source.indexOf(piece))).length;
 
 /** Draws the pane with a shell that records each edit and answers `answer`. */
+/** Every place in `v` after `by` more letters. */
+const moved = <T,>(v: T, by = 3): T => (Array.isArray(v) ? v.map((x) => moved(x, by)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'start' || k === 'end') && typeof x === 'number' ? x + by : moved(x, by)])) : v) as T;
+
 function setup(answer: (edit: Edit) => Promise<EditorView> = async () => view) {
   const edits: Edit[] = [];
   const send = vi.fn(async (edit: Edit) => {
@@ -413,13 +416,28 @@ describe('the visual editor', () => {
     const { ref, box, rerender, send, onView, onRefused } = setup();
     const blocks = [...box.querySelectorAll('.q-block, .q-cell')];
     const chips = box.querySelectorAll('.q-chip').length;
-    const moved = <T,>(v: T): T => (Array.isArray(v) ? v.map(moved) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, (k === 'start' || k === 'end') && typeof x === 'number' ? x + 3 : moved(x)])) : v) as T;
     rerender(<VisualEditor ref={ref} file="main.typ" view={{ ...moved(view), source: `// ${view.source}` }} send={send} onView={onView} onRefused={onRefused} />);
     expect([...box.querySelectorAll('.q-block, .q-cell')].map((b, i) => b === blocks[i])).toEqual(blocks.map(() => true));
     expect(box.querySelectorAll('.q-chip')).toHaveLength(chips);
     // A place found on the page is the new one.
     act(() => ref.current!.reveal(at('#mystery') + 3));
     expect(ref.current!.selection()).toMatchObject({ from: at('#mystery') + 3 });
+  });
+
+  it('draws only the block that looks different, not all that follows it', () => {
+    const { ref, box, rerender, send, onView, onRefused } = setup();
+    const drawn = () => [...box.querySelectorAll('.q-block')];
+    const shows = (blocks: EditorView['blocks']) => rerender(<VisualEditor ref={ref} file="main.typ" view={{ ...moved({ ...view, blocks }, 2 + view.blocks.length - blocks.length), source: `${'/'.repeat(2 + view.blocks.length - blocks.length)}${view.source}` }} send={send} onView={onView} onRefused={onRefused} />);
+    const first = view.blocks.findIndex((b) => b.kind.type === 'heading');
+    const before = drawn();
+    shows(view.blocks.map((b, i) => (i === first && b.kind.type === 'heading' ? { ...b, kind: { ...b.kind, level: 4 } } : b)));
+    const after = drawn();
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((b, i) => b !== before[i]).map((b) => b.tagName)).toEqual(['H4']);
+    // One block fewer leaves the others alone too.
+    shows(view.blocks.filter((_, i) => i !== first));
+    expect(drawn()).toEqual(after.filter((b) => b.tagName !== 'H4'));
+    expect(drawn().every((b) => after.includes(b))).toBe(true);
   });
 
   it('queues edits from the toolbar like any other', async () => {
@@ -443,6 +461,21 @@ describe('the visual editor', () => {
     fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onLocked).toHaveBeenCalledWith({ start: at('#mystery'), end: at(' here.') });
+  });
+
+  it('opens a call in the drawer, as its tooltip says', () => {
+    const onLocked = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    const range = { start: at('#mystery'), end: at(' here.') };
+    const blocks = view.blocks.map((b) => ({ ...b, inlines: b.inlines.map((i) => (i.range.start === range.start ? { type: 'call' as const, name: 'h', args: [], range, marks: [] } : i)) }));
+    render(<VisualEditor ref={ref} file="main.typ" view={{ ...view, blocks }} send={async () => view} onView={() => {}} onRefused={() => {}} onLocked={onLocked} />);
+    const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
+    const chip = [...box.querySelectorAll('.q-chip')].find((c) => c.textContent === 'h');
+    expect(chip?.getAttribute('title')).toContain('Click to edit it.');
+    act(() => ref.current!.reveal(range.start));
+    fireEvent.keyDown(box, { key: 'ArrowRight', keyCode: 39 });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onLocked).toHaveBeenCalledWith(range);
   });
 
   it('has no axe violations', async () => {

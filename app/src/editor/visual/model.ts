@@ -76,6 +76,8 @@ export interface BlockView {
   slot?: string;
   /** A heading that takes no number where others have one (issue #387). */
   unnumbered?: boolean;
+  /** A heading written as a call, such as `#heading(numbering: none)[Notes]`, which Quoin can write as any other. */
+  calledHeading?: boolean;
 }
 
 /** One of the template's slots, and what the file puts in it (issue #30). */
@@ -381,6 +383,7 @@ export type Edit =
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
   | { op: 'setNumbered'; block: number; on: boolean }
+  | { op: 'signHeading'; at: number }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
   /** Capitals or small letters; `word` is where the cursor is, when they are those of the word it is in (issue #385). */
@@ -698,7 +701,7 @@ export const schema = new Schema({
       attrs: { ...blockAttrs, label: { default: '' }, comment: { default: false }, setting: { default: false } },
       toDOM: (n) => [
         'div',
-        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', 'data-setting': n.attrs['setting'] ? '' : undefined, contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : 'Typst the visual editor leaves alone. Click to edit it.' },
+        { class: n.attrs['comment'] ? 'q-block q-fixed q-comment' : 'q-block q-fixed', 'data-setting': n.attrs['setting'] ? '' : undefined, contenteditable: 'false', title: n.attrs['comment'] ? 'A comment. Edit it in the Typst view.' : BY_ITSELF },
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
@@ -770,7 +773,8 @@ export const schema = new Schema({
     table: {
       content: 'row+',
       attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 } },
-      toDOM: (n) => ['div', { class: 'q-table', role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
+      // Seven columns or more get smaller letters, so that words fit whole in them.
+      toDOM: (n) => ['div', { class: (n.attrs['columns'] as number) > 6 ? 'q-table q-table-many' : 'q-table', role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
     },
     // Only there so that a screen reader can say which row and column the cursor is in (issue #265).
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
@@ -1030,7 +1034,7 @@ function referenceChip(target: string, written: string, words: string | undefine
 function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string; note?: string; drawn?: EquationDrawing; ownLine?: boolean } {
   switch (i.type) {
     case 'chip':
-      return { label: i.label, kind: 'chip', title: 'Typst the visual editor leaves alone. Click to edit it.' };
+      return { label: i.label, kind: 'chip', title: BY_ITSELF };
     case 'math': {
       const drawn = ctx?.equations.get(i.source);
       return { label: i.source, kind: 'math', ...(i.alt ? { target: i.alt, title: i.alt } : {}), ...(drawn ? { drawn, ownLine: i.block } : {}) };
@@ -1082,7 +1086,11 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const words = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
         return { label: String(ctx.footnotes), kind: 'footnote', note: words, title: `Footnote ${ctx.footnotes}${words ? `: ${words}` : ''}. Click to change it.`.replace(/([.?!…])\. Click/, '$1 Click') };
       }
-      return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call' };
+      if (i.name === 'heading') {
+        const said = wordsOf(i.args?.flatMap((a) => (a.type === 'content' ? a.inlines : [])) ?? []);
+        return { label: said || 'heading', kind: 'call', title: 'A heading written as Typst. Click to change it, or to write in it here.' };
+      }
+      return CALL_NAMES[i.name] ? { label: CALL_NAMES[i.name]!, kind: 'call', title: `#${i.name} in Typst. Click to edit it.` } : { label: i.name, kind: 'call', title: BY_ITSELF };
     case 'comment':
       return { label: '//', kind: 'comment' };
     case 'text':
@@ -1152,6 +1160,8 @@ export function dataWhere(item: DataItem): string {
  * the page.
  */
 const BY_HAND = 'Live data written by hand in Typst.';
+
+const BY_ITSELF = 'Typst the visual editor leaves alone. Click to edit it.';
 
 const DATA_BLOCKS = ['data-table', 'data-chart'];
 

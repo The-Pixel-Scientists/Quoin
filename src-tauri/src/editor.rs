@@ -127,6 +127,11 @@ pub enum Edit {
         block: usize,
         kind: Kind,
     },
+    /// Writes the heading that is a call to `heading` at `at` with signs,
+    /// so that it can be written in.
+    SignHeading {
+        at: usize,
+    },
     /// Takes the number off a heading, or gives it back (issue #387).
     SetNumbered {
         block: usize,
@@ -1451,7 +1456,15 @@ impl EditorDoc {
                 Some(kind) => d.set_block_kind(*block, kind),
                 None => d.set_title(*block),
             },
-            Edit::SetNumbered { block, on } => d.set_numbered(*block, *on),
+            Edit::SignHeading { at } => d.sign_heading(*at).map(|(patch, end)| {
+                set_caret = Some(end);
+                moved = Some((*at, end));
+                patch
+            }),
+            Edit::SetNumbered { block, on } => d.set_numbered(*block, *on).inspect(|patch| {
+                // Undo goes back to the heading, not to the rule at the top.
+                moved = heading_after(d, patch, *block);
+            }),
             Edit::StartBlock { at, kind } => match kind.of_block() {
                 Some(kind) => d.start_block(*at, kind),
                 None => with_caret(d.start_title(*at), &mut set_caret),
@@ -2036,6 +2049,7 @@ impl EditorDoc {
                 | Edit::TakeCaption { .. }
                 | Edit::OneCaption { .. }
                 | Edit::SetNumbered { .. }
+                | Edit::SignHeading { .. }
         );
         let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
@@ -2247,6 +2261,23 @@ fn put_back(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
         assistant: false,
         moved: None,
     })
+}
+
+/// Where heading `block` ends, and where it does once `patch` is made.
+fn heading_after(doc: &Document, patch: &Patch, block: usize) -> Option<(usize, usize)> {
+    fn heading(b: &&quoin_source::Block) -> bool {
+        matches!(b.kind, BlockKind::Heading(_))
+    }
+    let ends = |doc: &Document, nth| {
+        let at = doc.blocks().iter().filter(heading).nth(nth)?.range.clone();
+        let words = doc.plain_text(at.clone());
+        let last = words.split_whitespace().last()?;
+        Some(at.start + doc.source()[at].rfind(last)? + last.len())
+    };
+    let nth = doc.blocks()[..block].iter().filter(heading).count();
+    let mut after = doc.clone();
+    after.apply_locked(patch).ok()?;
+    Some((ends(doc, nth)?, ends(&after, nth)?))
 }
 
 /// Applies `changes` in order and answers the step that takes them back.
@@ -2582,6 +2613,34 @@ mod tests {
             assert_eq!(edit(&mut doc, Edit::Undo).source, source);
             assert_eq!(edit(&mut doc, Edit::Redo).source, made);
         }
+    }
+
+    #[test]
+    fn undo_goes_back_to_the_heading_whose_number_went() {
+        let source = "#set heading(numbering: \"1.\")\n\n= One\n\nWords.\n\n= Many *thanks*\n";
+        let mut doc = EditorDoc::open(source, []);
+        let block = doc.view(None).sections[1].block;
+        let now = edit(&mut doc, Edit::SetNumbered { block, on: false }).source;
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.source, source);
+        assert_eq!(v.caret, source.find("*\n"));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.source, now);
+        assert_eq!(v.caret, now.find("* <"));
+    }
+
+    #[test]
+    fn a_heading_written_with_signs_has_the_cursor_at_its_end() {
+        let one = "#heading(numbering: none)[Questions]\n\nWords.\n\n";
+        let source = format!("#set heading(numbering: \"1.\")\n\n{one}{one}");
+        let mut doc = EditorDoc::open(&source, []);
+        let at = source.rfind("#heading").unwrap();
+        let v = edit(&mut doc, Edit::SignHeading { at });
+        assert_eq!(v.caret, v.source.find(" <unnumbered>\n"));
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!((v.source, v.caret), (source, Some(at)));
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.caret, v.source.find(" <unnumbered>\n"));
     }
 
     #[test]

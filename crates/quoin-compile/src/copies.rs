@@ -77,6 +77,7 @@ impl Compiler {
                 own_fonts: self.world.own_fonts,
                 files: files_of(root),
                 overlay: self.world.overlay.clone(),
+                kept: std::collections::HashMap::new(),
                 time: Arc::new(Time::system()),
             },
             last: None,

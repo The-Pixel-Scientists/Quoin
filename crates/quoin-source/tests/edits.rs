@@ -816,6 +816,29 @@ fn links_footnotes_and_references() {
     assert!(doc.insert_reference(0, "bad label", "").is_err());
 }
 
+/// A call the view shows by its name opens in the drawer too, whole.
+#[test]
+fn a_call_among_the_words_changes_in_the_drawer() {
+    let src = "Left #h(1em) right, #v(2em, weak: true) and *#h(3em)* done.\n";
+    let mut doc = Document::open(src, Config::default());
+    let call = |s: &str| src.find(s).unwrap()..src.find(s).unwrap() + s.len();
+    for part in ["h(1em)", "1em", "#h(1em", "#h(1em) ", " right", "*#h(3em)*"] {
+        assert_eq!(
+            doc.replace_locked(call(part), "x"),
+            Err(EditError::WrongKind),
+            "{part}"
+        );
+    }
+    for whole in ["#h(3em)", "#v(2em, weak: true)", "#h(1em)"] {
+        let p = doc.replace_locked(call(whole), "#h(9mm)").unwrap();
+        doc.apply_locked(&p).unwrap();
+    }
+    assert_eq!(
+        doc.source(),
+        "Left #h(9mm) right, #h(9mm) and *#h(9mm)* done.\n"
+    );
+}
+
 /// Issue #15: the locked-block drawer changes locked Typst on purpose, one
 /// piece at a time, and its undo goes back the same way.
 #[test]
