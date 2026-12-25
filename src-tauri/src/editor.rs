@@ -186,6 +186,9 @@ pub enum Edit {
         last: usize,
         on: bool,
         at: usize,
+        /// What is selected, which stays so.
+        #[serde(default)]
+        selected: Option<[usize; 2]>,
     },
     /// How the numbered list block `block` is in counts, such as `(a)`
     /// (#257). `at` is the cursor.
@@ -214,6 +217,9 @@ pub enum Edit {
         last: usize,
         side: Option<SideName>,
         at: usize,
+        /// What is selected, which stays so.
+        #[serde(default)]
+        selected: Option<[usize; 2]>,
     },
     /// Starts one of those on an empty line.
     StartSide {
@@ -238,6 +244,15 @@ pub enum Edit {
     },
     OutdentItem {
         block: usize,
+    },
+    /// The same for the items from block `first` to `last`, with `from..to`
+    /// selected in them.
+    ShiftItems {
+        first: usize,
+        last: usize,
+        inwards: bool,
+        from: usize,
+        to: usize,
     },
     /// Sets a named argument of the call at `from..to` to `text` as a
     /// string, such as a picture's alt text.
@@ -1529,6 +1544,7 @@ impl EditorDoc {
                 last,
                 on,
                 at,
+                selected,
             } => match d.set_quotation(*first, *last, *on) {
                 Err(EditError::WrongKind) if *on => {
                     return Err("Only paragraphs can become a quotation.".into());
@@ -1536,7 +1552,8 @@ impl EditorDoc {
                 made => made.map(|(patch, moved)| {
                     let words = patch.range.start..patch.range.start + patch.text.len();
                     let to = at.saturating_add_signed(moved);
-                    set_caret = Some(to.clamp(words.start, words.end));
+                    marked = still_selected(d, &patch, *selected);
+                    set_caret = marked.is_none().then_some(to.clamp(words.start, words.end));
                     patch
                 }),
             },
@@ -1613,6 +1630,7 @@ impl EditorDoc {
                 last,
                 side,
                 at,
+                selected,
             } => match d.set_side(*first, *last, side.map(Across::from), *at) {
                 Err(EditError::WrongKind) => {
                     return Err(
@@ -1620,7 +1638,11 @@ impl EditorDoc {
                             .into(),
                     );
                 }
-                made => with_caret(made, &mut set_caret),
+                made => made.map(|(patch, caret)| {
+                    marked = still_selected(d, &patch, *selected);
+                    set_caret = marked.is_none().then_some(caret);
+                    patch
+                }),
             },
             Edit::StartSide { at, side } => {
                 with_caret(d.start_side(*at, Across::from(*side)), &mut set_caret)
@@ -1639,6 +1661,21 @@ impl EditorDoc {
                     return Err("This item cannot come out any further.".into());
                 }
                 made => made,
+            },
+            Edit::ShiftItems {
+                first,
+                last,
+                inwards,
+                from,
+                to,
+            } => match d.shift_items(*first, *last, *inwards, range(*from, *to)) {
+                Err(EditError::NoNeighbour) if *inwards => {
+                    return Err("There is no item above these for them to go under.".into());
+                }
+                Err(EditError::WrongKind | EditError::NoNeighbour) => {
+                    return Err("These items cannot come out any further.".into());
+                }
+                made => selecting(made, &mut marked),
             },
             Edit::InsertLink { at, text, url } => d.insert_link(*at, text, url),
             Edit::InsertFootnote { at, text } => d.insert_footnote(*at, text),
@@ -2272,6 +2309,19 @@ fn with_caret(
         *caret = Some(at);
         patch
     })
+}
+
+/// Where the text in `selected` is once `patch`, which keeps the words, is in.
+fn still_selected(
+    doc: &Document,
+    patch: &Patch,
+    selected: Option<[usize; 2]>,
+) -> Option<[usize; 2]> {
+    let [from, to] = selected?;
+    let mut now = doc.clone();
+    now.apply(patch).ok()?;
+    let at = doc.still_selected(&now, from..to)?;
+    Some([at.start, at.end])
 }
 
 fn selecting(
@@ -3430,6 +3480,12 @@ mod tests {
         assert_eq!(v.source, "One #text(fill: rgb(\"#b00020\"))[two] three.\n");
         assert_eq!(v.selection, Some([32, 35]));
         edit(&mut doc, Edit::Undo);
+        // So do paragraphs in the middle, which are written round.
+        let mut two = EditorDoc::open("One.\n\nTwo.\n\nThree.\n", None);
+        let centre = r#"{"op": "setSide", "first": 0, "last": 2, "side": "center", "at": 10, "selected": [0, 10]}"#;
+        let v = edit(&mut two, serde_json::from_str(centre).unwrap());
+        assert_eq!(v.source, "#align(center)[One.\n\nTwo.]\n\nThree.\n");
+        assert_eq!((v.caret, v.selection), (None, Some([15, 25])));
         // The word the cursor is in is made plain round it.
         for (source, now) in [
             ("One t#strong[w#underline[o]] three.\n", "One two three.\n"),
@@ -3483,6 +3539,7 @@ mod tests {
                 last: 0,
                 on: true,
                 at: 4,
+                selected: None,
             },
         );
         assert_eq!(v.source, "#quote(block: true)[One two three.]\n");
@@ -3494,6 +3551,7 @@ mod tests {
                 last: 0,
                 on: false,
                 at: 24,
+                selected: None,
             },
         );
         assert_eq!((&*v.source, v.caret), ("One two three.\n", Some(4)));

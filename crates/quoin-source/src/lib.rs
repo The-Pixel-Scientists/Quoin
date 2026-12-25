@@ -1555,7 +1555,7 @@ impl Document {
 
     /// The item at `block` and the items nested under it, as a range of
     /// block indices.
-    fn subtree(&self, block: usize) -> Result<Range<usize>, EditError> {
+    pub(crate) fn subtree(&self, block: usize) -> Result<Range<usize>, EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         if !is_item(&b.kind) {
             return Err(EditError::WrongKind);

@@ -424,6 +424,49 @@ describe('the visual editor', () => {
     expect(ref.current!.selection()).toMatchObject({ from: at('#mystery') + 3 });
   });
 
+  it('goes a paragraph at a time with Ctrl and Up or Down, and selects with Shift', () => {
+    const { ref, box, edits } = setup();
+    let pane: PMView | undefined;
+    const update = PMView.prototype.updateState;
+    vi.spyOn(PMView.prototype, 'updateState').mockImplementation(function (this: PMView, state) {
+      pane = this;
+      update.call(this, state);
+    });
+    const first = box.querySelector('p.q-block:not(.q-item)')!.textContent;
+    const chosen = () => getSelection()!.toString();
+    const arrow = (key: string, shiftKey = false) => fireEvent.keyDown(box, { key, ctrlKey: true, shiftKey });
+    act(() => box.focus());
+    const spans = view.blocks.filter((b) => b.kind.type === 'paragraph').map((b) => b.range.start);
+    act(() => ref.current!.reveal(spans[0]! + 5));
+    arrow('ArrowUp');
+    expect(ref.current!.selection()).toMatchObject({ from: spans[0], to: spans[0] });
+    arrow('ArrowDown', true);
+    expect(chosen().trim()).toBe(first.trim());
+    arrow('ArrowDown', true);
+    expect(chosen().trim().length).toBeGreaterThan(first.trim().length);
+    arrow('ArrowUp', true);
+    expect(chosen().trim()).toBe(first.trim());
+    // What is typed over it does not join the next.
+    const block = view.blocks.find((b) => b.range.start === spans[0])!;
+    act(() => void pane!.someProp('handleTextInput', (f) => f(pane!, 0, 0, 'x', () => pane!.state.tr)));
+    return waitFor(() => expect(edits.slice(0, 2)).toEqual([{ op: 'deleteRange', from: block.range.start, to: block.range.end, then: true }, { op: 'insertText', at: block.range.start, text: 'x' }]));
+  });
+
+  it('moves all the items that are selected a level with Tab', async () => {
+    const { box, edits } = setup();
+    const words = [...box.querySelectorAll('.q-item')];
+    act(() => {
+      box.focus();
+      getSelection()!.setBaseAndExtent(words[0]!, 0, words[1]!, words[1]!.childNodes.length);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    fireEvent.keyDown(box, { key: 'Tab' });
+    fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
+    const items = view.blocks.filter((b) => b.kind.type.endsWith('_item')).slice(0, 2);
+    const both = { op: 'shiftItems', first: items[0]!.index, last: items[1]!.index };
+    await waitFor(() => expect(edits).toMatchObject([{ ...both, inwards: true }, { ...both, inwards: false }]));
+  });
+
   it('makes all the paragraphs that are selected a list, not only the last', async () => {
     const { ref, box, edits } = setup();
     const words = [...box.querySelectorAll('p.q-block:not(.q-item)')].slice(0, 2);

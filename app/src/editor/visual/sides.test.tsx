@@ -47,6 +47,19 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     expect([...box.querySelectorAll('.q-side-center .q-part')].map((p) => p.textContent)).toEqual(['For my mother.', 'And father.']);
   });
 
+  it('takes only the paragraphs that are selected, not the one after them', async () => {
+    const { edits, editor, box } = open();
+    act(() => box.focus());
+    act(() => editor.reveal(view.blocks[0]!.range.start));
+    // To the start of the next paragraph, as Ctrl+Shift+Down and three clicks select.
+    fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, shiftKey: true });
+    const { start, end } = view.blocks[0]!.range;
+    act(() => editor.toggleSide('center'));
+    act(() => editor.toggleQuotation());
+    const kept = { first: 0, last: 0, at: end, selected: [start, end] };
+    await waitFor(() => expect(edits).toEqual([{ op: 'setSide', side: 'center', ...kept }, { op: 'setQuotation', on: true, ...kept }]));
+  });
+
   it('sets a paragraph in the middle, on the other side, and back', async () => {
     const { edits, editor, things } = open();
     act(() => editor.reveal(at('it.')));

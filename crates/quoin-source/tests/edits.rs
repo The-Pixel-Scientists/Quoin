@@ -1576,3 +1576,37 @@ fn a_heading_deleted_with_what_follows_leaves_no_empty_heading() {
         "Before.\n\n= Tilow.\n\n== Neap tides\n\nAfter.\n"
     );
 }
+
+/// Of a paragraph that goes with all its words, nothing is left for the next
+/// block to join, which stays what it was.
+#[test]
+fn a_whole_paragraph_goes_and_the_next_block_stays_as_it_is() {
+    let cut = |source: &str| {
+        let from = source.find('[').unwrap();
+        let source = source.replacen('[', "", 1);
+        let to = source.find(']').unwrap();
+        let mut doc = Document::open(source.replacen(']', "", 1), Config::default());
+        let patch = doc.delete_range(from..to).unwrap();
+        let caret = patch.range.start + patch.text.len();
+        doc.apply(&patch).unwrap();
+        let mut made = doc.source().to_string();
+        made.insert(caret, '|');
+        made
+    };
+    for (source, made) in [
+        ("One.\n\n[Two.\n\n= ]Head\n", "One.\n\n= |Head\n"),
+        ("One.\n\n[Two.\n\n= He]ad\n", "One.\n\n= |ad\n"),
+        (
+            "One.\n\n[Two.\n\n- ]An item\n- More\n",
+            "One.\n\n- |An item\n- More\n",
+        ),
+        ("One.\n\n[Two.\n\n]Three.\n", "One.\n\n|Three.\n"),
+        ("- One\n- [Two\n\n]Three.\n", "- One\n|Three.\n"),
+        ("- One\n- [Two\n- ]Three\n", "- One\n- |Three\n"),
+        ("+ [One\n\n== ]Head\n", "== |Head\n"),
+        // Part of it stays, and the rest of the next joins that.
+        ("One [two.\n\n= ]Head\n", "One |Head\n"),
+    ] {
+        assert_eq!(cut(source), made, "{source:?}");
+    }
+}

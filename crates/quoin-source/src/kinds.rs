@@ -66,6 +66,68 @@ impl Document {
         Ok((between(self.source(), doc.source()), now))
     }
 
+    /// Patch to move the list items from `first` to `last`, with those under
+    /// them, a level in, or out when not `inwards`, and where the text in
+    /// `selected` then is. The first of a list has none to go under, so it
+    /// stays when others go with it.
+    pub fn shift_items(
+        &self,
+        first: usize,
+        last: usize,
+        inwards: bool,
+        selected: Range<usize>,
+    ) -> Result<(Patch, Range<usize>), EditError> {
+        if first > last || last >= self.blocks.len() {
+            return Err(EditError::OutOfBounds);
+        }
+        let mut doc = self.clone();
+        let mut refused = EditError::WrongKind;
+        let (mut any, mut tried) = (false, false);
+        // Those under one that has moved went with it.
+        let mut next = first;
+        for i in first..=last {
+            if i < next || !is_item(&self.blocks[i].kind) {
+                continue;
+            }
+            let made = match inwards {
+                true => doc.indent_item(i),
+                false => doc.outdent_item(i),
+            };
+            match made {
+                Ok(patch) => {
+                    doc.apply(&patch)?;
+                    next = self.subtree(i)?.end;
+                    any = true;
+                }
+                Err(why) => {
+                    refused = why;
+                    // Only the top of a list may be left behind.
+                    if inwards && !any && (tried || self.blocks[i].depth > 0) {
+                        break;
+                    }
+                }
+            }
+            tried = true;
+        }
+        if !any {
+            return Err(refused);
+        }
+        let patch = between(self.source(), doc.source());
+        let now = self.still_selected(&doc, selected);
+        Ok((patch, now.ok_or(EditError::OutOfBounds)?))
+    }
+
+    /// Where the text in `selected` is in `now`, the document once an edit
+    /// has set it out in another way with the same words.
+    pub fn still_selected(&self, now: &Document, selected: Range<usize>) -> Option<Range<usize>> {
+        let was: Vec<_> = self.read_letters().into_iter().flatten().collect();
+        let is: Vec<_> = now.read_letters().into_iter().flatten().collect();
+        let first = was.iter().position(|r| r.end > selected.start)?;
+        let last = was.iter().rposition(|r| r.start < selected.end)?;
+        let same = was.len() == is.len() && first <= last;
+        same.then(|| is[first].start..is[last].end)
+    }
+
     /// Leaves no empty line between a block and the next that is not a break.
     fn close_gap_below(&mut self, block: usize) -> Result<(), EditError> {
         let below = self.blocks[block + 1..].iter();

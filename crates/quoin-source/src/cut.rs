@@ -6,7 +6,7 @@ use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{
     Block, BlockKind, Document, EditError, Patch, is_item, is_setting, joins_call, mark_at_start,
-    nothing_but_a_marker,
+    nothing_but_a_marker, sign_len,
 };
 
 /// See [`Document::left_of`].
@@ -301,6 +301,22 @@ impl Document {
         })
     }
 
+    /// Whether `range` starts where the words of a paragraph or an item
+    /// that stands at the start of a line do, so that nothing is left of it.
+    fn goes_whole(&self, first: &Block, range: &Range<usize>) -> bool {
+        let kind = first.kind == BlockKind::Paragraph || is_item(&first.kind);
+        let line = &self.src.text()[..first.range.start];
+        kind && (line.is_empty() || line.ends_with('\n')) && self.words_from(first) == range.start
+    }
+
+    /// Where the words of a block start, after the signs that make it a
+    /// heading or an item.
+    fn words_from(&self, block: &Block) -> usize {
+        let text = &self.src.text()[block.range.clone()];
+        let signed = matches!(block.kind, BlockKind::Heading(_)) || is_item(&block.kind);
+        block.range.start + if signed { sign_len(text) } else { 0 }
+    }
+
     /// Deleting a selection that runs over several blocks (#114), as
     /// select all and Delete does. Text, headings, list items and the
     /// locked pieces inside them go; the blocks at either end join. Locked
@@ -347,6 +363,13 @@ impl Document {
             if let Some(last) = heading_at(range.end, true) {
                 lead = &s[signs(last)];
             }
+        } else if self.goes_whole(first, &range) {
+            let marker = last.range.start..self.words_from(last);
+            let signed = matches!(last.kind, BlockKind::Heading(_)) || is_item(&last.kind);
+            if signed && marker.end <= range.end && range.end < last.range.end {
+                lead = &s[marker];
+            }
+            range.start = first.range.start;
         }
         let mut before = self.left_of(&(range.start..first.range.end));
         let mut after = self.left_of(&(last.range.start..range.end));

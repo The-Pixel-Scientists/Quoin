@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use quoin_source::{Arg, Config, Document, Inline, Place, RowChange};
 
-use crate::editor::{Edit, EditorDoc, Kind, MarkKind, View};
+use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
 
 const DOCUMENTS: &[&str] = &[
     "",
@@ -219,6 +219,34 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
                 return (vec![kinds], true);
             }
             (vec![Edit::SetBlockKind { block, kind }], true)
+        }
+        10 if selected && dice.upto(2) == 0 => {
+            let last = block + dice.upto(5);
+            let selected = Some([at, to]);
+            let edit = match dice.upto(4) {
+                0 => Edit::SetSide {
+                    first: block,
+                    last,
+                    side: Some(SideName::Center),
+                    at,
+                    selected,
+                },
+                1 => Edit::SetQuotation {
+                    first: block,
+                    last,
+                    on: true,
+                    at,
+                    selected,
+                },
+                n => Edit::ShiftItems {
+                    first: block,
+                    last,
+                    inwards: n == 2,
+                    from: at,
+                    to,
+                },
+            };
+            (vec![edit], true)
         }
         10 => {
             let number = dice.upto(12);

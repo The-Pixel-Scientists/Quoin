@@ -44,6 +44,9 @@ they will in the finished document.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph. Select several paragraphs first to turn all of them into one list.
+  Tab and Shift+Tab move every selected item of a list a level in or out.
+- Ctrl+Down goes to the next paragraph and Ctrl+Up to the start of this one or the
+  one before. With Shift as well they select, a paragraph at a time.
 - To take bold, colour and the like off, select the words and press Ctrl+Space. With
   nothing selected it does the word the cursor is in. Links and footnotes stay.
 - Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,

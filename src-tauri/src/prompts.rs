@@ -75,7 +75,10 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::MakeEmph { from, to }
         | Edit::MakeLink { from, to, .. }
         | Edit::SetCharacterStyle { from, to, .. } => (Becomes::Words, vec![from, to]),
-        Edit::SetQuotation { at, .. } | Edit::SetSide { at, .. } => (Becomes::Words, vec![at]),
+        Edit::SetQuotation { at, selected, .. } | Edit::SetSide { at, selected, .. } => {
+            let selected = selected.iter_mut().flatten();
+            (Becomes::Words, selected.chain([at]).collect())
+        }
         Edit::SetBlockKind { .. } | Edit::JoinWithNext { .. } => (Becomes::Words, Vec::new()),
         _ => return None,
     })

@@ -1,6 +1,6 @@
 //! Several blocks made a list, headings or paragraphs at once.
 
-use quoin_source::{BlockKind, Config, Document};
+use quoin_source::{BlockKind, Config, Document, EditError};
 
 /// `source` once the blocks that `from` and `to` are in and those between
 /// are `kind`, with the words from one to the other still selected.
@@ -64,4 +64,44 @@ fn what_has_no_words_of_its_own_stays() {
     );
     let picture = "#image(\"a.png\")\n";
     assert_eq!(made(picture, "#image", ")", BlockKind::ListItem), None);
+}
+
+/// `source` once the items with the words from `from` to `to` have gone a
+/// level in or out, with those words still selected.
+fn shifted(source: &str, from: &str, to: &str, inwards: bool) -> Result<String, EditError> {
+    let mut doc = Document::open(source, Config::default());
+    let start = source.find(from).unwrap();
+    let end = source.find(to).unwrap() + to.len();
+    let holds = |at: usize| {
+        let blocks = doc.blocks();
+        blocks.iter().rposition(|b| b.range.start <= at).unwrap()
+    };
+    let (first, last) = (holds(start), holds(end - 1));
+    let (patch, now) = doc.shift_items(first, last, inwards, start..end)?;
+    doc.apply(&patch)?;
+    let words = &doc.source()[now];
+    assert!(words.starts_with(from) && words.ends_with(to), "{words:?}");
+    Ok(doc.source().to_string())
+}
+
+#[test]
+fn several_items_go_in_and_out_together() {
+    let flat = "- One\n- Two\n- Three\n- Four\n";
+    let under = "- One\n  - Two\n  - Three\n- Four\n";
+    assert_eq!(shifted(flat, "Two", "Three", true).unwrap(), under);
+    assert_eq!(shifted(under, "Two", "Three", false).unwrap(), flat);
+    // The first of the list has nothing to go under.
+    assert_eq!(shifted(flat, "One", "Three", true).unwrap(), under);
+    assert_eq!(shifted(under, "One", "Three", false).unwrap(), flat);
+    // Once is as far as they go together.
+    let no = Err(EditError::NoNeighbour);
+    assert_eq!(shifted(under, "One", "Three", true), no);
+    assert_eq!(shifted(under, "Two", "Three", true), no);
+    // Those under one go with it, and only once.
+    let deep = "- One\n- Two\n  - Three\n- Four\n";
+    let made = "- One\n  - Two\n    - Three\n  - Four\n";
+    assert_eq!(shifted(deep, "Two", "Four", true).unwrap(), made);
+    assert_eq!(shifted(made, "Two", "Four", false).unwrap(), deep);
+    assert!(shifted(flat, "One", "Two", false).is_err());
+    assert!(shifted("One.\n\nTwo.\n", "One", "Two", true).is_err());
 }
