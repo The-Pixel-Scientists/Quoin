@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { ToolRow, type Tool } from '../../ui/ToolRow.tsx';
-import type { CellPlace, Edit, FramePlace, Picture, Side, Stands, TableChange } from './model.ts';
+import type { CellBlock, CellsChange, CellPlace, Edit, FramePlace, Picture, Side, Stands, TableChange } from './model.ts';
 
 /** The sizes there are to choose from, as shares of the width of the text. */
 const SIZES = [
@@ -221,6 +221,42 @@ export function tableChanges({ row, column, span, deep, part, rows, columns, has
     { id: 'deleteColumn', name: 'Delete column', words: 'remove', not: columns < 2 },
     { id: 'mergeDown', name: 'Merge with cell below', words: 'cells join span', not: row + deep >= part.to },
   ];
+}
+
+/** What can be done to a block of cells, with what other programs call it. `not` is for what they are in the way of. */
+export function cellsChanges({ rows, columns, part }: CellPlace, block: CellBlock): { id: CellsChange; name: string; words: string; not?: boolean }[] {
+  const [deep, wide] = [block.rows, block.columns].map(([first, last]) => last! - first! + 1) as [number, number];
+  return [
+    { id: 'merge', name: 'Merge the cells', words: 'join span combine', not: block.rows[0] < part.from || block.rows[1] >= part.to },
+    { id: 'clear', name: 'Empty the cells', words: 'clear delete contents words' },
+    { id: 'deleteRows', name: deep > 1 ? `Delete ${deep} rows` : 'Delete row', words: 'remove', not: deep >= rows },
+    { id: 'deleteColumns', name: wide > 1 ? `Delete ${wide} columns` : 'Delete column', words: 'remove', not: wide >= columns },
+  ];
+}
+
+/** Controls for the cells that are selected, when they are more than one. */
+export function CellsTools({ cell, block, apply }: { cell: CellPlace; block: CellBlock; apply: (edit: Edit) => void }) {
+  const go = (change: CellsChange) => apply({ op: 'changeCells', from: cell.table.start, to: cell.table.end, block, change });
+  const side = (id: CellsChange, name: string): Tool => ({
+    id,
+    fold: 1,
+    group: 'Columns',
+    node: (
+      <Button variant="quiet" onClick={() => go(id)} title={`Has the words of ${block.columns[0] === block.columns[1] ? 'this column' : 'these columns'} stand ${name === 'Centre' ? 'in the middle' : `on the ${name.toLowerCase()}`}`}>
+        {name}
+      </Button>
+    ),
+  });
+  const tools = cellsChanges(cell, block).map(({ id, name, not }): Tool => ({
+    id,
+    node: (
+      <Button variant="quiet" onClick={() => go(id)} disabled={not === true}>
+        {name}
+      </Button>
+    ),
+  }));
+  tools.splice(2, 0, side('alignLeft', 'Left'), side('alignCentre', 'Centre'), side('alignRight', 'Right'));
+  return <ToolRow label="Cells" more="More for the cells" bare tools={tools} />;
 }
 
 /** Row and column controls for the table the cursor is in. */

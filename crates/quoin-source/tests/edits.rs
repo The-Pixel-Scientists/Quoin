@@ -804,6 +804,8 @@ fn links_footnotes_and_references() {
     doc.clone().apply(&p).unwrap();
     let at = doc.source().find("more.").unwrap();
     let p = doc.insert_reference(at, "fig:a", "").unwrap();
+    assert_eq!(p.text, "@fig:a ");
+    let p = doc.insert_reference(at + 2, "fig:a", "").unwrap();
     assert_eq!(p.text, "#ref(<fig:a>)");
     let at = doc.source().find(" more.").unwrap() + 1;
     let mut with_space = doc.clone();

@@ -340,9 +340,16 @@ impl Document {
                 | SyntaxKind::Shorthand => out.push(r.start.max(within.start)),
                 SyntaxKind::Equation | SyntaxKind::Raw => {}
                 kind => {
+                    let said = matches!(kind, SyntaxKind::Args | SyntaxKind::Named);
                     for child in node.children() {
-                        // What a call holds, not what is said of it.
-                        if kind != SyntaxKind::Args || child.kind() == SyntaxKind::ContentBlock {
+                        // What a call holds, or one in it such as a figure's
+                        // table, not what is said of it.
+                        let holds = [
+                            SyntaxKind::ContentBlock,
+                            SyntaxKind::FuncCall,
+                            SyntaxKind::Named,
+                        ];
+                        if !said || holds.contains(&child.kind()) {
                             words(&child, within, out);
                         }
                     }

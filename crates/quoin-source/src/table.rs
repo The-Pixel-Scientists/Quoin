@@ -7,6 +7,9 @@
 //! say where they go, or whose column count Quoin cannot read, is refused,
 //! so an edit never guesses at the layout.
 
+mod cells;
+pub use cells::{Block as CellBlock, CellsChange};
+
 use std::collections::HashMap;
 use std::ops::Range;
 

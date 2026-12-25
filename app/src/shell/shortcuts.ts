@@ -274,6 +274,7 @@ export function shortcutGroups(desktop: boolean, chords: Record<ShortcutCommand,
     { keys: pageBreakKeys(), does: 'Start a new page' },
     { keys: moveKeys(true), does: 'Move the paragraph, picture or chapter up' },
     { keys: moveKeys(false), does: 'Move it down' },
+    { keys: chordKeys('Mod+Shift+V'), does: 'Paste only the words, without their formatting' },
     { keys: PLAIN_KEYS, does: 'Take bold, colours and the like off the selection, or the word you are in' },
   );
   groups.splice(2, 0, { title: 'Tables and lists', shortcuts: TAB_KEYS });

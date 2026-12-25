@@ -19,6 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
+import { cellAround, cellBeside, CellsSelection, leaving } from './cells.ts';
 import { isFromRight } from './language.ts';
 import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
@@ -33,7 +34,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, Case, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -56,11 +57,12 @@ interface Chosen {
   at: number;
 }
 
-type Spot = { from: number; to: number; whole?: boolean; chosen?: Chosen };
+type Spot = { from: number; to: number; whole?: boolean; chosen?: Chosen; cells?: { nth: number; block: CellBlock } };
 
 /** The place of a selection, or undefined where the source has none for it. */
 function spotIn(built: Built, selection: Selection): Spot | undefined {
   const { from, to } = selection;
+  if (selection instanceof CellsSelection) return { ...(toSourceRange(built, from, to) ?? { from: 0, to: 0 }), ...cellsIn(built.doc, selection) };
   if (selection instanceof NodeSelection && PICTURES.includes(selection.node.type.name)) {
     const at = selection.node.attrs['from'] as number;
     return { from: at, to: at, whole: true };
@@ -79,6 +81,16 @@ function alike(doc: PMNode, type: string): number[] {
   return all;
 }
 
+/** Which table of the document a block of cells is in, to find them again. */
+const cellsIn = (doc: PMNode, sel: CellsSelection) => ({ cells: { nth: alike(doc, 'table').indexOf(sel.table), block: sel.block } });
+
+/** The table that a block of cells is in, in the source, and the block. */
+function blockIn({ doc, selection }: EditorState): { from: number; to: number; block: CellBlock } | null {
+  if (!(selection instanceof CellsSelection)) return null;
+  const { from, to } = doc.nodeAt(selection.table)!.attrs as { from: number; to: number };
+  return { from, to, block: selection.block };
+}
+
 /** It again after an edit to it, or the nearest place to write when it is gone. */
 function sameAs(doc: PMNode, chosen: Chosen): Selection {
   const again = alike(doc, chosen.type)[chosen.nth];
@@ -88,6 +100,11 @@ function sameAs(doc: PMNode, chosen: Chosen): Selection {
 /** The selection that a place in the source stands for. */
 function chosenAt(built: Built, spot: Spot): Selection {
   if (spot.chosen) return sameAs(built.doc, spot.chosen);
+  if (spot.cells) {
+    const table = alike(built.doc, 'table')[spot.cells.nth];
+    const again = table === undefined ? null : CellsSelection.again(built.doc, table, spot.cells.block);
+    if (again) return again;
+  }
   const whole = spot.whole ? wholeAt(built, spot.from) : undefined;
   const picture = spot.whole && whole === undefined ? pictureAt(built.doc, spot.from) : null;
   if (picture) return picture;
@@ -141,6 +158,8 @@ export interface VisualEditorHandle {
   changeCase: (how: Case) => void;
   /** Takes bold, colours and the like off the selection, or the word the cursor is in. */
   makePlain: () => void;
+  /** Starts a new line in the same paragraph, as Shift+Enter does. */
+  breakLine: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
@@ -170,12 +189,26 @@ export interface VisualEditorHandle {
   /** The headings in it. */
   sections: () => readonly Heading[];
   /** The selection in source bytes, and the block it is in. */
-  selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null; /** The cursor is on an empty line. */ blank: boolean } | null;
+  selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null; /** The cursor is on an empty line. */ blank: boolean; /** The word the cursor is in or after, when nothing is selected. */ word: { from: number; to: number } | null } | null;
+}
+
+/** A new line in the same paragraph, in place of what is selected. */
+function newLine(b: Built, { selection }: EditorState): Edit[] {
+  const r = toSourceRange(b, selection.from, selection.to);
+  const here = blockAt(b, selection.head);
+  // On an empty line there is nothing to stay with.
+  if (!r || !here?.editable || here.blank) return [];
+  const add: Edit = { op: 'breakLine', at: r.from };
+  return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
 }
 
 /** How many words are selected, counted as the shell counts those of a document. */
-function wordsBetween({ doc, selection: { from, to, empty } }: EditorState): number {
-  if (empty) return 0;
+function wordsBetween({ doc, selection }: EditorState): number {
+  if (selection.empty) return 0;
+  return selection.ranges.reduce((words, { $from, $to }) => words + wordsFrom(doc, $from.pos, $to.pos), 0);
+}
+
+function wordsFrom(doc: PMNode, from: number, to: number): number {
   let words = 0;
   doc.nodesBetween(from, to, (node, pos) => {
     // What the person has not written, such as settings, is no part of it.
@@ -216,6 +249,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   link?: boolean;
   /** The block an empty line that is not in the source yet comes after. */
   after?: number;
+  /** The cells that are selected, when they are more than one. */
+  cells?: CellBlock;
 };
 
 interface Props {
@@ -570,6 +605,23 @@ function byParagraph({ doc, selection: sel }: EditorState, back: boolean, extend
   return extend ? TextSelection.between(sel.$anchor, doc.resolve(to), back ? -1 : 1) : Selection.near(doc.resolve(to), back ? -1 : 1);
 }
 
+/** The other way along the row, for a table that starts at the right. */
+const turned = (key: string) => (key === 'ArrowLeft' ? 'ArrowRight' : key === 'ArrowRight' ? 'ArrowLeft' : key);
+
+/**
+ * The cells that Shift and an arrow select: one more on that side, or the
+ * first two, from the edge of the words in one. `pressed` is the key as it is
+ * on the keyboard. At the edge of the table they stay as they are.
+ */
+function moreCells(view: PMView, key: string, pressed: string): CellsSelection | null {
+  const { doc, selection: sel } = view.state;
+  if (sel instanceof CellsSelection) return sel.extended(doc, key) ?? sel;
+  const from = sel instanceof TextSelection && sel.$anchor.sameParent(sel.$head) ? cellAround(sel.$head) : null;
+  if (from === null || !view.endOfTextblock(pressed.slice(5).toLowerCase() as 'up')) return null;
+  const to = cellBeside(doc, from, key);
+  return to === null ? null : new CellsSelection(doc, from, to);
+}
+
 /**
  * Where an arrow key leads from the edge of a table's cell: the cell above
  * or below, or the one beside. The web view takes each cell for a line of
@@ -692,9 +744,12 @@ const LEFT_ALONE: readonly string[] = ['chip', 'call', 'comment', 'label'];
 
 /** Whether pasting what is selected would leave something out, or make plain words of it. */
 function losesInPaste(state: EditorState, view: EditorView): boolean {
-  const { from, to } = state.selection;
+  return state.selection.ranges.some(({ $from, $to }) => losesBetween(state.doc, $from.pos, $to.pos, view));
+}
+
+function losesBetween(doc: PMNode, from: number, to: number, view: EditorView): boolean {
   let lost = false;
-  state.doc.nodesBetween(from, to, (node, pos) => {
+  doc.nodesBetween(from, to, (node, pos) => {
     // Of what is only partly selected, just the words inside go.
     if (pos < from || pos + node.nodeSize > to) return !lost;
     const { kind, callee, note, from: at } = node.attrs as Record<string, unknown>;
@@ -875,6 +930,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       place.wordStyle = (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
+      if (state.selection instanceof CellsSelection) place.cells = state.selection.block;
     }
     latest.current.onPlace?.(place);
     latest.current.onThing?.(thingAt(state, block));
@@ -940,7 +996,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
         // It has no words that the cursor could stay on.
         const type = sel instanceof NodeSelection && from === undefined ? sel.node.type.name : null;
-        let chosen = type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
+        let chosen: Partial<Spot> = sel instanceof CellsSelection ? cellsIn(v.state.doc, sel) : type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
         // Without its caption, the picture or table itself is what is left to be on.
         const card = sel.$from.depth - 1;
         if (edits[0]?.op === 'takeCaption' && card > 0 && sel.$from.node(card).type.name === 'figure') {
@@ -1097,6 +1153,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const takeSelection = useCallback<Intent>(
     (b, state) => {
       const sel = state.selection;
+      const cells = blockIn(state);
+      if (cells) return [{ op: 'changeCells', ...cells, change: 'clear' }];
       if (sel instanceof NodeSelection) {
         // A piece the editor can write anew can also go.
         if (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(b, state);
@@ -1131,6 +1189,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return;
       }
       void run((bb, state) => {
+        const cells = blockIn(state);
+        if (cells) return [{ op: 'markCells', ...cells, look: { type: 'mark', mark } }];
         const r = toSourceRange(bb, state.selection.from, state.selection.to);
         if (!r || r.to <= r.from) return [];
         if (mark === 'strong' || mark === 'emph') return [{ op: mark === 'strong' ? 'makeStrong' : 'makeEmph', ...r }];
@@ -1145,6 +1205,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (edit: { op: 'changeCase'; case: Case } | { op: 'makePlain' }) =>
       void run((bb, state) => {
         const { empty, from, to, head } = state.selection;
+        const cells = blockIn(state);
+        if (cells && edit.op === 'makePlain') return [{ op: 'markCells', ...cells, look: { type: 'plain' } }];
+        if (cells) {
+          latest.current.onRefused('Capitals change in one cell at a time. Select the words in it first.');
+          return [];
+        }
         const range = empty ? wordAt(state.doc, head) : { from, to };
         const r = range && toSourceRange(bb, range.from, range.to);
         if (!r || r.to <= r.from) return [];
@@ -1263,7 +1329,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return skip ? first.apply(first.tr.setSelection(skip)) : first;
       })(),
       // Quoin checks spelling itself, with the dictionary the person chose.
-      attributes: { 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: 'q-visual', spellcheck: 'false' },
+      attributes: (state) => ({ 'aria-label': `Visual editor for ${file}`, role: 'textbox', 'aria-multiline': 'true', class: state.selection instanceof CellsSelection ? 'q-visual q-choosing-cells' : 'q-visual', spellcheck: 'false' }),
+      createSelectionBetween: (_view, $anchor, $head) => CellsSelection.between($anchor, $head),
       nodeViews: {
         ...STAYING,
         picture: (node) => {
@@ -1279,6 +1346,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const marks = [...spellingMarks(state.doc, sp.misspelt, words), ...grammarMarks(state.doc, sp.grammar), ...commentMarks(state.doc, built.current, sp.commented), ...startHint(state.doc, built.current), ...finds.current.all.map((f, i) => Decoration.inline(f.from, f.to, { class: i === finds.current.current ? 'q-found q-found-current' : 'q-found' }))];
           sp.set = DecorationSet.create(state.doc, marks);
         }
+        const { selection } = state;
+        if (selection instanceof CellsSelection) return sp.set.add(state.doc, selection.cells.map((c) => Decoration.node(c.pos, c.pos + c.node.nodeSize, { class: 'q-cell-chosen', 'aria-selected': 'true' })));
         return sp.set;
       },
       // Nothing changes the document but the shell's answers.
@@ -1613,6 +1682,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           inTurn((now) => pressAgain(now, e));
           return true;
         }
+        const cells = view.state.selection;
+        const leaves = cells instanceof CellsSelection && (key === 'Escape' || key === 'Enter' || (key.startsWith('Arrow') && !e.shiftKey));
+        if (leaves && !isMod(e) && !e.altKey) {
+          const back = key === 'ArrowLeft' || key === 'ArrowUp';
+          view.dispatch(view.state.tr.setSelection(key.startsWith('Arrow') ? leaving(view.state.doc, cells, back) : Selection.near(cells.$to, -1)).scrollIntoView());
+          return true;
+        }
+        if (key.startsWith('Arrow') && e.shiftKey && !e.altKey && !isMod(e)) {
+          const wider = moreCells(view, isFromRight(latest.current.language) ? turned(key) : key, key);
+          if (wider) {
+            if (wider !== cells) view.dispatch(view.state.tr.setSelection(wider));
+            return true;
+          }
+        }
         if (matches(e, keys.spelling)) {
           // A word that is spelt right has nothing to ask about but its grammar.
           const at = view.state.selection.head;
@@ -1633,14 +1716,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // A cell is one paragraph, so Enter there is a new line in it.
         const inCell = v.state.selection instanceof TextSelection && blockAt(built.current, v.state.selection.head)?.role === 'cell';
         if (key === 'Enter' && (e.shiftKey || inCell) && !isMod(e) && !e.altKey) {
-          run((bb, state) => {
-            const r = toSourceRange(bb, state.selection.from, state.selection.to);
-            const here = blockAt(bb, state.selection.head);
-            // On an empty line there is nothing to stay with.
-            if (!r || !here?.editable || here.blank) return [];
-            const add: Edit = { op: 'breakLine', at: r.from };
-            return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
-          });
+          void run(newLine);
           return true;
         }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
@@ -2013,6 +2089,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       sections: () => shownView.current.sections ?? [],
       paragraphs: () => (pm.current ? paragraphsIn(pm.current.state.doc) : []),
       apply: (edit, quiet) => {
+        // A dialog knows only the words of the cell that the block began in.
+        const cells = edit.op === 'colour' && pm.current ? blockIn(pm.current.state) : null;
+        if (cells && edit.op === 'colour') return run(() => [{ op: 'markCells', ...cells, look: { type: 'colour', colour: edit.colour } }], quiet);
         if (edit.op !== 'assistant') return run(() => [edit], quiet);
         // An assistant's change never breaks into a word an input method is
         // composing, nor moves text a dialog is about. Asked in its turn: one
@@ -2068,6 +2147,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         changeCase(how);
         pm.current?.focus();
       },
+      breakLine: () => void run(newLine),
       makePlain: () => {
         makePlain();
         pm.current?.focus();
@@ -2119,7 +2199,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (place) place.colour = colourAt(v.state);
         const { depth, parent } = v.state.selection.$head;
         const blank = depth === 1 && parent.type.name === 'paragraph' && parent.content.size === 0;
-        return { ...r, place, link: linkAt(v.state.doc, from, to), blank };
+        const near = from === to ? (wordAt(v.state.doc, head) ?? wordAt(v.state.doc, head - 1)) : null;
+        const word = near ? (toSourceRange(b, near.from, near.to) ?? null) : null;
+        return { ...r, place, link: linkAt(v.state.doc, from, to), blank, word };
       },
     }),
     [run],

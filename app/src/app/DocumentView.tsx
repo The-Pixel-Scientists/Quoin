@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { ChangePictureDialog, FrameTools, QuoteTools, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
+import { ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -544,15 +544,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         setAskedAt({ from: sel.from, to: sel.to, block: null, change: { from, to, now: url, bare } });
       }
       if (what === 'comment') {
-        if (sel.to <= sel.from) say('Select the words to comment on first.', 'neutral');
+        // With nothing selected it is on the word the cursor is in, as in Word.
+        const on = sel.word ?? sel;
+        if (on.to <= on.from) say('Select the words to comment on first.', 'neutral');
         else {
-          const [from, to] = charRange(text, [sel.from, sel.to]);
+          const [from, to] = charRange(text, [on.from, on.to]);
           setCommentOn({ from, to });
         }
         return;
       }
       if (what === 'colour') {
-        if (sel.to <= sel.from) return say('Select the words to colour first.', 'neutral');
+        const on = sel.word ?? sel;
+        if (on.to <= on.from) return say('Select the words to colour first.', 'neutral');
+        setAskedAt({ from: on.from, to: on.to, block: null });
         setColourNow(sel.place?.colour ?? null);
         setLookColours({});
         if (doc?.files.includes(LOOK_FILE))
@@ -1455,6 +1459,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     <QuoteTools from={quotationSource(shown.view, place.index)} block={place.index} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
   ) : place?.role === 'part' && place.frame && !place.frame.side ? (
     <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
+  ) : place?.role === 'cell' && place.cell && place.cells ? (
+    <CellsTools cell={place.cell} block={place.cells} apply={(e) => pane.current?.apply(e)} />
   ) : place?.role === 'cell' && place.cell ? (
     <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} />
   ) : null;
@@ -1673,20 +1679,23 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => pane.current?.toggleSide(far)],
       place?.frame?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => pane.current?.toggleSide(place.frame!.side!)],
-      backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
+      backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
       place?.picture && place.picture.of > 1 && ['Take the picture out of its row', 'side by side apart alone separate images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'out' })],
       place?.picture && place.picture.of > 1 && ['Give the row of pictures one caption', 'share together subfigures parts letters a b under', () => rowEdit({ op: 'oneCaption', block: place.picture!.block, on: true })],
       place?.shared && ['Give each picture its own caption', 'separate apart subfigures parts letters number', () => rowEdit({ op: 'oneCaption', block: place.index, on: false })],
       place?.cell?.bare && ['Add a caption to the table', 'words number figure title under', () => rowEdit({ op: 'addCaption', from: place.cell!.table.start, to: place.cell!.table.end })],
-      ...(cell ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
+      ...(cell && place?.cells ? cellsChanges(cell, place.cells).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table selected ${c.words}`, () => rowEdit({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block: place!.cells!, change: c.id })]),
+      ...(cell && !place?.cells ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !place?.picture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
-      ['Add a table of contents…', 'toc list of figures tables insert', addContents],
+      ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       inExpert(['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')]),
       inExpert(['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents]),
-      ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
+      ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],
@@ -1701,13 +1710,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a cross-reference…', 'link see heading figure insert', () => ask('reference'), 'reference'],
       ['Add a citation…', 'source reference bibliography cite doi zotero insert', () => ask('citation'), 'citation'],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
-      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table mail merge letters certificates each row names addresses insert', () => ask('data')],
+      backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet make chart graph table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
       ['Add a link…', 'hyperlink web address url insert', () => ask('link'), 'link'],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
       ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
-      ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
+      ['Paste without the formatting', 'only words plain text unformatted match', () => say(`Press ${chordKeys('Mod+Shift+V').join('+')} to paste only the words.`), chordKeys('Mod+Shift+V')],
+      ['Start a new line in the same paragraph', 'line break soft return shift enter', () => pane.current?.breakLine(), chordKeys('Shift+Enter')],
+      ['Comment on the words here…', 'selected remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
       ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
@@ -1715,7 +1726,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
       counted !== undefined && ['How many words', 'word count length number', () => say(`${counted}. The foot of the window keeps count.`), undefined, counted],
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings()],
-      ['Document settings…', 'page setup number lines line numbers first page cover title author authors date paper size a4 a5 letter margins landscape side portrait font fonts text size line spacing justify language header footer page numbers one two three columns heading numbers indent first line', () => openSettings()],
+      ['Document settings…', 'page setup number lines line numbers first page cover title author authors date paper size a4 a5 letter margins landscape side portrait font fonts text size bigger larger smaller line spacing double single justify language header footer page numbers one two three columns heading numbers indent first line', () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * A block of a table's cells, chosen by dragging over them or with Shift and
+ * the arrows. What is between two places in a table is all the cells from one
+ * to the other along the rows, which nobody means by it.
+ */
+
+import { Fragment, Slice } from 'prosemirror-model';
+import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
+import { Selection, SelectionRange, TextSelection } from 'prosemirror-state';
+
+import type { CellBlock } from './model.ts';
+
+interface Spot {
+  row: number;
+  column: number;
+  span: number;
+  deep: number;
+}
+interface Found extends Spot {
+  /** Just before the cell. */
+  pos: number;
+  node: PMNode;
+}
+
+const spot = (node: PMNode): Spot => {
+  const { row, column, span, deep } = node.attrs as Spot;
+  return { row, column, span, deep };
+};
+
+/** Just before the cell that a place is in, or null. */
+export const cellAround = ($pos: ResolvedPos): number | null => ($pos.parent.type.name === 'cell' ? $pos.before() : null);
+
+/** Just before the table that the cell at `pos` is in. */
+const tableOf = (doc: PMNode, pos: number) => doc.resolve(pos).before(-1 + doc.resolve(pos).depth);
+
+function cellsOf(doc: PMNode, table: number): Found[] {
+  const all: Found[] = [];
+  doc.nodeAt(table)?.descendants((node, at) => {
+    if (node.type.name === 'cell') all.push({ ...spot(node), pos: table + 1 + at, node });
+    return node.type.name === 'row';
+  });
+  return all;
+}
+
+const covers = (block: CellBlock, c: Spot) => c.row <= block.rows[1] && c.row + c.deep > block.rows[0] && c.column <= block.columns[1] && c.column + c.span > block.columns[0];
+
+/** The block from one cell to another, with all of any merged cell that it reaches. */
+function blockOf(all: Found[], ends: Spot[]): CellBlock {
+  const round = (some: Spot[]): CellBlock => ({
+    rows: [Math.min(...some.map((c) => c.row)), Math.max(...some.map((c) => c.row + c.deep - 1))],
+    columns: [Math.min(...some.map((c) => c.column)), Math.max(...some.map((c) => c.column + c.span - 1))],
+  });
+  let block = round(ends);
+  for (;;) {
+    const wider = round(all.filter((c) => covers(block, c)));
+    if (JSON.stringify(wider) === JSON.stringify(block)) return block;
+    block = wider;
+  }
+}
+
+/** The words of the cell it began in come first, so what knows nothing of blocks acts on those alone. */
+export class CellsSelection extends Selection {
+  readonly table: number;
+  readonly block: CellBlock;
+  readonly cells: readonly { pos: number; node: PMNode }[];
+
+  constructor(
+    doc: PMNode,
+    readonly anchorCell: number,
+    readonly headCell: number,
+  ) {
+    const table = tableOf(doc, anchorCell);
+    const all = cellsOf(doc, table);
+    const ends = [anchorCell, headCell].map((pos) => all.find((c) => c.pos === pos)!);
+    const block = blockOf(all, ends);
+    const cells = all.filter((c) => covers(block, c));
+    const first = [ends[0]!, ...cells.filter((c) => c !== ends[0])];
+    const ranges = first.map((c) => new SelectionRange(doc.resolve(c.pos + 1), doc.resolve(c.pos + 1 + c.node.content.size)));
+    super(ranges[0]!.$from, ranges[0]!.$to, ranges);
+    this.table = table;
+    this.block = block;
+    this.cells = cells;
+  }
+
+  /** From the cell that one place is in to that of another, when they are two of one table. */
+  static between($anchor: ResolvedPos, $head: ResolvedPos): CellsSelection | null {
+    const [from, to] = [cellAround($anchor), cellAround($head)];
+    if (from === null || to === null || from === to) return null;
+    return tableOf($anchor.doc, from) === tableOf($head.doc, to) ? new CellsSelection($anchor.doc, from, to) : null;
+  }
+
+  /** The same block of the table that is `nth` in the document, as it is now. */
+  static again(doc: PMNode, table: number, block: CellBlock): CellsSelection | null {
+    const all = cellsOf(doc, table);
+    const at = (row: number, column: number) => all.find((c) => covers({ rows: [row, row], columns: [column, column] }, c));
+    const [from, to] = [at(block.rows[0], block.columns[0]), at(block.rows[1], block.columns[1])];
+    return from && to && from !== to ? new CellsSelection(doc, from.pos, to.pos) : null;
+  }
+
+  /** With its far end one cell on, or null at the edge of the table. */
+  extended(doc: PMNode, key: string): CellsSelection | null {
+    const to = cellBeside(doc, this.headCell, key);
+    return to === null ? null : new CellsSelection(doc, this.anchorCell, to);
+  }
+
+  eq(other: Selection) {
+    return other instanceof CellsSelection && other.anchorCell === this.anchorCell && other.headCell === this.headCell;
+  }
+
+  map(doc: PMNode, mapping: Parameters<Selection['map']>[1]): Selection {
+    return Selection.near(doc.resolve(mapping.map(this.from)));
+  }
+
+  override content(): Slice {
+    const table = this.$from.node(-2);
+    const rows: PMNode[] = [];
+    for (let row = this.block.rows[0]; row <= this.block.rows[1]; row += 1) {
+      const cells = this.cells.filter((c) => c.node.attrs['row'] === row).map((c) => c.node);
+      if (cells.length > 0) rows.push(this.$from.node(-1).type.create(null, cells));
+    }
+    return new Slice(Fragment.from(table.type.create(table.attrs, rows)), 0, 0);
+  }
+
+  toJSON() {
+    return { type: 'cells', anchor: this.anchorCell, head: this.headCell };
+  }
+
+  static override fromJSON(doc: PMNode, json: { anchor: number; head: number }) {
+    return new CellsSelection(doc, json.anchor, json.head);
+  }
+}
+Selection.jsonID('cells', CellsSelection);
+CellsSelection.prototype.visible = false;
+
+/** Just before the cell above, below or beside the one at `pos`, or null at the edge of the table. */
+export function cellBeside(doc: PMNode, pos: number, key: string): number | null {
+  const here = spot(doc.nodeAt(pos)!);
+  const row = key === 'ArrowUp' ? here.row - 1 : key === 'ArrowDown' ? here.row + here.deep : here.row;
+  const column = key === 'ArrowLeft' ? here.column - 1 : key === 'ArrowRight' ? here.column + here.span : here.column;
+  return cellsOf(doc, tableOf(doc, pos)).find((c) => covers({ rows: [row, row], columns: [column, column] }, c))?.pos ?? null;
+}
+
+/** The cursor at the start of the block, or at its end. */
+export function leaving(doc: PMNode, sel: CellsSelection, back: boolean): Selection {
+  const cell = sel.cells.at(back ? 0 : -1)!;
+  return TextSelection.create(doc, cell.pos + 1 + (back ? 0 : cell.node.content.size));
+}

@@ -368,7 +368,8 @@
   border-style: dashed;
 }
 .q-visual .q-chip-ref::before {
-  content: '→ ';
+  /* Kept on the line with the first word. */
+  content: '→\a0';
 }
 /* These read as words of the sentence: on its line, and broken with it. A
    clipped box sits higher than the words beside it. */
@@ -605,6 +606,16 @@
 .q-visual .q-cell-header {
   font-weight: 650;
   background: var(--color-sunken);
+}
+/* A block of cells is drawn as one, not as the words in them. */
+.q-visual .q-cell-chosen {
+  background: color-mix(in srgb, Highlight 40%, transparent);
+}
+.q-choosing-cells {
+  caret-color: transparent;
+}
+.q-choosing-cells ::selection {
+  background: transparent;
 }
 .q-visual .q-caption {
   margin-top: 0.5em;
