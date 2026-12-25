@@ -153,6 +153,8 @@ interface Store {
   owed: boolean;
   /** Sets what follows a save, which is a version for those who asked for one of each (issue #29). */
   followSaves: (then: (() => Promise<void>) | null) => void;
+  /** Keeps what to wait for so that all that was typed is in the text. */
+  followTyping: (wait: (() => Promise<void>) | null) => void;
   /** Has `then` run as part of each write of the document, by hand or not. It must not throw. */
   followWrites: (then: (() => Promise<void>) | null) => void;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
@@ -345,12 +347,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     return last.current;
   }, []);
 
+  /** Waits for the letters that are not in the text yet (issue #323). */
+  const typed = useRef<(() => Promise<void>) | null>(null);
   /**
    * Every file as it was typed, and Typst at rest. The shell sets the pages
    * again for a file that goes out, and nothing can be written meanwhile: with
    * a loop that never ends, not even saved.
    */
   const settled = useCallback(async () => {
+    await typed.current?.();
     await queue.current;
     const done = await Promise.race([drawing.current.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), LONG_MS))]);
     if (!done) throw new Error('The pages are still being drawn. Try again once they are there.');
@@ -562,6 +567,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   const follow = useRef<(() => Promise<void>) | null>(null);
   const beside = useRef<(() => Promise<void>) | null>(null);
+  const followTyping = useCallback((wait: (() => Promise<void>) | null) => void (typed.current = wait), []);
   const followWrites = useCallback((then: (() => Promise<void>) | null) => void (beside.current = then), []);
   const followSaves = useCallback((then: (() => Promise<void>) | null) => {
     follow.current = then;
@@ -603,7 +609,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   const { stopped, ask, answerStopped } = useStopped();
 
-  const { saveQuietly, settle, owed } = useSavingByItself({
+  const { saveQuietly: saveNow, settle, owed } = useSavingByItself({
     prefs,
     root: doc?.root,
     unsaved,
@@ -613,6 +619,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     version: async () => follow.current?.(),
     say,
   });
+  const saveQuietly = useCallback(async () => {
+    await typed.current?.();
+    return saveNow();
+  }, [saveNow]);
   quietly.current = saveQuietly;
 
   const saveAsAt = useCallback(
@@ -669,6 +679,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   const [differing, setDiffering] = useState<string | null>(null);
   const save = useCallback(async (quiet = false) => {
+    await typed.current?.();
     const isSaved = () => ![...texts.current.values()].some((t) => !t.saved);
     if (isSaved()) {
       if (!quiet) {
@@ -895,8 +906,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -22,6 +22,7 @@ import { isMac } from '../../ui/icons.tsx';
 import { DRESSINGS, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
+import { actsOnCursor, pressAgain } from './inTurn.ts';
 import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
@@ -52,6 +53,18 @@ function spotIn(built: Built, { from, to }: Selection): Spot | undefined {
 
 /** Where the block that begins at `at` stands when it is one thing, not text to write in. */
 const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
+
+/** The selection that a place in the source stands for. */
+function chosenAt(built: Built, spot: Spot): Selection {
+  const whole = spot.whole ? wholeAt(built, spot.from) : undefined;
+  return whole === undefined ? range(built.doc, toPm(built, spot.from), toPm(built, spot.to)) : near(built.doc, whole);
+}
+
+/** Edits that may leave the cursor far from where it was: pasted text ends far below, and what comes back with Undo may be far above. */
+const LANDS_AFAR: readonly Edit['op'][] = ['pasteText', 'pasteRich', 'undo', 'redo'];
+
+/** How long after the mouse button goes down the cursor may still follow the pointer, while the page is busy. */
+const POINTING_MS = 500;
 
 /** The picture or live data whose call begins at `at`. */
 function pictureAt(doc: PMNode, at: number): NodeSelection | null {
@@ -104,6 +117,8 @@ export interface VisualEditorHandle {
    * only answered, not also said.
    */
   apply: (edit: Edit, quiet?: boolean) => Promise<string | null>;
+  /** Resolves once everything typed so far is in the document. */
+  settled: () => Promise<void>;
   /** Whether an input method is part way through a word. */
   composing: () => boolean;
   /** The source as it is drawn now, after every edit answered so far. */
@@ -484,6 +499,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations));
   const built = useRef<Built>(first);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** How much of the queue is still to be done, and how much of that is keys and clicks held until it is. */
+  const behind = useRef(0);
+  const held = useRef(0);
+  /** The editor itself is at work: a held key pressed again, or an edit that chooses something first. */
+  const ownWork = useRef(false);
+  /** Where clicks that are held were, which each edit before them may move. */
+  const aims = useRef(new Set<Spot>());
+  /** When the mouse last pointed somewhere in the page. */
+  const pointedAt = useRef(-Infinity);
   /** The source the pane was last drawn from, and the view itself. */
   const shownSource = useRef(view.source);
   const shownView = useRef(view);
@@ -554,9 +578,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   /** What was selected when the mouse button went down. */
   const pressedOn = useRef<{ from: number; to: number } | null>(null);
+  /** The page is off the screen, and only what was typed before that is still going in. */
+  const gone = useRef(false);
   /** Bold or italic chosen with nothing selected, for the next text typed here (#123). */
   const pendingMark = useRef<{ mark: Dressing; on: boolean; at: number } | null>(null);
   const tellCaret = useCallback((state: EditorState) => {
+    if (gone.current) return;
     const b = built.current;
     const at = toSource(b, state.selection.head);
     if (at !== undefined) latest.current.onCaret?.(at);
@@ -596,10 +623,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       } else if (next.caret !== undefined) {
         const whole = keep?.whole ? wholeAt(b, next.caret) : undefined;
         selection = near(b.doc, whole ?? toPm(b, next.caret));
-      } else if (keep) {
-        const whole = keep.whole ? wholeAt(b, keep.from) : undefined;
-        selection = whole === undefined ? range(b.doc, toPm(b, keep.from), toPm(b, keep.to)) : near(b.doc, whole);
-      }
+      } else if (keep) selection = chosenAt(b, keep);
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
       if (skip) drawn = drawn.apply(drawn.tr.setSelection(skip));
@@ -624,7 +648,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const once = async (): Promise<string | null> => {
         const v = pm.current;
         if (!v) return null;
-        const edits = intent(built.current, v.state);
+        ownWork.current = true;
+        let edits: Edit[];
+        try {
+          edits = intent(built.current, v.state);
+        } finally {
+          ownWork.current = false;
+        }
         if (edits.length === 0) return null;
         const sel = v.state.selection;
         const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
@@ -653,23 +683,71 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // writes above.
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
+          for (const aim of aims.current) Object.assign(aim, movedWith(before, answer.source, aim, true));
           show(answer, { ...movedWith(before, answer.source, keep), whole });
+          if (v.hasFocus() && edits.some((e) => LANDS_AFAR.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
           handedOut.current.add(answer);
           latest.current.onView(answer);
         }
         return refused;
       };
       // Again while `more` says so, each time against the answer before it.
-      const done = queue.current.then(async () => {
-        let refused = await once();
-        while (refused === null && more()) refused = await once();
-        return refused;
-      });
+      behind.current += 1;
+      const done = queue.current
+        .then(async () => {
+          let refused = await once();
+          while (refused === null && more()) refused = await once();
+          return refused;
+        })
+        .finally(() => (behind.current -= 1));
       queue.current = done.catch(() => null);
       return done;
     },
     [show],
   );
+
+  /** Holds a key or a click until what was typed before it is in, and what it does goes before anything typed since. */
+  const inTurn = useCallback((step: (v: PMView) => void) => {
+    waiting.current = null;
+    behind.current += 1;
+    held.current += 1;
+    queue.current = queue.current
+      .then(async () => {
+        const v = pm.current;
+        if (!v) return;
+        const since = queue.current;
+        queue.current = Promise.resolve();
+        ownWork.current = true;
+        let mine: Promise<unknown>;
+        try {
+          step(v);
+        } finally {
+          ownWork.current = false;
+          mine = queue.current;
+          queue.current = since;
+        }
+        await mine;
+      })
+      .catch(() => null)
+      .finally(() => {
+        behind.current -= 1;
+        held.current -= 1;
+      });
+  }, []);
+  /** Holds a click at `spot`, which is where it was by the time it is done. */
+  const aimAt = useCallback(
+    (spot: Spot, step: (v: PMView) => void) => {
+      aims.current.add(spot);
+      inTurn((v) => {
+        aims.current.delete(spot);
+        step(v);
+      });
+    },
+    [inTurn],
+  );
+  const settled = useCallback(async () => {
+    while (behind.current > 0) await queue.current;
+  }, []);
 
   /**
    * Makes a link of an address that a space or Enter has just ended (issue
@@ -874,6 +952,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return;
         }
+        // A click while letters are still on their way: they go where they
+        // were typed, and the cursor to where the click was after them.
+        if (tr.selectionSet && !tr.docChanged && behind.current > 0 && !ownWork.current && performance.now() - pointedAt.current < POINTING_MS) {
+          const spot = spotIn(built.current, tr.selection);
+          const backwards = tr.selection.anchor > tr.selection.head;
+          if (spot) {
+            return aimAt(spot, (now) => {
+              const chosen = chosenAt(built.current, spot);
+              now.dispatch(now.state.tr.setSelection(backwards && chosen instanceof TextSelection ? TextSelection.between(chosen.$to, chosen.$from) : chosen));
+            });
+          }
+        }
         const before = v.state.selection.from;
         let next = v.state.apply(tr);
         const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
@@ -887,6 +977,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // While an input method composes, the browser shows its preview
         // text; the whole word goes to the shell at compositionend.
         if (view.composing || composing.current) return false;
+        // After a held key, which may put the cursor somewhere else or choose bold.
+        if (held.current > 0 && !ownWork.current) {
+          const last = waiting.current;
+          if (last && 'text' in last && goesWith(last.text, text)) {
+            last.text += text;
+            return true;
+          }
+          const typed = { text };
+          inTurn((now) => {
+            if (waiting.current === typed) waiting.current = null;
+            now.someProp('handleTextInput', (f) => f(now, now.state.selection.from, now.state.selection.to, typed.text, () => now.state.tr));
+          });
+          waiting.current = typed;
+          return true;
+        }
         const pending = pendingMark.current;
         if (pending && view.state.selection.empty) {
           pendingMark.current = null;
@@ -896,8 +1001,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
+        // What waits now was typed after one that was held, so they stay apart.
+        const first = ownWork.current;
         const last = waiting.current;
-        if (last && 'text' in last && goesWith(last.text, text)) {
+        if (!first && last && 'text' in last && goesWith(last.text, text)) {
           last.text += text;
           return true;
         }
@@ -911,7 +1018,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const start = selection.head - typed.text.length;
           for (const space of typed.text.matchAll(/\s/g)) if (start + space.index > 0) linkAddress(built.current, addressBefore(doc, start + space.index));
         });
-        waiting.current = typed;
+        if (!first) waiting.current = typed;
         return true;
       },
       clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n\n', (leaf) => (leaf.type.name === 'chip' ? chipText(leaf) : '')),
@@ -958,19 +1065,33 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       // One click on a locked piece opens its Typst in the drawer.
-      handleClickOn(_view, _pos, node) {
-        if (openMath(node) || openChip(node)) return true;
-        if (openPiece(node)) return true;
-        // A card has buttons; one click selects it. A chip opens.
-        if (node.type.name === 'chip' && openData(node)) return true;
-        // A slot's name leads to its first line, made if there is none.
-        if (node.type.name === 'slot') {
-          run(() => [{ op: 'openSlot', name: node.attrs['name'] as string }]);
+      handleClickOn(_view, _pos, clicked) {
+        const open = (node: PMNode): boolean => {
+          if (openMath(node) || openChip(node)) return true;
+          if (openPiece(node)) return true;
+          // A card has buttons; one click selects it. A chip opens.
+          if (node.type.name === 'chip' && openData(node)) return true;
+          // A slot's name leads to its first line, made if there is none.
+          if (node.type.name === 'slot') {
+            run(() => [{ op: 'openSlot', name: node.attrs['name'] as string }]);
+            return true;
+          }
+          const locked = lockedOf(node);
+          if (!locked) return false;
+          latest.current.onLocked?.(locked);
           return true;
-        }
-        const locked = lockedOf(node);
-        if (!locked) return false;
-        latest.current.onLocked?.(locked);
+        };
+        const from = clicked.attrs['from'] as unknown;
+        if (behind.current === 0 || typeof from !== 'number') return open(clicked);
+        // Letters on their way move it, and its window goes by where it is.
+        const aim: Spot = { from, to: from };
+        aimAt(aim, (now) => {
+          let found = false;
+          now.state.doc.descendants((n) => {
+            if (!found && n.type === clicked.type && n.attrs['from'] === aim.from) found = open(n);
+            return !found;
+          });
+        });
         return true;
       },
       handleDOMEvents: {
@@ -1066,6 +1187,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // The buttons on a picture or data card.
         mousedown: (view, e) => {
           clicking.current = true;
+          pointedAt.current = performance.now();
           setTimeout(() => (clicking.current = false));
           // A drag begins a few pixels later, by when the selection may have
           // started to follow the pointer.
@@ -1105,6 +1227,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const key = e.key === 'Unidentified' && e.code === 'Tab' ? 'Tab' : e.key;
         pastePlain.current = isMod(e) && e.shiftKey && !e.altKey && key.toLowerCase() === 'v';
         const keys = latest.current.shortcuts;
+        if (behind.current > 0 && !ownWork.current && actsOnCursor(e, key, keys)) {
+          inTurn((now) => pressAgain(now, e));
+          return true;
+        }
         if (matches(e, keys.spelling)) {
           // A word that is spelt right has nothing to ask about but its grammar.
           const at = view.state.selection.head;
@@ -1341,10 +1467,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     v.dom.focus = (options) => focus.call(v.dom, options ?? { preventScroll: true });
     pm.current = v;
     tellCaret(v.state);
+    gone.current = false;
     return () => {
       dropLine.hide();
-      v.destroy();
-      pm.current = null;
+      gone.current = true;
+      const end = () => {
+        v.destroy();
+        if (pm.current === v) pm.current = null;
+      };
+      // What was typed just before the person went elsewhere still goes in.
+      if (behind.current > 0) void settled().then(end);
+      else end();
     };
     // The editor is made once per file; later views arrive through `show`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1376,13 +1509,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useEffect(() => {
     setVisualEditCommands((command) => {
       if (command !== 'select-all') return void run(() => [{ op: command }]);
-      const v = pm.current;
-      if (!v) return;
-      v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
-      v.focus();
+      const all = (v: PMView) => {
+        v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+        v.focus();
+      };
+      if (behind.current > 0) inTurn(all);
+      else if (pm.current) all(pm.current);
     });
     return () => setVisualEditCommands(null);
-  }, [run]);
+  }, [run, inTurn]);
 
   // A view from outside (a frame moved on the page, a change on disk)
   // replaces this one. The cursor stays with the words it was in, or the
@@ -1419,6 +1554,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         v.dispatch(v.state.tr.scrollIntoView());
       },
       focus: () => pm.current?.focus(),
+      settled,
       composing: () => composing.current !== null,
       source: () => shownSource.current,
       paragraphs: () => (pm.current ? paragraphsIn(pm.current.state.doc) : []),

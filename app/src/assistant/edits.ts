@@ -36,9 +36,11 @@ const AROUND = 24;
 
 /**
  * Where a cursor at source bytes `keep` belongs after a change somewhere
- * else took `before` to `after`: on the same words.
+ * else took `before` to `after`: on the same words. What was put in just
+ * where the cursor is comes after it, or with `past`, before it, and outside
+ * the words that are selected.
  */
-export function movedWith(before: string, after: string, keep: { from: number; to: number }): { from: number; to: number } {
+export function movedWith(before: string, after: string, keep: { from: number; to: number }, past = false): { from: number; to: number } {
   const encoder = new TextEncoder();
   const a = encoder.encode(before);
   const b = encoder.encode(after);
@@ -50,7 +52,8 @@ export function movedWith(before: string, after: string, keep: { from: number; t
   // A character for each byte, for finding what was around the cursor where
   // more than one place changed.
   const bytes = new TextDecoder('latin1');
-  const move = (at: number) => {
+  const move = (at: number, beyond: boolean) => {
+    if (beyond && at >= a.length - tail) return at + b.length - a.length;
     if (at <= head) return at;
     if (at >= a.length - tail) return at + b.length - a.length;
     const after = bytes.decode(b);
@@ -75,7 +78,7 @@ export function movedWith(before: string, after: string, keep: { from: number; t
     }
     return head;
   };
-  return { from: move(keep.from), to: move(keep.to) };
+  return { from: move(keep.from, past), to: move(keep.to, past && keep.to === keep.from) };
 }
 
 interface Window {
