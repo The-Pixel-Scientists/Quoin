@@ -1141,8 +1141,12 @@ impl<'a> Writer<'a> {
         info: &DocumentInfo,
     ) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
-        let words = self.title.iter().chain([&self.out]);
-        let foreign = words.flat_map(|w| w.chars()).any(|c| !in_every_font(c));
+        let works = self.works.iter().map(|w| &w.entries);
+        let about = info.title.iter().chain(&info.author).chain(&info.keywords);
+        let about = about.map(|w| w.as_str());
+        let words = self.title.iter().chain([&self.out]).chain(works);
+        let mut words = words.map(String::as_str).chain(about);
+        let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
         let mut tex = look.in_latex(PREAMBLE);
         if foreign {
             tex = tex.replacen(ANY_LATEX, UNICODE_LATEX, 1);

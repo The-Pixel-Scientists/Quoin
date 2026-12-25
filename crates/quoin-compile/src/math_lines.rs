@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use typst::Library;
 use typst::foundations::{
     CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Recipe,
-    Scope, Selector, TargetElem, Transformation,
+    Scope, Selector, SequenceElem, TargetElem, Transformation,
 };
 use typst::math::{Accent, AccentElem, FracElem, FracStyle, OverlineElem, UnderlineElem};
 use typst::syntax::Span;
@@ -47,8 +47,12 @@ static KEEP: NativeFuncData = NativeFuncData {
         } else if let Some(frac) = it.to_packed::<FracElem>()
             && frac.style.get(styles) == FracStyle::Skewed
         {
+            // On one line it needs the brackets that a slant does without.
+            let many = |c: &Content| c.is::<SequenceElem>();
             FracElem::new(frac.num.clone(), frac.denom.clone())
                 .with_style(FracStyle::Horizontal)
+                .with_num_deparenthesized(many(&frac.num))
+                .with_denom_deparenthesized(many(&frac.denom))
                 .pack()
         } else {
             return Ok(it.into_value());

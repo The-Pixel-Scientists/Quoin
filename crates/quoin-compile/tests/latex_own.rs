@@ -20,6 +20,10 @@ const SOURCES: &str = r#"@book{vale,
   pages = {666--731},
   year = 1843,
 }
+@book{greek,
+  title = {Λέξη},
+  year = 2001,
+}
 @book{unread,
   title = {Never cited},
   year = 2000,
@@ -206,7 +210,7 @@ fn citations_are_latex_s_own_with_the_works_in_a_file() {
         &tex,
         &[
             "\\usepackage[backend=biber,style=apa,natbib=true]{biblatex}\n\\addbibresource{references.bib}\n",
-            "One \\citep{vale}, two \\parencites[p. 3]{vale}{love:43}, a page \\citep[p. 14]{vale}.",
+            "One \\citep{vale}, two \\parencites[p. 3]{vale}{love:43}\\relax{}, a page \\citep[p. 14]{vale}.",
             "\\citet{vale} say. \\citeauthor{vale} in \\citeyear{vale}.",
             "\\section{Bibliography}\n\n\\printbibliography[heading=none]\n",
         ],
@@ -302,4 +306,45 @@ fn the_authors_are_named_once() {
     );
     let (tex, _) = made(&format!("{about}Ada Vale, Hull\n= One\nWords.\n"));
     has(&tex, &["\\author{}", "Ada Vale, Hull"]);
+}
+
+#[test]
+fn maths_that_starts_with_a_square_bracket_keeps_it() {
+    let (tex, _) =
+        made("$ [A, B] &= A B - B A \\ [C] &= D $\n\n$ mat(delim: \"(\", [a], 1; [b], 2) $\n");
+    has(
+        &tex,
+        &[
+            "\\begin{aligned} {}[ A , B ] & = A B - B A \\\\ {}[ C ] & = D \\end{aligned}",
+            "\\begin{pmatrix} {}[ a ] & 1 \\\\ {}[ b ] & 2 \\end{pmatrix}",
+        ],
+    );
+}
+
+#[test]
+fn labels_in_any_letters_are_told_apart() {
+    let (tex, _) = made(
+        "#set heading(numbering: \"1.\")\n= A <\u{432}\u{432}\u{435}\u{434}>\n= B <gr\u{f6}\u{df}e>\n= C <gr\u{fc}\u{df}e>\n@\u{432}\u{432}\u{435}\u{434}, @gr\u{f6}\u{df}e and @gr\u{fc}\u{df}e\n",
+    );
+    has(
+        &tex,
+        &[
+            "{A}\\label{label}",
+            "{B}\\label{gre}",
+            "{C}\\label{gre-2}",
+            "\\ref{label}",
+            "\\ref{gre}",
+            "\\ref{gre-2}",
+        ],
+    );
+}
+
+#[test]
+fn a_work_or_an_author_in_other_letters_needs_a_newer_latex() {
+    let cited = "One @love:43.\n#bibliography(\"works.bib\")\n";
+    has(&made(cited).0, &["Any LaTeX can build it."]);
+    let greek = "#set document(author: \"\u{39b}\u{3ad}\u{3be}\u{3b7}\")\nWords.\n";
+    has(&made(greek).0, &["need LuaLaTeX or XeLaTeX"]);
+    let work = "One @greek.\n#bibliography(\"works.bib\")\n";
+    has(&made(work).0, &["need LuaLaTeX or XeLaTeX"]);
 }

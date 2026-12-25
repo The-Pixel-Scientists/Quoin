@@ -7,7 +7,7 @@ use quoin_compile::{Compiler, ExportFormat, Location};
 #[test]
 fn a_mean_keeps_its_bar_and_a_fraction_both_halves() {
     let folder = tempfile::tempdir().unwrap();
-    let text = "$overline(x)$, $underline(y)$, $frac(p, q, style: \"skewed\")$ and $r\\/s$\n\n#set math.frac(style: \"skewed\")\n$t/u$\n";
+    let text = "$overline(x)$, $underline(y)$, $frac(p, q, style: \"skewed\")$ and $r\\/s$\n\n#set math.frac(style: \"skewed\")\n$t/u$\n\n$(a + b)/(c + d)$\n";
     std::fs::write(folder.path().join("main.typ"), text).unwrap();
     let location = Location::find(folder.path()).unwrap();
     let mut compiler = Compiler::open(&location).unwrap();
@@ -20,4 +20,7 @@ fn a_mean_keeps_its_bar_and_a_fraction_both_halves() {
         page.contains('\u{1d45e}') && page.contains('\u{1d462}'),
         "{page}"
     );
+    // On one line, more than one thing goes in brackets.
+    assert_eq!(page.matches("<mo>(</mo>").count(), 2, "{page}");
+    assert_eq!(page.matches("<mo>)</mo>").count(), 2, "{page}");
 }

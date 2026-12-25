@@ -133,7 +133,11 @@ impl Works {
             let command = if self.by_name { "parencites" } else { "cites" };
             let each = of.iter().zip(&keys);
             let each = each.map(|(c, key)| format!("{}{{{key}}}", detail(&part(c, "at"))));
-            return Some(format!("\\{command}{}", each.collect::<String>()));
+            // They go on for as long as brackets follow, even the text's.
+            return Some(format!(
+                "\\{command}{}\\relax{{}}",
+                each.collect::<String>()
+            ));
         }
         let each = of.iter().zip(&keys).map(|(c, key)| {
             let command = command(&part(c, "form"));

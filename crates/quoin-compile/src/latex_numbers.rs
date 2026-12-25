@@ -326,10 +326,19 @@ fn labels(document: &HtmlDocument) -> HashMap<String, String> {
     for el in introspector.query(&any) {
         let id = el.location().and_then(|at| introspector.anchor(at));
         if let (Some(id), Some(own)) = (id, el.label()) {
-            let own = label(own.resolve().as_str());
-            if !own.is_empty() && taken.insert(own.clone()) {
-                out.insert(id.to_string(), own);
+            // A label in letters that LaTeX's have not, or in another's.
+            let mut own = label(own.resolve().as_str());
+            if own.is_empty() {
+                own.push_str("label");
             }
+            let mut name = own.clone();
+            for n in 2.. {
+                if taken.insert(name.clone()) {
+                    break;
+                }
+                name = format!("{own}-{n}");
+            }
+            out.insert(id.to_string(), name);
         }
     }
     out

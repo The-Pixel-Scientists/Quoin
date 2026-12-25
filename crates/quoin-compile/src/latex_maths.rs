@@ -206,7 +206,12 @@ fn table(el: &HtmlElement, env: &str) -> String {
         .iter()
         .map(|row| {
             let cells: Vec<String> = elements(row).iter().map(|cell| math(cell)).collect();
-            cells.join(" & ")
+            let row = cells.join(" & ");
+            // LaTeX would take one here to be about the line.
+            match row.trim_start().starts_with('[') {
+                true => format!("{{}}{row}"),
+                false => row,
+            }
         })
         .collect();
     format!("\\begin{{{env}}} {} \\end{{{env}}}", rows.join(" \\\\ "))
