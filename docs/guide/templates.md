@@ -1,12 +1,14 @@
 # Templates
 
 A template sets how a document looks and names the places its writing goes.
-Quoin comes with eight starters:
+Quoin comes with ten starters:
 
 - **Plain**: a title and a blank page.
 - **Report**: a title block, a summary, contents and numbered pages.
 - **Article**: two columns, with the title and abstract across the top.
 - **Letter**: both addresses, a date, a subject and a sign-off.
+- **CV**: your work, study and skills in one column.
+- **Minutes**: who was there, numbered items and the actions.
 - **Thesis**: a title page, abstract, contents and numbered chapters.
 - **Briefing**: the key points and what is needed, then the detail.
 - **Newsletter**: a main story with a picture, columns of news and dates.

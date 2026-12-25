@@ -470,7 +470,7 @@ function besideSlot(state: EditorState, back: boolean): Selection | string | nul
 }
 
 /** The slots with room for one line: a second would be as large as the title, say. */
-const ONE_LINE = ['title', 'subtitle', 'subject', 'date', 'issue'];
+const ONE_LINE = ['title', 'subtitle', 'subject', 'date', 'issue', 'role'];
 
 /**
  * What Enter does at the end of a template's slot that takes a line or two:
