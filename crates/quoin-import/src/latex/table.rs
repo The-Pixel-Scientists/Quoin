@@ -2,7 +2,8 @@
 //! LaTeX's tables.
 
 use super::source::{Input, split};
-use super::{Align, Block, Cell, Reader, Table};
+use super::{Align, Block, Cell, Mark, Reader, Table};
+use crate::model::without_mark;
 
 /// Tables wider than this are a mistake in the file.
 const MAX_COLUMNS: usize = 200;
@@ -82,6 +83,12 @@ impl Reader<'_> {
             return None;
         }
         let body = rows.split_off(heads);
+        // A heading is bold anyway.
+        for block in rows.iter_mut().flatten().flat_map(|c| &mut c.blocks) {
+            if let Block::Paragraph(runs) = block {
+                *runs = without_mark(std::mem::take(runs), Mark::Strong);
+            }
+        }
         table.header = rows;
         table.rows = body;
         if align
@@ -95,6 +102,8 @@ impl Reader<'_> {
 
     fn cell(&mut self, text: &str) -> Cell {
         let mut cell = Cell::new(Vec::new());
+        // The columns say how it lines up, whatever goes for the table.
+        let around = std::mem::replace(&mut self.scope().align, Align::Auto);
         let mut inside = text.trim().to_string();
         // `\multicolumn{2}{c}{\multirow{2}{*}{...}}` and the other way
         // round are both written.
@@ -117,6 +126,7 @@ impl Reader<'_> {
             inside = input.group();
         }
         let blocks = self.blocks(&inside);
+        self.scope().align = around;
         cell.blocks = blocks
             .into_iter()
             .flat_map(|b| match b {
@@ -227,9 +237,11 @@ fn without_rules(text: &str) -> (String, Vec<&'static str>) {
 fn columns(spec: &str) -> Vec<Align> {
     let mut out = Vec::new();
     let mut input = Input::new(spec);
+    // What `>{\raggedleft}` says of the column that comes next.
+    let mut said = None;
     while let Some(c) = input.next() {
         match c {
-            'l' | 'X' | 'L' | 'Y' => out.push(Align::Auto),
+            'l' | 'X' | 'L' | 'Y' => out.push(said.take().unwrap_or_default()),
             'c' | 'C' => out.push(Align::Centre),
             'r' | 'R' | 'S' | 'd' => {
                 input.option();
@@ -237,10 +249,18 @@ fn columns(spec: &str) -> Vec<Align> {
             }
             'p' | 'm' | 'b' | 'w' => {
                 input.group();
-                out.push(Align::Auto);
+                out.push(said.take().unwrap_or_default());
+            }
+            '>' => {
+                let how = input.group();
+                said = match () {
+                    () if how.contains("\\raggedleft") => Some(Align::Right),
+                    () if how.contains("\\centering") => Some(Align::Centre),
+                    () => None,
+                };
             }
             // Lines, and text between columns.
-            '@' | '!' | '>' | '<' => {
+            '@' | '!' | '<' => {
                 input.group();
             }
             '*' => {

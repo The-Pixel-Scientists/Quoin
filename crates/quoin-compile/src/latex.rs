@@ -37,11 +37,13 @@ use crate::latex_numbers::{Counts, HEADINGS, List};
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::sizes::{self, Wide};
+use crate::turns::{self, Turn};
 
 /// Typst's library for a LaTeX file.
 pub(crate) fn library(row: Option<usize>) -> Library {
     let mut library = crate::html_library(row);
     crate::docx_cites::keep(&mut library);
+    turns::keep(&mut library);
     library
 }
 
@@ -71,6 +73,7 @@ pub(crate) fn latex(
     };
     w.look_for_notes(root, false);
     w.children(root);
+    w.lie(false);
     w.package(lang, look, document.info())
 }
 
@@ -132,6 +135,9 @@ struct Writer<'a> {
     waiting: Vec<(usize, String)>,
     /// The footnotes being written, one inside another.
     writing: Vec<&'a str>,
+    /// Whether the pages lie on their side now, and outside the chapter that
+    /// is being written.
+    sideways: [bool; 2],
 }
 
 /// How a column of a table stands.
@@ -244,6 +250,19 @@ pub(crate) fn label(id: &str) -> String {
 }
 
 impl<'a> Writer<'a> {
+    /// Turns the pages from here on, if they do not lie this way already.
+    fn lie(&mut self, side: bool) {
+        if std::mem::replace(&mut self.sideways[0], side) == side {
+            return;
+        }
+        self.paragraph_break();
+        self.out.push_str(match side {
+            true => "\\begin{landscape}",
+            false => "\\end{landscape}",
+        });
+        self.paragraph_break();
+    }
+
     fn paragraph_break(&mut self) {
         if self.in_cell {
             // Table cells are paragraph boxes, where \par is allowed anywhere.
@@ -705,6 +724,17 @@ impl<'a> Writer<'a> {
                 );
                 self.paragraph_break();
             }
+            "div" if turns::turn(el).is_some() => {
+                if let Some(turn) = turns::turn(el).filter(|_| !self.in_cell) {
+                    let (side, main) = match turn {
+                        Turn::To { side, within: true } => (side, self.sideways[1]),
+                        Turn::To { side, .. } => (side, side),
+                        Turn::Back => (self.sideways[1], self.sideways[1]),
+                    };
+                    self.sideways[1] = main;
+                    self.lie(side);
+                }
+            }
             "div" if crate::laid_out::side(el).is_some() => {
                 let env = match crate::laid_out::side(el) {
                     Some("center") => "center",
@@ -1092,7 +1122,7 @@ impl<'a> Writer<'a> {
             "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{sides}}}\n\\hline\n"
         );
         let before = std::mem::replace(&mut self.in_cell, true);
-        for row in &rows {
+        for (n, row) in rows.iter().enumerate() {
             let header = row.iter().all(|c| c.head);
             // The column that has been written, from 1.
             let mut done = 0;
@@ -1110,6 +1140,11 @@ impl<'a> Writer<'a> {
                         standing(crate::laid_out::side(c.cell)),
                     );
                 }
+                // One that ends below the table has its rows cut short.
+                let down = c.down.min(rows.len() - n);
+                if down > 1 {
+                    let _ = write!(self.out, "\\multirow{{{down}}}{{=}}{{");
+                }
                 if c.head {
                     self.wrap("textbf", c.cell);
                 } else {
@@ -1117,7 +1152,7 @@ impl<'a> Writer<'a> {
                     let end = self.out.trim_end_matches("\\par ").len();
                     self.out.truncate(end);
                 }
-                if c.across > 1 {
+                for _ in [c.across, down].iter().filter(|n| **n > 1) {
                     self.out.push('}');
                 }
                 done = c.at + c.across;
@@ -1126,7 +1161,8 @@ impl<'a> Writer<'a> {
                 self.out.push_str(" & ");
             }
             self.out.push_str(" \\\\\n");
-            if header {
+            let more = (rows.get(n + 1)).is_some_and(|r| r.iter().all(|c| c.head));
+            if header && !more {
                 self.out.push_str("\\hline\n");
             }
         }
@@ -1161,6 +1197,11 @@ impl<'a> Writer<'a> {
         if let Some(works) = &self.works {
             tex.push_str(&works.style);
             let _ = writeln!(tex, "\\addbibresource{{{}}}", latex_cites::FILE);
+        }
+        for (used, package) in [("\\multirow{", "multirow"), ("{landscape}", "pdflscape")] {
+            if self.out.contains(used) {
+                let _ = writeln!(tex, "\\usepackage{{{package}}}");
+            }
         }
         for (float, name) in self.counts.made() {
             let _ = writeln!(

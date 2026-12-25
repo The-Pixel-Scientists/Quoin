@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! A document that goes out to Word and comes back in is still the document.
+//! A document that goes out to Word or LaTeX and comes back in is still the
+//! document.
 
 mod common;
+
+use std::io::Cursor;
 
 use common::{Folder, check};
 use quoin_compile::{Compiler, ExportFormat, Location};
@@ -10,15 +13,29 @@ use quoin_import::{Imported, import};
 const WORKS: &str = "@book{vale2019,\n  author = {Vale, Rosa and Okoro, Ngozi},\n  title = {Tides},\n  publisher = {Quay Press},\n  year = {2019},\n}\n@article{love:1843,\n  author = {Lovelace, Ada},\n  title = {A Sketch},\n  journal = {Memoirs},\n  volume = {3},\n  pages = {666--731},\n  date = {1843},\n  doi = {10.1000/xyz},\n}\n";
 
 fn there_and_back(text: &str) -> Imported {
+    by_way_of(&ExportFormat::Docx, text)
+}
+
+fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
     let mut document = Compiler::open(&place).unwrap();
     document.compile(&Default::default());
-    let word = document.export(&ExportFormat::Docx).unwrap().remove(0);
-    folder.write("report.docx", &word);
-    let imported = import(&folder.path("report.docx")).unwrap();
+    let file = document.export(format).unwrap().remove(0);
+    let report = match format {
+        ExportFormat::Docx => {
+            folder.write("report.docx", &file);
+            folder.path("report.docx")
+        }
+        _ => {
+            let mut zip = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+            zip.extract(folder.path("tex")).unwrap();
+            folder.path("tex/main.tex")
+        }
+    };
+    let imported = import(&report).unwrap();
     check(&imported);
     assert_eq!(imported.notes, Vec::<String>::new());
     imported
@@ -75,11 +92,32 @@ fn a_figure_with_no_caption_does_not_disturb_the_next() {
 
 #[test]
 fn numbers_and_what_points_to_them_are_kept() {
-    let text = "#set heading(numbering: \"1.1\")\n\n#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee @one, @under, @more, @boats and #ref(<boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(columns: 2, [a], [b]),\n  caption: [Boats],\n) <boats>\n\nWords.\n\n#figure(table[a], caption: [Two])\n\n#heading(numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>\n";
+    let text = "#set heading(numbering: \"I.1)\")\n\n#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee @one, @under, @more, @boats and #ref(<boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(columns: 2, [a], [b]),\n  caption: [Boats],\n) <boats>\n\n#figure(table[a], kind: \"map\", supplement: [Map], caption: [Two]) <map>\n\nSee @map.\n\n#outline(title: none, target: figure.where(kind: \"map\"))\n\n#heading(numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>\n";
     let imported = there_and_back(text);
-    assert!(imported.main.contains("#set heading(numbering: \"1.1\")"));
+    assert!(imported.main.contains("#set heading(numbering: \"I.1)\")"));
     assert_eq!(
         words(&imported),
-        "#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee #ref(<one>), #ref(<under>), #ref(<more>), #ref(<fig-boats>) and #ref(<fig-boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [a], [b],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\nWords.\n\n#figure(\n  table(\n    columns: (1fr,),\n    [a],\n  ),\n  caption: [Two],\n)\n\n#heading(level: 1, numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>"
+        "#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee #ref(<one>), #ref(<under>), #ref(<more>), #ref(<fig-boats>) and #ref(<fig-boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [a], [b],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\n#figure(\n  table(\n    columns: (1fr,),\n    [a],\n  ),\n  caption: [Two],\n  kind: \"map\",\n  supplement: [Map],\n) <fig-two>\n\nSee #ref(<fig-two>).\n\n#outline(title: none, target: figure.where(kind: \"map\"))\n\n#heading(level: 1, numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>"
+    );
+}
+
+#[test]
+fn latex_keeps_numbers_lists_and_citations() {
+    let text = "#set heading(numbering: \"I.a\")\n\n#outline(title: [Maps here], target: figure.where(kind: \"map\"))\n\n= One <one>\n\n== Under <under>\n\nSee @one, @under, @sea and @code.\n\n#figure(\n  table(\n    columns: 2,\n    table.header[*Harbour*][Depth],\n    [Quay#footnote[At low tide.]], [3],\n  ),\n  caption: [Boats],\n) <boats>\n\n#figure([The sea], kind: \"map\", supplement: [Map], caption: [Sea]) <sea>\n\n#figure(```py\nx = 1\n```, caption: [Code]) <code>\n\n+ First\n5. Fifth\n\nIt is #highlight[known] @vale2019[p. 14] @love:1843[p. 2]. In #cite(<vale2019>, form: \"year\"), #cite(<love:1843>, form: \"author\") and #cite(<vale2019>, form: \"prose\").\n\n#heading(numbering: none)[Works]\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
+    let imported = by_way_of(&ExportFormat::Latex, text);
+    assert!(imported.main.contains("#set heading(numbering: \"I.a\")"));
+    assert_eq!(
+        words(&imported),
+        "#outline(title: [Maps here], target: figure.where(kind: \"map\"))\n\n= One <one>\n\n== Under <under>\n\nSee #ref(<one>), #ref(<under>), #ref(<sea>) and #ref(<code>).\n\n#figure(\n  table(\n    columns: 2,\n    table.header[Harbour][Depth],\n    [Quay#footnote[At low tide.]], [3],\n  ),\n  caption: [Boats],\n)\n\n#figure(\n  [The sea],\n  caption: [Sea],\n  kind: \"map\",\n  supplement: [Map],\n) <sea>\n\n#figure(\n  [```\n  x = 1\n  ```],\n  caption: [Code],\n  kind: raw,\n) <code>\n\n+ First\n5. Fifth\n\nIt is #highlight[known] #cite(<vale2019>, supplement: [p. 14])#cite(<love:1843>, supplement: [p. 2]). In #cite(<vale2019>, form: \"year\"), #cite(<love:1843>, form: \"author\") and #cite(<vale2019>, form: \"prose\").\n\n#heading(level: 1, numbering: none)[Works]\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
+    );
+}
+
+#[test]
+fn latex_keeps_wide_pages_and_merged_cells() {
+    let text = "Up.\n\n#set page(flipped: true)\n\n#table(\n  columns: 3,\n  align: (left, center, right),\n  table.header[Harbour][Side][Boats],\n  table.cell(rowspan: 2)[North], [East], [42],\n  [West], [17],\n  table.cell(colspan: 2, rowspan: 2)[Both], [1],\n  [2],\n)\n\n#line(length: 100%)\n\n#set page(flipped: false)\n\nUp again.\n";
+    let imported = by_way_of(&ExportFormat::Latex, text);
+    assert_eq!(
+        words(&imported),
+        text.replace("align: (left,", "align: (auto,").trim_end()
     );
 }

@@ -21,17 +21,21 @@ use quoin_source::{Running, Side};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::edges::{Edge, PAGE, PAGES, settle};
+use crate::headings::Shown;
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, Block, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference,
-    Table, Width, all_runs, each_label, each_run, each_runs, index_mark, plain,
+    Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
+    Picture, Reference, Table, Width, all_runs, each_label, each_run, each_runs, index_mark,
+    own_name, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::tex_math;
 use crate::works::Works;
 
-use names::{ACCENTS, BEFORE_REFERENCE, COLOURS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup};
+use names::{
+    ACCENTS, BEFORE_REFERENCE, COLOURS, HEADINGS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup,
+};
 use source::{END, Files, Input, label_form, settings, short_label, split};
 
 /// Groups in groups, nested deeper than this, are left out, so a file made
@@ -65,6 +69,9 @@ pub fn read(
         macros: HashMap::new(),
         environments: HashMap::new(),
         theorems: HashMap::new(),
+        floats: HashMap::new(),
+        counts: HashMap::new(),
+        note_marks: Vec::new(),
         colours: HashMap::new(),
         picture_folders: vec![String::new()],
         out: Vec::new(),
@@ -135,7 +142,8 @@ enum Target {
         numbered: bool,
         title: String,
     },
-    Figure,
+    /// With what its caption calls it, when Typst would not.
+    Figure(Option<String>),
     Equation {
         numbered: bool,
     },
@@ -155,6 +163,13 @@ struct Reader<'a> {
     macros: HashMap<String, Macro>,
     environments: HashMap<String, (Macro, String)>,
     theorems: HashMap<String, Theorem>,
+    /// Kinds of float the document makes, with the names of their captions.
+    floats: HashMap<String, String>,
+    /// How the document has headings show their numbers, by level.
+    counts: HashMap<usize, String>,
+    /// The number of each footnote so far, where it is said, and its text
+    /// when that came apart from the mark.
+    note_marks: Vec<(Option<u64>, Option<Vec<Block>>)>,
     colours: HashMap<String, String>,
     picture_folders: Vec<String>,
     out: Vec<Block>,
@@ -575,20 +590,20 @@ impl Reader<'_> {
                 self.link(url, words);
             }
             "footnote" | "footnotetext" => {
-                self.input.option();
+                let number = self.input.option().and_then(|n| n.trim().parse().ok());
                 let text = self.input.group();
                 if self.body {
                     let scope = std::mem::take(self.scope());
                     let body = self.blocks(&text);
                     *self.scope() = scope;
-                    self.push(Inline::Footnote {
-                        name: String::new(),
-                        body,
-                    });
+                    self.note(name == "footnotetext", number, body);
                 }
             }
             "footnotemark" => {
-                self.input.option();
+                let number = self.input.option().and_then(|n| n.trim().parse().ok());
+                if self.body {
+                    self.note_mark(number);
+                }
             }
             "enquote" | "textquote" => {
                 self.input.take('*');
@@ -602,10 +617,10 @@ impl Reader<'_> {
             }
             "caption" | "captionof" => {
                 // Only in a figure, which reads its own.
+                self.input.take('*');
                 if name == "captionof" {
                     self.input.group();
                 }
-                self.input.take('*');
                 self.input.option();
                 let caption = self.input.group();
                 let caption = self.runs(&caption);
@@ -623,19 +638,73 @@ impl Reader<'_> {
                 self.made_title = true;
             }
             "tableofcontents" => self.block(Block::Outline(None)),
-            "listoffigures" | "listoftables" => {
-                let tables = name == "listoftables";
-                let what = if tables { "Tables" } else { "Figures" };
-                self.block(Block::Captions {
-                    tables,
-                    title: Some(format!("List of {what}")),
-                });
+            // The list alone, with nothing over it.
+            "@starttoc" => match self.input.group().trim() {
+                "toc" => self.block(Block::Outline(None)),
+                "lof" => self.list_captions("figure", None),
+                "lot" => self.list_captions("table", None),
+                _ => {}
+            },
+            "listoffigures" => {
+                let title = self.title_of("listfigurename", "List of Figures");
+                self.list_captions("figure", Some(title));
+            }
+            "listoftables" => {
+                let title = self.title_of("listtablename", "List of Tables");
+                self.list_captions("table", Some(title));
+            }
+            "listof" => {
+                let kind = self.input.group().trim().to_string();
+                let title = self.input.group();
+                let title = self.words(&title);
+                self.list_captions(&kind, Some(title));
+            }
+            name if name
+                .strip_prefix("listof")
+                .and_then(|kind| kind.strip_suffix('s'))
+                .is_some_and(|kind| self.floats.contains_key(kind)) =>
+            {
+                let kind = name["listof".len()..name.len() - 1].to_string();
+                let usual = format!("List of {}s", self.floats[&kind]);
+                let title = self.title_of(&format!("list{kind}name"), &usual);
+                self.list_captions(&kind, Some(title));
             }
             "appendix" => {
                 let begun = |b: &Block| matches!(b, Block::Appendix);
                 if self.body && !self.out.iter().any(begun) {
                     self.block(Block::Appendix);
                 }
+            }
+            // A line across the page, and not a small mark in a sentence.
+            "rule" => {
+                self.input.option();
+                let wide = self.input.group();
+                self.input.group();
+                let full = ["\\linewidth", "\\textwidth", "\\columnwidth", "\\hsize"];
+                let share = full.iter().find_map(|w| wide.trim().strip_suffix(w));
+                if share.is_some_and(|s| s.is_empty() || s.parse().is_ok_and(|n: f64| n > 0.5)) {
+                    self.block(Block::Rule);
+                }
+            }
+            "hrule" => {
+                // `height 1pt`, which is TeX's own way to say how thick.
+                self.input.skip_space();
+                for word in ["height", "width", "depth"] {
+                    if !self.input.starts_with(word) {
+                        continue;
+                    }
+                    self.input.up_to(word);
+                    self.input.skip_space();
+                    let number = |c: char| c.is_ascii_digit() || c == '.';
+                    while self.input.peek().is_some_and(number) {
+                        self.input.next();
+                    }
+                    let unit = self.input.name(false);
+                    let rest = unit.get(2..).unwrap_or_default();
+                    self.input.push(rest);
+                    self.input.skip_space();
+                }
+                self.block(Block::Rule);
             }
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
@@ -702,6 +771,81 @@ impl Reader<'_> {
         }
     }
 
+    /// A list of the figures of one kind, as LaTeX or Typst calls it.
+    fn list_captions(&mut self, kind: &str, title: Option<String>) {
+        let of = match (self.float_name(kind), kind) {
+            (Some(name), _) => Captioned::Named(name),
+            (_, "table") => Captioned::Tables,
+            _ => Captioned::Pictures,
+        };
+        self.block(Block::Captions { of, title });
+    }
+
+    /// A footnote, or the text of one whose mark came before.
+    fn note(&mut self, apart: bool, number: Option<u64>, body: Vec<Block>) {
+        if apart {
+            // One with no number goes with the first mark that waits.
+            let waits = |(n, text): &(Option<u64>, _)| Option::is_none(text) && *n == number;
+            let mut marks = self.note_marks.iter();
+            let at = marks.clone().position(waits);
+            let at = at.or_else(|| marks.position(|(_, text)| text.is_none()));
+            match at {
+                Some(at) => self.note_marks[at].1 = Some(body),
+                None => self.push(Inline::Footnote {
+                    name: String::new(),
+                    body,
+                }),
+            }
+            return;
+        }
+        self.push(Inline::Footnote {
+            name: String::new(),
+            body,
+        });
+    }
+
+    /// The mark of a footnote whose text comes later. Until the end it is
+    /// called by its place among them.
+    fn note_mark(&mut self, number: Option<u64>) {
+        let name = format!("{PENDING}{}", self.note_marks.len());
+        self.note_marks.push((number, None));
+        self.push(Inline::Footnote {
+            name,
+            body: Vec::new(),
+        });
+    }
+
+    /// Puts the texts of footnotes where their marks are. Answers those of
+    /// marks that are nowhere, as on an author, who is a name and no more.
+    fn settle_notes(&mut self, doc: &mut Doc) -> Vec<Block> {
+        let mut texts = std::mem::take(&mut self.note_marks);
+        let mut settle = |runs: &mut Vec<Inline>| {
+            all_runs(runs, &mut |runs| {
+                runs.retain_mut(|run| {
+                    let Inline::Footnote { name, body } = run else {
+                        return true;
+                    };
+                    let Some(at) = name.strip_prefix(PENDING) else {
+                        return true;
+                    };
+                    let text = at.parse::<usize>().ok().and_then(|at| texts.get_mut(at));
+                    *body = text.and_then(|(_, text)| text.take()).unwrap_or_default();
+                    name.clear();
+                    !body.is_empty()
+                });
+            });
+        };
+        if let Some(title) = &mut doc.title {
+            settle(title);
+        }
+        each_runs(&mut doc.blocks, &mut settle);
+        texts
+            .into_iter()
+            .filter_map(|(_, text)| text)
+            .flatten()
+            .collect()
+    }
+
     /// Definitions the document makes for itself.
     fn define(&mut self, name: &str) -> bool {
         match name {
@@ -727,10 +871,15 @@ impl Reader<'_> {
                 } else {
                     self.macro_body()
                 };
-                // What `\providecommand` offers is for when there is none.
-                let known = name == "providecommand"
-                    && (self.macros.contains_key(&called) || lookup(SYMBOLS, &called).is_some());
-                if !known && !called.is_empty() {
+                // What `\providecommand` offers is for when there is none, and
+                // a marker for words is one however it is drawn.
+                let known = called == "hl" && m.body.contains("markoverwith")
+                    || name == "providecommand"
+                        && (self.macros.contains_key(&called)
+                            || lookup(SYMBOLS, &called).is_some());
+                if let Some(level) = heading_level(&called) {
+                    self.count_headings(level, &m.body);
+                } else if !known && !called.is_empty() {
                     self.macros.insert(called, m);
                 }
             }
@@ -808,6 +957,28 @@ impl Reader<'_> {
                 let counter = get("sibling").or_else(|| get("numberlike"));
                 self.theorems.insert(kind, Theorem { name, counter });
             }
+            // Of the caption, newfloat and float packages.
+            "DeclareCaptionType" | "DeclareFloatingEnvironment" => {
+                let options = settings(&self.input.option().unwrap_or_default());
+                let kind = self.input.group().trim().to_string();
+                let name = self.input.option();
+                self.input.option();
+                let said = options.iter().find(|(k, _)| k == "name");
+                let name = name.or_else(|| said.map(|(_, v)| v.clone()));
+                self.make_float(kind, name);
+            }
+            "newfloat" => {
+                let kind = self.input.group().trim().to_string();
+                self.input.group();
+                self.input.group();
+                self.input.option();
+                self.make_float(kind, None);
+            }
+            "floatname" => {
+                let kind = self.input.group().trim().to_string();
+                let name = self.input.group();
+                self.make_float(kind, Some(name));
+            }
             "DeclareMathOperator" => {
                 self.input.take('*');
                 let called = bare(&self.input.group());
@@ -859,6 +1030,40 @@ impl Reader<'_> {
         true
     }
 
+    /// A kind of float called `name`, or like the kind itself.
+    fn make_float(&mut self, kind: String, name: Option<String>) {
+        // Words count in the document itself, and this is mostly before it.
+        let body = std::mem::replace(&mut self.body, true);
+        let name = name.map(|n| self.words(&n)).filter(|n| !n.is_empty());
+        self.body = body;
+        let capital = || kind[..1].to_uppercase() + &kind[1..];
+        if kind.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let name = name.unwrap_or_else(capital);
+            self.floats.insert(kind, name);
+        }
+    }
+
+    /// What the captions of a kind of float call it, when that is not what
+    /// Typst calls a figure or a table.
+    fn float_name(&mut self, kind: &str) -> Option<String> {
+        if let Some(name) = self.floats.get(kind) {
+            return Some(name.clone());
+        }
+        let kind = ["table", "figure"].into_iter().find(|k| kind.contains(k))?;
+        let language = self.doc.language.as_ref();
+        if !language.is_none_or(|l| l.starts_with("en")) {
+            return None;
+        }
+        own_name(&self.title_of(&format!("{kind}name"), kind))
+    }
+
+    /// The words the document gives a list it has LaTeX make.
+    fn title_of(&mut self, command: &str, usual: &str) -> String {
+        let said = self.macros.get(command).map(|m| m.body.clone());
+        let said = said.map(|s| self.words(&s)).filter(|s| !s.is_empty());
+        said.unwrap_or_else(|| usual.to_string())
+    }
+
     fn macro_body(&mut self) -> Macro {
         let takes = self
             .input
@@ -903,6 +1108,15 @@ impl Reader<'_> {
                             self.language(key);
                         }
                     }
+                    "biblatex" => {
+                        let said = ["style", "bibstyle", "citestyle"]
+                            .iter()
+                            .find_map(|name| options.iter().find(|(key, _)| key == name));
+                        if let Some((_, style)) = said {
+                            self.works.style = Some(style.trim().into());
+                        }
+                    }
+                    "biblatex-chicago" => self.works.style = Some("chicago".into()),
                     _ => {}
                 }
             }
@@ -1023,11 +1237,14 @@ impl Reader<'_> {
                 for file in files.split(',') {
                     self.add_works(file);
                 }
-                self.print_works();
+                self.print_works(None, true);
             }
             "printbibliography" => {
-                self.input.option();
-                self.print_works();
+                let options = settings(&self.input.option().unwrap_or_default());
+                let get = |key: &str| options.iter().find(|(k, _)| k == key);
+                let title = get("title").map(|(_, title)| title.clone());
+                let bare = get("heading").is_some_and(|(_, how)| how.trim() == "none");
+                self.print_works(title, !bare);
             }
             "nocite" => {
                 let keys = self.input.group();
@@ -1175,6 +1392,10 @@ impl Reader<'_> {
                     Some(label) => self.push(Inline::Jump { label, body }),
                     None => body.into_iter().for_each(|r| self.push(r)),
                 }
+                return true;
+            }
+            "cites" | "parencites" | "autocites" | "textcites" | "supercites" | "footcites" => {
+                self.cite_several(name.trim_end_matches('s'));
                 return true;
             }
             "cite" | "citep" | "citet" | "citealp" | "citealt" | "citeauthor" | "citeyear"
@@ -1573,6 +1794,7 @@ impl Reader<'_> {
             | "sidewaystable" | "SCfigure" | "marginfigure" | "deluxetable" => {
                 self.float(name, whole);
             }
+            _ if self.floats.contains_key(whole) => self.float(name, whole),
             "tabular" | "tabularx" | "tabulary" | "longtable" | "supertabular" | "tabu"
             | "longtabu" | "tblr" => {
                 if let Some(table) = self.table(name, whole) {
@@ -1789,13 +2011,10 @@ impl Reader<'_> {
         }
         // `\setcounter{enumi}{4}` before the first item.
         let mut items = items.into_iter();
-        if let Some((_, lead)) = items.next()
-            && let Some((_, n)) = lead.split_once("\\setcounter{enumi}{")
-        {
-            let n: String = n.chars().take_while(char::is_ascii_digit).collect();
-            next = n.parse::<u64>().map_or(next, |n| n.saturating_add(1));
+        if let Some(n) = items.next().and_then(|(_, lead)| count_set(&lead, level)) {
+            next = n.saturating_add(1);
         }
-        let start = next;
+        let mut start = next;
         let mut out = Vec::new();
         for (own, text) in items {
             if numbered {
@@ -1826,6 +2045,19 @@ impl Reader<'_> {
                 }
             }
             out.push(blocks);
+            // A number that is passed over begins the list again.
+            if let Some(n) =
+                count_set(&text, level).filter(|n| numbered && n.saturating_add(1) != next)
+            {
+                next = n.saturating_add(1);
+                self.block(Block::List {
+                    start: Some(start),
+                    form: form.clone(),
+                    loose: false,
+                    items: std::mem::take(&mut out),
+                });
+                start = next;
+            }
         }
         self.anchor = before;
         if numbered {
@@ -1861,7 +2093,8 @@ impl Reader<'_> {
         }
         let inside = self.input.environment(name);
         let before = self.anchor;
-        let label = self.target(Target::Figure);
+        let kind = self.float_name(whole);
+        let label = self.target(Target::Figure(kind.clone()));
         let target = self.anchor;
         let (rest, captions) = take_captions(&inside);
         let mut caption = None;
@@ -1925,6 +2158,7 @@ impl Reader<'_> {
             content: Box::new(content),
             caption,
             label: Some(label),
+            kind,
         });
         if self.body {
             self.out.extend(blocks);
@@ -2082,20 +2316,95 @@ impl Reader<'_> {
         for file in std::mem::take(&mut self.files.missing) {
             self.notes.add(Kind::FileMissing, file);
         }
-        let thanks: Vec<Block> = std::mem::take(&mut self.thanks)
-            .into_iter()
-            .map(Block::Paragraph)
-            .collect();
+        let thanks = std::mem::take(&mut self.thanks).into_iter();
+        let mut thanks: Vec<Block> = thanks.map(Block::Paragraph).collect();
+        // A note on an author reads as thanks do.
+        let notes = self.settle_notes(&mut doc);
         if self.made_title && doc.title.is_some() {
             doc.byline = true;
+            thanks.extend(notes);
             doc.blocks.splice(0..0, thanks);
         } else if let Some(title) = doc.title.take() {
             doc.name = Some(plain(&title));
+            doc.blocks.splice(0..0, notes);
+        } else {
+            doc.blocks.splice(0..0, notes);
         }
         self.level_headings(&mut doc);
         self.works.settle(&mut doc, self.pictures, self.notes);
         self.settle(&mut doc);
         doc
+    }
+
+    /// Notes how the numbers of headings at `level` show, which is one way
+    /// from the first of them to the last.
+    fn count_headings(&mut self, level: usize, tex: &str) {
+        let is_heading = |b: &Block| matches!(b, Block::Heading { .. } | Block::Appendix);
+        if !self.out.iter().any(is_heading) {
+            self.counts.insert(level, tex.to_string());
+        }
+    }
+
+    /// How the numbers of headings show, from the first level that there is
+    /// to the last.
+    fn pattern(&self, least: usize, most: usize) -> Option<Pattern> {
+        if self.counts.is_empty() {
+            return None;
+        }
+        let all: Option<Vec<Shown>> = (least..=most.min(HEADINGS.len() - 1))
+            .map(|level| self.shown(level, least, 0))
+            .collect();
+        Pattern::of(&all?)
+    }
+
+    /// The number of a heading at `level`, which LaTeX makes from commands
+    /// such as `\thesection.\arabic{subsection}`.
+    fn shown(&self, level: usize, least: usize, depth: usize) -> Option<Shown> {
+        if level < least || depth > HEADINGS.len() {
+            return None;
+        }
+        let first = level == 1 + usize::from(!self.chapters);
+        let usual = match level.checked_sub(1).filter(|_| !first) {
+            Some(above) => format!("\\the{}.\\arabic{{{}}}", HEADINGS[above], HEADINGS[level]),
+            None => format!("\\arabic{{{}}}", HEADINGS[level]),
+        };
+        let mut input = Input::new(self.counts.get(&level).unwrap_or(&usual));
+        let mut out = Shown::default();
+        while let Some(c) = input.next() {
+            match c {
+                '\\' => {
+                    let name = input.name(false);
+                    if let Some(level) = heading_level(&name) {
+                        let mut above = self.shown(level, least, depth + 1)?;
+                        let text = std::mem::replace(&mut out.after, above.after);
+                        above.parts.first_mut()?.0.insert_str(0, &text);
+                        out.parts.append(&mut above.parts);
+                        // More than any pattern has, and each could ask for
+                        // as many again.
+                        if out.parts.len() > HEADINGS.len() {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let kind = match name.as_str() {
+                        "arabic" => '1',
+                        "alph" => 'a',
+                        "Alph" => 'A',
+                        "roman" => 'i',
+                        "Roman" => 'I',
+                        _ => return None,
+                    };
+                    let counter = input.group();
+                    let level = HEADINGS.iter().position(|h| *h == counter.trim())?;
+                    let text = std::mem::take(&mut out.after);
+                    out.parts.push((text, level.checked_sub(least)?, kind));
+                }
+                '{' | '}' => {}
+                '~' => out.after.push(' '),
+                c => out.after.push(c),
+            }
+        }
+        Some(out)
     }
 
     /// The first level a document uses is Typst's first.
@@ -2107,7 +2416,7 @@ impl Reader<'_> {
                 }
             }
         }
-        let mut least = 9;
+        let (mut least, mut most) = (9, 0);
         let (mut numbered, mut starred) = (false, 0);
         for b in &doc.blocks {
             if let Block::Heading {
@@ -2115,6 +2424,7 @@ impl Reader<'_> {
             } = b
             {
                 least = least.min(*level);
+                most = most.max(*level);
                 numbered |= !unnumbered;
                 starred += usize::from(*unnumbered);
             }
@@ -2129,6 +2439,7 @@ impl Reader<'_> {
             }
         }
         doc.numbered = numbered;
+        doc.pattern = self.pattern(usize::from(least), usize::from(most));
         // The letters are for headings that have numbers.
         doc.blocks.retain(|b| numbered || *b != Block::Appendix);
         let deepest = self.contents.unwrap_or(if self.chapters { 2 } else { 3 });
@@ -2253,7 +2564,12 @@ impl Reader<'_> {
                 if let (Some(Inline::Text(t)), Some(Inline::Reference(_, how))) =
                     (before.last_mut(), from.first_mut())
                     && *how != Reference::Full
-                    && let Some(rest) = without_word(t, *how == Reference::Page)
+                    && let Some(rest) = match target {
+                        Some(Target::Figure(Some(name))) if *how == Reference::Number => {
+                            without(t, &[name])
+                        }
+                        _ => without_word(t, *how == Reference::Page),
+                    }
                 {
                     *t = rest;
                     if *how == Reference::Number {
@@ -2271,15 +2587,19 @@ impl Reader<'_> {
 
 /// `text` without the word for what the reference after it points at.
 pub(crate) fn without_word(text: &str, page: bool) -> Option<String> {
+    let mut words = BEFORE_REFERENCE.to_vec();
+    words.retain(|w| page == w.starts_with('p'));
+    without(text, &words)
+}
+
+/// `text` without the one of `words` that it ends with.
+fn without(text: &str, words: &[&str]) -> Option<String> {
     let trimmed = text.trim_end_matches(['\u{a0}', ' ', '\u{2009}']);
-    let word = BEFORE_REFERENCE
-        .iter()
-        .filter(|w| page == w.starts_with('p'))
-        .find(|w| {
-            trimmed.strip_suffix(**w).is_some_and(|before| {
-                !before.ends_with(char::is_alphanumeric) && (trimmed != text || **w == "§")
-            })
-        })?;
+    let word = words.iter().find(|w| {
+        trimmed.strip_suffix(**w).is_some_and(|before| {
+            !before.ends_with(char::is_alphanumeric) && (trimmed != text || **w == "§")
+        })
+    })?;
     Some(trimmed[..trimmed.len() - word.len()].to_string())
 }
 
@@ -2405,6 +2725,20 @@ fn take_captions(text: &str) -> (String, Vec<String>) {
         captions.rotate_right(1);
     }
     (out, captions)
+}
+
+/// What `text` in a list at `level` sets the number of the last item to.
+fn count_set(text: &str, level: usize) -> Option<u64> {
+    let counter = ["enumi", "enumii", "enumiii", "enumiv"].get(level)?;
+    let (_, set) = text.rsplit_once("\\setcounter")?;
+    let mut input = Input::new(set);
+    (input.group().trim() == *counter).then(|| input.group().trim().parse().ok())?
+}
+
+/// The level of the headings whose number `command` shows.
+fn heading_level(command: &str) -> Option<usize> {
+    let name = command.strip_prefix("the")?;
+    HEADINGS.iter().position(|h| *h == name)
 }
 
 fn unaligned(block: Block) -> Vec<Block> {

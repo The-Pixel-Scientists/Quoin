@@ -29,12 +29,13 @@ use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::edges::{Edge, settle};
-use crate::model::{Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain};
+use crate::model::{
+    Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain, without_mark,
+};
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::xml::{attr, child, elements, is_on};
 
-use blocks::without_mark;
 use package::{Package, Relation};
 use remarks::without_signs;
 pub use remarks::{Remark, Said};
@@ -104,6 +105,8 @@ fn read_with(
         depth: 0,
         outline: false,
         heads: None,
+        heads_in: None,
+        appendix: false,
         over_captions: None,
         index: None,
         boxes: Vec::new(),
@@ -279,6 +282,11 @@ struct Word<'a> {
     outline: bool,
     /// How the last numbered heading of the first level counts.
     heads: Option<char>,
+    /// The list that the headings before any appendix count in, and how many
+    /// levels of it. Empty when they are not all in one.
+    heads_in: Option<(String, usize)>,
+    /// The headings are those of an appendix.
+    appendix: bool,
     /// The title over a list of figures or tables that comes next.
     over_captions: Option<String>,
     /// The columns of the index, when the document marks words for one.
@@ -543,6 +551,11 @@ impl Word<'_> {
         settle(header, footer, &others, sign, self.notes)
     }
 
+    fn is_english(&self) -> bool {
+        let language = self.styles.language.as_ref();
+        language.is_none_or(|l| l.starts_with("en"))
+    }
+
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
         doc.centred_title = self.centred_title;
@@ -569,6 +582,13 @@ impl Word<'_> {
             )
         };
         doc.numbered = doc.blocks.iter().any(numbered);
+        doc.pattern = (self.heads_in.as_ref())
+            .filter(|_| doc.numbered)
+            .and_then(|(id, levels)| self.numbering.pattern(id, *levels));
+        if !self.is_english() {
+            // Typst has its own words for figures and tables there.
+            usual_names(&mut doc.blocks);
+        }
         if !doc.numbered {
             for b in &mut doc.blocks {
                 if let Block::Heading { unnumbered, .. } = b {
@@ -584,6 +604,26 @@ impl Word<'_> {
         self.works.settle(doc, self.pictures, self.notes);
         doc.heading_colour = self.styles.heading_colour();
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
+    }
+}
+
+/// Takes the names of figures away, for Typst to write.
+fn usual_names(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Figure { kind, content, .. } => {
+                *kind = None;
+                usual_names(std::slice::from_mut(content));
+            }
+            Block::Table(t) => {
+                let cells = t.header.iter_mut().chain(&mut t.rows).flatten();
+                cells.for_each(|c| usual_names(&mut c.blocks));
+            }
+            Block::List { items, .. } => items.iter_mut().for_each(|i| usual_names(i)),
+            Block::Terms(terms) => terms.iter_mut().for_each(|(_, b)| usual_names(b)),
+            Block::Quote(inner) | Block::Aligned(_, inner) => usual_names(inner),
+            _ => {}
+        }
     }
 }
 
@@ -777,7 +817,26 @@ mod tests {
     use super::package::resolve;
     use super::runs::{instruction, symbol};
     use super::styles::style_name;
-    use crate::model::Inline;
+    use super::usual_names;
+    use crate::model::{Block, Inline};
+
+    #[test]
+    fn typst_names_the_figures_in_a_table_too() {
+        let figure = || Block::Figure {
+            content: Box::new(Block::Paragraph(Vec::new())),
+            caption: None,
+            label: None,
+            kind: Some("abbildung".into()),
+        };
+        let mut blocks = [Block::List {
+            start: None,
+            loose: false,
+            form: Default::default(),
+            items: vec![vec![Block::Quote(vec![figure()])]],
+        }];
+        usual_names(&mut blocks);
+        assert!(!format!("{blocks:?}").contains("abbildung"));
+    }
 
     #[test]
     fn style_names_are_functions_of_their_own() {

@@ -319,3 +319,161 @@ fn landscape_pages_are_turned() {
         "One.\n\n#set page(flipped: true)\n\nWide.\n\n#set page(flipped: false)\n\nThree."
     );
 }
+
+#[test]
+fn footnotes_whose_text_comes_later_go_where_their_marks_are() {
+    let (text, notes) = body(
+        "",
+        "One\\footnotemark{} and two\\footnotemark.\\footnotetext{First.}\\footnotetext{Second.}\n\n\\begin{tabular}{l}Tide\\footnotemark[7]\\end{tabular}\\footnotetext[7]{High.}\n\nNone\\footnotemark[9].",
+    );
+    assert_eq!(
+        text,
+        "One#footnote[First.] and two#footnote[Second.].\n\n#table(\n  columns: 1,\n  [Tide#footnote[High.]],\n)\n\nNone."
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn headings_are_numbered_as_the_document_says() {
+    let numbering = |class: &str, setup: &str, text: &str| {
+        let folder = Folder::new();
+        let text =
+            format!("\\documentclass{{{class}}}{setup}\\begin{{document}}{text}\\end{{document}}");
+        folder.write("paper.tex", text.as_bytes());
+        let imported = import(&folder.path("paper.tex")).unwrap();
+        check(&imported);
+        let line = imported.main.lines().find(|l| l.contains("set heading("));
+        line.unwrap().to_string()
+    };
+    let text = "\\section{A}\\subsection{B}";
+    for (class, setup, text, pattern) in [
+        ("article", "", text, "1.1"),
+        (
+            "article",
+            "\\renewcommand{\\thesection}{\\Roman{section}}",
+            text,
+            "I.1",
+        ),
+        (
+            "article",
+            "\\renewcommand\\thesection{\\arabic{section}.}\\renewcommand{\\thesubsection}{\\thesection\\alph{subsection})}",
+            text,
+            "1.a)",
+        ),
+        // Neither can be said in one pattern.
+        (
+            "article",
+            "\\renewcommand{\\thesubsection}{\\alph{subsection}}",
+            text,
+            "1.1",
+        ),
+        (
+            "article",
+            "\\renewcommand{\\thesection}{\\thesection}",
+            text,
+            "1.1",
+        ),
+        (
+            "book",
+            "\\renewcommand{\\thechapter}{\\Alph{chapter}}",
+            "\\chapter{A}\\section{B}",
+            "A.1",
+        ),
+        // What an appendix changes is not for the headings before it.
+        (
+            "article",
+            "",
+            "\\section{A}\\appendix\\renewcommand{\\thesection}{\\Roman{section}}\\section{B}",
+            "1.1",
+        ),
+    ] {
+        let expected = format!("#set heading(numbering: \"{pattern}\")");
+        assert_eq!(numbering(class, setup, text), expected, "{setup}");
+    }
+}
+
+#[test]
+fn floats_and_lists_the_document_makes() {
+    let (text, notes) = body(
+        "\\usepackage{newfloat}\\DeclareFloatingEnvironment[name=Map,listname={All maps}]{chart}\\newfloat{listing}{tbp}{lol}\\floatname{listing}{Listing}",
+        "\\listof{chart}{Maps}\\listoflistings\n\\begin{chart}Sea\\caption{A sea}\\label{s}\\end{chart}\nSee Map~\\ref{s}.\n\\begin{listing}\\begin{verbatim}\nx\n\\end{verbatim}\\caption{Code}\\end{listing}",
+    );
+    assert_eq!(
+        text,
+        "#outline(title: [Maps], target: figure.where(kind: \"map\"))\n\n#outline(title: [List of Listings], target: figure.where(kind: raw))\n\n#figure(\n  [Sea],\n  caption: [A sea],\n  kind: \"map\",\n  supplement: [Map],\n) <s>\n\nSee #ref(<s>).\n\n#figure(\n  [```\n  x\n  ```],\n  caption: [Code],\n  kind: raw,\n)"
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn a_numbered_list_can_pass_over_numbers() {
+    let (text, _) = body(
+        "",
+        "\\begin{enumerate}\\item One\\begin{enumerate}\\setcounter{enumii}{2}\\item Three\\end{enumerate}\\setcounter{enumi}{4}\\item Five\\item Six\\end{enumerate}",
+    );
+    assert_eq!(
+        text,
+        "#set enum(numbering: \"1.a.\")\n\n+ One\n  3. Three\n5. Five\n+ Six"
+    );
+}
+
+#[test]
+fn lines_across_the_page_are_lines() {
+    let (text, notes) = body(
+        "",
+        "One\\hrule height 1pt Two\n\n\\noindent\\rule{0.8\\textwidth}{0.4pt}\n\nA \\rule{0pt}{3ex}strut and \\rule{1cm}{1cm} box.\n\n\\hrule\nThree",
+    );
+    assert_eq!(
+        text,
+        "One\n\n#line(length: 100%)\n\nTwo\n\n#line(length: 100%)\n\nA strut and box.\n\n#line(length: 100%)\n\nThree"
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn a_note_on_the_title_or_an_author_is_kept() {
+    let (text, notes) = body(
+        "",
+        "\\title{Tides\\footnotemark[2]}\\author{A. Smith\\footnotemark[1]}\\maketitle\\footnotetext[1]{University of Hull}\\footnotetext[2]{With thanks.}\n\nWords.",
+    );
+    assert_eq!(
+        text,
+        "#title[Tides#footnote[With thanks.]]\n\nA. Smith\n\nUniversity of Hull\n\nWords."
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn what_goes_round_several_citations_is_kept() {
+    let folder = Folder::new();
+    folder.write(
+        "w.bib",
+        b"@book{a, title={A}, year=2001}\n@book{b, title={B}, year=2002}\n",
+    );
+    let cited = |cites: &str| {
+        let text = format!(
+            "\\documentclass{{article}}\\usepackage{{biblatex}}\\addbibresource{{w.bib}}\\begin{{document}}{cites}.\n\\printbibliography\\end{{document}}"
+        );
+        folder.write("paper.tex", text.as_bytes());
+        let imported = import(&folder.path("paper.tex")).unwrap();
+        check(&imported);
+        let line = imported.main.lines().find(|l| l.contains("#cite("));
+        line.unwrap().to_string()
+    };
+    assert_eq!(
+        cited("\\cites()(p. 5){a}{b}"),
+        "#cite(<a>)#cite(<b>, supplement: [p. 5])."
+    );
+    assert_eq!(
+        cited("\\cites(see)(for more)[3]{a}[5]{b}"),
+        "see #cite(<a>, supplement: [3])#cite(<b>, supplement: [5]) for more."
+    );
+}
+
+#[test]
+fn numbers_made_of_very_many_numbers_are_left_at_once() {
+    let many = |of: &str, by: &str| format!("\\renewcommand{{\\the{of}}}{{{}}}", by.repeat(20_000));
+    let setup = many("subsection", "\\thesection") + &many("subsubsection", "\\thesubsection");
+    let (text, _) = body(&setup, "\\section{A}\\subsection{B}\\subsubsection{C}");
+    assert_eq!(text, "= A\n\n== B\n\n=== C");
+}

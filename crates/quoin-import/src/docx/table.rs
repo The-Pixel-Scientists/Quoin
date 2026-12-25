@@ -4,9 +4,8 @@
 use roxmltree::Node;
 
 use super::Word;
-use super::blocks::without_mark;
 use super::styles::twips;
-use crate::model::{Align, Block, Cell, Inline, Mark, Table};
+use crate::model::{Align, Block, Cell, Inline, Mark, Table, without_mark};
 use crate::notes::Kind;
 use crate::xml::{attr, child, elements, is_on};
 

@@ -9,6 +9,7 @@
 
 mod docx;
 mod edges;
+mod headings;
 mod html;
 mod latex;
 mod markdown;

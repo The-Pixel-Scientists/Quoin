@@ -23,14 +23,8 @@ impl Default for Form {
 
 impl Form {
     pub fn new(kind: char, before: &str, after: &str) -> Self {
-        // A letter may be a sign to count with in Typst's pattern, so only
-        // these go around the number.
-        let safe = |text: &str| {
-            text.chars()
-                .all(|c| matches!(c, '(' | ')' | '[' | ']' | '.' | ':' | '-' | '/' | '–' | ' '))
-        };
         let (before, after) = match (before.trim_start(), after.trim_end()) {
-            (b, a) if safe(b) && safe(a) => (b, a),
+            (b, a) if is_safe(b) && is_safe(a) => (b, a),
             _ => ("", "."),
         };
         Self {
@@ -56,6 +50,13 @@ impl Form {
     pub fn show(&self, n: u64) -> String {
         format!("{}{}{}", self.before, self.count(n), self.after)
     }
+}
+
+/// Whether `text` can go around a number in Typst's pattern, where a letter
+/// may be a sign to count with.
+pub(crate) fn is_safe(text: &str) -> bool {
+    text.chars()
+        .all(|c| matches!(c, '(' | ')' | '[' | ']' | '.' | ':' | '-' | '/' | '–' | ' '))
 }
 
 /// a to z, then aa, ab and so on.

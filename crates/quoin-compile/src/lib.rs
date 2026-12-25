@@ -349,7 +349,7 @@ pub enum ExportFormat {
     /// A Word document, written from the same HTML: Word lays out the
     /// text with its own named styles.
     Docx,
-    /// LaTeX for LuaLaTeX or XeLaTeX: a .zip of `main.tex` and its
+    /// LaTeX that any TeX can build: a .zip of `main.tex` and its
     /// pictures, ready for Overleaf.
     Latex,
     /// An EPUB 3 book, for reading apps that lay out the text themselves.
@@ -933,7 +933,8 @@ impl Compiler {
                 ExportFormat::Latex => &self.world.libraries.latex,
                 _ => &self.world.libraries.html,
             },
-            marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
+            marked: matches!(format, ExportFormat::Docx | ExportFormat::Latex)
+                .then(turns::Marked::default),
             styles: Some(own_styles::StandIn::new(match format {
                 ExportFormat::Docx => own_styles::As::Name,
                 _ => own_styles::As::Look(look::Look::of(&self.world).points()),
