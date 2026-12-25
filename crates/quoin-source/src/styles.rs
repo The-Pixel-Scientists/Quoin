@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use serde::Serialize;
-use typst_syntax::{LinkedNode, Side, SyntaxKind};
+use typst_syntax::{LinkedNode, Side, SyntaxKind, ast};
 
 use crate::title::TITLE;
 use crate::{BlockKind, Document, EditError, OwnStyle, Patch, STYLES_FILE, StyleLook};
@@ -53,10 +53,29 @@ pub(crate) struct Styled {
     pub body: Range<usize>,
     /// The body holds a paragraph break.
     breaks: bool,
+    /// Of a prompt that says what a heading is to be: that heading's level.
+    pub level: Option<u8>,
+}
+
+/// The `n` of `level: n`, where that is all there is in the brackets.
+fn only_level(inside: &[LinkedNode]) -> Option<u8> {
+    let [open, named, close] = inside else {
+        return None;
+    };
+    if open.kind() != SyntaxKind::LeftParen || close.kind() != SyntaxKind::RightParen {
+        return None;
+    }
+    let named = named.cast::<ast::Named>()?;
+    match named.expr() {
+        ast::Expr::Int(n) if named.name().as_str() == "level" => {
+            u8::try_from(n.get()).ok().filter(|n| (1..=6).contains(n))
+        }
+        _ => None,
+    }
 }
 
 /// Reads `node` as `name[body]`: an identifier and one content block, with
-/// no other arguments.
+/// no other arguments but the level of a heading, `name(level: 1)[body]`.
 fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if node.kind() != SyntaxKind::FuncCall {
         return None;
@@ -66,11 +85,15 @@ fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
         return None;
     }
     let args = node.children().find(|c| c.kind() == SyntaxKind::Args)?;
-    let mut parts = args.children();
-    let content = parts.next()?;
-    if content.kind() != SyntaxKind::ContentBlock || parts.next().is_some() {
+    let mut parts: Vec<LinkedNode> = args.children().collect();
+    let content = parts.pop()?;
+    if content.kind() != SyntaxKind::ContentBlock {
         return None;
     }
+    let level = match parts.as_slice() {
+        [] => None,
+        inside => Some(only_level(inside)?),
+    };
     let markup = content
         .children()
         .find(|c| c.kind() == SyntaxKind::Markup)?;
@@ -86,6 +109,7 @@ fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
         callee: callee.range(),
         body: markup.range(),
         breaks: markup.children().any(|c| c.kind() == SyntaxKind::Parbreak),
+        level,
     })
 }
 
@@ -156,9 +180,10 @@ impl Document {
         (s.call.start == b.range.start
             && s.call.end == end
             && !s.breaks
-            && (self.config.paragraph_styles.contains(&s.name)
-                || self.config.prompts.contains(&s.name)
-                || s.name == TITLE && self.title_is_typsts()))
+            && (self.config.prompts.contains(&s.name)
+                || s.level.is_none()
+                    && (self.config.paragraph_styles.contains(&s.name)
+                        || s.name == TITLE && self.title_is_typsts())))
         .then_some(s)
     }
 
@@ -249,6 +274,7 @@ impl Document {
         let mut node = root.leaf_at(at, Side::After)?;
         loop {
             if let Some(s) = styled(&node, text)
+                && s.level.is_none()
                 && self.config.character_styles.contains(&s.name)
             {
                 return Some((s.name, s.call));

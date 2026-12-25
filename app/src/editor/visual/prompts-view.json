@@ -392,13 +392,114 @@
             "start": 131
           },
           "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "prompt": true,
+      "range": {
+        "end": 149,
+        "start": 131
+      }
+    },
+    {
+      "depth": 0,
+      "index": 17,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 151,
+        "start": 149
+      }
+    },
+    {
+      "depth": 0,
+      "index": 18,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 161,
+            "start": 151
+          },
+          "text": "More news.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 161,
+        "start": 151
+      }
+    },
+    {
+      "depth": 0,
+      "index": 19,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 163,
+        "start": 161
+      }
+    },
+    {
+      "depth": 0,
+      "index": 20,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "level",
+              "range": {
+                "end": 179,
+                "start": 178
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 194,
+                    "start": 181
+                  },
+                  "text": "Another story",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 195,
+                "start": 180
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "prompt",
+          "range": {
+            "end": 195,
+            "start": 163
+          },
+          "type": "call"
         },
         {
           "exact": false,
           "marks": [],
           "range": {
-            "end": 150,
-            "start": 149
+            "end": 196,
+            "start": 195
           },
           "text": " ",
           "type": "text"
@@ -408,9 +509,10 @@
         "type": "paragraph"
       },
       "prompt": true,
+      "promptLevel": 2,
       "range": {
-        "end": 150,
-        "start": 131
+        "end": 196,
+        "start": 163
       }
     }
   ],
@@ -422,9 +524,9 @@
     ]
   },
   "counts": {
-    "blocks": 6,
-    "characters": 15,
-    "words": 3
+    "blocks": 7,
+    "characters": 25,
+    "words": 5
   },
   "running": {
     "footer": "",
@@ -484,7 +586,7 @@
     },
     {
       "content": {
-        "end": 150,
+        "end": 196,
         "start": 129
       },
       "declared": false,
@@ -498,10 +600,10 @@
         "start": 112
       },
       "name": "sign-off",
-      "text": "Your name"
+      "text": "Your name More news. Another story"
     }
   ],
-  "source": "#slot(\"subject\")\n\nTides\n\n#slot(\"body\")\n\n= News\n\n#prompt[Dear name,]\n\n#prompt[Say why you are writing.]\n\nYours,\n\n#slot(\"sign-off\")\n\n#prompt[Your name]\n",
+  "source": "#slot(\"subject\")\n\nTides\n\n#slot(\"body\")\n\n= News\n\n#prompt[Dear name,]\n\n#prompt[Say why you are writing.]\n\nYours,\n\n#slot(\"sign-off\")\n\n#prompt[Your name]\n\nMore news.\n\n#prompt(level: 2)[Another story]\n",
   "styles": {
     "character": [],
     "paragraph": []

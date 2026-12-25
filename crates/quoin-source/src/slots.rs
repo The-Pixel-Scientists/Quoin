@@ -304,10 +304,38 @@ impl Document {
         Some(format!("{}\n", out.trim_end()))
     }
 
+    /// Where the writing goes on once `patch` has put a picture in at `at`,
+    /// in a slot that is for one: in the next slot with room for words.
+    /// `None` where there is no such slot, or no line in it yet.
+    pub fn past_picture_slot(&self, at: usize, patch: &Patch) -> Option<usize> {
+        let slots = self.slots();
+        let here = slots.iter().find(|s| {
+            s.kind == SlotKind::Picture && s.marker.is_some() && {
+                s.content.start <= at && at <= s.content.end
+            }
+        })?;
+        let mut made = self.source().to_string();
+        made.replace_range(patch.range.clone(), &patch.text);
+        let made = Document::open(made, self.config.clone());
+        let slots = made.slots();
+        let marked = |s: &Slot| Some(s.marker.as_ref()?.start);
+        let from = slots
+            .iter()
+            .find(|s| s.name == here.name)
+            .and_then(marked)?;
+        let next = slots
+            .iter()
+            .filter(|s| s.kind != SlotKind::Picture && marked(s).is_some_and(|m| m > from))
+            .min_by_key(|s| marked(s))?;
+        let (room, caret) = made.open_slot(&next.name).ok()?;
+        (room.range.is_empty() && room.text.is_empty()).then_some(caret)
+    }
+
     /// Patch to make room to write in the empty slot `name`: a blank line
     /// after its marker, and the marker too when the document has none.
     /// Answers the patch and where the cursor goes once it is applied. A
-    /// slot that holds something already answers its start and no change.
+    /// slot that holds something already answers the first prompt in it, or
+    /// else its start, and no change.
     pub fn open_slot(&self, name: &str) -> Result<(Patch, usize), EditError> {
         let slots = self.slots();
         let slot = slots
@@ -321,7 +349,13 @@ impl Document {
         };
         if !slot.empty {
             let inner = &s[slot.content.clone()];
-            let at = slot.content.start + inner.len() - inner.trim_start().len();
+            let prompt = (0..self.blocks.len())
+                .filter(|b| slot.content.contains(&self.blocks[*b].range.start))
+                .find_map(|b| self.prompt(b));
+            let at = match prompt {
+                Some((call, _)) => call.start,
+                None => slot.content.start + inner.len() - inner.trim_start().len(),
+            };
             return Ok((nothing(at), at));
         }
         if let Some(marker) = &slot.marker {

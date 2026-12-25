@@ -1047,12 +1047,17 @@ mod tests {
         for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
             let doc = dir.join(s.id);
             let location = create(&doc, s.id, &templates).unwrap();
+            // A newsletter has nothing to print until something is written.
+            let mut main = mapped(s);
+            let body = main.slots().into_iter().find(|x| x.main).unwrap();
+            let words = main.insert_block(body.content.start, "Some words.");
+            main.apply_locked(&words.unwrap()).unwrap();
+            fs::write(doc.join("main.typ"), main.source()).unwrap();
             let pages = || {
                 let mut compiler = Compiler::open(&location).unwrap();
                 compiler.export(&quoin_compile::ExportFormat::Svg).unwrap()
             };
             let without = pages();
-            let mut main = mapped(s);
             let mut want = main.running();
             want.mark = "DRAFT".into();
             let patch = main.set_running(&want).unwrap();

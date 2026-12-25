@@ -533,7 +533,8 @@
 .q-visual .q-picture-missing {
   color: var(--color-warning);
 }
-.q-visual .q-picture-action {
+.q-visual .q-picture-action,
+.q-visual .q-slot-action {
   border-radius: 0.3em;
   padding: 0 0.4em;
   color: var(--color-accent);

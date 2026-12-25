@@ -185,7 +185,7 @@ export interface ChipToChange {
 const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link', 'entry'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style' | 'title'> & {
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style' | 'title' | 'promptLevel'> & {
   /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
@@ -227,6 +227,8 @@ interface Props {
   onThing?: (what: string) => void;
   /** The person asked to change a picture: its alt text, or its size and side. */
   onAlt?: (picture: Picture, what?: 'size') => void;
+  /** A picture is to be chosen for where the cursor is. */
+  onAddPicture?: () => void;
   /** The person asked to edit a locked piece of Typst, at these source bytes. */
   onLocked?: (range: SourceRange) => void;
   /** The person pressed the keys for a footnote, cross-reference, citation or link. */
@@ -352,7 +354,7 @@ const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before)
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style, title: block.title } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style, title: block.title, promptLevel: block.promptLevel } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -379,7 +381,7 @@ function wholePrompt({ doc, selection: sel }: EditorState): Selection | null {
   return TextSelection.create(doc, sel.$head.start(), sel.$head.end());
 }
 
-/** The prompt after the one that is chosen, or before it, in what the same slot holds. */
+/** The prompt after the line the cursor is in, or before it, in what the same slot holds. */
 function besidePrompt({ doc, selection: sel }: EditorState, back: boolean): Selection | null {
   const step = back ? -1 : 1;
   for (let n = sel.$from.index(0) + step, at = back ? sel.$from.before(1) : sel.$from.after(1); n >= 0 && n < doc.childCount; n += step) {
@@ -394,14 +396,16 @@ function besidePrompt({ doc, selection: sel }: EditorState, back: boolean): Sele
 
 /**
  * The prompt under the paragraph or heading that the cursor is at the end
- * of. Enter goes on to it, so that none is left behind.
+ * of. Enter goes on to it, so that none is left behind. One for a heading
+ * starts another section, and there may be more to write in this one.
  */
 function nextPrompt({ doc, selection: sel }: EditorState): Selection | null {
   if (!(sel instanceof TextSelection) || !sel.empty || sel.$head.depth !== 1) return null;
   const { parent } = sel.$head;
   if (!['paragraph', 'heading'].includes(parent.type.name) || parent.content.size === 0 || sel.head !== sel.$head.end()) return null;
   const after = sel.$head.after(1);
-  return doc.resolve(after).nodeAfter?.attrs['prompt'] ? Selection.near(doc.resolve(after + 1)) : null;
+  const next = doc.resolve(after).nodeAfter?.attrs;
+  return next?.['prompt'] && !next['level'] ? Selection.near(doc.resolve(after + 1)) : null;
 }
 
 /**
@@ -426,16 +430,21 @@ function pastSlot(view: PMView, key: string): Selection | null {
  * Where Tab leads from the edge of what one of the template's slots holds:
  * to the slot after it, or the one before, as in a form. From the middle of
  * a slot, and past the last, Tab leaves the writing as it does elsewhere.
+ * It goes past a slot for a picture, which has no words to type, and to the
+ * first prompt in one that has any, not to the heading over it. A slot with no
+ * line to write on yet, such as the last, is answered by its name.
  */
-export function besideSlot(state: EditorState, back: boolean): Selection | null {
+function besideSlot(state: EditorState, back: boolean): Selection | string | null {
   const { doc, selection: sel } = state;
   const prompt = onPrompt(sel);
   if (!(sel instanceof TextSelection) || !(sel.empty || prompt)) return null;
-  const beside = prompt && besidePrompt(state, back);
+  // From one prompt to the next, also once something is written there.
+  const atEdge = prompt || (sel.$head.depth === 1 && sel.head === (back ? sel.$head.start() : sel.$head.end()));
+  const beside = atEdge && besidePrompt(state, back);
   if (beside) return beside;
-  const held: { from: number; to: number; blocks: number }[] = [];
+  const held: { name: string; from: number; to: number; blocks: number; picture: boolean }[] = [];
   doc.forEach((node, offset) => {
-    if (node.type.name === 'slot') held.push({ from: offset + node.nodeSize, to: offset + node.nodeSize, blocks: 0 });
+    if (node.type.name === 'slot') held.push({ name: node.attrs['name'] as string, from: offset + node.nodeSize, to: offset + node.nodeSize, blocks: 0, picture: node.attrs['picture'] as boolean });
     else if (held.length > 0) {
       const slot = held[held.length - 1]!;
       slot.to = offset + node.nodeSize;
@@ -443,18 +452,25 @@ export function besideSlot(state: EditorState, back: boolean): Selection | null 
     }
   });
   const n = held.findIndex((s) => sel.head > s.from && sel.head < s.to);
-  const to = held[n + (back ? -1 : 1)];
-  if (n < 0 || !to || to.blocks === 0) return null;
+  const to = back ? held.slice(0, Math.max(n, 0)).findLast((s) => !s.picture) : held.slice(n + 1).find((s) => !s.picture);
+  if (n < 0 || !to) return null;
   const first = Selection.findFrom(doc.resolve(held[n]!.from), 1, true)?.from;
   const last = Selection.findFrom(doc.resolve(held[n]!.to), -1, true)?.to;
   if (!prompt && sel.head !== last && !(back && sel.head === first)) return null;
+  if (to.blocks === 0) return to.name;
+  let ask: number | null = null;
+  doc.nodesBetween(to.from, to.to, (node, pos) => {
+    if (ask === null && node.attrs['prompt']) ask = pos + 1;
+    return false;
+  });
+  if (ask !== null) return Selection.near(doc.resolve(ask));
   // After a line that is there already, or before several.
   const end = to.blocks === 1;
   return Selection.findFrom(doc.resolve(end ? to.to : to.from), end ? -1 : 1, true);
 }
 
 /** The slots with room for one line: a second would be as large as the title, say. */
-const ONE_LINE = ['title', 'subtitle', 'subject', 'date'];
+const ONE_LINE = ['title', 'subtitle', 'subject', 'date', 'issue'];
 
 /**
  * What Enter does at the end of a template's slot that takes a line or two:
@@ -533,6 +549,7 @@ function thingAt(state: EditorState, block: BlockMap | undefined | null): string
   if (block?.frame?.side) return SIDE_WORDS[block.frame.side];
   if (block?.role === 'part') return 'Frame';
   if (block?.kind.type === 'heading') return `Heading ${block.kind.level}`;
+  if (block?.promptLevel) return `Heading ${block.promptLevel}`;
   if (block?.kind.type === 'term_item') return 'Term';
   return 'Other';
 }
@@ -646,7 +663,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -690,7 +707,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
   const pastePlain = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -723,7 +740,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -1433,6 +1450,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (use) latest.current.onData?.(use);
             return true;
           }
+          const slot = button.dataset['name'];
+          if (button.dataset['action'] === 'fill' && slot) {
+            void run(() => [{ op: 'openSlot', name: slot }]).then((refused) => refused === null && latest.current.onAddPicture?.());
+            return true;
+          }
           const p = built.current.pictures.find((x) => String(x.call.start) === button.dataset['from']);
           if (p && button.dataset['action'] === 'size') latest.current.onAlt?.(p, 'size');
           else if (p) latest.current.onAlt?.(p);
@@ -1699,6 +1721,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           const slot = besideSlot(view.state, e.shiftKey);
+          if (typeof slot === 'string') {
+            void run(() => [{ op: 'openSlot', name: slot }]);
+            return true;
+          }
           if (slot) {
             view.dispatch(view.state.tr.setSelection(slot).scrollIntoView());
             return true;

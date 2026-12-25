@@ -405,6 +405,21 @@ impl Document {
         }
     }
 
+    /// `patch`, which puts a table in at `at`, with an empty line under it
+    /// where nothing that can be written in is there already (#365).
+    pub fn insert_with_room(&self, at: usize, patch: Patch) -> Result<Patch, EditError> {
+        let Some(put) = self.put_in(patch.clone()) else {
+            return Ok(patch);
+        };
+        let next = put.made.blocks()[put.block + 1..]
+            .iter()
+            .find(|b| b.kind != BlockKind::Break);
+        if next.is_some_and(|b| b.kind == BlockKind::Paragraph) {
+            return Ok(patch);
+        }
+        self.go_on(at, put).map(|(patch, _)| patch)
+    }
+
     /// `patch`, which puts blocks in at `at` that end at `end`, and where the
     /// writing goes on: under them when the last is a figure or the like, in
     /// what stands there already if there is something.
