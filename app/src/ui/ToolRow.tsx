@@ -39,7 +39,13 @@ export function folded(tools: readonly Tool[], width: (id: string) => number, ro
     out.push(t.id);
     used -= width(t.id) + GAP;
   }
-  return out;
+  // A wide one that went leaves room for others that went before it.
+  return out.reduceRight<string[]>((left, id) => {
+    const wide = width(id) + GAP;
+    if (tools.find((t) => t.id === id)!.fold === Infinity || used + wide > room) return [id, ...left];
+    used += wide;
+    return left;
+  }, []);
 }
 
 export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[] }) {
