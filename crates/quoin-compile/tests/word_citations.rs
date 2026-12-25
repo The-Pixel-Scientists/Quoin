@@ -93,14 +93,28 @@ fn each_holds_its_works_and_place() {
     assert!(types.contains("/docProps/custom.xml"));
 }
 
+/// The words stay as they are, and Zotero still knows that the work is
+/// cited, so it stays in the list.
+#[test]
+fn a_year_on_its_own_still_cites_its_work() {
+    let text = "Vale says so (#cite(<tides>, form: \"year\")), and @bars[2nd edition] too.\n\n#bibliography(\"works.bib\", style: \"apa\")\n";
+    let [document] = made(text, ["word/document.xml"]);
+    let found = citations(&document);
+    assert_eq!(found[0]["properties"]["plainCitation"], "2019");
+    assert_eq!(found[0]["properties"]["dontUpdate"], true);
+    let edition = &found[1]["citationItems"][0];
+    assert_eq!(edition["suffix"], ", 2nd edition");
+    assert!(edition["locator"].is_null());
+}
+
 /// Zotero would write these otherwise, or has nothing like them.
 #[test]
 fn what_zotero_would_change_stays_words() {
     for text in [
         "@tides\n\n#bibliography(\"works.bib\", style: \"chicago-notes\")\n",
         "@tides\n\n#bibliography(\"works.bib\", full: true)\n",
-        "#cite(<tides>, form: \"year\")\n\n#bibliography(\"works.bib\")\n",
-        "#cite(<tides>, style: \"apa\")\n\n#bibliography(\"works.bib\")\n",
+        "@tides and #cite(<bars>, form: none)\n\n#bibliography(\"works.bib\")\n",
+        "@bars and #cite(<tides>, style: \"apa\")\n\n#bibliography(\"works.bib\")\n",
         "Nothing is cited.\n",
     ] {
         let [document, custom] = made(text, ["word/document.xml", "docProps/custom.xml"]);
@@ -122,6 +136,15 @@ fn only_web_addresses_look_like_links() {
     let [document] = made(text, ["word/document.xml"]);
     assert_eq!(document.matches("\"Hyperlink\"").count(), 1, "{document}");
     assert!(document.contains("<w:hyperlink w:anchor="), "{document}");
+}
+
+#[test]
+fn a_line_among_words_is_a_blank_to_fill_in() {
+    let text = "Name: #box(line(length: 4cm)) Date: #box(line(length: 2cm)) today.\n\n#line(length: 100%)\n\n#table(line(length: 2cm))\n";
+    let [document] = made(text, ["word/document.xml"]);
+    let words = format!("Name: {} Date: {} today.", "_".repeat(21), "_".repeat(10));
+    assert!(document.contains(&words), "{document}");
+    assert_eq!(document.matches("\"Rule\"").count(), 2, "{document}");
 }
 
 #[test]

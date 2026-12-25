@@ -33,11 +33,11 @@ fn words(imported: &Imported) -> String {
 
 #[test]
 fn citations_are_still_citations() {
-    let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on].\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
+    let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);
     assert_eq!(
         words(&imported),
-        "= Tides\n\nIt is known #cite(<vale2019>, supplement: [p. 14]). Others agree #cite(<love:1843>)#cite(<vale2019>, supplement: [ch. 2]). As #cite(<vale2019>, form: \"prose\") say, tides vary, #cite(<love:1843>, supplement: [and so on]).\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
+        "= Tides\n\nIt is known #cite(<vale2019>, supplement: [p. 14]). Others agree #cite(<love:1843>)#cite(<vale2019>, supplement: [ch. 2]). As #cite(<vale2019>, form: \"prose\") say, tides vary, #cite(<love:1843>, supplement: [and so on]). In #cite(<vale2019>, form: \"year\")#cite(<love:1843>)#cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
     );
     let works = &imported.files.iter().find(|f| f.0 == "references.bib");
     let works = std::str::from_utf8(&works.unwrap().1).unwrap();

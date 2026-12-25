@@ -310,6 +310,9 @@ pub enum Cited {
     Year,
     /// All there is to say of the work.
     Full,
+    /// Only the authors, or only the year, with nothing round them.
+    OnlyAuthors,
+    OnlyYear,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

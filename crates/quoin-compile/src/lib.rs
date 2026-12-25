@@ -940,6 +940,7 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
                 laid_out::settle(&mut document);

@@ -367,14 +367,7 @@ fn csl(field: &str) -> Option<Vec<Work>> {
     let all = serde_json::Deserializer::from_str(json);
     let citation = all.into_iter::<Value>().next()?.ok()?;
     let items = citation["citationItems"].as_array()?;
-    let works: Option<Vec<Work>> = items.iter().map(csl_work).collect();
-    // How Quoin wrote it, which no other program has a word for.
-    let how = match citation["properties"]["quoinForm"].as_str() {
-        Some("prose") => Cited::Prose,
-        Some("full") => Cited::Full,
-        _ => return works,
-    };
-    Some(works?.into_iter().map(|w| Work { how, ..w }).collect())
+    items.iter().map(csl_work).collect()
 }
 
 fn csl_work(item: &Value) -> Option<Work> {
@@ -400,8 +393,13 @@ fn csl_work(item: &Value) -> Option<Work> {
         before: words("prefix"),
         at: place(&words("label"), &words("locator")),
         after: words("suffix"),
-        how: match item["suppress-author"].as_bool() {
-            Some(true) => Cited::Year,
+        // How Quoin wrote it, which no other program has a word for.
+        how: match (item["quoinForm"].as_str(), &item["suppress-author"]) {
+            (Some("prose"), _) => Cited::Prose,
+            (Some("full"), _) => Cited::Full,
+            (Some("author"), _) => Cited::OnlyAuthors,
+            (Some("year"), _) => Cited::OnlyYear,
+            (_, Value::Bool(true)) => Cited::Year,
             _ => Cited::Plain,
         },
     })

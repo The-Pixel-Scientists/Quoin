@@ -450,7 +450,11 @@ fn lines_across_the_page_are_kept() {
             .collect();
         format!("<w:pPr><w:pBdr>{sides}</w:pBdr></w:pPr>")
     };
-    let (bottom, all) = (border("bottom"), border("top left bottom right"));
+    let (top, bottom, all) = (
+        border("top"),
+        border("bottom"),
+        border("top left bottom right"),
+    );
     let shape = r#"<w:r><w:pict><v:rect style="width:0;height:1.5pt" o:hr="t" xmlns:o="urn:schemas-microsoft-com:office:office"/></w:pict></w:r>"#;
     let (text, notes) = body(
         &[
@@ -464,6 +468,8 @@ fn lines_across_the_page_are_kept() {
             p("Normal", &t("Five")),
             format!("<w:p>{bottom}</w:p>"),
             format!("<w:p>{all}{}</w:p>", t("Six")),
+            format!("<w:p>{top}{}</w:p>", t("Seven")),
+            format!("<w:p>{top}{}</w:p>", t("Eight")),
         ]
         .concat(),
     );
@@ -477,7 +483,9 @@ fn lines_across_the_page_are_kept() {
             line,
             "Five",
             line,
-            "Six"
+            "Six",
+            line,
+            "Seven\n\nEight"
         ]
         .join("\n\n")
     );

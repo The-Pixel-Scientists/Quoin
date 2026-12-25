@@ -225,9 +225,12 @@ impl Word<'_> {
             line.done.clear();
         }
         let page_break = line.page_break;
-        let ruled = self.ruled(node, &line, &role, style.as_deref());
+        let (over, under) = self.ruled(node, &line, &role, style.as_deref());
+        if over {
+            out.push(Piece::Block(Block::Rule));
+        }
         self.place(line, role, style.as_deref(), settings, out);
-        if ruled {
+        if under {
             out.push(Piece::Block(Block::Rule));
         }
         if page_break {
@@ -237,28 +240,34 @@ impl Word<'_> {
         self.section_end(settings, out);
     }
 
-    /// Whether a line goes across the page under the paragraph `node`. Word
-    /// draws one as a shape, or as the lower border of the paragraph above
-    /// it, which is empty when the line stands on its own.
-    fn ruled(&self, node: Node, line: &Line, role: &Role, style: Option<&str>) -> bool {
+    /// Whether a line goes across the page over the paragraph `node`, and
+    /// under it. Word draws one as a shape, or as a border of the paragraph
+    /// beside it, which is empty when the line stands on its own.
+    fn ruled(&self, node: Node, line: &Line, role: &Role, style: Option<&str>) -> (bool, bool) {
+        const NONE: (bool, bool) = (false, false);
         // A column that fits its words has no width to give a line.
         if node.ancestors().any(|n| n.tag_name().name() == "tc") {
-            return false;
+            return NONE;
         }
         let shape =
             |n: Node| n.tag_name().name() == "rect" && attr(n, "hr").is_some_and(|v| v != "f");
         if node.descendants().any(shape) {
-            return true;
+            return (false, true);
         }
-        let of = |n: Node| child(n, "pPr").and_then(|p| Look::read(None, Some(p)).line);
+        let of = |n: Node| child(n, "pPr").and_then(|p| Look::read(None, Some(p)).lines);
         let own = of(node);
         if is_empty(&line.done) {
-            let line = own.or_else(|| self.styles.look(style?).line);
-            return line == Some(true);
+            let lines = own.or_else(|| self.styles.look(style?).lines);
+            return (false, lines.is_some_and(|(over, under)| over || under));
         }
-        // Paragraphs in a row with the same border share the line.
-        let next = node.next_siblings().skip(1).find(Node::is_element);
-        *role == Role::Body && own == Some(true) && next.and_then(of) != Some(true)
+        let Some((over, under)) = own.filter(|_| *role == Role::Body) else {
+            return NONE;
+        };
+        // Paragraphs in a row with the same borders share the lines.
+        let beside = |n: Option<Node>| n.and_then(of) == own;
+        let before = node.prev_siblings().skip(1).find(Node::is_element);
+        let after = node.next_siblings().skip(1).find(Node::is_element);
+        (over && !beside(before), under && !beside(after))
     }
 
     /// The new page that a paragraph's settings ask for after it, which may

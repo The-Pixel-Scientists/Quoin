@@ -77,7 +77,9 @@ fn cited(children: &[Content]) -> Option<String> {
             Some(CitationForm::Normal) => "",
             Some(CitationForm::Prose) => "prose",
             Some(CitationForm::Full) => "full",
-            Some(CitationForm::Author | CitationForm::Year) | None => return None,
+            Some(CitationForm::Author) => "author",
+            Some(CitationForm::Year) => "year",
+            None => return None,
         };
         if matches!(cite.style.get_ref(plain), Smart::Custom(_)) {
             return None;
@@ -105,8 +107,9 @@ pub(crate) struct Cites {
 
 impl Cites {
     /// Reads the works. There are none when Zotero could not make the same
-    /// list: it has one to a document, of what is cited and no more. In a
-    /// style that cites in notes, the note is Typst's own.
+    /// list: it has one to a document, of what is cited and no more, so
+    /// every citation has to be one it can count. In a style that cites in
+    /// notes, the note is Typst's own.
     pub(crate) fn of(document: &HtmlDocument, world: &dyn World) -> Self {
         let plain = StyleChain::default();
         let found = document
@@ -120,6 +123,10 @@ impl Cites {
         };
         let style = list.style.get_ref(plain).derived.get();
         if list.full.get(plain) || style.settings.class == StyleClass::Note {
+            return Self::default();
+        }
+        let all = document.introspector().query(&CiteElem::ELEM.select());
+        if all.iter().any(|c| cited(std::slice::from_ref(c)).is_none()) {
             return Self::default();
         }
         let from = Spanned::new(list.sources.source.clone(), list.span());
@@ -148,6 +155,10 @@ impl Cites {
             item.insert("uris".into(), json!([address(&key)]));
             item.insert("itemData".into(), work.clone());
             item.extend(place(&part(cite, "at")));
+            let form = part(cite, "form");
+            if !form.is_empty() {
+                item.insert("quoinForm".into(), form.into());
+            }
             items.push(Value::Object(item));
         }
         let shown = words_of(el);
@@ -162,9 +173,8 @@ impl Cites {
             "noteIndex": 0,
         });
         // Zotero has no such form, so it leaves the words as they are.
-        if let Some(form) = of.iter().map(|c| part(c, "form")).find(|f| !f.is_empty()) {
+        if of.iter().any(|c| !part(c, "form").is_empty()) {
             said["dontUpdate"] = true.into();
-            said["quoinForm"] = form.into();
         }
         let citation = json!({
             "citationID": letters(&(self.written, shown)),
@@ -265,7 +275,9 @@ fn place(at: &str) -> Vec<(String, Value)> {
         let place = rest.starts_with(|c: char| c.is_ascii_digit() || c.is_ascii_uppercase());
         place.then_some((*label, rest))
     });
-    let bare = at.starts_with(|c: char| c.is_ascii_digit());
+    // "2nd edition" is no page.
+    let bare = at.starts_with(|c: char| c.is_ascii_digit())
+        && (at.chars()).all(|c| c.is_ascii_digit() || " ,-\u{2013}\u{2014}".contains(c));
     match found.or(bare.then_some(("page", at))) {
         Some((label, place)) => vec![
             ("label".into(), label.into()),

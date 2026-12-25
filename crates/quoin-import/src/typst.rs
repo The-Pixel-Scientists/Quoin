@@ -897,6 +897,8 @@ impl Writer {
                     Cited::Prose => ", form: \"prose\"",
                     Cited::Year => ", form: \"year\"",
                     Cited::Full => ", form: \"full\"",
+                    Cited::OnlyAuthors => ", form: \"author\"",
+                    Cited::OnlyYear => ", form: \"year\"",
                 });
                 let detail = content(detail);
                 if !detail.is_empty() {
