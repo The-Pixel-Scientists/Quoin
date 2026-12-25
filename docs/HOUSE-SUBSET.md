@@ -22,7 +22,8 @@ is which. The code that applies it is `crates/quoin-source`.
 - Links, labels (`<name>`) and references (`@name`, with a supplement).
 - Symbols written as `#sym.name` or `#emoji.name`.
 - Maths (`$...$`), edited as a whole in the maths editor, as long as it holds
-  no `#` code. `#math.equation` with only `alt` and `block` is maths too.
+  no `#` code but `#none`, for a matrix with no brackets. `#math.equation` with
+  only `alt` and `block` is maths too.
 
 **Function calls** written as `#name(...)` or `#name[...]` in markup, where
 the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`

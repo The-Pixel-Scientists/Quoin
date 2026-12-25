@@ -4,21 +4,18 @@
 //! is tried first: one that would read differently where it lands is
 //! refused, and the caller pastes the plain words instead.
 
-use typst_syntax::{SyntaxKind, SyntaxNode};
+use typst_syntax::SyntaxKind;
 
 use crate::data::Spot;
 use crate::{BlockKind, Document, EditError, Patch};
 
 /// Whether `source` is one equation, dollars included, with no code in it.
 pub fn is_plain_equation(source: &str) -> bool {
-    fn code(node: &SyntaxNode) -> bool {
-        node.kind() == SyntaxKind::Hash || node.children().any(code)
-    }
     let root = typst_syntax::parse(source);
     let mut all = root.children();
     let only = all.next().filter(|_| all.next().is_none());
     only.is_some_and(|e| {
-        e.kind() == SyntaxKind::Equation && crate::count_errors(&root) == 0 && !code(e)
+        e.kind() == SyntaxKind::Equation && crate::count_errors(&root) == 0 && !crate::holds_code(e)
     })
 }
 
