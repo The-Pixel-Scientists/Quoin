@@ -2,13 +2,17 @@
 //! Paragraphs into blocks, where neighbours make lists, code, quotes and
 //! figures.
 
+use std::collections::HashMap;
+
 use roxmltree::Node;
 
 use super::cite::Works;
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
-use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
+use crate::model::{
+    Align, Block, Captioned, Form, Inline, Mark, PageSize, own_name, plain, without_mark,
+};
 use crate::notes::Kind;
 use crate::omml;
 use crate::xml::{attr, child, elements, is_on};
@@ -138,13 +142,15 @@ impl Word<'_> {
         let mut of = words
             .iter()
             .skip_while(|w| !matches!(&w[..], "\\c" | "\\a"));
-        let tables = match of.nth(1).map(|w| w.to_lowercase()).as_deref() {
-            Some("figure" | "figures") => false,
-            Some("table" | "tables") => true,
+        let name = of.nth(1).cloned().unwrap_or_default();
+        let of = match (name.to_lowercase().as_str(), own_name(&name)) {
+            ("figure" | "figures", _) => Captioned::Pictures,
+            ("table" | "tables", _) => Captioned::Tables,
+            (_, Some(name)) if self.is_english() => Captioned::Named(name),
             _ => return false,
         };
         out.push(Piece::Block(Block::Captions {
-            tables,
+            of,
             title: self.over_captions.take().filter(|t| !t.trim().is_empty()),
         }));
         true
@@ -396,9 +402,10 @@ impl Word<'_> {
                 }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));
-                let form = self.list_of(style, settings).and_then(|(id, at)| {
-                    let levels = self.numbering.lists.get(&id)?;
-                    Some(levels.get(at)?.as_ref()?.1.kind)
+                let list = self.list_of(style, settings);
+                let form = list.as_ref().and_then(|(id, at)| {
+                    let levels = self.numbering.lists.get(id)?;
+                    Some(levels.get(*at)?.as_ref()?.1.kind)
                 });
                 if level == 1
                     && let Some(form) = form
@@ -406,6 +413,15 @@ impl Word<'_> {
                     && form == 'A'
                 {
                     out.push(Piece::Block(Block::Appendix));
+                    self.appendix = true;
+                }
+                if let Some((id, at)) = list.filter(|_| form.is_some() && !self.appendix) {
+                    let same = at + 1 == usize::from(level);
+                    let heads = self.heads_in.get_or_insert_with(|| (id.clone(), 0));
+                    match same && heads.0 == id {
+                        true => heads.1 = heads.1.max(at + 1),
+                        false => heads.0.clear(),
+                    }
                 }
                 out.push(Piece::Block(Block::Heading {
                     level,
@@ -519,6 +535,7 @@ impl Word<'_> {
     /// figures.
     pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
         let mut out: Vec<Block> = Vec::new();
+        let mut above = captions_above(&pieces).into_iter();
         let mut pieces = pieces.into_iter().peekable();
         // The bookmarks on the last block, for the figure it may become.
         let mut on_last: Vec<String> = Vec::new();
@@ -574,9 +591,11 @@ impl Word<'_> {
                     let table_after = matches!(pieces.peek(), Some(Piece::Table(..)));
                     let after = table_after || matches!(pieces.peek(), Some(Piece::Pictures(..)));
                     // Table captions go above, and everything else below,
-                    // unless only the other side has something.
-                    let above =
-                        after && (!before || (name.eq_ignore_ascii_case("table") && table_after));
+                    // unless the document has them otherwise or only the
+                    // other side has something.
+                    let usual = || name.eq_ignore_ascii_case("table") && table_after;
+                    let above = above.next().flatten().unwrap_or_else(usual);
+                    let above = after && (!before || above);
                     // The bookmarks on what the caption is of.
                     let mut shown = Vec::new();
                     let content = if above {
@@ -596,6 +615,7 @@ impl Word<'_> {
                     match content {
                         Some(content) => {
                             let words = plain(&rest);
+                            let kind = own_name(&name);
                             let mut label = (!bookmarks.is_empty())
                                 .then(|| self.label(&words, Target::Figure, &bookmarks));
                             if !shown.is_empty() {
@@ -609,6 +629,7 @@ impl Word<'_> {
                                 content: Box::new(content),
                                 caption: Some(rest),
                                 label,
+                                kind,
                             });
                         }
                         None => out.push(Block::Paragraph(vec![Inline::Marked(
@@ -683,16 +704,6 @@ fn bookmarks_in<'a>(node: Node<'a, '_>) -> impl Iterator<Item = String> + 'a {
     all(node, "bookmarkStart").filter_map(|n| attr(n, "name").map(str::to_string))
 }
 
-pub(super) fn without_mark(runs: Vec<Inline>, mark: Mark) -> Vec<Inline> {
-    runs.into_iter()
-        .flat_map(|r| match r {
-            Inline::Marked(m, body) if m == mark => without_mark(body, mark),
-            Inline::Marked(m, body) => vec![Inline::Marked(m, without_mark(body, mark))],
-            other => vec![other],
-        })
-        .collect()
-}
-
 /// The runs' text with their line breaks, for code.
 pub(super) fn lines(runs: &[Inline]) -> String {
     runs.iter()
@@ -724,6 +735,39 @@ pub(super) fn pictures(mut runs: Vec<Inline>) -> Block {
             Block::Paragraph(spaced)
         }
     }
+}
+
+/// Whether each caption is above what it is of, where its neighbours tell.
+/// Of tables that follow one another, the last has its caption after it or
+/// the first before it.
+fn captions_above(pieces: &[Piece]) -> Vec<Option<bool>> {
+    let name = |p: &Piece| match p {
+        Piece::Caption { name, .. } => Some(name.to_lowercase()),
+        _ => None,
+    };
+    let is_caption = |p: &Piece| matches!(p, Piece::Caption { .. });
+    let in_row = |p: &Piece| {
+        let has_one = matches!(p, Piece::Table(..) | Piece::Pictures(..));
+        has_one || is_caption(p)
+    };
+    let mut out = Vec::new();
+    // Rows where each caption is beside what one can be of.
+    for row in pieces.chunk_by(|a, b| in_row(a) && in_row(b) && is_caption(a) != is_caption(b)) {
+        let ends = [row.first(), row.last()].map(|p| p.is_some_and(is_caption));
+        let above = match ends {
+            [true, false] => Some(true),
+            [false, true] => Some(false),
+            _ => None,
+        };
+        out.extend(row.iter().filter_map(name).map(|name| (name, above)));
+    }
+    // A table with no caption among them leaves it to the others.
+    let mut more: HashMap<&str, i64> = HashMap::new();
+    for (name, above) in &out {
+        *more.entry(name).or_default() += above.map_or(0, |above| if above { 1 } else { -1 });
+    }
+    let most = |name: &str| more.get(name).filter(|n| **n != 0).map(|n| *n > 0);
+    out.iter().map(|(n, a)| a.or_else(|| most(n))).collect()
 }
 
 /// A caption's name, and the caption without its name and number. Word
@@ -858,4 +902,42 @@ fn is_empty(runs: &[Inline]) -> bool {
         Inline::LineBreak => true,
         _ => false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captions_are_on_the_side_their_neighbours_say() {
+        let sides = |row: &str| {
+            let pieces: Vec<Piece> = row
+                .chars()
+                .map(|c| match c {
+                    'T' => Piece::Table(Block::Rule, Vec::new()),
+                    'P' => Piece::Pictures(Vec::new(), Vec::new()),
+                    't' | 'f' => Piece::Caption {
+                        name: c.to_string(),
+                        rest: Vec::new(),
+                        whole: Vec::new(),
+                        bookmarks: Vec::new(),
+                    },
+                    _ => Piece::Block(Block::Rule),
+                })
+                .collect();
+            let sign = |a: &Option<bool>| match a {
+                Some(true) => '^',
+                Some(false) => 'v',
+                None => '?',
+            };
+            captions_above(&pieces).iter().map(sign).collect::<String>()
+        };
+        assert_eq!(sides("tTtT"), "^^");
+        assert_eq!(sides("TtTt"), "vv");
+        assert_eq!(sides("PftT"), "v^");
+        // One with no caption goes by the others of its kind.
+        assert_eq!(sides("TtT"), "?");
+        assert_eq!(sides("TtT.tT.Pf.Pf"), "^^vv");
+        assert_eq!(sides(".t."), "?");
+    }
 }

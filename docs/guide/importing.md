@@ -21,7 +21,8 @@ Quoin opens `.docx`, `.docm` and `.dotx` files. Save an older `.doc` file as
 
 These come across:
 
-- the title, headings, lists, tables, captions, cross-references and links
+- the title, headings, lists, tables, captions, cross-references and links.
+  Captions can have names of their own, such as "Map 1"
 - pictures, with their alt text
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - heading numbers, also when they were typed by hand, and words such as
@@ -52,10 +53,12 @@ deal with them in Word before you import.
 Pick the main `.tex` file, and leave the rest of the project where it is beside
 it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
-These come across: sections, contents, labels and references, citations and
-their BibTeX file, equations, theorems, tables, figures, footnotes, lists, code,
-page size, margins, text size, and headers and footers set with `fancyhdr` or
-`scrlayer-scrpage`. Commands the document defines for itself are worked out as
+These come across: sections and how they are numbered, contents and lists of
+figures, labels and references, citations with their BibTeX file and style,
+equations, theorems, tables, figures, footnotes, lists, code, page size, margins,
+wide pages, text size, and headers and footers set with `fancyhdr` or
+`scrlayer-scrpage`. So do kinds of figure the document makes for itself, such as
+maps. Commands the document defines for itself are worked out as
 they are read.
 
 Words marked with `\index` come across too, and so does the

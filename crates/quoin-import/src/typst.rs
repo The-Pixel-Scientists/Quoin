@@ -11,12 +11,25 @@ use std::fmt::Write as _;
 use quoin_source::{APPENDIX, Config, Document, INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
-    Align, Block, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference,
-    Table, Width, plain,
+    Align, Block, Captioned, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Pattern,
+    Picture, Reference, Table, Width, plain,
 };
 
 /// The same two lines as in src-tauri/starters/plain/main.typ.
 const LOOKS: &str = "#show link: it => if type(it.dest) == str { underline(it) } else { it }\n#show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }\n";
+
+/// Code has a kind and a name of its own in Typst.
+fn is_code(name: &str) -> bool {
+    name.eq_ignore_ascii_case("listing")
+}
+
+/// The kind of the figures that their captions call `name`.
+fn kind(name: &str) -> String {
+    match is_code(name) {
+        true => "raw".into(),
+        false => string(&name.to_lowercase()),
+    }
+}
 
 /// The whole `main.typ`.
 pub fn write(doc: &Doc) -> String {
@@ -61,7 +74,8 @@ pub fn write(doc: &Doc) -> String {
         out.push_str("#set par(justify: true)\n");
     }
     if doc.numbered {
-        out.push_str("#set heading(numbering: \"1.1\")\n");
+        let pattern = doc.pattern.as_ref().map_or("1.1".into(), Pattern::typst);
+        let _ = writeln!(out, "#set heading(numbering: {})", string(&pattern));
     }
     if doc.equations != Equations::Unnumbered {
         out.push_str("#set math.equation(numbering: \"(1)\")\n");
@@ -204,7 +218,19 @@ pub fn broken(node: &typst_syntax::SyntaxNode) -> bool {
 pub fn blocks(all: &[Block]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut numbered_before = false;
-    for b in all {
+    let mut tight = false;
+    let mut all = all.iter().peekable();
+    while let Some(b) = all.next() {
+        // One that passes over numbers goes on from the last, and space
+        // between them would set the items of both apart.
+        let goes_on = matches!(
+            b,
+            Block::List {
+                start: Some(2..),
+                loose: false,
+                ..
+            }
+        );
         let part = match b {
             Block::List {
                 start: Some(start),
@@ -222,17 +248,93 @@ pub fn blocks(all: &[Block]) -> String {
                 items,
                 ..
             } => list(None, *loose, items),
+            Block::Quote(body) if last_says_who(body).is_none() => {
+                let who = all.peek().and_then(|next| spoken_by(next));
+                if who.is_some() {
+                    all.next();
+                }
+                quote(body, who.as_deref())
+            }
             other => block(other),
         };
-        if !part.is_empty() {
+        if let Some(last) = parts.last_mut().filter(|_| goes_on && tight) {
+            let _ = write!(last, "\n{part}");
+        } else if !part.is_empty() {
             parts.push(part);
-            // Two lists with only this between them are still neighbours.
-            if !matches!(b, Block::Numbers(_)) {
-                numbered_before = matches!(b, Block::List { start: Some(_), .. });
+        } else {
+            continue;
+        }
+        tight = matches!(
+            b,
+            Block::List {
+                start: Some(_),
+                loose: false,
+                ..
             }
+        );
+        // Two lists with only this between them are still neighbours.
+        if !matches!(b, Block::Numbers(_)) {
+            numbered_before = matches!(b, Block::List { start: Some(_), .. });
         }
     }
     parts.join("\n\n")
+}
+
+fn quote(body: &[Block], who: Option<&[Inline]>) -> String {
+    let who = who.map_or_else(String::new, |who| {
+        format!(", attribution: [{}]", content(who))
+    });
+    let body = blocks(body);
+    if body.contains('\n') {
+        format!("#quote(block: true{who})[\n{}\n]", indent_all(&body))
+    } else {
+        format!("#quote(block: true{who})[{body}]")
+    }
+}
+
+/// The words of a quotation and who it is from, when its last line says so.
+fn last_says_who(body: &[Block]) -> Option<(&[Block], Vec<Inline>)> {
+    let (last, rest) = body.split_last()?;
+    let who = spoken_by(last).filter(|_| !rest.is_empty())?;
+    Some((rest, who))
+}
+
+/// Who a quotation is from, when `b` is a short line after it that says so
+/// with a dash. Typst writes the dash itself.
+fn spoken_by(b: &Block) -> Option<Vec<Inline>> {
+    let runs = match b {
+        Block::Paragraph(runs) => runs,
+        Block::Aligned(_, inner) => match &inner[..] {
+            [Block::Paragraph(runs)] => runs,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let words = plain(runs);
+    let more = words.ends_with(['?', '!', ':', ';', ',']);
+    if more || words.split_whitespace().count() > 15 {
+        return None;
+    }
+    let mut runs = runs.clone();
+    without_dash(&mut runs)?;
+    Some(runs)
+}
+
+/// Takes the dash off the start, if there is one with words after it.
+fn without_dash(runs: &mut [Inline]) -> Option<()> {
+    match runs.first_mut()? {
+        Inline::Text(text) => {
+            let rest = text.trim_start().strip_prefix(['—', '–', '―'])?;
+            let rest = rest.trim_start_matches([' ', '\u{a0}']).to_owned();
+            if rest.is_empty() && runs.len() == 1 {
+                return None;
+            }
+            runs[0] = Inline::Text(rest);
+            Some(())
+        }
+        Inline::Marked(_, body) => without_dash(body),
+        _ => None,
+    }
 }
 
 fn block(b: &Block) -> String {
@@ -281,14 +383,10 @@ fn block(b: &Block) -> String {
                 .collect();
             items.join("\n")
         }
-        Block::Quote(body) => {
-            let body = blocks(body);
-            if body.contains('\n') {
-                format!("#quote(block: true)[\n{}\n]", indent_all(&body))
-            } else {
-                format!("#quote(block: true)[{body}]")
-            }
-        }
+        Block::Quote(body) => match last_says_who(body) {
+            Some((rest, who)) => quote(rest, Some(&who)),
+            None => quote(body, None),
+        },
         Block::Code { language, text } => {
             let text = text.trim_end_matches('\n');
             let ticks = "`".repeat((longest_ticks(text) + 1).max(3));
@@ -301,6 +399,7 @@ fn block(b: &Block) -> String {
             content: inside,
             caption,
             label,
+            kind: named,
         } => {
             let written = block(inside);
             // Inside a call the `#` in front of another call goes.
@@ -312,6 +411,13 @@ fn block(b: &Block) -> String {
             if let Some(caption) = caption {
                 let caption = content(caption);
                 let _ = writeln!(out, "  caption: [{caption}],");
+            }
+            if let Some(name) = named {
+                let _ = writeln!(out, "  kind: {},", kind(name));
+                if !is_code(name) {
+                    let words = content(&[Inline::Text(name.clone())]);
+                    let _ = writeln!(out, "  supplement: [{words}],");
+                }
             }
             out.push(')');
             if let Some(label) = label {
@@ -346,8 +452,12 @@ fn block(b: &Block) -> String {
         Block::Turn(side) => format!("#set page(flipped: {side})"),
         Block::Outline(None) => "#outline()".into(),
         Block::Outline(Some(depth)) => format!("#outline(depth: {depth})"),
-        Block::Captions { tables, title } => {
-            let kind = if *tables { "table" } else { "image" };
+        Block::Captions { of, title } => {
+            let kind = match of {
+                Captioned::Pictures => "image".into(),
+                Captioned::Tables => "table".into(),
+                Captioned::Named(name) => kind(name),
+            };
             let title = title.as_ref().map_or_else(
                 || "none".into(),
                 |t| format!("[{}]", content(&[Inline::Text(t.clone())])),
@@ -1099,6 +1209,27 @@ mod tests {
         assert_eq!(content(&[t("m"), sup.clone(), t("(x)")]), "m#super[2];(x)");
         assert_eq!(content(&[t("m"), sup.clone(), t(".")]), "m#super[2].");
         assert_eq!(content(&[t("m"), sup, t(".x")]), "m#super[2];.x");
+    }
+
+    #[test]
+    fn a_quotation_says_who_it_is_from() {
+        let p = |words: &str| Block::Paragraph(vec![t(words)]);
+        let quote = Block::Quote(vec![p("Read the bar.")]);
+        let from = "#quote(block: true, attribution: [Ada])[Read the bar.]";
+        let aside = Block::Aligned(Align::Right, vec![p("–\u{a0}Ada")]);
+        assert_eq!(blocks(&[quote.clone(), p("— Ada")]), from);
+        assert_eq!(blocks(&[quote.clone(), aside]), from);
+        let both = Block::Quote(vec![p("Read the bar."), p("— Ada")]);
+        assert_eq!(blocks(&[both, p("— Bo")]), format!("{from}\n\n— Bo"));
+        // Words that someone says next, and a dash with nothing after it.
+        for next in ["— And you, Ada?", "—", "Ada"] {
+            let text = blocks(&[quote.clone(), p(next)]);
+            assert_eq!(
+                text,
+                format!("#quote(block: true)[Read the bar.]\n\n{next}")
+            );
+        }
+        assert_eq!(blocks(&[p("— Ada")]), "— Ada");
     }
 
     #[test]

@@ -200,6 +200,7 @@ work on it:
   no others, without abstracts or notes. BibLaTeX makes the list, in its style
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
+- Pages you turned on their side stay that way, for wide tables.
 
 Some things LaTeX would do differently, and those are written out as words: a
 number you set by hand, and citations in a style that puts them in footnotes. The

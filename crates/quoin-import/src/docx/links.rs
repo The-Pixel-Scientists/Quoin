@@ -109,7 +109,7 @@ fn swap(runs: &mut Vec<Inline>, f: &mut dyn FnMut(Inline) -> Vec<Inline>) {
     }
 }
 
-/// The number Typst gives each heading that has a label.
+/// What Typst calls each heading that has a label, such as "Section 2.1".
 fn numbers(doc: &Doc) -> HashMap<String, String> {
     let mut out = HashMap::new();
     if !doc.numbered {
@@ -136,21 +136,17 @@ fn numbers(doc: &Doc) -> HashMap<String, String> {
         counts[level + 1..].fill(0);
         if let Some(label) = label {
             let mut number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
+            if let Some(pattern) = doc.pattern.as_ref().filter(|_| !letters) {
+                number = vec![pattern.show(&counts[1..=level])];
+            }
             if letters && let Some(n @ 0..26) = counts[1].checked_sub(1) {
                 number[0] = char::from(b'A' + n as u8).to_string();
             }
-            out.insert(label.clone(), number.join("."));
+            let called = if letters { "Appendix" } else { "Section" };
+            out.insert(label.clone(), format!("{called} {}", number.join(".")));
         }
     }
     out
-}
-
-/// What stands before the number in a reference to a heading.
-fn called(number: &str) -> &'static str {
-    match number.starts_with(char::is_alphabetic) {
-        true => "Appendix ",
-        false => "Section ",
-    }
 }
 
 /// Takes "Section" from the end of the words before a reference that is only
@@ -161,7 +157,8 @@ fn join_names(runs: &mut Vec<Inline>, numbers: &HashMap<String, String>) {
         if let (Some(Inline::Text(words)), Inline::Reference(to, how @ Reference::Number)) =
             (before.last_mut(), &mut rest[0])
             && let Some(number) = numbers.get(to)
-            && let Some(left) = without_end(words, called(number))
+            && let Some(called) = number.find(' ').map(|at| &number[..=at])
+            && let Some(left) = without_end(words, called)
             && !left.ends_with(char::is_alphanumeric)
         {
             words.truncate(left.len());
@@ -195,9 +192,9 @@ fn reads<'a>(
     };
     if *target == Target::Place {
         let number = number?;
-        return if words == number {
+        return if number.split_once(' ').is_some_and(|(_, n)| n == words) {
             Some(("", Reference::Number, ""))
-        } else if english && words.strip_prefix(called(number)) == Some(number) {
+        } else if english && words == number {
             Some(("", Reference::Full, ""))
         } else {
             None
@@ -238,7 +235,10 @@ mod tests {
             Inline::Text("Café, 10\u{a0}km long (see\u{a0}Section\u{a0}".into()),
             Inline::Reference("a".into(), Reference::Number),
         ];
-        join_names(&mut runs, &HashMap::from([("a".into(), "2.1".into())]));
+        join_names(
+            &mut runs,
+            &HashMap::from([("a".into(), "Section 2.1".into())]),
+        );
         let words = "Café, 10\u{a0}km long (see\u{a0}".into();
         let whole = Inline::Reference("a".into(), Reference::Full);
         assert_eq!(runs, [Inline::Text(words), whole]);
@@ -260,15 +260,20 @@ mod tests {
             ("eq. (2)", Equation, None, Some(("eq. (", Number, ")"))),
             ("Equation 2", Equation, None, Some(("", Full, ""))),
             ("(above)", Equation, None, None),
-            ("Section 2.1", Place, Some("2.1"), Some(("", Full, ""))),
-            ("2.1", Place, Some("2.1"), Some(("", Number, ""))),
+            (
+                "Section 2.1",
+                Place,
+                Some("Section 2.1"),
+                Some(("", Full, "")),
+            ),
+            ("2.1", Place, Some("Section 2.1"), Some(("", Number, ""))),
             // The number of its page, perhaps.
-            ("7", Place, Some("2.1"), None),
+            ("7", Place, Some("Section 2.1"), None),
             ("Section 2.1", Place, None, None),
         ];
         for (words, target, number, wanted) in cases {
             assert_eq!(reads(words, &target, number, true), wanted, "{words}");
         }
-        assert_eq!(reads("Section 2", &Place, Some("2"), false), None);
+        assert_eq!(reads("Section 2", &Place, Some("Section 2"), false), None);
     }
 }

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use quoin_source::{StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
+use crate::headings::{Pattern, Shown};
 use crate::model::{Align, Form, Mark};
 use crate::xml::{attr, child, elements, is_on};
 
@@ -441,9 +442,35 @@ pub(super) struct Numbering {
     pub(super) lists: HashMap<String, Vec<Level>>,
     /// How far in each list's levels stand, in centimetres.
     pub(super) indents: HashMap<String, Vec<f64>>,
+    /// The number at each level as Word has it, such as `%1.%2`, and
+    /// Typst's sign for how that level counts.
+    texts: HashMap<String, Vec<(String, char)>>,
 }
 
 impl Numbering {
+    /// The pattern of the numbers of headings that are in the list `id`, the
+    /// first `levels` of it.
+    pub(super) fn pattern(&self, id: &str, levels: usize) -> Option<Pattern> {
+        let texts = self.texts.get(id)?;
+        let shown = |(text, _): &(String, char)| {
+            let mut each = text.split('%');
+            let mut out = Shown {
+                after: each.next()?.into(),
+                ..Default::default()
+            };
+            for part in each {
+                let digit = part.chars().next()?.to_digit(10)?;
+                let level = (digit as usize).checked_sub(1)?;
+                let before = std::mem::replace(&mut out.after, part[1..].into());
+                out.parts.push((before, level, texts.get(level)?.1));
+            }
+            out.after.truncate(out.after.trim_end().len());
+            Some(out)
+        };
+        let all: Option<Vec<Shown>> = texts.get(..levels)?.iter().map(shown).collect();
+        Pattern::of(&all?)
+    }
+
     pub(super) fn read(text: &str) -> Self {
         let Ok(tree) = Document::parse(text) else {
             return Self::default();
@@ -456,13 +483,7 @@ impl Numbering {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(1);
             let numbered = !matches!(format, Some("bullet" | "none"));
-            let kind = match format {
-                Some("lowerLetter") => 'a',
-                Some("upperLetter") => 'A',
-                Some("lowerRoman") => 'i',
-                Some("upperRoman") => 'I',
-                _ => '1',
-            };
+            let kind = sign(format);
             // Such as `(%2)`, or `%1.%2.` with the numbers of the levels above.
             let text = child(n, "lvlText").and_then(|t| attr(t, "val"));
             let form = match text.and_then(|t| Some((t.split_once('%')?.0, t.rsplit_once('%')?.1)))
@@ -486,6 +507,7 @@ impl Numbering {
         };
         let mut kinds: HashMap<&str, Vec<Level>> = HashMap::new();
         let mut kind_indents: HashMap<&str, Vec<f64>> = HashMap::new();
+        let mut kind_texts: HashMap<&str, Vec<(String, char)>> = HashMap::new();
         let mut out = Self::default();
         for n in elements(tree.root_element()) {
             match n.tag_name().name() {
@@ -500,6 +522,15 @@ impl Numbering {
                             .filter(|l| l.tag_name().name() == "lvl")
                             .map(|l| Look::read(None, child(l, "pPr")).indent.unwrap_or(0.0));
                         kind_indents.insert(id, indents.collect());
+                        let texts = elements(n).filter(|l| l.tag_name().name() == "lvl");
+                        let texts = texts.map(|l| {
+                            let get = |name| child(l, name).and_then(|c| attr(c, "val"));
+                            (
+                                get("lvlText").unwrap_or_default().into(),
+                                sign(get("numFmt")),
+                            )
+                        });
+                        kind_texts.insert(id, texts.collect());
                         kinds.insert(id, levels);
                     }
                 }
@@ -524,6 +555,9 @@ impl Numbering {
                         if let Some(indents) = kind.and_then(|a| kind_indents.get(a)) {
                             out.indents.insert(id.to_string(), indents.clone());
                         }
+                        if let Some(texts) = kind.and_then(|a| kind_texts.get(a)) {
+                            out.texts.insert(id.to_string(), texts.clone());
+                        }
                         out.lists.insert(id.to_string(), levels);
                     }
                 }
@@ -531,6 +565,17 @@ impl Numbering {
             }
         }
         out
+    }
+}
+
+/// Typst's sign for how Word counts.
+fn sign(format: Option<&str>) -> char {
+    match format {
+        Some("lowerLetter") => 'a',
+        Some("upperLetter") => 'A',
+        Some("lowerRoman") => 'i',
+        Some("upperRoman") => 'I',
+        _ => '1',
     }
 }
 

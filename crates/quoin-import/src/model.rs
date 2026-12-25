@@ -4,6 +4,7 @@
 
 use quoin_source::{Entry, Running, StyleLook};
 
+pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
 
 /// A document read from another format.
@@ -29,6 +30,8 @@ pub struct Doc {
     pub justified: bool,
     /// Numbers the headings: all of them, or those below the title.
     pub numbered: bool,
+    /// How the numbers of headings show, when it is not `1.1`.
+    pub pattern: Option<Pattern>,
     /// The title stands in the middle.
     pub centred_title: bool,
     /// Six hexadecimal digits.
@@ -145,6 +148,9 @@ pub enum Block {
         /// `None` when it has neither a caption nor a number.
         caption: Option<Vec<Inline>>,
         label: Option<String>,
+        /// What the caption calls it, such as "Map", when that is not what
+        /// Typst calls such a thing.
+        kind: Option<String>,
     },
     /// An equation on its own line, already in Typst.
     Math {
@@ -165,9 +171,9 @@ pub enum Block {
     Turn(bool),
     /// The table of contents, to this level when there are headings below it.
     Outline(Option<usize>),
-    /// The list of figures, or of tables.
+    /// The list of figures, of tables or of another kind of thing.
     Captions {
-        tables: bool,
+        of: Captioned,
         /// None stands over it when there is no title.
         title: Option<String>,
     },
@@ -185,6 +191,15 @@ pub enum Block {
         /// Lists works that are not cited too.
         full: bool,
     },
+}
+
+/// What has captions that are listed together.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Captioned {
+    Pictures,
+    Tables,
+    /// What the captions call them.
+    Named(String),
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -461,6 +476,29 @@ pub fn all_runs(runs: &mut Vec<Inline>, f: &mut dyn FnMut(&mut Vec<Inline>)) {
             _ => {}
         }
     }
+}
+
+/// What captions call a kind of thing that is neither a figure nor a table.
+/// Word has no spaces in the names that it counts by, but lines.
+pub fn own_name(name: &str) -> Option<String> {
+    let name = name.replace('_', " ").trim().to_string();
+    let usual = ["figure", "fig", "fig.", "table", "tab", "tab.", "equation"];
+    let letters = |c: char| c.is_alphabetic() || c == ' ';
+    (!usual.contains(&name.to_lowercase().as_str())
+        && name.starts_with(char::is_alphabetic)
+        && name.chars().all(letters))
+    .then_some(name)
+}
+
+/// `runs` without `mark` anywhere in them.
+pub fn without_mark(runs: Vec<Inline>, mark: Mark) -> Vec<Inline> {
+    runs.into_iter()
+        .flat_map(|r| match r {
+            Inline::Marked(m, body) if m == mark => without_mark(body, mark),
+            Inline::Marked(m, body) => vec![Inline::Marked(m, without_mark(body, mark))],
+            other => vec![other],
+        })
+        .collect()
 }
 
 /// Calls `f` on every label a block has, also in footnotes.

@@ -309,6 +309,24 @@ fn the_authors_are_named_once() {
 }
 
 #[test]
+fn pages_on_their_side_and_cells_that_reach_down() {
+    let (tex, _) = made(
+        "Up.\n#set page(flipped: true)\n#table(columns: 2, table.cell(rowspan: 2)[a], [b], [c], table.cell(rowspan: 3)[d], [e])\n",
+    );
+    has(
+        &tex,
+        &[
+            "\\usepackage{multirow}\n\\usepackage{pdflscape}",
+            "Up.\n\n\\begin{landscape}",
+            "\\multirow{2}{=}{a} & b \\\\\n & c \\\\",
+            "\\end{landscape}\n\n\\end{document}",
+        ],
+    );
+    let (tex, _) = made("Up.\n#table(columns: 2, [a], [b])\n");
+    assert!(!tex.contains("multirow") && !tex.contains("lscape"));
+}
+
+#[test]
 fn maths_that_starts_with_a_square_bracket_keeps_it() {
     let (tex, _) =
         made("$ [A, B] &= A B - B A \\ [C] &= D $\n\n$ mat(delim: \"(\", [a], 1; [b], 2) $\n");

@@ -29,12 +29,13 @@ use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::edges::{Edge, settle};
-use crate::model::{Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain};
+use crate::model::{
+    Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain, without_mark,
+};
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::xml::{attr, child, elements, is_on};
 
-use blocks::without_mark;
 use package::{Package, Relation};
 use remarks::without_signs;
 pub use remarks::{Remark, Said};
@@ -104,6 +105,8 @@ fn read_with(
         depth: 0,
         outline: false,
         heads: None,
+        heads_in: None,
+        appendix: false,
         over_captions: None,
         index: None,
         boxes: Vec::new(),
@@ -279,6 +282,11 @@ struct Word<'a> {
     outline: bool,
     /// How the last numbered heading of the first level counts.
     heads: Option<char>,
+    /// The list that the headings before any appendix count in, and how many
+    /// levels of it. Empty when they are not all in one.
+    heads_in: Option<(String, usize)>,
+    /// The headings are those of an appendix.
+    appendix: bool,
     /// The title over a list of figures or tables that comes next.
     over_captions: Option<String>,
     /// The columns of the index, when the document marks words for one.
@@ -543,6 +551,11 @@ impl Word<'_> {
         settle(header, footer, &others, sign, self.notes)
     }
 
+    fn is_english(&self) -> bool {
+        let language = self.styles.language.as_ref();
+        language.is_none_or(|l| l.starts_with("en"))
+    }
+
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
         doc.centred_title = self.centred_title;
@@ -569,6 +582,13 @@ impl Word<'_> {
             )
         };
         doc.numbered = doc.blocks.iter().any(numbered);
+        doc.pattern = (self.heads_in.as_ref())
+            .filter(|_| doc.numbered)
+            .and_then(|(id, levels)| self.numbering.pattern(id, *levels));
+        if !self.is_english() {
+            // Typst has its own words for figures and tables there.
+            usual_names(&mut doc.blocks);
+        }
         if !doc.numbered {
             for b in &mut doc.blocks {
                 if let Block::Heading { unnumbered, .. } = b {
@@ -584,6 +604,15 @@ impl Word<'_> {
         self.works.settle(doc, self.pictures, self.notes);
         doc.heading_colour = self.styles.heading_colour();
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
+    }
+}
+
+/// Takes the names of figures away, for Typst to write.
+fn usual_names(blocks: &mut [Block]) {
+    for block in blocks {
+        if let Block::Figure { kind, .. } = block {
+            *kind = None;
+        }
     }
 }
 

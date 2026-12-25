@@ -186,6 +186,7 @@ pub(crate) fn span(cell: &HtmlElement, name: &str) -> usize {
 pub(crate) struct Placed<'a> {
     pub(crate) at: usize,
     pub(crate) across: usize,
+    pub(crate) down: usize,
     pub(crate) head: bool,
     pub(crate) cell: &'a HtmlElement,
 }
@@ -212,6 +213,7 @@ pub(crate) fn lay_cells<'a>(
             here.push(Placed {
                 at,
                 across,
+                down: span(cell, "rowspan"),
                 head,
                 cell,
             });

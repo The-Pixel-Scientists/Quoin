@@ -1009,10 +1009,10 @@ mod export {
         assert_eq!(
             rows,
             [
-                "\\textbf{Port} & \\multicolumn{2}{p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{\\textbf{Boats}} \\\\",
+                "\\multirow{2}{=}{\\textbf{Port}} & \\multicolumn{2}{p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{\\textbf{Boats}} \\\\",
                 " & \\textbf{Sail} & \\textbf{Motor} \\\\",
                 "Ellis & 3 & 42 \\\\",
-                "\\multicolumn{2}{>{\\centering\\arraybackslash}p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{Shut} & 9 \\\\",
+                "\\multicolumn{2}{>{\\centering\\arraybackslash}p{\\dimexpr\\linewidth*2/3-2\\tabcolsep\\relax}}{\\multirow{2}{=}{Shut}} & 9 \\\\",
                 " &  & 8 \\\\",
             ],
             "{tex}"

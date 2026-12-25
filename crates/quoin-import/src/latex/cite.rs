@@ -14,12 +14,25 @@ impl Reader<'_> {
         }
     }
 
-    pub(super) fn print_works(&mut self) {
+    /// The list of works, with `title` over it or, if `titled`, Typst's own.
+    pub(super) fn print_works(&mut self, title: Option<String>, titled: bool) {
         if self.body && !std::mem::replace(&mut self.works.printed, true) {
+            let title = title
+                .map(|t| self.runs(&t))
+                .filter(|t| titled && !t.is_empty());
+            let own = title.is_some();
+            if let Some(body) = title {
+                self.block(Block::Heading {
+                    level: 1 + u8::from(!self.chapters),
+                    body,
+                    label: None,
+                    unnumbered: true,
+                });
+            }
             self.block(Block::Bibliography {
                 path: FILE.into(),
                 style: String::new(),
-                titled: true,
+                titled: titled && !own,
                 full: false,
             });
         }
@@ -35,15 +48,54 @@ impl Reader<'_> {
             None => (None, first),
         };
         let keys = self.input.group();
-        if !self.body {
-            return;
+        if self.body {
+            self.cited(name, before, detail, &keys);
         }
+    }
+
+    /// `\cites[p. 3]{one}[p. 5]{another}`, which has brackets around all.
+    pub(super) fn cite_several(&mut self, name: &str) {
+        self.input.take('*');
+        // What goes before and after them all.
+        let mut round = || (self.input.take('(')).then(|| self.input.up_to(")"));
+        let (first, second) = (round(), round());
+        let (before, mut after) = match second {
+            Some(second) => (first, Some(second)),
+            None => (None, first),
+        };
+        if let Some(before) = before.filter(|b| self.body && !b.trim().is_empty()) {
+            let runs = self.runs(&before);
+            runs.into_iter().for_each(|r| self.push(r));
+            self.text(" ");
+        }
+        while matches!(self.input.peek(), Some('[' | '{')) {
+            let first = self.input.option();
+            let second = self.input.option();
+            let (before, detail) = match second {
+                Some(second) => (first, Some(second)),
+                None => (None, first),
+            };
+            let keys = self.input.group();
+            let last = !matches!(self.input.peek(), Some('[' | '{'));
+            let detail = detail.or_else(|| after.take().filter(|_| last));
+            if self.body {
+                self.cited(name, before, detail, &keys);
+            }
+        }
+    }
+
+    fn cited(&mut self, name: &str, before: Option<String>, detail: Option<String>, keys: &str) {
         let name = name.to_ascii_lowercase();
-        let prose = matches!(
-            name.as_str(),
-            "citet" | "textcite" | "citeauthor" | "citealt"
-        );
-        self.works.prose |= prose || matches!(name.as_str(), "citep" | "parencite");
+        let how = match name.as_str() {
+            "citet" | "textcite" | "citealt" => Cited::Prose,
+            "citeauthor" => Cited::OnlyAuthors,
+            "citeyear" => Cited::OnlyYear,
+            "citeyearpar" => Cited::Year,
+            "fullcite" => Cited::Full,
+            _ => Cited::Plain,
+        };
+        self.works.prose |= !matches!(how, Cited::Plain | Cited::Full)
+            || matches!(name.as_str(), "citep" | "parencite");
         if let Some(before) = before.filter(|b| !b.trim().is_empty()) {
             let runs = self.runs(&before);
             runs.into_iter().for_each(|r| self.push(r));
@@ -59,7 +111,7 @@ impl Reader<'_> {
             let last = i + 1 == keys.len();
             self.push(Inline::Cite {
                 key: (*key).into(),
-                how: if prose { Cited::Prose } else { Cited::Plain },
+                how,
                 detail: if last { detail.clone() } else { Vec::new() },
             });
         }

@@ -144,6 +144,14 @@ const STYLES: &[(&str, &str)] = &[
     ("acm", "association-for-computing-machinery"), ("ACM-Reference-Format", "association-for-computing-machinery"),
     ("plainnat", "apa"), ("abbrvnat", "apa"), ("unsrtnat", "ieee"), ("authoryear", "apa"),
     ("elsarticle-harv", "apa"), ("aasjournal", "apa"), ("mnras", "apa"),
+    // BibLaTeX's.
+    ("authoryear-comp", "apa"), ("authoryear-ibid", "apa"), ("authoryear-icomp", "apa"),
+    ("numeric", "ieee"), ("numeric-comp", "ieee"), ("ieee-alphabetic", "ieee"),
+    ("mla-new", "mla"), ("chem-acs", "american-chemical-society"),
+    ("chem-angew", "angewandte-chemie"), ("chem-rsc", "royal-society-of-chemistry"),
+    ("phys", "american-physics-society"), ("iso-authoryear", "iso-690-author-date"),
+    ("iso-numeric", "iso-690-numeric"), ("authortitle", "chicago-notes"),
+    ("verbose", "chicago-notes"),
 ];
 
 /// Typst's name for a bibliography style. Without a match, one that puts
@@ -156,6 +164,9 @@ pub fn style(name: Option<&str>, authors: bool) -> &'static str {
         None => "ieee",
     }
 }
+
+/// LaTeX's counters for headings, the highest first.
+pub const HEADINGS: [&str; 5] = ["part", "chapter", "section", "subsection", "subsubsection"];
 
 /// The colours LaTeX has names for.
 #[rustfmt::skip]

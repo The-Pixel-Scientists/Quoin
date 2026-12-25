@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Pages that lie on their side in a Word document (issue #277), and the
-//! paper it is on.
+//! Pages that lie on their side in a Word document (issue #277) or a LaTeX
+//! file, and the paper that a Word document is on.
 //!
-//! Typst's HTML writer, which Word files start from, leaves out what
+//! Typst's HTML writer, which both start from, leaves out what
 //! `#set page(flipped: true)` says, and a set rule is nothing that a show
-//! rule could catch. So for a Word file each of those gives way to a mark of
+//! rule could catch. So for those files each of those gives way to a mark of
 //! the same length, which keeps every other place in the source where it was.
 
 use std::collections::HashMap;
@@ -81,7 +81,7 @@ fn marked(text: &str, main: bool) -> Option<String> {
     Some(out)
 }
 
-/// The document's files as they are read for a Word file.
+/// The document's files as they are read for a Word or LaTeX file.
 #[derive(Default)]
 pub(crate) struct Marked(Mutex<HashMap<FileId, Source>>);
 
