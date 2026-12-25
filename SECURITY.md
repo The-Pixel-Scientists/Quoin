@@ -56,7 +56,8 @@ what its writer wrote. This is what it can and cannot do.
   own, inside a picture as well. The window cannot be led away to a website.
 - **It can waste your time.** A document with a loop that has no end never
   shows its pages. Quoin says so, you can still type and save, and the pages
-  come back once the loop is gone. A document that asks for more memory than
+  come back once the loop is gone. If you wrote on for a while with it there,
+  you may have to close the document and open it again. A document that asks for more memory than
   the computer has ends Quoin. Your unsaved changes are offered back when you
   open it again.
 

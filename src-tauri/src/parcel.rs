@@ -193,7 +193,6 @@ fn contents(open: &Open) -> (Vec<String>, Contents) {
         }
     }
     files.extend(with.into_iter().filter(|f| root.join(f).is_file()));
-    // What the pages may not show is not sent either.
     files.retain(|f| !leads_away(root, &root.join(f)));
     let one_file = |f: &String| f.ends_with(&format!(".{EXTENSION}"));
     files.retain(|f| !one_file(f));
@@ -231,6 +230,8 @@ fn pack(open: &Open, with: With, out: impl Write + Seek) -> Result<(), String> {
             files.extend(these.into_iter().filter(held));
         }
     }
+    // What the pages may not show is not sent either.
+    files.retain(|f| !leads_away(root, &root.join(f)));
     let folder = open.name();
     let mut zip = ZipWriter::new(out);
     let failed = |e: zip::result::ZipError| words(io::Error::from(e));
@@ -244,7 +245,7 @@ fn pack(open: &Open, with: With, out: impl Write + Seek) -> Result<(), String> {
     let settings = Settings::read(root).map(|s| s.main);
     let says = (main != MAIN_FILE && matches!(settings, Ok(None))).then(|| {
         let main = serde_json::to_string(main).unwrap_or_default();
-        match fs::read_to_string(root.join(SETTINGS_FILE)) {
+        match quoin_compile::read_text(root, SETTINGS_FILE) {
             Ok(text) => format!("main = {main}\n{text}"),
             Err(_) => STARTER_SETTINGS.replace("\"main.typ\"", &main),
         }
@@ -577,6 +578,48 @@ mod tests {
                 .any(|f| f.contains("secret") || f.contains(".git"))
         );
         assert_eq!(all.files, files.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_something_private_sends_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Report");
+        document(&root);
+        let versions = Versions::start(&root).unwrap();
+        versions.save("First", "Ada").unwrap().unwrap();
+        let secret = tmp.path().join(".token");
+        fs::write(&secret, "secret = \"words\"\n").unwrap();
+        // The document starts from another file, and its settings do not say.
+        fs::rename(root.join("main.typ"), root.join("report.typ")).unwrap();
+        for name in [
+            "quoin.toml",
+            ".quoin/comments.json",
+            ".quoin/words.txt",
+            ".git/refs/heads/theirs",
+            "pay.csv",
+        ] {
+            let _ = fs::remove_file(root.join(name));
+            std::os::unix::fs::symlink(&secret, root.join(name)).unwrap();
+        }
+        let open = Open::for_test(&root.join("report.typ"));
+        let everything = With {
+            comments: true,
+            others: true,
+            versions: true,
+        };
+        let bytes = packed(&open, everything);
+        let sent = names(&bytes);
+        for name in ["comments", "words", "theirs", "pay"] {
+            assert!(!sent.iter().any(|n| n.contains(name)), "{sent:?}");
+        }
+        let mut zip = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        for name in sent {
+            let mut held = Vec::new();
+            let mut file = zip.by_name(&name).unwrap();
+            io::Read::read_to_end(&mut file, &mut held).unwrap();
+            assert!(!String::from_utf8_lossy(&held).contains("secret"), "{name}");
+        }
     }
 
     #[test]

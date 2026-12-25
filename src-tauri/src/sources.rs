@@ -7,7 +7,6 @@
 //! A DOI is looked up only when the person asks, at doi.org, which hands the
 //! question on to whoever registered it. Nothing but the DOI is sent.
 
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -29,7 +28,7 @@ pub(crate) fn own_file(root: &Path) -> Result<String, String> {
 }
 
 fn read(root: &Path, file: &str) -> Result<String, String> {
-    match fs::read_to_string(root.join(file)) {
+    match quoin_compile::read_text(root, file) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HEADER.into()),
         Err(e) => Err(format!("{file} cannot be read: {}", crate::words::words(e))),
@@ -179,6 +178,8 @@ mod tests {
     use std::net::TcpListener;
 
     use quoin_compile::sources::{Kind, Name};
+
+    use std::fs;
 
     use super::*;
 

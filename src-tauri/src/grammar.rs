@@ -8,7 +8,6 @@
 //! one per line, as the words added to its spelling do.
 
 use std::collections::HashSet;
-use std::fs;
 use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::path::Path;
@@ -53,7 +52,7 @@ fn name(paragraph: &str, finding: &Finding) -> String {
 
 /// What the document leaves alone.
 fn read_ignored(root: &Path) -> std::io::Result<HashSet<String>> {
-    let text = match fs::read_to_string(root.join(IGNORED)) {
+    let text = match quoin_compile::read_text(root, IGNORED) {
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
         read => read?,
     };
@@ -305,6 +304,8 @@ pub async fn find_languagetool(address: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

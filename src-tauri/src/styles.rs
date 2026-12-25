@@ -44,7 +44,7 @@ fn taken(open: &Open, config: &Config, name: &str) -> bool {
 
 /// What the styles' file says, or nothing when there is none.
 fn styles_in(root: &Path) -> Result<String, String> {
-    match std::fs::read_to_string(root.join(STYLES_FILE)) {
+    match quoin_compile::read_text(root, STYLES_FILE) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(format!("{STYLES_FILE} could not be read: {}", words(e))),

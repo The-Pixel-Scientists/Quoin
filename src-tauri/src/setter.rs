@@ -30,6 +30,8 @@ const LONG: Duration = Duration::from_secs(5);
 /// core busy until Quoin closes.
 const MOST_LEFT: usize = 2;
 
+const STUCK: &str = "Something in the document never finishes, such as a loop with no end. Take it out and save, then close the document and open it again.";
+
 fn began(since: &Since) -> Option<Instant> {
     *since.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -94,21 +96,22 @@ impl Setters {
     }
 
     /// Where to set the pages: on the same thread as last time, unless it is
-    /// taking long over something.
-    pub fn next(&mut self) -> Setter {
+    /// taking long over something. An error once as many as may be left are.
+    pub fn next(&mut self) -> Result<Setter, String> {
         self.next_after(LONG)
     }
 
-    fn next_after(&mut self, long: Duration) -> Setter {
+    fn next_after(&mut self, long: Duration) -> Result<Setter, String> {
         self.left.retain(|since| began(since).is_some());
-        if began(&self.now.since).is_some_and(|at| at.elapsed() >= long)
-            && self.left.len() < MOST_LEFT
-            && let Ok(new) = Setter::new()
-        {
+        if began(&self.now.since).is_some_and(|at| at.elapsed() >= long) {
+            if self.left.len() == MOST_LEFT {
+                return Err(STUCK.into());
+            }
+            let new = Setter::new().map_err(crate::words::words)?;
             let old = std::mem::replace(&mut self.now, new);
             self.left.push(old.since);
         }
-        self.now.clone()
+        Ok(self.now.clone())
     }
 }
 
@@ -145,26 +148,26 @@ mod tests {
             });
             told.recv().unwrap();
         };
-        stick(setters.next_after(LONG));
+        stick(setters.next_after(LONG).unwrap());
         // Not long yet, so the next waits its turn.
-        let _ = setters.next_after(LONG);
+        let _ = setters.next_after(LONG).unwrap();
         assert!(setters.left.is_empty());
         let on = || thread::current().id();
         let run = |setter: Setter| tauri::async_runtime::block_on(setter.run(on));
-        let second = setters.next_after(Duration::ZERO);
+        let second = setters.next_after(Duration::ZERO).unwrap();
         assert_eq!(setters.left.len(), 1);
         run(second.clone()).unwrap();
         // Only so many are left like that.
         stick(second);
-        stick(setters.next_after(Duration::ZERO));
-        let _ = setters.next_after(Duration::ZERO);
+        stick(setters.next_after(Duration::ZERO).unwrap());
+        assert!(setters.next_after(Duration::ZERO).is_err());
         assert_eq!(setters.left.len(), MOST_LEFT);
         // One that ends after all makes room.
         drop(ends);
         while setters.left.iter().any(|since| began(since).is_some()) {
             thread::yield_now();
         }
-        run(setters.next_after(LONG)).unwrap();
+        run(setters.next_after(LONG).unwrap()).unwrap();
         assert!(setters.left.is_empty());
     }
 }

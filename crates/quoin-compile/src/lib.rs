@@ -141,7 +141,7 @@ impl Settings {
     /// Reads the folder's `quoin.toml`; a folder without one has defaults.
     pub fn read(root: &Path) -> Result<Self, OpenError> {
         let path = root.join(SETTINGS_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Ok(text) = read_text(root, SETTINGS_FILE) else {
             return Ok(Self::default());
         };
         let settings: Self = toml::from_str(&text)
@@ -1562,6 +1562,26 @@ pub fn leads_away(root: &Path, path: &Path) -> bool {
         .any(|part| part.to_string_lossy().starts_with('.'))
 }
 
+/// The bytes of `file`, from the document's own folder. The document may be
+/// somebody else's, so a link that [`leads_away`] is not followed: every read
+/// of a file the folder may bring goes through here.
+pub fn read_bytes(root: &Path, file: &str) -> std::io::Result<Vec<u8>> {
+    let path = root.join(file);
+    if leads_away(root, &path) {
+        return Err(std::io::Error::other(PRIVATE));
+    }
+    std::fs::read(path)
+}
+
+/// [`read_bytes`] of a file of text.
+pub fn read_text(root: &Path, file: &str) -> std::io::Result<String> {
+    String::from_utf8(read_bytes(root, file)?)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.utf8_error()))
+}
+
+/// Why a link that [`leads_away`] is not read.
+pub const PRIVATE: &str = "it is a link to something private outside the document's folder";
+
 struct FolderLoader {
     root: FsRoot,
     packages: Vec<PathBuf>,
@@ -1573,9 +1593,7 @@ impl FileLoader for FolderLoader {
             VirtualRoot::Project => {
                 let path = self.root.resolve(id.vpath())?;
                 match leads_away(self.root.path(), &path) {
-                    true => Err(FileError::Other(Some(
-                        "it is a link to something private outside the document's folder".into(),
-                    ))),
+                    true => Err(FileError::Other(Some(PRIVATE.into()))),
                     false => self.root.load(id.vpath()),
                 }
             }

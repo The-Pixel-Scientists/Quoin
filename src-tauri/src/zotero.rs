@@ -281,7 +281,7 @@ pub(crate) fn free_key(wanted: &str, taken: &HashSet<String>) -> String {
 }
 
 fn read_links(root: &Path) -> Result<Links, String> {
-    match std::fs::read_to_string(root.join(LINKS)) {
+    match quoin_compile::read_text(root, LINKS) {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|_| format!("{LINKS} in the document’s folder is damaged.")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Links::default()),
@@ -302,7 +302,7 @@ pub(crate) fn file_of(root: &Path, name: &str, ours: &str) -> Result<String, Str
         n => format!("{name}-{n}.bib"),
     });
     for name in names {
-        match std::fs::read(root.join(&name)) {
+        match quoin_compile::read_bytes(root, &name) {
             Ok(bytes) if !bytes.starts_with(ours.as_bytes()) => {}
             Ok(_) => return Ok(name),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(name),
@@ -313,7 +313,7 @@ pub(crate) fn file_of(root: &Path, name: &str, ours: &str) -> Result<String, Str
 }
 
 fn read_entries(root: &Path, file: &str) -> Result<Vec<WrittenEntry>, String> {
-    match std::fs::read_to_string(root.join(file)) {
+    match quoin_compile::read_text(root, file) {
         Ok(text) => written_entries(&text, &[]).map_err(|e| format!("{file} cannot be read: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(crate::words::words(e)),

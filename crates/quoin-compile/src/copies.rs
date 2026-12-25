@@ -35,8 +35,7 @@ pub fn rows(
     if !(path.components()).all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
         return Err(format!("{file} is not in the document’s folder."));
     }
-    let text = std::fs::read_to_string(root.join(path))
-        .map_err(|_| format!("{file} could not be read."))?;
+    let text = crate::read_text(root, file).map_err(|_| format!("{file} could not be read."))?;
     if !is_json(file) {
         return csv_rows(file, &text);
     }

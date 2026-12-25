@@ -293,8 +293,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         // Only edits made before this compile starts are on its pages.
         const since = typedAt.current;
         typedAt.current = null;
+        const of = texts.current;
         const out = await unlessOvertaken(backend.compile([...drawn.current.keys(), ...pictures.current.names()]), () => again.current, setSlow);
-        if (!out) continue;
+        // Another document was opened meanwhile, and these are not its pages.
+        if (of !== texts.current) again.current = true;
+        if (!out || of !== texts.current) continue;
         if (since !== null) setLatency(performance.now() - since);
         setDiagnostics(out.diagnostics);
         setMillis(out.millis);
@@ -491,7 +494,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       markUnsaved();
       queue.current = queue.current
         .then(() => (sent ? undefined : backend.setSource(target, next)))
-        .then(compile)
+        // Not waited for: with a loop that never ends, what comes next, such as
+        // taking it out or saving, would wait for good.
+        .then(() => void compile())
         .catch((e: unknown) => say(message(e), 'danger'));
     },
     [backend, compile, say],

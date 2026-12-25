@@ -262,7 +262,7 @@ fn compare(
         let old = text(versions.file(from, &c.path).map_err(|e| e.to_string())?);
         let new = match unsaved.iter().find(|(p, _)| *p == c.path) {
             Some((_, now)) if to.is_none() => now.clone(),
-            _ => text(std::fs::read(location.root.join(&c.path)).ok()),
+            _ => text(quoin_compile::read_bytes(&location.root, &c.path).ok()),
         };
         pairs.push(Pair {
             path: c.path.clone(),
