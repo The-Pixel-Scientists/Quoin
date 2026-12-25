@@ -22,6 +22,7 @@ import { dropKind } from './drops.ts';
 import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
+import { hold } from '../editor/visual/copied.ts';
 import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
@@ -379,6 +380,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** What the last ones taken changed, until the writer has read it all. */
   const [figuresIn, setFiguresIn] = useState<TallyChange[] | null>(null);
   useEffect(() => setFiguresIn(null), [root]);
+  // Pictures copied in one document are not in the folder of the next.
+  useEffect(() => () => hold(null), [root]);
   const { news, check: checkTally } = useTally(backend, root, () => say(NEWER_FIGURES, 'neutral', false, { label: 'See them', run: () => setFigures('newer') }));
   // Once they are being looked at, the message has nothing left to say.
   const newerToast = figures === 'newer' ? toasts.find((t) => t.text === NEWER_FIGURES)?.id : undefined;

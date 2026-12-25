@@ -357,6 +357,13 @@ impl Document {
             range.end = last.range.start + s[last.range.clone()].trim_end().len();
         }
         let mut kept: Vec<&str> = Vec::new();
+        // Of the pages turned in it, only the last turn matters, and not when
+        // the pages before it stand that way already.
+        let turned = self.turns_on(&range);
+        let stays = match (turned.first(), turned.last()) {
+            (Some(first), Some(last)) if first.1 == last.1 => Some(last.0.clone()),
+            _ => None,
+        };
         for b in self
             .blocks
             .iter()
@@ -368,7 +375,8 @@ impl Document {
                     return Err(EditError::Locked);
                 }
                 let code = s[b.range.clone()].trim();
-                if is_setting(code) {
+                let turn = turned.iter().any(|t| t.0 == b.range);
+                if is_setting(code) && (!turn || stays.as_ref() == Some(&b.range)) {
                     kept.push(code);
                 }
                 continue;

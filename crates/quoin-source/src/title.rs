@@ -61,6 +61,12 @@ impl Document {
         Some((start..start + words.trim().len(), true))
     }
 
+    /// Whether `block` is the title.
+    pub(crate) fn in_title(&self, block: &crate::Block) -> bool {
+        let index = self.blocks.iter().position(|b| b.range == block.range);
+        index.is_some_and(|i| self.title_words(i).is_some())
+    }
+
     /// The words of the title on the page.
     fn title(&self) -> Option<String> {
         // It is near the top, and this is asked on every keystroke.

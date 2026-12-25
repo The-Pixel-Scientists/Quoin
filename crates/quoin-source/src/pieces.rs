@@ -6,6 +6,7 @@
 //! which starts a page by itself, and `false` turns them upright again.
 
 use serde::Deserialize;
+use std::ops::Range;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{BlockKind, Document, EditError, Patch, escape_markup, is_item, string_literal};
@@ -46,6 +47,16 @@ impl Listed {
 
 /// The calls that are contents lists.
 const LISTS: [&str; 3] = ["outline", "index-list", "glossary-list"];
+
+/// The calls that stand on the page as a picture, a table or a chart.
+const FIGURES: [&str; 6] = [
+    "figure",
+    "image",
+    "table",
+    "data-table",
+    "data-chart",
+    "align",
+];
 
 /// What makes the headings after it an appendix: letters, from A.
 const APPENDIX: &str =
@@ -127,8 +138,17 @@ impl Document {
         let whole = self.source()[b.range.clone()].trim_end();
         let end = b.range.start + whole.trim_end_matches(';').len();
         let root = LinkedNode::new(self.syntax());
-        root.children()
-            .find(|n| n.kind() == SyntaxKind::FuncCall && n.range() == (b.range.start + 1..end))
+        let call = root
+            .children()
+            .find(|n| n.kind() == SyntaxKind::FuncCall && n.range().start == b.range.start + 1)?;
+        // Its name may stand behind it.
+        let named = |n: &LinkedNode| n.kind() == SyntaxKind::Label && n.range().end == end;
+        let gap = call.range().end..end;
+        let alone = match root.children().find(named).map(|n| n.range().start) {
+            Some(name) => self.source().get(gap.start..name)?.trim().is_empty(),
+            None => gap.is_empty(),
+        };
+        alone.then_some(call)
     }
 
     /// Whether another file is all there is in `block`: a chapter.
@@ -264,13 +284,26 @@ impl Document {
         self.turned_at(&whole)
     }
 
-    /// Patch to take out the contents list, page break or chapter in `block`,
-    /// with where the cursor goes. A chapter's file stays.
+    /// The page breaks in `range` that turn the pages after them, with
+    /// whether those are on their side.
+    pub(crate) fn turns_on(&self, range: &Range<usize>) -> Vec<(Range<usize>, bool)> {
+        let on = |b: &Range<usize>| b.start < range.end && range.start < b.end;
+        let all = self.blocks().iter().enumerate();
+        all.filter(|(_, b)| b.kind == BlockKind::Locked && on(&b.range))
+            .filter_map(|(i, b)| Some((b.range.clone(), self.turn(i)?)))
+            .collect()
+    }
+
+    /// Patch to take out the contents list, page break, chapter, picture,
+    /// table or chart in `block`, with where the cursor goes. A chapter's
+    /// file stays.
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let callee = self.only_call(block).and_then(|c| c.children().next());
-        let is_piece = callee
-            .is_some_and(|c| c.leaf_text() == "pagebreak" || LISTS.contains(&&c.leaf_text()[..]))
-            || self.turn(block).is_some();
+        let is_piece = self.turn(block).is_some()
+            || callee.is_some_and(|c| {
+                let name = &c.leaf_text()[..];
+                name == "pagebreak" || LISTS.contains(&name) || FIGURES.contains(&name)
+            });
         if !is_piece && !self.is_chapter(block) {
             return Err(EditError::WrongKind);
         }
@@ -369,6 +402,35 @@ impl Document {
                 let end = patch.text.trim_end_matches('\n').len();
                 Ok((patch.clone(), patch.range.start + end))
             }
+        }
+    }
+
+    /// `patch`, which puts blocks in at `at` that end at `end`, and where the
+    /// writing goes on: under them when the last is a figure or the like, in
+    /// what stands there already if there is something.
+    pub(crate) fn go_on_under(
+        &self,
+        patch: Patch,
+        end: usize,
+    ) -> Result<(Patch, usize), EditError> {
+        let mut made = self.source().to_string();
+        made.replace_range(patch.range.clone(), &patch.text);
+        let made = Document::open(made, self.config.clone());
+        let last = |b: &crate::Block| b.range.start < end && end <= b.range.end;
+        match made.blocks().iter().position(last) {
+            Some(block) if made.only_call(block).is_some() => {
+                let start = made.blocks()[block].range.start;
+                self.go_on(
+                    self.source().len(),
+                    PutIn {
+                        patch,
+                        made,
+                        start,
+                        block,
+                    },
+                )
+            }
+            _ => Ok((patch, end)),
         }
     }
 

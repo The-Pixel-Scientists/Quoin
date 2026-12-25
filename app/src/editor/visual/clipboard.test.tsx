@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { readClipboard, readCopied } from './clipboard.ts';
 import type { Rich, RichRun } from './clipboard.ts';
-import { copiedAs } from './copied.ts';
+import { Copier } from './copied.ts';
 import { build } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
@@ -142,7 +142,7 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
 
   it('from Quoin itself, with its lists, tables, links and references', () => {
     const copied = document.createElement('div');
-    copied.append(copiedAs.serializeFragment(build(sample as EditorView).doc.content));
+    copied.append(new Copier().serializeFragment(build(sample as EditorView).doc.content));
     const blocks = readClipboard(copied.innerHTML)!;
     const table = blocks.find((b) => b.type === 'table');
     expect(table).toMatchObject({ header: 1 });
@@ -232,16 +232,6 @@ describe('pasting', () => {
     fireEvent(box, event);
     expect(held.setData).toHaveBeenCalledWith('text/plain', 'words');
     await waitFor(() => expect(edits).toEqual([{ op: 'deleteRange', from: at, to: at + 5 }]));
-  });
-
-  it('cuts nothing that could not be pasted', async () => {
-    const { edits, box, said } = open();
-    box.focus();
-    getSelection()!.selectAllChildren(box);
-    fireEvent(document, new Event('selectionchange'));
-    fireEvent(box, Object.assign(new Event('cut', { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn(), clearData: vi.fn() } }));
-    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/^Nothing was cut/)));
-    expect(edits).toEqual([]);
   });
 
   it('says when a picture was left out', async () => {

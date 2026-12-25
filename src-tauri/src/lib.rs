@@ -14,6 +14,7 @@ pub mod editor;
 pub mod files;
 pub mod frames;
 pub mod guard;
+pub mod held;
 pub mod import;
 mod licences;
 pub mod made;

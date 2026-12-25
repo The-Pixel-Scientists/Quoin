@@ -92,6 +92,19 @@ impl Document {
         let block = self.block_for_words(at)?;
         let heading = matches!(block.kind, BlockKind::Heading(_))
             && self.source()[at..block.range.end].trim().is_empty();
+        // A title with nothing in it gives way to one that comes with words.
+        let index = self.blocks.iter().position(|b| b.range == block.range);
+        if let Some((words, _)) = index.and_then(|i| self.title_words(i))
+            && words.is_empty()
+            && Self::open(markup, self.config.clone())
+                .title_words(0)
+                .is_some()
+        {
+            let range = block.range.start
+                ..block.range.start + self.source()[block.range.clone()].trim_end().len();
+            let text = markup.to_string();
+            return self.tried(Patch { range, text }, markup);
+        }
         let dressed =
             block.kind == BlockKind::Paragraph && !self.split_markup(at, None).1.is_empty();
         if matches!(self.spot(at)?, Spot::After(_)) && !heading && !dressed {

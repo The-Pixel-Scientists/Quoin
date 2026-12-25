@@ -185,6 +185,26 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
     }
 }
 
+/// The paste of what is from `at` to `to`, as the interface asks for it.
+fn copied(view: &View, at: usize, to: usize, place: usize) -> Edit {
+    let on = |b: &&quoin_source::BlockView| b.range.start < to && at < b.range.end;
+    let mut blocks = view.blocks.iter().filter(on);
+    let first = blocks.next().map_or(at, |b| b.range.start.min(at));
+    let last = blocks.next_back().map_or(to, |b| b.range.end.max(to));
+    let last = last.max(view.blocks.iter().find(on).map_or(to, |b| b.range.end));
+    let source = &view.source[first..last];
+    let known = Document::open(view.source.as_str(), Config::default()).labels();
+    let mut edit: Edit = serde_json::from_value(serde_json::json!({
+        "op": "pasteHeld", "at": place,
+        "held": {"file": "main.typ", "source": source, "from": at - first, "to": to - first},
+    }))
+    .unwrap();
+    if let Edit::PasteHeld { held, .. } = &mut edit {
+        held.known = known.into_iter().collect();
+    }
+    edit
+}
+
 fn write(source: &str, seed: u64) {
     let mut dice = Dice(seed * 0x9E37_79B9 + 1);
     let mut doc = EditorDoc::with(source, Config::default());
@@ -206,7 +226,14 @@ fn write(source: &str, seed: u64) {
         let other = *dice.of(&other);
         let (at, to) = (one.min(other), one.max(other));
         let block = view.blocks.iter().rfind(|b| b.range.start <= at);
-        let (edits, keeps) = press(&mut dice, block.map_or(0, |b| b.index), at, to);
+        let (mut edits, mut keeps) = press(&mut dice, block.map_or(0, |b| b.index), at, to);
+        if to > at && dice.upto(6) == 0 {
+            // Copies what is selected, and pastes it anywhere.
+            let line = dice.of(&lines);
+            let place = *dice.of(line);
+            edits = vec![copied(&view, at, to, place)];
+            keeps = false;
+        }
         let mut caret = at;
         for mut edit in edits {
             // What goes in place of a selection goes where the cursor is.

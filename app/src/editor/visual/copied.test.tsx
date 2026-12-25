@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What goes on the clipboard, and what of it comes back.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { NodeSelection } from 'prosemirror-state';
+import { EditorView as PMView } from 'prosemirror-view';
+import { createRef } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { readClipboard } from './clipboard.ts';
+import { Copier, copiedText } from './copied.ts';
+import { VisualEditor } from './VisualEditor.tsx';
+import type { VisualEditorHandle } from './VisualEditor.tsx';
+import type { Edit, EditorView } from './model.ts';
+import { build } from './model.ts';
+import links from './links-view.json';
+import quotes from './quotes-view.json';
+import sample from './sample-view.json';
+
+afterEach(() => vi.restoreAllMocks());
+
+const htmlOf = (view: unknown) => {
+  const { doc } = build(view as EditorView);
+  const out = document.createElement('div');
+  out.append(new Copier((p) => (p.attrs['path'] === 'a.png' ? 'data:image/png;base64,AA==' : null)).serializeFragment(doc.content));
+  return out;
+};
+
+it('gives other programs lists, links, pictures and notes, without what Quoin says about them', () => {
+  const html = htmlOf(sample);
+  expect(html.querySelector('ul > li')!.innerHTML).toBe('one<ul class="q-block"><li>two</li></ul>');
+  expect([...html.querySelectorAll('ol > li')].map((li) => li.textContent)).toEqual(['first', 'second']);
+  expect(html.querySelector('.q-picture img')!.getAttribute('src')).toMatch(/^data:/);
+  expect(html.querySelector('.q-notes')!.textContent).toBe('1 A note.');
+  expect(html.textContent).not.toMatch(/alt text|page\(margin|margin:/i);
+  expect(html.querySelector('button')).toBeNull();
+  // One to a place in the document is only its words.
+  expect([...new Set([...htmlOf(links).querySelectorAll('a')].map((a) => a.href))]).toEqual(['https://a.org/', 'https://b.org/', 'https://c.org/']);
+  expect(htmlOf(quotes).querySelector('blockquote')!.children).toHaveLength(3);
+});
+
+it('is read back by Quoin as it was', () => {
+  const blocks = readClipboard(htmlOf(sample).innerHTML)!;
+  expect(blocks.filter((b) => b.type === 'list')).toEqual([
+    { type: 'list', items: [[{ type: 'paragraph', runs: [{ text: 'one' }] }, { type: 'list', items: [[{ type: 'paragraph', runs: [{ text: 'two' }] }]] }]] },
+    { type: 'list', start: 1, items: [[{ type: 'paragraph', runs: [{ text: 'first' }] }], [{ type: 'paragraph', runs: [{ text: 'second' }] }]] },
+  ]);
+  // The notes under it are in the words already.
+  expect(JSON.stringify(blocks).match(/A note/g)).toHaveLength(1);
+});
+
+it('has a line for each item in plain words, and none for one item alone', () => {
+  const { doc } = build(sample as EditorView);
+  const whole = copiedText(doc.slice(0, doc.content.size));
+  expect(whole).toContain('\n\n- one\n  - two\n1. first\n2. second\n\n');
+  const at = build(sample as EditorView).blocks.find((b) => b.kind.type === 'list_item')!;
+  expect(copiedText(doc.slice(at.pmFrom, at.pmTo))).toBe('one');
+});
+
+function open() {
+  const view = sample as EditorView;
+  let pm!: PMView;
+  const edits: Edit[] = [];
+  const said = vi.fn();
+  const ref = createRef<VisualEditorHandle>();
+  // The editor keeps its view to itself.
+  const { updateState } = PMView.prototype;
+  vi.spyOn(PMView.prototype, 'updateState').mockImplementation(function (this: PMView, state) {
+    pm = this;
+    updateState.call(this, state);
+  });
+  let no = '';
+  const send = async (e: Edit) => {
+    edits.push(e);
+    if (e.op === no) throw new Error(`No ${no}.`);
+    return view;
+  };
+  render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={said} />);
+  const box = screen.getByRole('textbox');
+  act(() => ref.current!.reveal(0));
+  const clip = (type: 'cut' | 'copy' | 'paste', data: Record<string, string> = {}) => {
+    const clipboardData = { getData: (k: string) => data[k] ?? '', setData: (k: string, v: string) => (data[k] = v), clearData: () => {}, items: [], files: [], types: Object.keys(data) };
+    fireEvent(box, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData }));
+    return data;
+  };
+  return { refuse: (op: string) => (no = op), edits, said, box, clip, view, choose: (pos: number) => act(() => pm.dispatch(pm.state.tr.setSelection(NodeSelection.create(pm.state.doc, pos)))) };
+}
+
+it('cuts and pastes pictures and Typst whole, by a number and not what the clipboard says', async () => {
+  const at = open();
+  at.box.focus();
+  getSelection()!.selectAllChildren(at.box);
+  fireEvent(document, new Event('selectionchange'));
+  const data = at.clip('cut');
+  await waitFor(() => expect(at.edits.map((e) => e.op)).toEqual(['canPaste', 'deleteRange']));
+  expect(at.said).not.toHaveBeenCalled();
+  expect(data['text/html']).not.toContain('image(');
+  at.clip('paste', data);
+  await waitFor(() => expect(at.edits.at(-1)).toMatchObject({ op: 'pasteHeld', held: { from: expect.any(Number) } }));
+  const last = at.edits.at(-1)!;
+  expect(last.op === 'pasteHeld' && last.held.source).toContain('#figure(image("a.png")');
+  // What is dragged after it is something else.
+  expect(data['text/html']).toContain('data-quoin="');
+  const dragged = document.createElement('div');
+  dragged.append(new Copier().serializeFragment(build(at.view).doc.content));
+  expect(dragged.querySelector('[data-quoin]')).toBeNull();
+  // A photograph is too much to read, and not needed for it.
+  at.clip('paste', { ...data, 'text/html': `${data['text/html']!}<img src="data:image/png;base64,${'A'.repeat(4_500_000)}">` });
+  await waitFor(() => expect(at.edits.filter((e) => e.op === 'pasteHeld')).toHaveLength(2));
+  // Where it does not fit its words go in, and Quoin says so.
+  at.refuse('pasteHeld');
+  at.clip('paste', data);
+  await waitFor(() => expect(at.said).toHaveBeenCalledWith('No pasteHeld.'));
+  expect(at.edits.at(-1)!.op).toBe('pasteRich');
+  // Somebody else's page with a number of its own is only words.
+  at.clip('paste', { ...data, 'text/html': data['text/html']!.replace(/data-quoin="[^"]*"/, 'data-quoin="1"') });
+  await waitFor(() => expect(at.edits.at(-1)!.op).toBe('pasteRich'));
+});
+
+it('cuts nothing that could not be pasted whole', async () => {
+  const at = open();
+  at.refuse('canPaste');
+  at.box.focus();
+  getSelection()!.selectAllChildren(at.box);
+  fireEvent(document, new Event('selectionchange'));
+  at.clip('cut');
+  await waitFor(() => expect(at.said).toHaveBeenCalledWith('No canPaste.'));
+  expect(at.edits).toHaveLength(1);
+});
+
+it('takes out a picture or a table that is chosen, with its caption and name', async () => {
+  const at = open();
+  const figures: number[] = [];
+  const { doc } = build(at.view);
+  doc.descendants((node, pos) => void (node.type.name === 'figure' && figures.push(pos)));
+  // The picture itself, as a click chooses it, and then the whole of the table.
+  at.choose(figures[0]! + 1);
+  fireEvent.keyDown(at.box, { key: 'Delete' });
+  await waitFor(() => expect(at.edits).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 10));
+  at.choose(figures[1]!);
+  fireEvent.keyDown(at.box, { key: 'Backspace' });
+  await waitFor(() => expect(at.edits).toHaveLength(2));
+  const taken = at.edits.map((e) => (e.op === 'removePiece' ? at.view.blocks.find((b) => b.index === e.block)!.range : null));
+  expect(taken.map((r) => r && new TextDecoder().decode(new TextEncoder().encode(at.view.source).slice(r.start, r.end)))).toEqual([expect.stringMatching(/^#figure\(image.* <dot>$/), expect.stringMatching(/^#table\(columns.*\)$/)]);
+});

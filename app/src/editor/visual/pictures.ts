@@ -79,6 +79,9 @@ export function usePictures(backend: Backend | null, file: string | null, view: 
   return looks;
 }
 
+/** The longer side of a copied picture, in dots. More only slows the program it is pasted in. */
+const WIDEST = 2000;
+
 /**
  * The picture's place in the writing: the picture, then what it shows, in
  * words.
@@ -91,7 +94,7 @@ export class PictureView implements NodeView {
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
   private image: HTMLImageElement | null = null;
-  private node: PMNode;
+  node: PMNode;
   private readonly look: (path: string) => Look | undefined;
 
   constructor(node: PMNode, look: (path: string) => Look | undefined) {
@@ -181,6 +184,23 @@ export class PictureView implements NodeView {
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
     // Someone going from button to button hears which picture each is for.
     for (const button of [this.action, this.size]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
+  }
+
+  /** The picture as it is shown, to go on the clipboard. */
+  asData(): string | null {
+    const { image } = this;
+    if (!image?.complete || !image.naturalWidth) return null;
+    const scale = Math.min(1, WIDEST / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    try {
+      canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png');
+    } catch {
+      // Some web views will not hand over a drawing made from an SVG.
+      return null;
+    }
   }
 
   ignoreMutation() {

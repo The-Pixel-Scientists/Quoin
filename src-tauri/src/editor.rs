@@ -19,6 +19,7 @@ use quoin_source::{
 use serde::{Deserialize, Serialize};
 
 use crate::assistant::Change as Asked;
+use crate::held::Held;
 
 /// One edit the person made, at byte offsets in the file's source.
 #[derive(Debug, Clone, Deserialize)]
@@ -44,6 +45,17 @@ pub enum Edit {
         at: usize,
         blocks: Vec<crate::clip::Rich>,
         text: String,
+    },
+    /// What was copied in Quoin itself, whole: pictures, live data, tables
+    /// as they are and other Typst. Refused where it does not fit.
+    PasteHeld {
+        at: usize,
+        held: Held,
+    },
+    /// Changes nothing. Refused when what is about to be cut could not be
+    /// pasted whole.
+    CanPaste {
+        held: Held,
     },
     /// Replaces the plain word at `from..to` with `text`: a spelling
     /// correction.
@@ -574,6 +586,7 @@ impl Edit {
             | Self::InsertMarked { at, .. }
             | Self::PasteText { at, .. }
             | Self::PasteRich { at, .. }
+            | Self::PasteHeld { at, .. }
             | Self::SplitBlock { at }
             | Self::BreakLine { at } => vec![at],
             Self::DeleteRange { from, to, .. } | Self::ReplaceText { from, to, .. } => {
@@ -599,9 +612,17 @@ impl Edit {
         }
     }
 
-    /// Which of the functions Quoin brings the document needs after this.
-    pub fn needs(&self) -> Needs {
+    /// What was copied in Quoin, when that is pasted or about to be cut.
+    pub fn held_mut(&mut self) -> Option<&mut Held> {
         match self {
+            Self::PasteHeld { held, .. } | Self::CanPaste { held } => Some(held),
+            _ => None,
+        }
+    }
+
+    /// Which of the functions Quoin brings the document needs after this.
+    pub fn needs(&self) -> Vec<Needs> {
+        let needs = match self {
             Self::InsertData { item, .. } | Self::ReplaceData { item, .. } => match item {
                 DataItem::Each { .. } => Needs::Each,
                 _ => Needs::Data,
@@ -623,15 +644,22 @@ impl Edit {
                 })
             }
             Self::PasteRich { blocks, .. } if crate::clip::marks(blocks) => Needs::Index(&MARKS),
-            _ => Needs::Nothing,
-        }
+            Self::PasteHeld { held, .. } => return held.needs(),
+            _ => return Vec::new(),
+        };
+        vec![needs]
     }
 }
+
+const NOT_CUT: &str = "Nothing was cut. Quoin could not paste all of it again from the middle of a title or a piece of Typst. Select the whole of that, and try again.";
+
+/// Said once its words are in instead.
+const ONLY_WORDS: &str = "Only the words went in. Pictures, live data and pieces of Typst go between paragraphs, not in a heading, a list or a table.";
+const OF_ANOTHER: &str = "Only the words went in. The rest needs something that is in the file it came from and not in this one.";
 
 /// The functions of Quoin's own Typst files that an edit uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Needs {
-    Nothing,
     /// The live data functions.
     Data,
     /// Those, and the one for a copy of each row.
@@ -915,6 +943,50 @@ struct Change {
 const MOST_UNDO: usize = 500;
 
 impl EditorDoc {
+    /// The changes at the top of the file that go with `edit`: `first`, the
+    /// functions it uses, and the title in the settings, which a PDF and a
+    /// screen reader give. That is the one on the page for as long as they
+    /// read the same. Each is for the file as those before it leave it.
+    fn needed_after(
+        &self,
+        edit: &Edit,
+        first: Option<Patch>,
+        titled: Option<String>,
+    ) -> Vec<Patch> {
+        let title = |d: &Document| d.title_again(titled.as_deref()?);
+        let needs = edit.needs();
+        let held = match edit {
+            Edit::PasteHeld { held, .. } => &held.imports[..],
+            _ => &[],
+        };
+        if needs.is_empty() && held.is_empty() {
+            return first.or_else(|| title(&self.doc)).into_iter().collect();
+        }
+        let mut doc = self.doc.clone();
+        let mut out = Vec::new();
+        let mut add = |doc: &mut Document, patch: Option<Patch>| {
+            if let Some(patch) = patch.filter(|p| doc.apply_locked(p).is_ok()) {
+                out.push(patch);
+            }
+        };
+        add(&mut doc, first);
+        for need in needs {
+            let patch = match need {
+                Needs::Index(functions) => doc.import_index(functions),
+                need => doc.import_data(need == Needs::Each),
+            };
+            add(&mut doc, patch);
+        }
+        for (file, names) in held {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let patch = doc.import_names(file, &names);
+            add(&mut doc, patch);
+        }
+        let patch = title(&doc);
+        add(&mut doc, patch);
+        out
+    }
+
     /// Opens `source` with the names `declarations` hold: the document's
     /// `quoin.toml` and its template's `typst.toml`, those it has.
     #[cfg(test)]
@@ -1172,9 +1244,27 @@ impl EditorDoc {
                     patch
                 })
             }
+            Edit::PasteHeld { at, held } => {
+                if held.stays {
+                    return Err(OF_ANOTHER.into());
+                }
+                match d.paste_held(*at, &held.source, held.from..held.to, &held.known, &held.reached) {
+                    Ok((patch, caret)) => {
+                        set_caret = Some(caret);
+                        Ok(patch)
+                    }
+                    Err(_) => return Err(ONLY_WORDS.into()),
+                }
+            }
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
+            }
+            Edit::CanPaste { held } => {
+                return match d.can_paste_held(&held.source, held.from..held.to, &held.known, &held.reached) {
+                    true => Ok(self.view(None)),
+                    false => Err(NOT_CUT.into()),
+                };
             }
             Edit::ReadyReferences { kind } => match d.ready_references(kind) {
                 Some(patch) => Ok(patch),
@@ -1608,7 +1698,10 @@ impl EditorDoc {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } | Edit::PasteRich { .. } | Edit::StartBlock { .. } => {
+            Edit::InsertText { .. }
+            | Edit::PasteRich { .. }
+            | Edit::PasteHeld { .. }
+            | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
@@ -1747,21 +1840,15 @@ impl EditorDoc {
                 style: Some(name), ..
             }
             | Edit::SetCharacterStyle { style: name, .. } => self.doc.import_style(name),
-            _ => match edit.needs() {
-                Needs::Nothing => None,
-                Needs::Index(functions) => self.doc.import_index(functions),
-                needs => self.doc.import_data(needs == Needs::Each),
-            },
+            _ => None,
         };
-        // The settings' title, which a PDF and a screen reader give, is the
-        // one on the page for as long as they read the same.
-        let needed = needed.or_else(|| self.doc.title_again(&titled?));
-        let mut needed: Vec<Change> = needed
+        let mut needed: Vec<Change> = self
+            .needed_after(edit, needed, titled)
+            .into_iter()
             .map(|patch| Change {
                 patch,
                 locked: true,
             })
-            .into_iter()
             .collect();
         // Read before the change, so it moves with what came before it.
         if let Some(mut patch) = naming {

@@ -124,6 +124,13 @@ they will in the finished document.
   Ctrl+Shift+V pastes only the words. Plain text keeps its lists, and the lines of
   an address. A copied picture, such as a screenshot, goes
   in as a dropped one does.
+- What you cut or copy in Quoin can be pasted anywhere in the same document, chapters
+  too, with its pictures, tables, live data and footnotes. After a cut,
+  what refers to a picture still does once it is pasted. Pasted into Word or an email, lists,
+  links, tables, pictures and footnotes arrive as what they are.
+- To delete a picture, a table or a chart, click it and press Delete. Backspace just after
+  one chooses it, and a second press deletes it. For a table, **More** has **Delete
+  table**.
 - A footnote from Word, LibreOffice or Google Docs is pasted as a footnote. Pictures
   among the words are left out, and Quoin says how many: copy each one on its own, or
   use **Picture**.

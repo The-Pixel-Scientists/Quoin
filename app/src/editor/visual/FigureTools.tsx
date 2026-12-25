@@ -241,6 +241,16 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
     },
     under('Columns', 'deleteColumn', 'Delete column', cell.columns < 2),
     under('Cells', 'mergeDown', 'Merge with cell below', row + deep >= part.to),
+    {
+      id: 'delete',
+      group: 'Table',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={() => apply({ op: 'removePiece', block: cell.block })}>
+          Delete table
+        </Button>
+      ),
+    },
   ];
   return (
     <>

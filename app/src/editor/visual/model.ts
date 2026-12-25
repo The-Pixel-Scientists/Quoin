@@ -17,6 +17,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
+import type { HeldCopy } from './copied.ts';
 import type { StyleLook } from './styleLook.ts';
 
 export interface SourceRange {
@@ -305,6 +306,10 @@ export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
+  /** What was copied in Quoin, whole. Refused where it does not fit. */
+  | { op: 'pasteHeld'; at: number; held: HeldCopy }
+  /** Refused when what is about to be cut could not be pasted whole. */
+  | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par'; name: string; value: string | null }
@@ -437,6 +442,8 @@ export type TableChange =
 export interface CellPlace {
   /** The `table(...)` call. */
   table: SourceRange;
+  /** The block it is in, with its caption and name. */
+  block: number;
   /** Its first row and column, counted from 0 down the whole table with the header first. */
   row: number;
   column: number;
@@ -503,9 +510,11 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
 
 /** What a chip is in a copy as plain words. */
 export function chipText(chip: PMNode): string {
-  const { kind, label } = chip.attrs as Record<string, string>;
+  const { kind, label, note } = chip.attrs as Record<string, string>;
   if (kind === 'linebreak') return '\n';
-  return ['raw', 'link', 'math', 'ref', 'cite', 'data', 'fixed-text'].includes(kind!) ? label! : '';
+  // As the pages have it: no brackets round a year alone, nor round authors in the sentence.
+  if (kind === 'cite') return note ? label! : `(${label!})`;
+  return ['raw', 'link', 'math', 'ref', 'data', 'fixed-text'].includes(kind!) ? label! : '';
 }
 
 /** Puts Typst's drawing of the person's own document in `el`. It holds no script; a link in it would take the window away. */
@@ -1538,7 +1547,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
             empty: content.range.start + 1,
             runs,
             editable: true,
-            cell: { table: table.range, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader },
+            cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader },
           });
           rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
           cellAt = end + 1;
