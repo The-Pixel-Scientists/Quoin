@@ -175,6 +175,15 @@ fn dashes(line: &str) -> Option<Vec<(usize, usize)>> {
     out.iter().all(|(s, e)| e - s > 1).then_some(out)
 }
 
+/// Whether a letter takes the room of two, as Chinese, Japanese and Korean
+/// ones do.
+fn is_wide(c: char) -> bool {
+    matches!(u32::from(c),
+        0x1100..=0x115f | 0x2e80..=0xa4cf | 0xac00..=0xd7a3 | 0xf900..=0xfaff
+        | 0xfe30..=0xfe6f | 0xff00..=0xff60 | 0xffe0..=0xffe6 | 0x1f300..=0x1faff
+        | 0x20000..=0x3fffd)
+}
+
 /// A table with dashes under its header, whose cells stand under them:
 ///
 /// ```text
@@ -206,8 +215,14 @@ fn dashed(lines: &[&str]) -> Option<(Drawn, usize)> {
     if columns.len() < 2 || (!above && start > 1) || (above && start == from) {
         return None;
     }
+    // Pandoc lines cells up by how wide they look, so a wide letter has
+    // an empty one after it, which `joined` takes out.
     let cells = |line: &str| -> Vec<String> {
-        let letters: Vec<char> = line.chars().collect();
+        let letters: Vec<char> = line
+            .chars()
+            .flat_map(|c| [Some(c), is_wide(c).then_some('\0')])
+            .flatten()
+            .collect();
         let cut = |n: usize| {
             let start = if n == 0 { 0 } else { columns[n].0 };
             let end = columns.get(n + 1).map_or(letters.len(), |c| c.0);
@@ -222,7 +237,7 @@ fn dashed(lines: &[&str]) -> Option<(Drawn, usize)> {
         let rows: Vec<Vec<String>> = rows.iter().map(|l| cells(l)).collect();
         let cell = |n: usize| {
             let parts: Vec<String> = rows.iter().map(|r| r[n].clone()).collect();
-            one_line(&parts).replace('|', "\\|")
+            one_line(&parts).replace('\0', "").replace('|', "\\|")
         };
         (0..columns.len()).map(cell).collect()
     };
@@ -311,6 +326,10 @@ mod tests {
                 "  Right Left     Mid   Every\n------- ------ ------- -----\n     12 a|b      c     d\n\nWords"
             ),
             "| Right | Left | Mid | Every |\n| -: | :- | :-: | - |\n| 12 | a\\|b | c | d |\n\n\nWords\n"
+        );
+        assert_eq!(
+            redrawn("Port   Boats\n------ -----\n東京   12\nab     7\n"),
+            "| Port | Boats |\n| :- | - |\n| 東京 | 12 |\n| ab | 7 |\n\n"
         );
         assert_eq!(
             redrawn("--- ---\n  1 a\n  2 b\n--- ---\n"),

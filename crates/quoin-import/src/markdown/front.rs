@@ -61,17 +61,27 @@ impl FrontMatter {
     pub(super) fn read(yaml: &str) -> Self {
         let mut out = Self::default();
         let mut key = String::new();
+        // How far in the first of the authors is.
+        let mut first = None;
         let mut lines = yaml.lines().peekable();
         while let Some(line) = lines.next() {
             let inner = line.trim_start();
             if inner.len() < line.len() || inner.starts_with("- ") {
-                out.nested(&key, inner);
+                let far = line.len() - inner.len();
+                let is_item = inner.starts_with("- ");
+                match key.as_str() {
+                    "author" | "authors" => {
+                        out.author(inner, far, *first.get_or_insert((far, is_item)))
+                    }
+                    _ => out.nested(&key, inner, is_item),
+                }
                 continue;
             }
             let Some((k, v)) = line.split_once(':') else {
                 continue;
             };
             key = k.trim().to_ascii_lowercase();
+            first = None;
             let v = v.trim();
             // Text over the lines below, `|` as they are and `>` as one.
             if v.starts_with(['|', '>']) && v[1..].trim_matches(['-', '+']).is_empty() {
@@ -97,18 +107,32 @@ impl FrontMatter {
         out
     }
 
+    /// A line about the authors: `- Ann`, `- name: Ann`, or `name: Ann` on a
+    /// line of its own. `far` is how far in it is, and `first` how far the
+    /// first of them is and whether it is in a list. What is further in, such
+    /// as where they work, has names too.
+    fn author(&mut self, inner: &str, far: usize, first: (usize, bool)) {
+        let item = inner.strip_prefix("- ").map(str::trim_start);
+        let within = match (item, first) {
+            (Some(item), (at, true)) if far == at => {
+                if !item.contains(": ") && !item.ends_with(':') {
+                    self.authors.extend(value(item));
+                }
+                item
+            }
+            // Under the words of the item.
+            (None, (at, true)) if far == at + 2 => inner,
+            (None, (at, false)) if far == at => inner,
+            _ => return,
+        };
+        self.authors
+            .extend(within.strip_prefix("name:").and_then(value));
+    }
+
     /// A line inside another setting.
-    fn nested(&mut self, key: &str, inner: &str) {
-        let is_item = inner.starts_with("- ");
+    fn nested(&mut self, key: &str, inner: &str, is_item: bool) {
         let item = inner.strip_prefix("- ").unwrap_or(inner);
         match key {
-            // `- Ann` or `- name: Ann`.
-            "author" | "authors" => {
-                let name = item.strip_prefix("name:");
-                if name.is_some() || (is_item && !item.contains(": ")) {
-                    self.authors.extend(value(name.unwrap_or(item)));
-                }
-            }
             "bibliography" if is_item => self.bibliography.extend(value(item)),
             // Quarto and R Markdown set these for each kind of file.
             "format" | "output" => {
@@ -179,6 +203,12 @@ mod tests {
         let f = FrontMatter::read(
             "title: >\n  A long\n  title\nabstract: |\n  One.\n\n  Two, \"three\".\nbibliography:\n  - a.bib\n  - 'b.json'\nformat:\n  html:\n    toc: true\n  pdf:\n    number-sections: true\ncsl: styles/apa.csl\nnocite: |\n  @*\n",
         );
+        let authors = FrontMatter::read(
+            "author:\n  - name: Ann Lee\n    roles:\n      - writing\n    affiliations:\n      - name: Quay University\n  - email: b@x.org\n    name: Bo\n  - Cy\neditor:\n  - Dee\n",
+        );
+        assert_eq!(authors.authors, ["Ann Lee", "Bo", "Cy"]);
+        let one = FrontMatter::read("author:\n  name: Ann\n  affiliation:\n    name: Quay\n");
+        assert_eq!(one.authors, ["Ann"]);
         assert_eq!(f.title.as_deref(), Some("A long title"));
         assert_eq!(f.summary.as_deref(), Some("One.\n\nTwo, \"three\"."));
         assert_eq!(f.bibliography, ["a.bib", "b.json"]);

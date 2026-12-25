@@ -324,3 +324,38 @@ fn tables_as_pandoc_writes_them() {
         "#figure(\n  table(\n    columns: 2,\n    align: (auto, right),\n    table.header[Month][Boats],\n    [May], [*12* \\ \\ - a],\n  ),\n  caption: [By month],\n) <tbl-boats>\n\n#figure(\n  table(\n    columns: 2,\n    align: (left, right),\n    table.header[Month][Boats],\n    [June], [14],\n  ),\n  caption: [Later],\n)"
     );
 }
+
+#[test]
+fn citations_in_notes_and_highlights() {
+    let (text, _) = reads(
+        "a.md",
+        "---\nbibliography: refs.bib\n---\nA^[See @smith2010, p. 4 and H~2~O.] ==by [@lee2012]==.",
+    );
+    assert_eq!(
+        text,
+        "A#footnote[See #cite(<smith2010>, form: \"prose\"), p. 4 and H#sub[2]O.] #highlight[by #cite(<lee2012>)].\n\n#bibliography(\"references.bib\", style: \"chicago-author-date\")"
+    );
+}
+
+#[test]
+fn names_and_code_of_plain_markdown_stay() {
+    converts(
+        "Ask @sec-ops or [@tab-team]. Run `[[ -f x ]]` and `%%time` first.\n\nThen \\@ref(b).",
+        "Ask \\@sec-ops or \\[\\@tab-team\\]. Run `[[ -f x ]]` and `%%time` first.\n\nThen \\@ref(b).",
+    );
+    // One name in the file does not make references of the others.
+    converts(
+        "$$ x $$ {#eq-one}\n\nAsk @sec-ops of @eq-one.",
+        "$ x $ <eq-one>\n\nAsk \\@sec-ops of #ref(<eq-one>).",
+    );
+}
+
+#[test]
+fn a_file_that_names_itself_ends() {
+    let folder = Folder::new();
+    let line = "{{< include a.qmd >}}\n";
+    folder.write("a.qmd", line.repeat(1000).as_bytes());
+    let start = std::time::Instant::now();
+    quoin_import::import(&folder.path("a.qmd")).unwrap();
+    assert!(start.elapsed().as_secs() < 20);
+}

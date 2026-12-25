@@ -18,46 +18,66 @@ pub(super) fn is_numbered(name: &str) -> bool {
     })
 }
 
-/// `runs` with those read. The keys that cite nothing go in `missing`.
-pub(super) fn read(
-    runs: Vec<Inline>,
-    pandoc: bool,
-    works: &Works,
-    missing: &mut Vec<String>,
-) -> Vec<Inline> {
-    // An escape or a quotation mark cuts words in pieces.
-    let mut joined: Vec<Inline> = Vec::with_capacity(runs.len());
-    for run in runs {
-        match (joined.last_mut(), run) {
-            (Some(Inline::Text(before)), Inline::Text(t)) => before.push_str(&t),
-            (_, run) => joined.push(run),
+/// What the marks in a file can mean.
+pub(super) struct Marks<'a> {
+    pub(super) pandoc: bool,
+    /// Whether `@fig-quay` is a reference, and not somebody's name.
+    pub(super) names: bool,
+    pub(super) works: &'a Works,
+    /// The keys that cite nothing.
+    pub(super) missing: &'a mut Vec<String>,
+}
+
+impl Marks<'_> {
+    /// `runs` with those read.
+    pub(super) fn read(&mut self, runs: Vec<Inline>) -> Vec<Inline> {
+        // An escape or a quotation mark cuts words in pieces.
+        let mut joined: Vec<Inline> = Vec::with_capacity(runs.len());
+        for run in runs {
+            match (joined.last_mut(), run) {
+                (Some(Inline::Text(before)), Inline::Text(t)) => before.push_str(&t),
+                (_, run) => joined.push(run),
+            }
         }
-    }
-    if !joined
-        .iter()
-        .any(|r| matches!(r, Inline::Text(t) if t.contains(['@', '^', '=', '[', '~'])))
-    {
-        return joined;
-    }
-    let joined = wrapped(joined, "^[", &|inner| Inline::Footnote {
-        name: String::new(),
-        body: vec![Block::Paragraph(inner)],
-    });
-    let joined = wrapped(joined, "==", &|inner| {
-        Inline::Marked(Mark::Highlight, inner)
-    });
-    let mut out = Vec::new();
-    for run in joined {
-        match run {
-            Inline::Text(t) => words(&t, pandoc, works, missing, &mut out),
-            run => out.push(run),
+        if !joined
+            .iter()
+            .any(|r| matches!(r, Inline::Text(t) if t.contains(['@', '^', '=', '[', '~'])))
+        {
+            return joined;
         }
+        let joined = wrapped(joined, "^[", &mut |inner| Inline::Footnote {
+            name: String::new(),
+            body: vec![Block::Paragraph(self.lit(inner))],
+        });
+        self.lit(joined)
     }
-    out
+
+    /// `runs` with what is picked out in them, and what is in that.
+    fn lit(&mut self, runs: Vec<Inline>) -> Vec<Inline> {
+        let runs = wrapped(runs, "==", &mut |inner| {
+            Inline::Marked(Mark::Highlight, self.all_words(inner))
+        });
+        self.all_words(runs)
+    }
+
+    fn all_words(&mut self, runs: Vec<Inline>) -> Vec<Inline> {
+        let mut out = Vec::new();
+        for run in runs {
+            match run {
+                Inline::Text(t) => self.words(&t, &mut out),
+                run => out.push(run),
+            }
+        }
+        out
+    }
 }
 
 /// Makes one run of all from `sign` up to what closes it.
-fn wrapped(runs: Vec<Inline>, sign: &str, make: &dyn Fn(Vec<Inline>) -> Inline) -> Vec<Inline> {
+fn wrapped(
+    runs: Vec<Inline>,
+    sign: &str,
+    make: &mut dyn FnMut(Vec<Inline>) -> Inline,
+) -> Vec<Inline> {
     let mut out: Vec<Inline> = Vec::new();
     let mut rest: std::collections::VecDeque<Inline> = runs.into();
     while let Some(run) = rest.pop_front() {
@@ -149,51 +169,6 @@ fn closes(text: &str, sign: &str, depth: &mut usize) -> Option<usize> {
     None
 }
 
-/// Citations, references and picked out words among plain ones.
-fn words(
-    text: &str,
-    pandoc: bool,
-    works: &Works,
-    missing: &mut Vec<String>,
-    out: &mut Vec<Inline>,
-) {
-    let mut plain = String::new();
-    let mut at = 0;
-    while let Some(c) = text[at..].chars().next() {
-        let rest = &text[at..];
-        let before = text[..at].chars().next_back();
-        let found = match c {
-            '[' => group(rest, works, missing),
-            '@' if !before.is_some_and(char::is_alphanumeric) => single(rest, works, &mut plain),
-            '^' | '~' if pandoc => raised(rest, c),
-            _ => None,
-        };
-        match found {
-            Some((runs, length)) => {
-                for run in runs {
-                    match run {
-                        Inline::Text(t) => plain.push_str(&t),
-                        run => {
-                            if !plain.is_empty() {
-                                out.push(Inline::Text(std::mem::take(&mut plain)));
-                            }
-                            out.push(run);
-                        }
-                    }
-                }
-                at += length;
-            }
-            None => {
-                plain.push(c);
-                at += c.len_utf8();
-            }
-        }
-    }
-    if !plain.is_empty() {
-        out.push(Inline::Text(plain));
-    }
-}
-
 /// `^2^` or `~2~` in the middle of a word, as in x^2^ and H~2~O.
 fn raised(text: &str, sign: char) -> Option<(Vec<Inline>, usize)> {
     let inside = &text[1..];
@@ -225,43 +200,6 @@ fn name(text: &str) -> Option<(&str, usize)> {
     (name.starts_with(is_letter)).then_some((name, name.len() + 1))
 }
 
-/// What a name stands for in a sentence: `@smith2010 [p. 4]` or `@fig-quay`.
-fn single(text: &str, works: &Works, before: &mut String) -> Option<(Vec<Inline>, usize)> {
-    // Bookdown writes the number alone, after "Figure".
-    if let Some(inside) = text.strip_prefix("@ref(") {
-        let end = inside.find(')')?;
-        let how = match without_word(before, false) {
-            Some(rest) => {
-                *before = rest;
-                Reference::Full
-            }
-            None => Reference::Number,
-        };
-        let run = Inline::Reference(inside[..end].into(), how);
-        return Some((vec![run], end + 6));
-    }
-    let (name, length) = name(text)?;
-    if works.key(name).is_some() {
-        let after = &text[length..];
-        let detail = after
-            .strip_prefix(" [")
-            .and_then(|d| d.split_once(']'))
-            .map(|(d, _)| d)
-            .filter(|d| !d.is_empty() && !d.contains(['[', '@']));
-        let taken = detail.map_or(0, |d| d.len() + 3);
-        let run = Inline::Cite {
-            key: name.into(),
-            how: Cited::Prose,
-            detail: said(detail.unwrap_or_default()),
-        };
-        return Some((vec![run], length + taken));
-    }
-    is_numbered(name).then(|| {
-        let run = Inline::Reference(name.into(), Reference::Full);
-        (vec![run], length)
-    })
-}
-
 /// What a citation says after its work, without the comma before it.
 fn said(text: &str) -> Vec<Inline> {
     let text = text.trim_start_matches([',', ' ']).trim_end();
@@ -271,74 +209,152 @@ fn said(text: &str) -> Vec<Inline> {
     }
 }
 
-/// Something in square brackets: `[see @smith2010, p. 4; @lee2012]` or
-/// `[words]{.underline}`.
-fn group(text: &str, works: &Works, missing: &mut Vec<String>) -> Option<(Vec<Inline>, usize)> {
-    let end = 1 + text[1..].find(['[', ']'])?;
-    let inside = &text[1..end];
-    if !text[end..].starts_with(']') {
-        return None;
-    }
-    let after = &text[end + 1..];
-    if after.starts_with('{') {
-        let (attributes, length) = Attributes::read(after)?;
-        let marks = [
-            ("underline", Mark::Underline),
-            ("ul", Mark::Underline),
-            ("mark", Mark::Highlight),
-            ("highlight", Mark::Highlight),
-            ("smallcaps", Mark::SmallCaps),
-        ];
-        let mark = marks.into_iter().find(|(class, _)| attributes.has(class));
-        let words = Inline::Text(inside.into());
-        let run = match mark {
-            Some((_, mark)) => Inline::Marked(mark, vec![words]),
-            None => words,
-        };
-        return Some((vec![run], end + 1 + length));
-    }
-    let mut out = Vec::new();
-    for item in inside.split(';') {
-        let at = item.match_indices('@').map(|(at, _)| at).find(|at| {
-            let before = item[..*at].chars().next_back();
-            !before.is_some_and(char::is_alphanumeric)
-        })?;
-        let (name, length) = name(&item[at..])?;
-        let after = &item[at + length..];
-        let before = item[..at].trim_start();
-        let alone = before.ends_with('-');
-        let before = before.trim_end_matches('-');
-        if works.key(name).is_some() {
-            if !before.is_empty() {
-                out.push(Inline::Text(before.into()));
-            }
-            out.push(Inline::Cite {
-                key: name.into(),
-                how: if alone { Cited::Year } else { Cited::Plain },
-                detail: said(after),
-            });
-        } else if is_numbered(name) {
-            if !out.is_empty() {
-                out.push(Inline::Text(", ".into()));
-            }
-            // Words before it are there instead of "Figure".
-            let how = match alone || !before.is_empty() {
-                true => Reference::Number,
-                false => Reference::Full,
+impl Marks<'_> {
+    /// Citations, references and picked out words among plain ones.
+    fn words(&mut self, text: &str, out: &mut Vec<Inline>) {
+        let mut plain = String::new();
+        let mut at = 0;
+        while let Some(c) = text[at..].chars().next() {
+            let rest = &text[at..];
+            let before = text[..at].chars().next_back();
+            let found = match c {
+                '[' => self.group(rest),
+                '@' if !before.is_some_and(char::is_alphanumeric) => self.single(rest, &mut plain),
+                '^' | '~' if self.pandoc => raised(rest, c),
+                _ => None,
             };
-            if !before.is_empty() {
-                out.push(Inline::Text(before.into()));
+            match found {
+                Some((runs, length)) => {
+                    for run in runs {
+                        match run {
+                            Inline::Text(t) => plain.push_str(&t),
+                            run => {
+                                if !plain.is_empty() {
+                                    out.push(Inline::Text(std::mem::take(&mut plain)));
+                                }
+                                out.push(run);
+                            }
+                        }
+                    }
+                    at += length;
+                }
+                None => {
+                    plain.push(c);
+                    at += c.len_utf8();
+                }
             }
-            out.push(Inline::Reference(name.into(), how));
-            if !after.trim().is_empty() {
-                out.push(Inline::Text(after.into()));
-            }
-        } else {
-            if !works.is_empty() {
-                missing.push(name.into());
-            }
-            return None;
+        }
+        if !plain.is_empty() {
+            out.push(Inline::Text(plain));
         }
     }
-    Some((out, end + 1))
+
+    /// What a name stands for in a sentence: `@smith2010 [p. 4]` or `@fig-quay`.
+    fn single(&self, text: &str, before: &mut String) -> Option<(Vec<Inline>, usize)> {
+        // Bookdown writes the number alone, after "Figure".
+        if let Some(inside) = text.strip_prefix("@ref(").filter(|_| self.pandoc) {
+            let end = inside.find(')')?;
+            let how = match without_word(before, false) {
+                Some(rest) => {
+                    *before = rest;
+                    Reference::Full
+                }
+                None => Reference::Number,
+            };
+            let run = Inline::Reference(inside[..end].into(), how);
+            return Some((vec![run], end + 6));
+        }
+        let (name, length) = name(text)?;
+        if self.works.key(name).is_some() {
+            let after = &text[length..];
+            let detail = after
+                .strip_prefix(" [")
+                .and_then(|d| d.split_once(']'))
+                .map(|(d, _)| d)
+                .filter(|d| !d.is_empty() && !d.contains(['[', '@']));
+            let taken = detail.map_or(0, |d| d.len() + 3);
+            let run = Inline::Cite {
+                key: name.into(),
+                how: Cited::Prose,
+                detail: said(detail.unwrap_or_default()),
+            };
+            return Some((vec![run], length + taken));
+        }
+        (self.names && is_numbered(name)).then(|| {
+            let run = Inline::Reference(name.into(), Reference::Full);
+            (vec![run], length)
+        })
+    }
+
+    /// Something in square brackets: `[see @smith2010, p. 4; @lee2012]` or
+    /// `[words]{.underline}`.
+    fn group(&mut self, text: &str) -> Option<(Vec<Inline>, usize)> {
+        let end = 1 + text[1..].find(['[', ']'])?;
+        let inside = &text[1..end];
+        if !text[end..].starts_with(']') {
+            return None;
+        }
+        let after = &text[end + 1..];
+        if after.starts_with('{') {
+            let (attributes, length) = Attributes::read(after)?;
+            let marks = [
+                ("underline", Mark::Underline),
+                ("ul", Mark::Underline),
+                ("mark", Mark::Highlight),
+                ("highlight", Mark::Highlight),
+                ("smallcaps", Mark::SmallCaps),
+            ];
+            let mark = marks.into_iter().find(|(class, _)| attributes.has(class));
+            let words = Inline::Text(inside.into());
+            let run = match mark {
+                Some((_, mark)) => Inline::Marked(mark, vec![words]),
+                None => words,
+            };
+            return Some((vec![run], end + 1 + length));
+        }
+        let mut out = Vec::new();
+        for item in inside.split(';') {
+            let at = item.match_indices('@').map(|(at, _)| at).find(|at| {
+                let before = item[..*at].chars().next_back();
+                !before.is_some_and(char::is_alphanumeric)
+            })?;
+            let (name, length) = name(&item[at..])?;
+            let after = &item[at + length..];
+            let before = item[..at].trim_start();
+            let alone = before.ends_with('-');
+            let before = before.trim_end_matches('-');
+            if self.works.key(name).is_some() {
+                if !before.is_empty() {
+                    out.push(Inline::Text(before.into()));
+                }
+                out.push(Inline::Cite {
+                    key: name.into(),
+                    how: if alone { Cited::Year } else { Cited::Plain },
+                    detail: said(after),
+                });
+            } else if self.names && is_numbered(name) {
+                if !out.is_empty() {
+                    out.push(Inline::Text(", ".into()));
+                }
+                // Words before it are there instead of "Figure".
+                let how = match alone || !before.is_empty() {
+                    true => Reference::Number,
+                    false => Reference::Full,
+                };
+                if !before.is_empty() {
+                    out.push(Inline::Text(before.into()));
+                }
+                out.push(Inline::Reference(name.into(), how));
+                if !after.trim().is_empty() {
+                    out.push(Inline::Text(after.into()));
+                }
+            } else {
+                if !self.works.is_empty() {
+                    self.missing.push(name.into());
+                }
+                return None;
+            }
+        }
+        Some((out, end + 1))
+    }
 }

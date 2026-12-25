@@ -62,28 +62,37 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
     let mut blocks = Vec::new();
     let mut code = Code::default();
     let mut hidden = false;
+    // Between a pair of dollar signs on lines of their own.
+    let mut maths = false;
     // An equation in LaTeX with no dollar signs, up to where it is read.
-    let mut equation: Option<String> = None;
+    let mut equation: Option<(String, String)> = None;
     for line in text.split_inclusive('\n') {
         let inner = line.trim();
         if code.holds(line) {
             out.push_str(line);
             continue;
         }
-        if let Some(tex) = equation.as_mut() {
+        if let Some((tex, end)) = equation.as_mut() {
             tex.push_str(line);
-            if inner.starts_with("\\end{") {
+            if inner.ends_with(end.as_str()) {
                 out.push_str(&dollars(tex));
                 equation = None;
             }
             continue;
         }
-        let environments = ["equation", "align", "gather", "multline", "eqnarray"];
-        let starts = inner
-            .strip_prefix("\\begin{")
-            .is_some_and(|name| environments.iter().any(|e| name.starts_with(e)));
-        if starts {
-            equation = Some(line.to_string());
+        // An empty line ends an equation that nothing closes.
+        let dollars_here = outside_code(line, "$$").len() % 2 == 1;
+        if maths || dollars_here {
+            maths = maths != dollars_here && !inner.is_empty();
+            out.push_str(line);
+            continue;
+        }
+        if let Some(name) = environment(inner) {
+            let end = format!("\\end{{{name}}}");
+            match inner.ends_with(&end) {
+                true => out.push_str(&dollars(line)),
+                false => equation = Some((line.to_string(), end)),
+            }
             continue;
         }
         // Pandoc's short way to say it, which Markdown's reader drops.
@@ -95,12 +104,22 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
             out.push_str(&title);
             continue;
         }
-        if vault && (hidden || inner.contains("%%")) {
-            for (n, part) in line.split("%%").enumerate() {
-                hidden ^= n > 0;
+        let hides = if vault {
+            outside_code(line, "%%")
+        } else {
+            Vec::new()
+        };
+        if hidden || !hides.is_empty() {
+            let mut from = 0;
+            for at in hides {
                 if !hidden {
-                    out.push_str(part);
+                    out.push_str(&line[from..at]);
                 }
+                hidden = !hidden;
+                from = at + 2;
+            }
+            if !hidden {
+                out.push_str(&line[from..]);
             }
             if !out.ends_with('\n') {
                 out.push('\n');
@@ -133,8 +152,55 @@ pub(super) fn signs(text: &str, vault: bool) -> (String, Vec<Attributes>) {
         }
     }
     // It never ended, so it was none.
-    out.extend(equation);
+    if hidden {
+        return signs(text, false);
+    }
+    out.extend(equation.map(|(tex, _)| tex));
     (out, blocks)
+}
+
+/// Where `sign` is in `line`, but for what is in code there.
+pub(super) fn outside_code(line: &str, sign: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(rest) = line.get(at..).filter(|r| !r.is_empty()) {
+        if rest.starts_with(sign) {
+            out.push(at);
+            at += sign.len();
+            continue;
+        }
+        let ticks = rest.len() - rest.trim_start_matches('`').len();
+        let letter = rest.chars().next().map_or(1, char::len_utf8);
+        if ticks == 0 {
+            at += letter;
+            continue;
+        }
+        // Code goes on to as many signs as it starts with.
+        let mut close = at + ticks;
+        let mut end = None;
+        while let Some(next) = line[close..].find('`') {
+            let from = close + next;
+            let run = line[from..].len() - line[from..].trim_start_matches('`').len();
+            close = from + run;
+            if run == ticks {
+                end = Some(close);
+                break;
+            }
+        }
+        at = end.unwrap_or(at + ticks);
+    }
+    out
+}
+
+/// The name of the environment of LaTeX's that a line starts, when it is
+/// one that needs no dollar signs.
+fn environment(line: &str) -> Option<&str> {
+    let (name, _) = line.strip_prefix("\\begin{")?.split_once('}')?;
+    let known = [
+        "equation", "align", "gather", "multline", "eqnarray", "flalign",
+    ];
+    let bare = name.strip_suffix('*').unwrap_or(name);
+    known.contains(&bare).then_some(name)
 }
 
 /// `> [!info] Tides` as the title of a box. The five kinds that GitHub has
@@ -222,6 +288,24 @@ mod tests {
             read("\\begin{equation}\n  x (\\#eq:a)\n\\end{equation}\n"),
             "\n$$\n  x \n$$ {#eq:a}\n\n"
         );
+        // One that has others in it, and one on a line of its own.
+        let inner = "\\begin{equation}\n\\begin{split}\na\n\\end{split}\n\\end{equation}\nb\n";
+        assert_eq!(
+            read(inner),
+            "\n$$\n\\begin{split}\na\n\\end{split}\n$$ \n\nb\n"
+        );
+        assert_eq!(
+            read("\\begin{align*}a\\end{align*}\n::: a\n"),
+            "\n$$\n\\begin{align*}a\\end{align*}\n$$ \n\n\n\u{f0000}0\n\n"
+        );
+        // What is between dollar signs stays.
+        for text in [
+            "$$\n\\begin{aligned}\na\n\\end{aligned}\n$$ {#eq-a}\n",
+            "$$\n\\begin{align}\na\n\\end{align}\n$$\n",
+            "\\begin{aligned}\n",
+        ] {
+            assert_eq!(read(text), text);
+        }
         assert_eq!(read("# A {-}\n"), "# A {.unnumbered}\n");
         assert_eq!(read("\\begin{align}\na"), "\\begin{align}\na");
     }
@@ -231,5 +315,9 @@ mod tests {
         let text = "a %%b%% c\n%%\nd\n%%\ne\n";
         assert_eq!(signs(text, true).0, "a  c\n\ne\n");
         assert_eq!(signs(text, false).0, text);
+        // Not in code, and not to the end of the file.
+        for text in ["`%%time` a\nb\n", "a %% b\nc\n"] {
+            assert_eq!(signs(text, true).0, text);
+        }
     }
 }

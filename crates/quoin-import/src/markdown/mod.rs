@@ -32,6 +32,7 @@ use crate::works::{FILE, Works};
 use attributes::{Attributes, width};
 use front::FrontMatter;
 use gather::gather;
+use lines::{Code, outside_code};
 
 /// Blocks nested deeper than this are read as plain text, so a file made
 /// to nest without end cannot exhaust the stack.
@@ -45,7 +46,7 @@ pub fn read(
     pictures: &mut Pictures,
     notes: &mut Notes,
 ) -> Doc {
-    let text = &with_included(text, folder, &mut 0, notes);
+    let text = &with_included(text, folder, &mut (0, 0), notes);
     let front = FrontMatter::read(&front_of(text));
     let pandoc = pandoc || front.pandoc;
     let vault = is_vault(text, folder);
@@ -65,6 +66,8 @@ pub fn read(
         pandoc,
     );
     options.set(Options::ENABLE_WIKILINKS, vault);
+    // In other Markdown a name such as `@sec-ops` is somebody's.
+    let names = pandoc || text.contains("{#");
     let mut reader = Reader {
         source: &text,
         events: Parser::new_ext(&text, options).into_offset_iter().collect(),
@@ -73,6 +76,7 @@ pub fn read(
         folder,
         options,
         pandoc,
+        names,
         divs,
         pictures,
         notes,
@@ -129,7 +133,7 @@ pub fn read(
         doc.blocks.pop();
     }
     place_footnotes(&mut doc.blocks, &mut footnotes);
-    settle_links(&mut doc, &works, notes);
+    settle_links(&mut doc, &works, pandoc, notes);
     for key in missing {
         notes.add(Kind::CitationMissing, key);
     }
@@ -149,10 +153,15 @@ pub fn read(
 /// `text` with the files that Quarto would put in it, each named on a line
 /// such as `{{< include method.qmd >}}`.
 ///
-/// `read` counts them, for a file may name itself.
-fn with_included(text: &str, folder: &Path, read: &mut usize, notes: &mut Notes) -> String {
+/// `read` counts them and how long they are, for a file may name itself.
+fn with_included(
+    text: &str,
+    folder: &Path,
+    read: &mut (usize, usize),
+    notes: &mut Notes,
+) -> String {
     const SIGN: &str = "{{< include ";
-    if !text.contains(SIGN) || *read > 100 {
+    if !text.contains(SIGN) {
         return text.into();
     }
     let mut out = String::with_capacity(text.len());
@@ -163,9 +172,12 @@ fn with_included(text: &str, folder: &Path, read: &mut usize, notes: &mut Notes)
             continue;
         };
         let name = name.trim().trim_matches(['"', '\'']);
-        *read += 1;
-        match read_beside(folder, name).and_then(|b| crate::text(b).ok()) {
+        read.0 += 1;
+        let room = read.0 <= 200 && read.1 < 20_000_000;
+        let bytes = room.then(|| read_beside(folder, name)).flatten();
+        match bytes.and_then(|b| crate::text(b).ok()) {
             Some(text) => {
+                read.1 += text.len();
                 out.push_str(&with_included(&text, folder, read, notes));
                 out.push('\n');
             }
@@ -192,13 +204,16 @@ fn front_of(text: &str) -> String {
 /// two square brackets that are not also Markdown's.
 fn is_vault(text: &str, folder: &Path) -> bool {
     let vault = |f: &Path| f.join(".obsidian").is_dir();
-    folder.ancestors().take(8).any(vault)
-        || text.match_indices("[[").any(|(at, _)| {
-            let inside = &text[at + 2..];
-            let end = inside.find([']', '[', '\n']).unwrap_or(0);
+    let links = |line: &str| {
+        outside_code(line, "[[").into_iter().any(|at| {
+            let inside = &line[at + 2..];
+            let end = inside.find([']', '[']).unwrap_or(0);
             let after = inside[end..].strip_prefix("]]");
             end > 0 && after.is_some_and(|after| !after.starts_with(['(', '[']))
         })
+    };
+    let mut code = Code::default();
+    folder.ancestors().take(8).any(vault) || text.lines().any(|l| !code.holds(l) && links(l))
 }
 
 struct Reader<'a> {
@@ -210,6 +225,8 @@ struct Reader<'a> {
     folder: &'a Path,
     options: Options,
     pandoc: bool,
+    /// Reads `@fig-quay` as a reference.
+    names: bool,
     /// What the blocks between colons say of themselves, by their number.
     divs: Vec<Attributes>,
     pictures: &'a mut Pictures,
@@ -299,6 +316,7 @@ impl<'a> Reader<'a> {
             notes: self.notes,
             folder: self.folder,
             pandoc: self.pandoc,
+            names: self.names,
             options: self.options,
         };
         let runs = match other.next() {
@@ -784,7 +802,13 @@ impl<'a> Reader<'a> {
             }
         }
         self.depth -= 1;
-        marks::read(runs.take(), self.pandoc, &self.works, &mut self.missing)
+        let mut marks = marks::Marks {
+            pandoc: self.pandoc,
+            names: self.names,
+            works: &self.works,
+            missing: &mut self.missing,
+        };
+        marks.read(runs.take())
     }
 
     /// The picture at `url`, or what stands in for one Quoin cannot bring.
@@ -1083,7 +1107,7 @@ fn place_footnotes(blocks: &mut [Block], notes: &mut HashMap<String, Vec<Block>>
 
 /// Points `#section` links at the headings they name, as GitHub makes the
 /// names, and labels only the headings something points at.
-fn settle_links(doc: &mut Doc, works: &Works, notes: &mut Notes) {
+fn settle_links(doc: &mut Doc, works: &Works, pandoc: bool, notes: &mut Notes) {
     let blocks = &mut doc.blocks;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut names: Vec<String> = Vec::new();
@@ -1143,6 +1167,7 @@ fn settle_links(doc: &mut Doc, works: &Works, notes: &mut Notes) {
                         used.insert(name.clone());
                         name.clone_from(label);
                     }
+                    (None, _) if !pandoc => *run = Inline::Text(format!("@{name}")),
                     (None, _) => {
                         notes.add(Kind::ReferenceMissing, name.as_str());
                         *run = Inline::Text("??".into());
