@@ -1569,15 +1569,16 @@ impl Document {
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
         // A slot marker stays on a line of its own, and so does a figure.
         let alone = |i: usize| self.slot_marker(i).is_some() || self.is_figure(i);
-        if alone(block) || alone(i) {
+        // Neither do words after a quotation that is in the same paragraph.
+        let more = self.after_quotation(i).is_some_and(|m| !m.is_empty());
+        if alone(block) || alone(i) || more {
             return Err(EditError::NoNeighbour);
         }
         // What is left of a heading or an item is its words.
         let sign = match next.kind {
             BlockKind::Paragraph => 0,
             BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
-                let text = &self.src.text()[next.range.clone()];
-                text.find(' ').map_or(text.trim_end().len(), |i| i + 1)
+                sign_len(self.src.text()[next.range.clone()].trim_end())
             }
             _ => return Err(EditError::NoNeighbour),
         };
@@ -1587,7 +1588,10 @@ impl Document {
         let line = |words: &str| !one_line || !words.trim_end().contains('\n');
         // The words go into a quotation or centred words before them, and come
         // out of one that they are in.
-        let apart = |i: usize| self.is_quotation(i) || self.is_aligned(i);
+        let apart = |i: usize| match self.after_quotation(i) {
+            Some(more) => more.is_empty() || (more.starts_with('<') && more.ends_with('>')),
+            None => self.is_aligned(i),
+        };
         if apart(block) || apart(i) {
             let ends = match apart(block) {
                 true => self.words_held(block).ok_or(EditError::NoNeighbour)?.0.end,
@@ -1655,11 +1659,7 @@ impl Document {
         let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
             BlockKind::Paragraph => 0,
-            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
-                let m = text.find(' ').map(|i| i + 1).unwrap_or(text.len());
-                // Keep "1." style numbers out of it: only plain markers.
-                m
-            }
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => sign_len(text),
             _ => return Err(EditError::WrongKind),
         };
         if text.trim_end().contains('\n') {
@@ -2737,6 +2737,12 @@ fn give_leading_spaces(blocks: &mut Vec<Block>, text: &str) {
             blocks.remove(i - 1);
         }
     }
+}
+
+/// How long the sign that a heading or an item starts with is, with the
+/// space or tab after it.
+fn sign_len(text: &str) -> usize {
+    text.find(char::is_whitespace).map_or(text.len(), |i| i + 1)
 }
 
 fn is_item(kind: &BlockKind) -> bool {

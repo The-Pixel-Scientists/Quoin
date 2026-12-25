@@ -60,6 +60,13 @@ impl Document {
         Some((words, self.attribution(&quote).is_none()))
     }
 
+    /// What a paragraph that starts with a quotation says after it.
+    pub(crate) fn after_quotation(&self, block: usize) -> Option<&str> {
+        let quote = self.quote_in(block)?;
+        let rest = &self.source()[quote.call.end..self.blocks[block].range.end];
+        Some(rest.trim().trim_start_matches(';').trim_start())
+    }
+
     /// The value of the quotation's `attribution`, and the whole argument.
     fn attribution<'a>(&self, quote: &Quote<'a>) -> Option<(LinkedNode<'a>, LinkedNode<'a>)> {
         let named = |a: &LinkedNode<'a>| {

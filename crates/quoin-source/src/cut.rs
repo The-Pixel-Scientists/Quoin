@@ -251,6 +251,9 @@ impl Document {
             | SyntaxKind::Raw
             | SyntaxKind::Equation
                 if node.parent_kind() == Some(SyntaxKind::Markup) => {}
+            // Who a quotation is from, or a caption, is shown after the words
+            // that are written after it, so it was not selected with them.
+            SyntaxKind::Named if within(&r) => left.text.push_str(&s[r]),
             // Code: its words are in the content blocks it holds.
             _ if node.children().next().is_none() => {
                 if within(&r) {

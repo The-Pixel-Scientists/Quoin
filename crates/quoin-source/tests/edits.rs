@@ -290,6 +290,9 @@ fn delete_takes_in_a_heading_an_item_or_a_quotation() {
         ("First.\n\n= Heading\n", "First. Heading\n"),
         ("First.\n\n- one\n- two\n", "First. one\n- two\n"),
         ("First.\n\n Two.\n", "First. Two.\n"),
+        ("First.\n\n-\tone two\n", "First. one two\n"),
+        ("First.\n\n1.\tone two\n", "First. one two\n"),
+        ("First.\n\n=\tTitle words\n", "First. Title words\n"),
         ("= Title\n\nTwo\nlines\n", "= Title Two lines\n"),
         ("One\n\n#quote(block: true)[Two.]\n", "One Two.\n"),
         ("One\n\n#align(center)[ Two. ]\n", "One Two.\n"),
@@ -301,6 +304,15 @@ fn delete_takes_in_a_heading_an_item_or_a_quotation() {
             "#quote(block: true)[One.]\n\n#align(right)[Two]\n",
             "#quote(block: true)[One. Two]\n",
         ),
+        (
+            "#quote(block: true)[One.] <said>\n\nTwo\n",
+            "#quote(block: true)[One. Two] <said>\n",
+        ),
+        // The paragraph goes on after this one.
+        (
+            "#quote(block: true)[One.]\nmore\n\nTwo\n",
+            "#quote(block: true)[One.]\nmore Two\n",
+        ),
     ] {
         let mut doc = open(source);
         doc.apply(&doc.join_with_next(0).unwrap()).unwrap();
@@ -309,6 +321,9 @@ fn delete_takes_in_a_heading_an_item_or_a_quotation() {
     for source in [
         // Whose words they are would be lost.
         "One\n\n#quote(block: true, attribution: [Ann])[Two.]\n",
+        // What comes after them would be, too.
+        "One\n\n#quote(block: true)[Two.]\nMore text.\n",
+        "One\n\n#quote(block: true)[Two.] <said>\n",
         "One\n\n#figure(image(\"a.png\"))\n",
         "One\n",
     ] {
@@ -1481,6 +1496,26 @@ fn without(text: &str, from: &str, to: &str) -> String {
     let range = text.find(from).unwrap()..text.find(to).unwrap() + to.len();
     doc.apply(&doc.delete_range(range).unwrap()).unwrap();
     doc.source().to_string()
+}
+
+#[test]
+fn words_shown_after_the_selection_stay() {
+    let text = "One\n\n#quote(block: true, attribution: [Ann])[Said by.]\n";
+    assert_eq!(
+        without(text, "ne\n", "[Said "),
+        "O\n\n#quote(block: true, attribution: [Ann])[by.]\n"
+    );
+    let text = "One\n\n#figure(caption: [Levels], table(columns: 2, [A], [B]))\n";
+    let made = without(text, "ne\n", "[A");
+    assert!(made.contains("caption: [Levels]"), "{made}");
+}
+
+#[test]
+fn a_kind_changes_after_a_tab_too() {
+    let mut doc = open("-\tone two\n");
+    doc.apply(&doc.set_block_kind(0, BlockKind::Paragraph).unwrap())
+        .unwrap();
+    assert_eq!(doc.source(), "one two\n");
 }
 
 #[test]
