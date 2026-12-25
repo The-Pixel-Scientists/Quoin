@@ -17,7 +17,6 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use quoin_source::Running;
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -26,7 +25,6 @@ use crate::across;
 use crate::colours;
 use crate::docx::leads_to;
 use crate::docx_contents;
-use crate::docx_edges;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, contains, data_uri, figure_alt, find_title, is_block,
     lay_cells, pixel_size, tag, text_of, words_of,
@@ -36,8 +34,10 @@ use crate::equation_numbers;
 use crate::front;
 use crate::index;
 use crate::latex_cites::{self, Works};
+use crate::latex_edges::Edges;
 use crate::latex_maths::{self, math};
 use crate::latex_numbers::{Counts, HEADINGS, List};
+use crate::latex_scripts;
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::sizes::{self, Wide};
@@ -54,7 +54,7 @@ pub(crate) fn library(row: Option<usize>) -> Library {
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub(crate) fn latex(
     document: &HtmlDocument,
-    look: &Look,
+    (look, mark, edges): (&Look, &str, Edges),
     world: &dyn World,
 ) -> Result<Vec<u8>, String> {
     let root = document.root();
@@ -64,6 +64,7 @@ pub(crate) fn latex(
         counts: Counts::of(document, works.is_some()),
         works,
         english: lang.is_none_or(|l| l.starts_with("en")),
+        rtl: attr(root, "dir") == Some("rtl"),
         title: root
             .children
             .iter()
@@ -73,7 +74,8 @@ pub(crate) fn latex(
             })
             .map(|title: String| escape(&title)),
         world: Some(world),
-        running: docx_edges::running(world, None),
+        mark: mark.to_owned(),
+        edges,
         sure_room: SURE_ROOM,
         ..Writer::default()
     };
@@ -92,9 +94,11 @@ struct Writer<'a> {
     works: Option<Works>,
     /// LaTeX's own words, such as "Figure", are in English.
     english: bool,
-    /// What is on every page, of which LaTeX gets the words across it and
-    /// whether the first has a number.
-    running: Running,
+    /// The lines start at the right.
+    rtl: bool,
+    /// The words across every page, and what else runs along them.
+    mark: String,
+    edges: Edges,
     /// How many letters of the words that come next are a number that LaTeX
     /// writes.
     swallow: usize,
@@ -111,6 +115,8 @@ struct Writer<'a> {
     world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
     title: Option<String>,
+    /// LaTeX writes the title.
+    titled: bool,
     /// Its authors, each as LaTeX, and its date, where a template has
     /// places for them.
     authors: Vec<String>,
@@ -297,6 +303,11 @@ impl<'a> Writer<'a> {
         self.paragraph_break();
     }
 
+    /// Whether there are words before this.
+    fn started(&self) -> bool {
+        !self.out.trim().is_empty()
+    }
+
     fn paragraph_break(&mut self) {
         if self.in_cell {
             // Table cells are paragraph boxes, where \par is allowed anywhere.
@@ -388,7 +399,7 @@ impl<'a> Writer<'a> {
         let heading = docx_contents::level(el).is_some();
         match slot {
             "subtitle" | "author" | "authors" | "byline" | "date" if !heading => {
-                if self.title.is_none() {
+                if self.title.is_none() || self.started() && !self.titled {
                     return false;
                 }
                 for line in lines_of(el) {
@@ -693,12 +704,20 @@ impl<'a> Writer<'a> {
                 self.in_title = true;
                 self.line(el);
                 self.in_title = false;
-                self.title = Some(closed(&std::mem::replace(&mut self.out, out)));
+                let words = closed(&std::mem::replace(&mut self.out, out));
+                self.title = Some(words.clone());
                 self.paragraph_break();
+                if self.started() {
+                    // LaTeX has its title start a page. A letter's subject
+                    // is under who it is from and to.
+                    let _ = writeln!(self.out, "\\section*{{{words}}}\n");
+                    return;
+                }
+                self.titled = true;
                 self.out.push_str("\\maketitle\n");
                 // The title has the first page start as the others.
-                if self.running.bare_first {
-                    self.out.push_str(BARE);
+                if let Some(style) = self.edges.first {
+                    let _ = writeln!(self.out, "\\thispagestyle{{{style}}}");
                 }
                 self.out.push('\n');
             }
@@ -881,6 +900,14 @@ impl<'a> Writer<'a> {
                 );
                 self.paragraph_break();
             }
+            // It would stop LaTeX in a table, and do nothing twice over.
+            "div" if turns::is_page_break(el) => {
+                self.paragraph_break();
+                let here = self.out.trim_end();
+                if !self.in_cell && !here.is_empty() && !here.ends_with("\\clearpage") {
+                    self.out.push_str("\\clearpage\n\n");
+                }
+            }
             "div" if turns::turn(el).is_some() => {
                 if let Some(turn) = turns::turn(el).filter(|_| !self.in_cell) {
                     let (side, main) = match turn {
@@ -895,8 +922,8 @@ impl<'a> Writer<'a> {
             "div" if let Some(columns) = crate::laid_out::beside(el) => {
                 self.beside(el, columns);
             }
-            "div" if crate::laid_out::side(el).is_some() => {
-                let env = match crate::laid_out::side(el) {
+            "div" if self.side(el).is_some() => {
+                let env = match self.side(el) {
                     Some("center") => "center",
                     Some("left") => "flushleft",
                     _ => "flushright",
@@ -1276,7 +1303,7 @@ impl<'a> Writer<'a> {
                 let body = rows.iter().filter(|r| !r.iter().all(|c| c.head));
                 let mut sides = body
                     .flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1))
-                    .map(|c| crate::laid_out::side(c.cell));
+                    .map(|c| self.side(c.cell));
                 let side = sides.next().flatten();
                 format!("{}X", standing(side.filter(|_| sides.all(|s| s == side))))
             })
@@ -1301,7 +1328,7 @@ impl<'a> Writer<'a> {
                         self.out,
                         "\\multicolumn{{{0}}}{{{1}p{{\\dimexpr\\linewidth*{0}/{columns}-2\\tabcolsep\\relax}}}}{{",
                         c.across,
-                        standing(crate::laid_out::side(c.cell)),
+                        standing(self.side(c.cell)),
                     );
                 }
                 // One that ends below the table has its rows cut short.
@@ -1334,6 +1361,16 @@ impl<'a> Writer<'a> {
         self.out.push_str("\\hline\n\\end{tabularx}");
     }
 
+    /// The side `el` is set to, as LaTeX says it: there, left is the side
+    /// that lines start from.
+    fn side(&self, el: &HtmlElement) -> Option<&'static str> {
+        match crate::laid_out::side(el) {
+            Some("left") if self.rtl => Some("right"),
+            Some("right") if self.rtl => Some("left"),
+            side => side,
+        }
+    }
+
     fn package(
         self,
         lang: Option<&str>,
@@ -1347,30 +1384,34 @@ impl<'a> Writer<'a> {
         let words = self
             .title
             .iter()
-            .chain([&self.out, &self.running.mark])
+            .chain([&self.out, &self.mark, &self.edges.preamble])
             .chain(works);
         let mut words = words.map(String::as_str).chain(about);
+        let languages = latex_scripts::languages(lang, words.clone(), look.font());
         let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
         let mut tex = look.in_latex(PREAMBLE);
-        if foreign {
+        if languages.as_ref().is_some_and(|l| l.lua) {
+            tex = tex.replacen(ANY_LATEX, LUA_LATEX, 1);
+        } else if foreign {
             tex = tex.replacen(ANY_LATEX, UNICODE_LATEX, 1);
         }
-        if let Some(lang) = lang.and_then(babel_language) {
-            let _ = writeln!(tex, "\\usepackage[{lang}]{{babel}}");
+        if let Some(languages) = languages {
+            tex.push_str(&languages.preamble);
             if self.works.is_some() {
                 // BibLaTeX asks for it with babel.
                 tex.push_str("\\usepackage{csquotes}\n");
             }
         }
-        if !self.running.mark.is_empty() {
+        if !self.mark.is_empty() {
             tex.push_str("\\usepackage{draftwatermark}\n");
-            let _ = writeln!(tex, "\\SetWatermarkText{{{}}}", escape(&self.running.mark));
+            let _ = writeln!(tex, "\\SetWatermarkText{{{}}}", escape(&self.mark));
             // As they come, five or six letters fill the page.
-            let letters = self.running.mark.chars().count();
+            let letters = self.mark.chars().count();
             if letters > 6 {
                 let _ = writeln!(tex, "\\SetWatermarkScale{{{:.2}}}", 6.0 / letters as f64);
             }
         }
+        tex.push_str(&self.edges.preamble);
         if let Some(works) = &self.works {
             tex.push_str(&works.style);
             let _ = writeln!(tex, "\\addbibresource{{{}}}", latex_cites::FILE);
@@ -1458,8 +1499,8 @@ impl<'a> Writer<'a> {
         for (float, name) in self.counts.names() {
             let _ = writeln!(tex, "\\renewcommand{{\\{float}name}}{{{}}}", escape(name));
         }
-        if self.running.bare_first && self.title.is_none() {
-            tex.push_str(BARE);
+        if let Some(style) = self.edges.first.filter(|_| !self.titled) {
+            let _ = writeln!(tex, "\\thispagestyle{{{style}}}");
         }
         tex.push_str(self.out.trim());
         tex.push_str("\n\n\\end{document}\n");
@@ -1475,39 +1516,17 @@ impl<'a> Writer<'a> {
         if let Some(works) = &self.works {
             put(latex_cites::FILE, works.entries.as_bytes())?;
         }
-        for (name, bytes) in &self.pictures {
+        for (name, bytes) in self.pictures.iter().chain(&self.edges.pictures) {
             put(&format!("pictures/{name}"), bytes)?;
         }
         Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
     }
 }
 
-/// Babel's name for a language Typst writes as an ISO code, for the
-/// common ones; others are left to the default.
-fn babel_language(lang: &str) -> Option<&'static str> {
-    Some(match lang.split('-').next()? {
-        "en" => return None,
-        "de" => "ngerman",
-        "fr" => "french",
-        "es" => "spanish",
-        "it" => "italian",
-        "nl" => "dutch",
-        "pt" => "portuguese",
-        "sv" => "swedish",
-        "da" => "danish",
-        "nb" | "no" => "norsk",
-        "fi" => "finnish",
-        "pl" => "polish",
-        "cs" => "czech",
-        _ => return None,
-    })
-}
-
-/// The page it is on has no header, footer or number.
 /// How narrow the text of a page can be, in points.
 const SURE_ROOM: f64 = 330.0;
-const BARE: &str = "\\thispagestyle{empty}\n";
 const ANY_LATEX: &str = "Any LaTeX can build it.";
+const LUA_LATEX: &str = "It has letters that need LuaLaTeX (Overleaf: Menu > Compiler > LuaLaTeX).";
 const UNICODE_LATEX: &str =
     "It has letters that need LuaLaTeX or XeLaTeX (Overleaf: Menu > Compiler).";
 

@@ -190,6 +190,10 @@ or choose **Across all columns** in the tools of the table. It then goes to the
 top or the foot of a page, so a table has to fit on one. A font that is only on your computer is marked, because
 other people will see another in its place.
 
+The **Language** is what "Figure", "Contents", the dates and a template's own
+headings, such as "Summary", are written in, where words break at the end of a line, and what a screen reader reads the document in. In
+Arabic, Hebrew, Persian or Urdu, the pages and the writing run from the right.
+
 **Settings** also sets the header, the footer and the page numbers, which print
 on every page and go into a Word document. **Words across the page** puts a word
 such as DRAFT over every page, in large pale letters, in PDF, Word and LaTeX
@@ -243,6 +247,11 @@ document keeps that in `.quoin/grammar.txt`.
      and leave its window open. On a Mac with Homebrew, `brew install languagetool`
      and `brew services start languagetool` do all three.
   4. In Preferences, choose **LanguageTool** and press **See if it answers**.
+
+LanguageTool reads about 25 other languages too, and checks their spelling as well. A
+document is read in the language that its settings give it. Quoin's own spelling and
+grammar know only English, so they leave the others alone rather than underline every
+word.
 
 Neither sends your words anywhere. Quoin asks LanguageTool only on this computer, and
 refuses any other address. The LanguageTool app for Windows and the add-ons for

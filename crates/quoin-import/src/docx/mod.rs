@@ -29,6 +29,7 @@ use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::edges::{Edge, settle};
+use crate::letters;
 use crate::model::{
     Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain, without_mark,
 };
@@ -68,6 +69,12 @@ fn opened(bytes: Vec<u8>) -> Result<(Package, String), String> {
     Ok((package, main))
 }
 
+/// The words of a document, for the letters they are in.
+fn words_in(body: Node) -> String {
+    let texts = body.descendants().filter(|n| n.tag_name().name() == "t");
+    texts.filter_map(|n| n.text()).collect()
+}
+
 /// Reads a Word file, and with `signs` puts them at the ends of the words
 /// that its comments are on.
 fn read_with(
@@ -90,6 +97,9 @@ fn read_with(
         .map(|(t, _)| Numbering::read(&t))
         .unwrap_or_default();
 
+    let tree = Document::parse(&text).map_err(|_| NOT_WORD)?;
+    let body = child(tree.root_element(), "body").ok_or(NOT_WORD)?;
+    let language = styles.language(&words_in(body));
     let works = cite::Works::read(&mut package);
     let mut word = Word {
         package,
@@ -121,6 +131,8 @@ fn read_with(
         signs_waiting: String::new(),
         sections: Vec::new(),
         size: Page::default().size,
+        from_right: letters::from_right(language.as_deref()),
+        english: language.as_ref().is_none_or(|l| l.starts_with("en")),
     };
     for (kind, element) in [("footnotes", "footnote"), ("endnotes", "endnote")] {
         if let Some((text, target)) = other(&mut word.package, kind) {
@@ -132,8 +144,6 @@ fn read_with(
     }
 
     word.relations = relations;
-    let tree = Document::parse(&text).map_err(|_| NOT_WORD)?;
-    let body = child(tree.root_element(), "body").ok_or(NOT_WORD)?;
     let page = word.page(body);
     let marked = body.descendants().any(|n| {
         n.tag_name().name() == "instrText"
@@ -149,7 +159,7 @@ fn read_with(
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
         indent: first_line(&word.starts, word.styles.text_size()),
-        language: word.styles.language.clone(),
+        language,
         index: word.index.is_some(),
         ..Default::default()
     };
@@ -330,6 +340,9 @@ struct Word<'a> {
     centred_title: bool,
     /// The title is in a section with one column, over those of the rest.
     title_across: bool,
+    /// The document is in a language that runs from the right.
+    from_right: bool,
+    english: bool,
     works: cite::Works,
 }
 
@@ -427,6 +440,22 @@ impl Word<'_> {
 
     /// The name of the function for one of the document's own styles, or
     /// `None` when it looks like ordinary text.
+    /// The side of the page that a paragraph is to be put on, or `None` when
+    /// it is where the document's language starts. Word takes left for where
+    /// a line starts, so in one from the right it is on the right. `words`
+    /// says whether those of the paragraph run from there.
+    fn side(&self, set: Option<Align>, from_right: bool, words: Option<bool>) -> Option<Align> {
+        if set == Some(Align::Centre) {
+            return set;
+        }
+        let far = set == Some(Align::Right);
+        let on_right = far != from_right;
+        // Many a file forgets to say which way a paragraph runs.
+        let meant = far || words == Some(from_right);
+        let side = if on_right { Align::Right } else { Align::Left };
+        (on_right != self.from_right && meant).then_some(side)
+    }
+
     fn own_style(&mut self, id: &str, character: bool) -> Option<String> {
         if let Some((_, s)) = self.styled.iter().find(|(i, _)| i == id) {
             return Some(s.name.clone());
@@ -600,11 +629,6 @@ impl Word<'_> {
         }
     }
 
-    fn is_english(&self) -> bool {
-        let language = self.styles.language.as_ref();
-        language.is_none_or(|l| l.starts_with("en"))
-    }
-
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
         doc.centred_title = self.centred_title;
@@ -635,7 +659,7 @@ impl Word<'_> {
         doc.pattern = (self.heads_in.as_ref())
             .filter(|_| doc.numbered)
             .and_then(|(id, levels)| self.numbering.pattern(id, *levels));
-        if !self.is_english() {
+        if !self.english {
             // Typst has its own words for figures and tables there.
             usual_names(&mut doc.blocks);
         }

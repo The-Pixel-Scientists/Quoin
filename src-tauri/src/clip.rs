@@ -338,6 +338,7 @@ fn written(blocks: &[Rich]) -> Vec<Block> {
         Rich::Quote { blocks } => Block::Quote(written(blocks)),
         Rich::Aligned { side, blocks } => {
             let side = match side {
+                SideName::Left => Align::Left,
                 SideName::Center => Align::Centre,
                 SideName::Right => Align::Right,
             };

@@ -10,6 +10,7 @@ use super::cite::Works;
 use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
+use crate::letters;
 use crate::model::{
     Align, Block, Captioned, Form, Inline, Mark, PageSize, own_name, plain, without_mark,
 };
@@ -149,7 +150,7 @@ impl Word<'_> {
         let of = match (name.to_lowercase().as_str(), own_name(&name)) {
             ("figure" | "figures", _) => Captioned::Pictures,
             ("table" | "tables", _) => Captioned::Tables,
-            (_, Some(name)) if self.is_english() => Captioned::Named(name),
+            (_, Some(name)) if self.english => Captioned::Named(name),
             _ => return false,
         };
         out.push(Piece::Block(Block::Captions {
@@ -476,6 +477,7 @@ impl Word<'_> {
         }
 
         let direct = Look::read(None, settings);
+        let words = letters::starts_from_right(&plain(&runs));
         let paragraph = match role {
             Role::Quote => {
                 out.push(Piece::Quote(Block::Paragraph(without_mark(
@@ -495,15 +497,15 @@ impl Word<'_> {
             _ => Block::Paragraph(runs),
         };
         let styled = matches!(paragraph, Block::Styled { .. });
-        let align = direct.align.or_else(|| {
-            // Its own style's function sets the side already.
-            (!styled)
-                .then(|| style.and_then(|s| self.styles.look(s).align))
-                .flatten()
-        });
+        let of_style = style.map(|s| self.styles.look(s)).unwrap_or_default();
+        // Its own style's function sets the side already.
+        let align = direct.align.or(of_style.align.filter(|_| !styled));
+        let from_right = direct.from_right.or(of_style.from_right);
+        let from_right = from_right.unwrap_or(self.styles.from_right);
+        let align = self.side(align, from_right, words);
         let paragraph = match align {
-            Some(side @ (Align::Centre | Align::Right)) => Block::Aligned(side, vec![paragraph]),
-            _ => paragraph,
+            Some(side) => Block::Aligned(side, vec![paragraph]),
+            None => paragraph,
         };
         let indent = direct
             .indent
@@ -512,7 +514,7 @@ impl Word<'_> {
         // The first of a chapter has its first line where the others start.
         let follows = matches!(out.last(), Some(Piece::Block(Block::Paragraph(_))));
         // A cell or a note is deeper.
-        if follows && self.depth <= 3 && align.is_none_or(|a| a == Align::Left) {
+        if follows && self.depth <= 3 && align.is_none() {
             let first = direct
                 .first
                 .or_else(|| self.styles.look(style?).first)

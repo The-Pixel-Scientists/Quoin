@@ -165,7 +165,7 @@
 }
 .q-visual .q-item::before {
   position: absolute;
-  right: calc(100% + 0.5em);
+  inset-inline-end: calc(100% + 0.5em);
   color: var(--color-muted);
 }
 .q-visual .q-bullet::before {
@@ -253,7 +253,7 @@
 .q-visual .q-styled::before {
   content: attr(data-style);
   position: absolute;
-  right: calc(100% + 0.6em);
+  inset-inline-end: calc(100% + 0.6em);
   top: 0.2em;
   font-size: 0.7rem;
   color: var(--color-muted);
@@ -280,6 +280,8 @@
 }
 .q-visual .q-chip {
   display: inline-block;
+  /* Typst and names in ours, in a paragraph that runs from the right. */
+  unicode-bidi: plaintext;
   padding: 0 0.4em;
   margin-inline: 0.1em;
   border: 1px solid var(--color-divider);
@@ -582,7 +584,7 @@
 .q-visual .q-table {
   display: grid;
   border-top: 1px solid var(--color-divider);
-  border-left: 1px solid var(--color-divider);
+  border-inline-start: 1px solid var(--color-divider);
 }
 /* The table lays out the cells of every row itself. */
 .q-visual .q-row {
@@ -591,7 +593,7 @@
 .q-visual .q-cell {
   min-height: 1.6em;
   padding: 0.2em 0.5em;
-  border-right: 1px solid var(--color-divider);
+  border-inline-end: 1px solid var(--color-divider);
   border-bottom: 1px solid var(--color-divider);
 }
 .q-visual .q-cell-header {
@@ -675,7 +677,7 @@
 .q-visual .q-frame-tag {
   position: absolute;
   top: 0.25em;
-  left: 0.75em;
+  inset-inline-start: 0.75em;
   color: var(--color-muted);
   font-size: 0.7em;
   font-weight: 600;
@@ -723,6 +725,9 @@
 }
 .q-visual .q-side-center {
   text-align: center;
+}
+.q-visual .q-side-left {
+  text-align: left;
 }
 .q-visual .q-side-right {
   text-align: right;

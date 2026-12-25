@@ -14,10 +14,10 @@ use std::sync::Mutex;
 use quoin_source::{Config, Document};
 use typst::foundations::{NativeElement, Recipe, Selector, Smart, Transformation, Value};
 use typst::introspection::MetadataElem;
-use typst::layout::{Abs, Paper as Known};
+use typst::layout::{Abs, PagebreakElem, Paper as Known};
 use typst::syntax::{FileId, Source, Span};
 use typst::{Library, World};
-use typst_html::{HtmlElem, HtmlElement, HtmlNode};
+use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 use typst_layout::PagedDocument;
 
 use crate::dom::{attr, tag};
@@ -102,17 +102,73 @@ impl Marked {
     }
 }
 
-/// Adds a rule to `library` for each mark.
+/// The class of what a page break leaves in the HTML that Word and LaTeX
+/// files are written from. Typst itself leaves nothing.
+const PAGE_BREAK: &str = "quoin-page-break";
+
+pub(crate) fn is_page_break(el: &HtmlElement) -> bool {
+    attr(el, "class") == Some(PAGE_BREAK)
+}
+
+/// Has what points to a heading that starts a page point to the heading, and
+/// not to the break: Typst names the first thing that the heading leaves.
+pub(crate) fn settle(document: &mut HtmlDocument) {
+    name_what_follows(document.root_mut());
+}
+
+fn name_what_follows(el: &mut HtmlElement) {
+    let mut name = None;
+    let mut before = Vec::new();
+    for (n, node) in el.children.make_mut().iter_mut().enumerate() {
+        let HtmlNode::Element(child) = node else {
+            continue;
+        };
+        if is_page_break(child) {
+            let id = attr(child, "id").map(str::to_owned);
+            child.attrs.0.retain(|(k, _)| *k != typst_html::attr::id);
+            name = id.or(name);
+            continue;
+        }
+        if let Some(name) = name.take()
+            && attr(child, "id").is_none()
+        {
+            child.attrs.push(typst_html::attr::id, name);
+        }
+        name_what_follows(child);
+        // A list of contents whose title starts a page starts there itself.
+        let first = child.children.iter().position(|c| match c {
+            HtmlNode::Element(e) => is_page_break(e),
+            _ => false,
+        });
+        if let Some(at) = first.filter(|_| tag(child) == "nav") {
+            before.push((n, child.children.remove(at)));
+        }
+    }
+    for (n, page_break) in before.into_iter().rev() {
+        el.children.insert(n, page_break);
+    }
+}
+
+/// Adds a rule to `library` for each mark, and for page breaks.
 pub(crate) fn keep(library: &mut Library) {
+    let class = |name: &'static str| {
+        let mark = HtmlElem::new(typst_html::tag::div);
+        let mark = mark.with_attr(typst_html::attr::class, name);
+        Transformation::Content(mark.pack())
+    };
+    library.styles.push(Recipe::new(
+        Some(Selector::Elem(PagebreakElem::ELEM, None)),
+        class(PAGE_BREAK),
+        Span::detached(),
+    ));
     let Some(value) = MetadataElem::ELEM.field_id("value") else {
         return;
     };
     for (name, _) in TURNS {
         let fields = [(value, Value::Str(name.into()))].into_iter().collect();
-        let mark = HtmlElem::new(typst_html::tag::div).with_attr(typst_html::attr::class, name);
         library.styles.push(Recipe::new(
             Some(Selector::Elem(MetadataElem::ELEM, Some(fields))),
-            Transformation::Content(mark.pack()),
+            class(name),
             Span::detached(),
         ));
     }
@@ -278,6 +334,48 @@ impl Paper {
     fn turned(&self, side: bool) -> (u32, u32) {
         let (w, h) = self.size;
         if side == self.side { (w, h) } else { (h, w) }
+    }
+
+    /// The space over the words, in points.
+    pub(crate) fn top(&self) -> f64 {
+        f64::from(self.margins[0]) / 20.0
+    }
+
+    /// The same paper and margins for LaTeX.
+    pub(crate) fn in_latex(&self) -> String {
+        let size = self.turned(self.usual);
+        let mm = |twips: u32| f64::from(twips) / 1440.0 * 25.4;
+        let (short, long) = (size.0.min(size.1), size.0.max(size.1));
+        let named = [
+            ("a3paper", (16838, 23811)),
+            ("a4paper", A4),
+            ("a5paper", (8391, 11906)),
+            ("letterpaper", (12240, 15840)),
+            ("legalpaper", (12240, 20160)),
+        ];
+        let near = |a: u32, b: u32| a.abs_diff(b) < 20;
+        let name = named
+            .iter()
+            .find(|(_, (w, h))| near(*w, short) && near(*h, long));
+        let mut out = match name {
+            Some((name, _)) if size.0 > size.1 => format!("{name},landscape"),
+            Some((name, _)) => (*name).to_string(),
+            None => format!(
+                "paperwidth={:.0}mm,paperheight={:.0}mm",
+                mm(size.0),
+                mm(size.1)
+            ),
+        };
+        let [top, right, bottom, left] = self.margins.map(mm);
+        let _ = write!(
+            out,
+            ",top={top:.0}mm,right={right:.0}mm,bottom={bottom:.0}mm,left={left:.0}mm"
+        );
+        if self.columns > 1 {
+            let between = self.column(self.usual)[1] as u32;
+            let _ = write!(out, ",columnsep={:.0}mm", mm(between));
+        }
+        format!("\\usepackage[{out}]{{geometry}}\n")
     }
 
     /// Between the margins.

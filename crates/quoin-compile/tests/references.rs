@@ -172,3 +172,12 @@ fn equations_have_theirs_and_nothing_of_their_own_words() {
         ]
     );
 }
+
+#[test]
+fn numbers_before_words_that_run_from_the_right_are_numbers_alone() {
+    let text = "#set text(lang: \"he\")\n#set heading(numbering: \"1.1\")\n= מבוא\n#figure(rect(), caption: [גאות ושפל]) <a>\n\n@a\n";
+    let said = before(text);
+    let words: Vec<&str> = said.iter().map(|(words, _)| &words[..]).collect();
+    assert_eq!(words, ["1", "איור 1:"]);
+    assert_eq!(printed(text), list(&[("a", "איור 1")]));
+}

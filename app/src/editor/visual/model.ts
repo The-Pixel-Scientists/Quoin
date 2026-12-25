@@ -382,8 +382,8 @@ export type Edit =
   | { op: 'startQuotation'; at: number }
   | { op: 'setNumber'; block: number; number: number; /** Where the cursor is. */ at: number }
   | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
-  | { op: 'setSide'; first: number; last: number; side: 'center' | 'right' | null; /** Where the cursor is. */ at: number }
-  | { op: 'startSide'; at: number; side: 'center' | 'right' }
+  | { op: 'setSide'; first: number; last: number; side: Side | null; /** Where the cursor is. */ at: number }
+  | { op: 'startSide'; at: number; side: Side }
   | { op: 'setQuotationSource'; block: number; words: string }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
@@ -679,7 +679,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       attrs: { ...blockAttrs, depth: { default: 0 }, marker: { default: 'bullet' }, number: { default: null } },
-      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': (n.attrs['number'] as string | null) ?? undefined, 'data-depth': String(n.attrs['depth']), style: `margin-left: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
+      toDOM: (n) => ['p', { class: `q-block q-item q-${n.attrs['marker'] as string}`, 'data-number': (n.attrs['number'] as string | null) ?? undefined, 'data-depth': String(n.attrs['depth']), style: `margin-inline-start: ${1.5 + 1.5 * (n.attrs['depth'] as number)}em` }, 0],
     },
     fixed: {
       group: 'block',

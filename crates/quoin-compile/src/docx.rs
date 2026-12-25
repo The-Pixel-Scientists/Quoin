@@ -17,12 +17,9 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
 use quoin_source::Running;
-use typst::foundations::{NativeElement, Recipe, Selector, Transformation};
-use typst::layout::PagebreakElem;
 use typst::model::{Document as _, DocumentInfo};
-use typst::syntax::Span;
 use typst::{Library, World};
-use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
+use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::across;
 use crate::colours;
@@ -30,7 +27,9 @@ use crate::docx_cites::{self, Cites};
 use crate::docx_contents::{self, FIELD_END, Pages};
 use crate::docx_edges::{self, Drawn};
 use crate::docx_fonts;
+use crate::docx_language;
 use crate::docx_numbers::{self, Counted, Numbers};
+use crate::docx_sides;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
     lay_cells, span, tag, text_of, words_of,
@@ -103,6 +102,7 @@ pub(crate) fn docx(
         footnotes: String::new(),
         note_rels: Vec::new(),
         language: attr(document.root(), "lang").map(str::to_owned),
+        rtl: attr(document.root(), "dir") == Some("rtl"),
         body: String::new(),
         paragraph: None,
         lists: Vec::new(),
@@ -304,20 +304,10 @@ pub(crate) struct RunStyle {
     own: Option<usize>,
 }
 
-/// The class of what a page break leaves in the HTML that a Word document is
-/// written from. Typst itself leaves nothing.
-const PAGE_BREAK: &str = "quoin-page-break";
-
 /// Typst's library for a Word document, which has pages where a web page
 /// has none.
 pub(crate) fn library(row: Option<usize>) -> Library {
-    let mark = HtmlElem::new(typst_html::tag::div).with_attr(typst_html::attr::class, PAGE_BREAK);
     let mut library = crate::html_library(row);
-    library.styles.push(Recipe::new(
-        Some(Selector::Elem(PagebreakElem::ELEM, None)),
-        Transformation::Content(mark.pack()),
-        Span::detached(),
-    ));
     turns::keep(&mut library);
     docx_cites::keep(&mut library);
     library
@@ -439,6 +429,8 @@ pub(crate) struct Writer<'a> {
     footnotes: String,
     note_rels: Vec<Rel>,
     language: Option<String>,
+    /// Whether the document runs from the right.
+    rtl: bool,
 }
 
 impl Writer<'_> {
@@ -978,7 +970,7 @@ impl Writer<'_> {
             }
             // The paragraph after it says so, which leaves no empty line at
             // the top of the page.
-            "div" if attr(el, "class") == Some(PAGE_BREAK) => {
+            "div" if turns::is_page_break(el) => {
                 self.finish_paragraph();
                 self.new_page = true;
             }
@@ -1604,9 +1596,20 @@ impl Writer<'_> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let rtl = self.rtl;
+        let edges = self.edges.iter().flatten();
+        let sides = rtl
+            || [&self.body, &self.footnotes]
+                .into_iter()
+                .chain(edges)
+                .any(|xml| docx_sides::any(xml));
         let mut put = |name: &str, bytes: &[u8]| -> Result<(), String> {
             zip.start_file(name, options).map_err(|e| e.to_string())?;
-            zip.write_all(bytes).map_err(|e| e.to_string())
+            let settled = sides
+                .then(|| docx_sides::settle(name, bytes, rtl))
+                .flatten();
+            zip.write_all(settled.as_deref().map_or(bytes, str::as_bytes))
+                .map_err(|e| e.to_string())
         };
 
         let mut types = String::from(CONTENT_TYPES_HEAD);
@@ -1794,11 +1797,8 @@ impl Writer<'_> {
         put("word/document.xml", document.as_bytes())?;
         // The page numbers of a contents list stand at the edge of the words.
         let edge = self.paper.column(self.paper.side)[0];
-        let language = match &self.language {
-            // Word checks the spelling in it. It has no plain "en".
-            Some(l) if l.contains('-') => format!("<w:lang w:val=\"{}\"/>", escape(l)),
-            _ => String::new(),
-        };
+        let language = self.language.as_deref();
+        let language = language.map(docx_language::set).unwrap_or_default();
         put(
             "word/styles.xml",
             self.numbers

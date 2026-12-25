@@ -13,6 +13,7 @@ import { DialogBody } from '../../ui/DialogBody.tsx';
 import { onEnter } from '../../ui/onEnter.ts';
 import type { Design, FontFamily } from '../../app/backend.ts';
 import { FontRow } from '../../ui/FontRow.tsx';
+import { LANGUAGES, languageOf } from './language.ts';
 import { isIndented } from './model.ts';
 import type { DocSettings, Edit, Running } from './model.ts';
 
@@ -28,22 +29,6 @@ const MARGINS = [
   ['1.5cm', 'Narrow (1.5 cm)'],
   ['2.5cm', 'Normal (2.5 cm)'],
   ['3.5cm', 'Wide (3.5 cm)'],
-] as const;
-
-/** Language and region pairs, as Typst writes them. */
-const LANGUAGES = [
-  ['en', 'English'],
-  ['en-gb', 'English (UK)'],
-  ['en-us', 'English (US)'],
-  ['cy', 'Welsh'],
-  ['ga', 'Irish'],
-  ['gd', 'Scottish Gaelic'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['es', 'Spanish'],
-  ['it', 'Italian'],
-  ['nl', 'Dutch'],
-  ['pt', 'Portuguese'],
 ] as const;
 
 const SIZES = ['9pt', '10pt', '11pt', '12pt', '13pt', '14pt'] as const;
@@ -142,7 +127,7 @@ interface Form {
 }
 
 function formOf(s: DocSettings, r: Running): Form {
-  const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
+  const language = languageOf(s) ?? '';
   return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 

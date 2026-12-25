@@ -363,6 +363,20 @@ fn the_cursor_is_found_to_the_letter() {
     assert_eq!(points(main.find("ne\n").unwrap()).len(), 2);
 }
 
+/// Issue #379: in Hebrew the cursor goes from the right to the left.
+#[test]
+fn the_cursor_is_found_in_words_that_run_from_the_right() {
+    let main =
+        "#set text(lang: \"he\")\n\u{5de}\u{5d1}\u{5d5}\u{5d0} \u{5e9}\u{5dc}\u{5d5}\u{5dd} abc\n";
+    let folder = Folder::new("right", &[("main.typ", main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let x = |piece: char| compiler.jump_from_cursor("main.typ", main.find(piece).unwrap())[0].x;
+    let line = ['\u{5de}', '\u{5d1}', '\u{5d0}', '\u{5e9}', '\u{5dd}'].map(x);
+    assert!(line.is_sorted_by(|a, b| a > b), "{line:?}");
+    assert!(x('b') < x('c') && x('c') < x('\u{5dd}'));
+}
+
 /// Issue #213: a list of contents and a running header repeat a heading, and
 /// the pages must go to the heading itself.
 #[test]

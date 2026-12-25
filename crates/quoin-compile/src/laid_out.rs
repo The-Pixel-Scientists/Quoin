@@ -14,12 +14,12 @@ use typst::foundations::{
     Value, dict,
 };
 use typst::layout::{
-    Abs, AlignElem, ColumnsElem, GridChild, GridElem, GridItem, HAlignment, LayoutElem, MoveElem,
-    PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
+    Abs, AlignElem, ColumnsElem, Dir, GridChild, GridElem, GridItem, HAlignment, LayoutElem,
+    MoveElem, PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
 };
 use typst::model::{FigureElem, ParbreakElem, TableCell};
 use typst::syntax::Span;
-use typst::text::SpaceElem;
+use typst::text::{Lang, SpaceElem, TextElem};
 use typst::visualize::{CircleElem, EllipseElem, ImageElem, RectElem, SquareElem};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
@@ -124,7 +124,10 @@ static WORDS: NativeFuncData = NativeFuncData {
             let made = layout.func.call(engine, context, [room])?.display();
             return Ok(block(made).pack().into_value());
         }
-        Ok(held_by(&it).unwrap_or(it).into_value())
+        let rtl = context
+            .styles()
+            .is_ok_and(|s| s.resolve(TextElem::dir) == Dir::RTL);
+        Ok(held_by(&it, rtl).unwrap_or(it).into_value())
     }),
     name: "words",
     title: "Words",
@@ -137,18 +140,28 @@ static WORDS: NativeFuncData = NativeFuncData {
     returns: LazyLock::new(&|| CastInfo::Any),
 };
 
-fn style(side: HAlignment) -> Option<&'static str> {
-    Some(match side {
+/// The style for `side`, where the words start at the right if `rtl`.
+fn style(side: HAlignment, rtl: bool) -> &'static str {
+    match side {
         HAlignment::Center => CENTRED,
+        HAlignment::Start if rtl => RIGHT,
+        HAlignment::End if rtl => LEFT,
         HAlignment::Right | HAlignment::End => RIGHT,
         HAlignment::Left | HAlignment::Start => LEFT,
-    })
+    }
 }
 
 /// Gives a table's cells the side that the one block in them is on, and
 /// takes the block away: it would make a paragraph of a word or a number.
+/// Says which side the lines start from, where the language is one of those
+/// that start at the right (issue #379).
 pub(crate) fn settle(document: &mut HtmlDocument) {
-    cells(document.root_mut());
+    let root = document.root_mut();
+    cells(root);
+    let language = attr(root, "lang").and_then(|l| l.split('-').next()?.parse::<Lang>().ok());
+    if language.is_some_and(|l| l.dir() == Dir::RTL) {
+        root.attrs.push(typst_html::attr::dir, "rtl");
+    }
 }
 
 fn cells(el: &mut HtmlElement) {
@@ -175,7 +188,7 @@ fn block(body: Content) -> HtmlElem {
 
 /// What a layout call holds, each part a block of its own. Nothing for a
 /// shape with no words in it.
-fn held_by(it: &Content) -> Option<Content> {
+fn held_by(it: &Content, rtl: bool) -> Option<Content> {
     let row = |parts: Vec<Content>| {
         let blocks = parts.into_iter().map(|p| block(p).pack());
         Content::sequence(blocks)
@@ -219,7 +232,7 @@ fn held_by(it: &Content) -> Option<Content> {
     // column's or the table's. [`settle`] moves it from the block to the cell.
     if let Some(cell) = it.to_packed::<TableCell>() {
         let align = cell.align.get(StyleChain::default());
-        let style = align.custom().and_then(|a| style(a.x()?))?;
+        let style = align.custom().and_then(|a| Some(style(a.x()?, rtl)))?;
         let held = block(cell.body.clone()).with_attr(typst_html::attr::style, style);
         return Some(held.pack());
     }
@@ -228,7 +241,8 @@ fn held_by(it: &Content) -> Option<Content> {
     };
     let style = it
         .to_packed::<AlignElem>()
-        .and_then(|align| style(align.alignment.get(StyleChain::default()).x()?));
+        .and_then(|align| align.alignment.get(StyleChain::default()).x())
+        .map(|side| style(side, rtl));
     let made = block(body);
     Some(match style {
         Some(style) => made.with_attr(typst_html::attr::style, style).pack(),

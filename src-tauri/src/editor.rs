@@ -895,6 +895,7 @@ impl From<MarkKind> for Dressing {
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SideName {
+    Left,
     Center,
     Right,
 }
@@ -921,6 +922,7 @@ impl From<StandsName> for Stands {
 impl From<SideName> for Across {
     fn from(side: SideName) -> Self {
         match side {
+            SideName::Left => Across::Left,
             SideName::Center => Across::Centre,
             SideName::Right => Across::Right,
         }

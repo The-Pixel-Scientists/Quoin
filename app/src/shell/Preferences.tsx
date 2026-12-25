@@ -261,7 +261,7 @@ export function PreferencesDialog({ open, onOpenChange, workspace, starters = []
             <h3 id="pref-spelling" className="font-semibold">
               Spelling
             </h3>
-            <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document.</p>
+            <p className="-mt-2 text-sm text-muted">Underlines words the dictionary does not know in the visual editor. Press F7 on one, or right-click it, for suggestions. Words you add are kept with the document. It leaves a document that is not in English alone.</p>
             <Choices<Spelling>
               label="Dictionary"
               value={prefs.spelling}

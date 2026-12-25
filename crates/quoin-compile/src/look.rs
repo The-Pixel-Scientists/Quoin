@@ -333,25 +333,6 @@ impl Look {
             // It has no more than two of its own.
             out = out.replacen("pt]{article}", "pt,twocolumn]{article}", 1);
         }
-        if let Some(sheet) = self.sheet() {
-            let paper = match sheet.paper.as_str() {
-                "us-letter" => "letterpaper,",
-                "us-legal" => "legalpaper,",
-                "a3" => "a3paper,",
-                "a4" => "a4paper,",
-                "a5" => "a5paper,",
-                _ => "",
-            };
-            let [top, right, bottom, left] = sheet.margins;
-            let _ = writeln!(
-                out,
-                "\\usepackage[{paper}top={top:.0}mm,right={right:.0}mm,bottom={bottom:.0}mm,left={left:.0}mm,columnsep={:.0}mm]{{geometry}}",
-                sheet.gutter
-            );
-            if !sheet.numbers {
-                out.push_str("\\pagenumbering{gobble}\n");
-            }
-        }
         if self.lines {
             // On the outer side of each of two columns.
             let sides = if self.columns > 1 { "[switch]" } else { "" };

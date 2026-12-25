@@ -35,7 +35,9 @@ These come across:
 - styles the document made for itself, as [styles of your own](styles.md) that
   you can use and change
 - an [index](index-glossary.md), with the words marked for it
-- page size, margins, columns, text size and language
+- page size, margins, columns and text size
+- the language, from the letters it is in where the file says English of a document
+  that is not. One in Arabic or Hebrew still runs from the right
 - indented first lines, where most paragraphs have one
 - numbers for the lines
 - the header, the footer and the page number, which you can change in **Settings**, and

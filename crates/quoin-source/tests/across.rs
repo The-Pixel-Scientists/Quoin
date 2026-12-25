@@ -56,6 +56,10 @@ fn a_paragraph_goes_to_the_middle_the_right_and_back() {
     let right = "One.\n\n#align(right)[To |my *cat*.]\n\nThree.\n";
     assert_eq!(set(plain, "To", Some(Across::Centre)).unwrap(), centred);
     assert_eq!(set(centred, "To", Some(Across::Right)).unwrap(), right);
+    // To the left, in a document that runs from the right.
+    let left = right.replace("right", "left");
+    assert_eq!(set(plain, "To", Some(Across::Left)).unwrap(), left);
+    assert_eq!(set(&left, "To", None).unwrap(), plain);
     assert_eq!(set(right, "To", None).unwrap(), plain);
     assert_eq!(set(plain, "To", None).unwrap(), plain);
     // Written another way, and with a semicolon of its own.

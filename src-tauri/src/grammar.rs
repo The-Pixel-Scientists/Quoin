@@ -177,12 +177,49 @@ fn sorted(answer: Answer, paragraphs: &[&str]) -> Vec<Vec<Finding>> {
     out
 }
 
-/// Asks LanguageTool about `paragraphs`.
-async fn ask(
-    at: Url,
-    english: English,
-    paragraphs: &[String],
-) -> Result<Vec<Vec<Finding>>, String> {
+/// The languages other than English that LanguageTool knows, by the codes that
+/// it has for them. Some it only spells in one country's way.
+const KNOWN: [(&str, &str); 28] = [
+    ("ar", "ar"),
+    ("be", "be"),
+    ("br", "br"),
+    ("ca", "ca-ES"),
+    ("da", "da"),
+    ("de", "de-DE"),
+    ("de-at", "de-AT"),
+    ("de-ch", "de-CH"),
+    ("el", "el"),
+    ("eo", "eo"),
+    ("es", "es"),
+    ("fa", "fa"),
+    ("fr", "fr"),
+    ("ga", "ga"),
+    ("gl", "gl"),
+    ("it", "it"),
+    ("ja", "ja"),
+    ("nl", "nl"),
+    ("pl", "pl"),
+    ("pt", "pt-PT"),
+    ("pt-br", "pt-BR"),
+    ("ro", "ro"),
+    ("ru", "ru"),
+    ("sk", "sk"),
+    ("sl", "sl"),
+    ("sv", "sv"),
+    ("uk", "uk"),
+    ("zh", "zh"),
+];
+
+/// LanguageTool's code for the language of a document.
+fn known(language: &str) -> Option<&'static str> {
+    let language = language.to_ascii_lowercase();
+    let short = language.split('-').next().unwrap_or_default();
+    let of = |tag: &str| KNOWN.iter().find(|(l, _)| *l == tag);
+    Some(of(&language).or_else(|| of(short))?.1)
+}
+
+/// Asks LanguageTool about `paragraphs`, in a language by its code.
+async fn ask(at: Url, language: &str, paragraphs: &[String]) -> Result<Vec<Vec<Finding>>, String> {
     let client = crate::zotero::client()
         .map_err(|_| "Quoin could not get ready to ask LanguageTool.".to_string())?;
     let mut out = Vec::new();
@@ -202,16 +239,17 @@ async fn ask(
         let now: Vec<&str> = now.iter().map(String::as_str).collect();
         let form = [
             ("data", annotated(&now).to_string()),
+            ("language", language.to_owned()),
+            // Quoin spells English itself, and Typst sets the quotation
+            // marks and dashes.
             (
-                "language",
-                match english {
-                    English::British => "en-GB",
-                    English::American => "en-US",
+                "disabledCategories",
+                match language.starts_with("en") {
+                    true => "TYPOS,TYPOGRAPHY",
+                    false => "TYPOGRAPHY",
                 }
                 .to_owned(),
             ),
-            // Quoin has its own spelling, and Typst sets the quotation marks and dashes.
-            ("disabledCategories", "TYPOS,TYPOGRAPHY".to_owned()),
             // Each paragraph is asked about once, so nothing about how it
             // goes with the others, such as starting with the same word.
             ("mode", "allButTextLevelOnly".to_owned()),
@@ -248,7 +286,8 @@ async fn ask(
 }
 
 /// What to look at again in each of `paragraphs`, with Quoin's own rules, or
-/// with LanguageTool at `address`.
+/// with LanguageTool at `address`. `language` is the document's when that is
+/// not English, which Quoin has no rules for.
 #[tauri::command]
 pub async fn check_grammar<R: Runtime>(
     window: WebviewWindow<R>,
@@ -256,12 +295,21 @@ pub async fn check_grammar<R: Runtime>(
     english: English,
     paragraphs: Vec<String>,
     address: Option<String>,
+    language: Option<String>,
 ) -> Result<Vec<Vec<Finding>>, String> {
+    let code = match (&language, english) {
+        (Some(other), _) => known(other),
+        (None, English::British) => Some("en-GB"),
+        (None, English::American) => Some("en-US"),
+    };
+    let Some(code) = code.filter(|_| address.is_some() || language.is_none()) else {
+        return Ok(vec![Vec::new(); paragraphs.len()]);
+    };
     // A list that cannot be read hides nothing; adding to it says why.
     let ignored = read_ignored(&crate::spell::root_of(&window, &documents)?).unwrap_or_default();
     let some = paragraphs.len().min(MOST);
     let found = match address {
-        Some(address) => ask(server(&address)?, english, &paragraphs[..some]).await?,
+        Some(address) => ask(server(&address)?, code, &paragraphs[..some]).await?,
         None => {
             let own = paragraphs[..some].to_vec();
             tauri::async_runtime::spawn_blocking(move || {
@@ -297,9 +345,7 @@ pub fn ignore_grammar<R: Runtime>(
 #[tauri::command]
 pub async fn find_languagetool(address: String) -> Result<(), String> {
     let text = ["This is a test.".to_owned()];
-    ask(server(&address)?, English::British, &text)
-        .await
-        .map(|_| ())
+    ask(server(&address)?, "en-GB", &text).await.map(|_| ())
 }
 
 #[cfg(test)]
@@ -394,7 +440,7 @@ mod tests {
         let one =
             json!({"matches": [{"message": "m", "offset": 0, "length": 1, "rule": {"id": "R"}}]});
         let (at, got) = stand_in(200, one.to_string());
-        let found = run(ask(at, English::American, &text)).unwrap();
+        let found = run(ask(at, "en-US", &text)).unwrap();
         let found: Vec<usize> = found.iter().map(Vec::len).collect();
         assert_eq!(found, [1, 1, 0]);
         let sent: Vec<String> = got.try_iter().collect();
@@ -408,11 +454,31 @@ mod tests {
     }
 
     #[test]
+    fn languagetool_reads_other_languages_and_spells_them() {
+        for (language, code) in [
+            ("fr", Some("fr")),
+            ("fr-ca", Some("fr")),
+            ("de", Some("de-DE")),
+            ("pt-BR", Some("pt-BR")),
+            ("he", None),
+        ] {
+            assert_eq!(known(language), code, "{language}");
+        }
+        for (language, left) in [("fr", "TYPOGRAPHY"), ("en-GB", "TYPOS,TYPOGRAPHY")] {
+            let (at, got) = stand_in(200, r#"{"matches": []}"#.into());
+            run(ask(at, language, &["Un.".into()])).unwrap();
+            let form = Url::parse(&format!("http://localhost/?{}", got.recv().unwrap())).unwrap();
+            let form: std::collections::HashMap<_, _> = form.query_pairs().into_owned().collect();
+            assert_eq!(form["disabledCategories"], left);
+        }
+    }
+
+    #[test]
     fn it_says_what_is_wrong_with_languagetool() {
         let text = ["One.".to_owned()];
         let why = |code, body: &str| {
             let (at, _got) = stand_in(code, body.into());
-            run(ask(at, English::British, &text)).unwrap_err()
+            run(ask(at, "en-GB", &text)).unwrap_err()
         };
         assert!(why(400, "Too long").ends_with("Too long"));
         assert!(why(200, "<p>Hello</p>").contains("is not LanguageTool"));
@@ -421,7 +487,7 @@ mod tests {
         let shut = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = server(&shut.local_addr().unwrap().to_string()).unwrap();
         drop(shut);
-        let said = run(ask(at, English::British, &text)).unwrap_err();
+        let said = run(ask(at, "en-GB", &text)).unwrap_err();
         assert!(said.starts_with("LanguageTool did not answer."));
     }
 

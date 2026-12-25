@@ -1394,3 +1394,47 @@ fn sections_on_their_side_are_turned() {
         made.main
     );
 }
+
+#[test]
+fn a_paragraph_stands_where_word_has_it_whichever_way_it_runs() {
+    let set =
+        |settings: &str, words: &str| format!("<w:p><w:pPr>{settings}</w:pPr>{}</w:p>", t(words));
+    let (bidi, far) = ("<w:bidi/>", r#"<w:jc w:val="right"/>"#);
+    let hebrew = "המעבורת מאחרת בלילה";
+    let paragraphs = [
+        set(bidi, hebrew),
+        // The end of a line is on the left.
+        set(&format!("{bidi}{far}"), hebrew),
+        // Put on the right by hand, by someone who had not found the button.
+        set(far, hebrew),
+        set("", hebrew),
+        set("", "In English"),
+        set(bidi, "English among it"),
+    ];
+    let made = read(&document(&paragraphs.concat())).unwrap().main;
+    assert!(
+        made.contains("#set text(lang: \"he\", size: 11pt)"),
+        "{made}"
+    );
+    let left = |words: &str| format!("#align(left)[{words}]");
+    let expected = [
+        hebrew,
+        &left(hebrew),
+        hebrew,
+        hebrew,
+        &left("In English"),
+        "English among it\n",
+    ];
+    assert!(made.ends_with(&expected.join("\n\n")), "{made}");
+
+    // One such paragraph in an English document.
+    let (made, _) = body(&format!(
+        "{}{}",
+        p("Normal", &t("He wrote this one evening:")),
+        set(bidi, hebrew)
+    ));
+    assert_eq!(
+        made,
+        format!("He wrote this one evening:\n\n#align(right)[{hebrew}]")
+    );
+}

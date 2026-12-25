@@ -3,7 +3,7 @@
 // The Newsletter template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, said, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -13,8 +13,8 @@
   show title: set text(size: look.fonts.size * 3.6pt)
 
   let part(name) = if shows(slots, name) { block(put(slots, name)) }
-  let section(name, label) = if shows(slots, name) {
-    heading(level: 1, numbering: none, outlined: false, label)
+  let section(name) = if shows(slots, name) {
+    context heading(level: 1, numbering: none, outlined: false, said(name))
     put(slots, name)
   }
 
@@ -24,8 +24,8 @@
       title(put(slots, "title"))
       for name in ("issue", "picture", "lead") { part(name) }
       put(slots, "body")
-      section("dates", [Dates])
-      section("contact", [Get in touch])
+      section("dates")
+      section("contact")
     },
     pages: {
       set columns(gutter: gutter(look))
@@ -49,8 +49,8 @@
       show heading.where(level: 1): set text(size: 0.85em)
       put(slots, "body")
 
-      let dates = if shows(slots, "dates") { section("dates", [Dates]) }
-      let contact = if shows(slots, "contact") { section("contact", [Get in touch]) }
+      let dates = if shows(slots, "dates") { section("dates") }
+      let contact = if shows(slots, "contact") { section("contact") }
       if dates != none or contact != none {
         place(bottom, scope: "parent", float: true, clearance: 1.6em, {
           show heading: set block(above: 0pt)

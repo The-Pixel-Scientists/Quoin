@@ -11,7 +11,7 @@ use typst::foundations::{
     CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Packed,
     Recipe, Scope, Selector, StyleChain, TargetElem, Transformation,
 };
-use typst::layout::{AlignElem, Alignment, Angle};
+use typst::layout::{AlignElem, Alignment, Angle, HAlignment};
 use typst::model::QuoteElem;
 use typst::syntax::Span;
 use typst::visualize::LineElem;
@@ -55,7 +55,8 @@ static FROM: NativeFuncData = NativeFuncData {
         let Some(from) = quote.attribution.get_cloned(styles) else {
             return Ok(it.into_value());
         };
-        let from = AlignElem::new(from.realize(it.span())).with_alignment(Alignment::RIGHT);
+        let from =
+            AlignElem::new(from.realize(it.span())).with_alignment(Alignment::H(HAlignment::End));
         quote.attribution.set(None);
         Ok((quote.pack() + from.pack()).into_value())
     }),

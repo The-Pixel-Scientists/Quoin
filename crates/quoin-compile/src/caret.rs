@@ -5,8 +5,9 @@
 
 use std::cmp::Ordering;
 
-use typst::layout::{Abs, Frame, FrameItem, Point, Transform};
+use typst::layout::{Abs, Dir, Frame, FrameItem, Point, Transform};
 use typst::syntax::{LinkedNode, Side, Source, Span, SyntaxKind};
+use typst::text::{Glyph, TextItem};
 use typst_layout::PagedDocument;
 
 use crate::PagePoint;
@@ -16,8 +17,23 @@ struct Letter {
     /// Where it starts in that piece.
     start: usize,
     page: usize,
-    left: Point,
-    right: Point,
+    /// The edges a reader comes to first and last.
+    before: Point,
+    after: Point,
+}
+
+/// Whether the letters of `text` are read from the right. They are listed from
+/// the left all the same.
+fn runs_from_right(text: &TextItem) -> bool {
+    let at = |glyph: Option<&Glyph>| glyph.map(|g| g.range().start);
+    let (first, last) = (at(text.glyphs.first()), at(text.glyphs.last()));
+    match first.cmp(&last) {
+        Ordering::Less => false,
+        Ordering::Greater => true,
+        Ordering::Equal => {
+            text.lang.dir() == Dir::RTL && text.text.starts_with(char::is_alphabetic)
+        }
+    }
 }
 
 /// The letters on the pages that `span` wrote.
@@ -37,14 +53,16 @@ fn letters(document: &PagedDocument, span: Span) -> Vec<Letter> {
                 }
                 FrameItem::Text(text) => {
                     let mut x = Abs::zero();
+                    let from_right = runs_from_right(text);
                     for glyph in &text.glyphs {
                         let next = x + glyph.x_advance.at(text.size);
                         if glyph.span.0 == span {
+                            let (before, after) = if from_right { (next, x) } else { (x, next) };
                             out.push(Letter {
                                 start: usize::from(glyph.span.1),
                                 page,
-                                left: Point::with_x(x).transform(onto),
-                                right: Point::with_x(next).transform(onto),
+                                before: Point::with_x(before).transform(onto),
+                                after: Point::with_x(after).transform(onto),
                             });
                         }
                         x = next;
@@ -73,12 +91,12 @@ fn places(document: &PagedDocument, span: Span, at: usize) -> Vec<PagePoint> {
     let mut out: Vec<PagePoint> = Vec::new();
     for letter in &letters {
         let point = if on && letter.start == at {
-            letter.left
+            letter.before
         } else if !on && Some(letter.start) == nearest {
             if letter.start < at {
-                letter.right
+                letter.after
             } else {
-                letter.left
+                letter.before
             }
         } else {
             continue;

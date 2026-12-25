@@ -108,7 +108,7 @@ describe('when it asks', () => {
     const backend = { grammar: { check, ignore, find: async () => {} } } as unknown as Backend;
     const all = { ...readPrefs(), ...prefs };
     let paragraphs = ['One of of these.', 'Two.'];
-    const hook = renderHook(({ page, prefs }: { page: unknown; prefs: Prefs }) => useGrammar({ backend, prefs, on: true, page, root: '/a', paragraphs: () => paragraphs, say }), { initialProps: { page: {}, prefs: all } });
+    const hook = renderHook(({ page, prefs, language = null }: { page: unknown; prefs: Prefs; language?: string | null }) => useGrammar({ backend, prefs, on: true, page, root: '/a', paragraphs: () => paragraphs, language, say }), { initialProps: { page: {}, prefs: all } as { page: unknown; prefs: Prefs; language?: string | null } });
     const write = async (now: string[], more: Partial<Prefs> = {}) => {
       paragraphs = now;
       hook.rerender({ page: {}, prefs: { ...all, ...more } });
@@ -130,11 +130,11 @@ describe('when it asks', () => {
     const check = vi.fn(async (_: string, p: string[]) => p.map((t) => (t.includes('of of') ? [slip] : [])));
     const { hook, write } = setUp(check, { grammar: 'own', spelling: 'en-US' });
     await act(() => vi.advanceTimersByTimeAsync(GRAMMAR_PAUSE_MS));
-    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'Two.'], null);
+    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'Two.'], null, null);
     expect([...hook.result.current.found]).toEqual([['One of of these.', [slip]]]);
 
     await write(['One of of these.', 'Two, now.']);
-    expect(check).toHaveBeenLastCalledWith('en-US', ['Two, now.'], null);
+    expect(check).toHaveBeenLastCalledWith('en-US', ['Two, now.'], null, null);
     expect(hook.result.current.found.size).toBe(1);
 
     // Ignoring one asks again about those the same rule found something in. The rest stand.
@@ -145,12 +145,24 @@ describe('when it asks', () => {
     check.mockRejectedValueOnce(new Error('LanguageTool did not answer.'));
     await act(() => hook.result.current.ignore('One of of these.', slip));
     await act(() => vi.advanceTimersByTimeAsync(GRAMMAR_PAUSE_MS));
-    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'All of of it.'], null);
+    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'All of of it.'], null, null);
     expect([...hook.result.current.found.keys()]).toEqual(['All of of it.', 'Only a hour.']);
     check.mockImplementation(async (_: string, p: string[]) => p.map(() => []));
     await write(['One of of these.', 'All of of it.', 'Only a hour.']);
-    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'All of of it.'], null);
+    expect(check).toHaveBeenLastCalledWith('en-US', ['One of of these.', 'All of of it.'], null, null);
     expect([...hook.result.current.found.keys()]).toEqual(['Only a hour.']);
+  });
+
+  it('leaves another language to LanguageTool', async () => {
+    const check = vi.fn(async (_: string, p: string[]) => p.map(() => []));
+    const { hook } = setUp(check, { grammar: 'own' });
+    const own = { ...readPrefs(), grammar: 'own' as const };
+    hook.rerender({ page: {}, prefs: own, language: 'fr' });
+    await act(() => vi.advanceTimersByTimeAsync(GRAMMAR_PAUSE_MS));
+    expect(check).not.toHaveBeenCalled();
+    hook.rerender({ page: {}, prefs: { ...own, grammar: 'languagetool' }, language: 'fr' });
+    await act(() => vi.advanceTimersByTimeAsync(GRAMMAR_PAUSE_MS));
+    expect(check).toHaveBeenLastCalledWith('en-GB', ['One of of these.', 'Two.'], expect.any(String), 'fr');
   });
 
   it('waits for an answer on its way before it asks again', async () => {
@@ -165,7 +177,7 @@ describe('when it asks', () => {
     expect(check.mock.calls.slice(1).map(([, p]) => p)).toEqual([['Two, now, then.']]);
     // Quoin's own rules do not wait for LanguageTool.
     await write(['One.', 'Two, now, then.'], { grammar: 'own' });
-    expect(check).toHaveBeenLastCalledWith('en-GB', ['One.', 'Two, now, then.'], null);
+    expect(check).toHaveBeenLastCalledWith('en-GB', ['One.', 'Two, now, then.'], null, null);
   });
 
   it('says once that LanguageTool does not answer, and goes on when it does', async () => {
@@ -177,7 +189,7 @@ describe('when it asks', () => {
     const { write, say } = setUp(check, { grammar: 'languagetool', languagetool: 'http://localhost:8099' });
     await write(['One.']);
     await write(['One, two.']);
-    expect(check).toHaveBeenLastCalledWith('en-GB', ['One, two.'], 'http://localhost:8099');
+    expect(check).toHaveBeenLastCalledWith('en-GB', ['One, two.'], 'http://localhost:8099', null);
     expect(say.mock.calls).toEqual([['LanguageTool did not answer.']]);
     there = true;
     await write(['One, two, three.']);

@@ -33,6 +33,7 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
+import { isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
 import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
@@ -325,12 +326,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     setMathAt(null);
     focusWriting();
   }, [focusWriting]);
+  const root = doc?.root;
+  /** What the document's other files say (#212). */
+  const { rest, targets: elsewhere, now: askRest } = useRest(backend, file, root, diagnostics);
   /** Words to underline, and the one being asked about (issue #22). */
   const [misspelt, setMisspelt] = useState<ReadonlySet<string>>(NO_WORDS);
   const wordReader = useRef(new WordReader());
   const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
   const [wordsAdded, setWordsAdded] = useState(0);
-  const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined;
+  /** The document's language, which a chapter leaves to the main file. */
+  const written = languageOf(shown?.view.settings) ?? languageOf(rest?.main?.settings);
+  /** The side that lines do not start on. */
+  const far = isFromRight(written) ? 'left' : 'right';
+  const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined && isEnglish(written);
   useEffect(() => {
     if (!spellingOn || !shown || !backend.spelling) {
       setMisspelt(NO_WORDS);
@@ -367,7 +375,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     focusWriting();
   }, [focusWriting]);
   /** What the grammar check found, and the one being asked about (issue #288). */
-  const grammar = useGrammar({ backend, prefs, on: visual, page: shown?.view ?? null, root: doc?.root, paragraphs: () => pane.current?.paragraphs() ?? [], say });
+  const grammar = useGrammar({ backend, prefs, on: visual, page: shown?.view ?? null, root: doc?.root, paragraphs: () => pane.current?.paragraphs() ?? [], language: isEnglish(written) ? null : written, say });
   const [grammarAt, setGrammarAt] = useState<GrammarAsked | null>(null);
   const ignoreGrammar = useCallback((asked: GrammarAsked) => grammar.ignore(asked.paragraph, asked.finding), [grammar.ignore]);
   const doneGrammar = useCallback(() => {
@@ -376,7 +384,6 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   }, [focusWriting]);
   /** The document's bibliography entries (issue #21), read again when a file changes outside Quoin. */
   const [bibliography, setBibliography] = useState<Bibliography | null>(null);
-  const root = doc?.root;
   const readBibliography = useCallback(() => {
     if (!backend.bibliography) return setBibliography({ entries: [], styles: [], problems: [] });
     backend.bibliography().then(setBibliography, (e: unknown) => setBibliography({ entries: [], styles: [], problems: [e instanceof Error ? e.message : String(e)] }));
@@ -402,8 +409,6 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const equations = useEquations(visual ? backend : null, file, shown?.view, diskChanges);
   const drawings = useDrawings(visual ? backend : null, file, shown?.view.data, diskChanges);
   const pictures = usePictures(visual ? backend : null, file, shown?.file === file ? shown.view : undefined, diskChanges);
-  /** What the document's other files say (#212). */
-  const { rest, targets: elsewhere, now: askRest } = useRest(backend, file, root, diagnostics);
   /** The form reads the settings as it opens, and from a chapter they are in another file. */
   const openSettings = async () => {
     if (file !== doc?.main) await askRest();
@@ -1383,7 +1388,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   ) : place?.role === 'part' && place.frame && !place.frame.side ? (
     <FrameTools frame={place.frame} apply={(e) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.')} />
   ) : place?.role === 'cell' && place.cell ? (
-    <TableTools cell={place.cell} apply={(e) => pane.current?.apply(e)} />
+    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} />
   ) : null;
 
   const styles = shown?.view.styles;
@@ -1444,11 +1449,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           Quotation
         </Button>
       ) },
-    ...(['center', 'right'] as const).map(
+    ...(['center', far] as const).map(
       (side) =>
-        onBar(side) && { id: side, group: 'Paragraph', fold: 12, node: (
-            <Button variant="quiet" aria-pressed={place?.frame?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : 'Set the paragraph on the right, or back'}>
-              {side === 'center' ? 'Centre' : 'Right'}
+        onBar(side === 'center' ? side : 'right') && { id: side, group: 'Paragraph', fold: 12, node: (
+            <Button variant="quiet" aria-pressed={place?.frame?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : `Set the paragraph on the ${side}, or back`}>
+              {side === 'center' ? 'Centre' : side === 'left' ? 'Left' : 'Right'}
             </Button>
           ) },
     ),
@@ -1584,10 +1589,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       expert && backend.saveStyle && ['Styles of your own…', 'make new style change font size colour box shading callout named', () => ask('style')],
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
-      ['Set the paragraph on the right', 'align', () => pane.current?.toggleSide('right')],
+      [`Set the paragraph on the ${far}`, 'align', () => pane.current?.toggleSide(far)],
       backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
-      place?.picture && place.picture.nth > 0 && ['Move the picture left in its row', 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
+      place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
       place?.picture && place.picture.of > 1 && ['Take the picture out of its row', 'side by side apart alone separate images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'out' })],
       place?.picture && place.picture.of > 1 && ['Give the row of pictures one caption', 'share together subfigures parts letters a b under', () => rowEdit({ op: 'oneCaption', block: place.picture!.block, on: true })],
       place?.shared && ['Give each picture its own caption', 'separate apart subfigures parts letters number', () => rowEdit({ op: 'oneCaption', block: place.index, on: false })],
@@ -2025,7 +2030,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

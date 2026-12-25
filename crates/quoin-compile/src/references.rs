@@ -169,10 +169,12 @@ impl Walk<'_> {
             return;
         };
         let own = |span: &Span| titled.own.contains(span);
-        match text.glyphs.iter().find(|glyph| own(&glyph.span.0)) {
+        // Glyphs go from left to right, whichever way the words do.
+        let first = text.glyphs.iter().filter(|glyph| own(&glyph.span.0));
+        match first.map(|glyph| glyph.range().start).min() {
             None => titled.words.push_str(&text.text),
             Some(first) => {
-                titled.words.push_str(&text.text[..first.range().start]);
+                titled.words.push_str(&text.text[..first]);
                 self.number();
             }
         }
