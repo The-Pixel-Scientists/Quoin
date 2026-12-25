@@ -271,6 +271,25 @@ fn contents_go_as_deep_as_they_went() {
 }
 
 #[test]
+fn appendices_and_lists_of_figures_come_along() {
+    let (text, notes) = body(
+        "",
+        "\\listoffigures\\listoftables\n\\section{One}\n\\appendix\n\\section{More}\\label{m}\nSee Appendix~\\ref{m}.",
+    );
+    assert_eq!(
+        text,
+        "#outline(title: [List of Figures], target: figure.where(kind: image))\n\n#outline(title: [List of Tables], target: figure.where(kind: table))\n\n= One\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <m>\n\nSee Appendix~#ref(<m>, supplement: none)."
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn an_appendix_with_no_numbers_has_no_letters() {
+    let (text, _) = body("", "\\section*{One}\\appendix\\section*{Extra}");
+    assert_eq!(text, "= One\n\n= Extra");
+}
+
+#[test]
 fn headings_numbered_by_hand_are_not_numbered_twice() {
     let (text, notes) = body(
         "\\setcounter{secnumdepth}{0}",

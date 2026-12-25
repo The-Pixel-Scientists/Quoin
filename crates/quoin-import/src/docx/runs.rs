@@ -52,8 +52,9 @@ pub(super) struct Line {
     pub(super) page_break: bool,
     /// The index begins after this many runs.
     pub(super) index: Option<usize>,
-    /// The table of contents begins in it, and may end in it too.
-    pub(super) contents: bool,
+    /// The field of a table of contents that begins in it, and may end in it
+    /// too.
+    pub(super) contents: Option<String>,
     /// The list of works cited does.
     pub(super) works: Option<usize>,
     /// Starts of comments, waiting for the next words.
@@ -457,7 +458,7 @@ impl Word<'_> {
                 None => Wrap::Nothing,
             },
             Some("TOC") => {
-                line.contents = true;
+                line.contents = Some(f.instruction.clone());
                 Wrap::Nothing
             }
             Some("INDEX") => {

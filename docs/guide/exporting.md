@@ -113,6 +113,10 @@ Headings, lists, tables, footnotes and links use Word's own styles, so
 restyling the document in Word works as usual. So do
 [styles of your own](styles.md), under the names you gave them. Footnotes sit
 at the foot of the page, and Word numbers them. A link to a figure, table or heading jumps to it.
+Word numbers the headings, appendices, figures and tables too, so they keep up
+when someone adds one there. To bring "see Figure 3" and the lists up to date
+after that, press Ctrl+A and then F9. Numbers that Word cannot count to by
+itself, such as those that start again at some point, are written out.
 Equations can be edited in Word, and keep their numbers. The header, footer and page numbers you set in
 Settings come across. A header or footer written by hand in Typst does not. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update

@@ -47,7 +47,7 @@ pub use own_styles::{
 };
 mod pictures;
 mod pieces;
-pub use pieces::{DEEPEST, Listed, NextPage};
+pub use pieces::{APPENDIX, DEEPEST, Listed, NextPage};
 mod across;
 mod pour;
 mod quotes;

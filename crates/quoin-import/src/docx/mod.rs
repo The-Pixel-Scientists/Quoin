@@ -103,6 +103,8 @@ fn read_with(
         styled: Vec::new(),
         depth: 0,
         outline: false,
+        heads: None,
+        over_captions: None,
         index: None,
         boxes: Vec::new(),
         waiting: Vec::new(),
@@ -275,6 +277,10 @@ struct Word<'a> {
     depth: usize,
     /// The table of contents is written.
     outline: bool,
+    /// How the last numbered heading of the first level counts.
+    heads: Option<char>,
+    /// The title over a list of figures or tables that comes next.
+    over_captions: Option<String>,
     /// The columns of the index, when the document marks words for one.
     index: Option<u8>,
     /// Text boxes found in the paragraph being read.
@@ -551,21 +557,26 @@ impl Word<'_> {
                 *level = 1;
             }
         }
-        // Numbers that belong to the heading styles are Typst's to write.
-        let numbered = (1..=6).any(|l| {
-            self.styles.by_id.values().any(|s| {
-                s.name == format!("heading {l}")
-                    && s.list.as_ref().is_some_and(|(id, level)| {
-                        self.numbering
-                            .lists
-                            .get(id)
-                            .and_then(|l| l.get(*level))
-                            .is_some_and(Option::is_some)
-                    })
-            })
-        });
-        let numbered = numbered || drop_typed_numbers(&mut doc.blocks);
-        doc.numbered = numbered;
+        // Numbers that are Word's own are Typst's to write.
+        let numbered = |b: &Block| {
+            matches!(
+                b,
+                Block::Heading {
+                    level: 1..,
+                    unnumbered: false,
+                    ..
+                }
+            )
+        };
+        doc.numbered = doc.blocks.iter().any(numbered);
+        if !doc.numbered {
+            for b in &mut doc.blocks {
+                if let Block::Heading { unnumbered, .. } = b {
+                    *unnumbered = false;
+                }
+            }
+            doc.numbered = drop_typed_numbers(&mut doc.blocks);
+        }
 
         tidy_page_breaks(&mut doc.blocks);
 

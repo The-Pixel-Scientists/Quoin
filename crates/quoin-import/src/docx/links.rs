@@ -62,6 +62,9 @@ impl Word<'_> {
             other => vec![other],
         };
         each_runs(&mut doc.blocks, &mut |runs| swap(runs, &mut settle));
+        if english {
+            each_runs(&mut doc.blocks, &mut |runs| join_names(runs, &numbers));
+        }
 
         self.number_equations(doc, equation);
         if doc.equations == Equations::Labelled {
@@ -113,7 +116,12 @@ fn numbers(doc: &Doc) -> HashMap<String, String> {
         return out;
     }
     let mut counts = [0usize; 7];
+    let mut letters = false;
     for block in &doc.blocks {
+        if *block == Block::Appendix {
+            letters = true;
+            counts.fill(0);
+        }
         let Block::Heading {
             level: level @ 1..=6,
             label,
@@ -127,11 +135,51 @@ fn numbers(doc: &Doc) -> HashMap<String, String> {
         counts[level] += 1;
         counts[level + 1..].fill(0);
         if let Some(label) = label {
-            let number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
+            let mut number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
+            if letters && let Some(n @ 0..26) = counts[1].checked_sub(1) {
+                number[0] = char::from(b'A' + n as u8).to_string();
+            }
             out.insert(label.clone(), number.join("."));
         }
     }
     out
+}
+
+/// What stands before the number in a reference to a heading.
+fn called(number: &str) -> &'static str {
+    match number.starts_with(char::is_alphabetic) {
+        true => "Appendix ",
+        false => "Section ",
+    }
+}
+
+/// Takes "Section" from the end of the words before a reference that is only
+/// a number, as Word has them apart and Typst together.
+fn join_names(runs: &mut Vec<Inline>, numbers: &HashMap<String, String>) {
+    for at in 1..runs.len() {
+        let (before, rest) = runs.split_at_mut(at);
+        if let (Some(Inline::Text(words)), Inline::Reference(to, how @ Reference::Number)) =
+            (before.last_mut(), &mut rest[0])
+            && let Some(number) = numbers.get(to)
+            && let Some(left) = without_end(words, called(number))
+            && !left.ends_with(char::is_alphanumeric)
+        {
+            words.truncate(left.len());
+            *how = Reference::Full;
+        }
+    }
+    runs.retain(|r| !matches!(r, Inline::Text(t) if t.is_empty()));
+}
+
+/// `words` without `end`, which may have spaces that do not break.
+fn without_end<'a>(words: &'a str, end: &str) -> Option<&'a str> {
+    let mut left = words.chars();
+    let mut each = end.chars().rev();
+    each.all(|c| {
+        left.next_back()
+            .is_some_and(|l| l == c || (l, c) == ('\u{a0}', ' '))
+    })
+    .then_some(left.as_str())
 }
 
 /// The reference a link with these words is, and what stands on either side
@@ -149,7 +197,7 @@ fn reads<'a>(
         let number = number?;
         return if words == number {
             Some(("", Reference::Number, ""))
-        } else if english && words.strip_prefix("Section ") == Some(number) {
+        } else if english && words.strip_prefix(called(number)) == Some(number) {
             Some(("", Reference::Full, ""))
         } else {
             None
@@ -183,6 +231,18 @@ fn reads<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_goes_from_words_with_hard_spaces() {
+        let mut runs = vec![
+            Inline::Text("Café, 10\u{a0}km long (see\u{a0}Section\u{a0}".into()),
+            Inline::Reference("a".into(), Reference::Number),
+        ];
+        join_names(&mut runs, &HashMap::from([("a".into(), "2.1".into())]));
+        let words = "Café, 10\u{a0}km long (see\u{a0}".into();
+        let whole = Inline::Reference("a".into(), Reference::Full);
+        assert_eq!(runs, [Inline::Text(words), whole]);
+    }
 
     #[test]
     fn words_that_are_a_number_become_references() {

@@ -10,7 +10,7 @@ use crate::model::{Block, Inline, Table, each_runs};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
     /// Typst's sign for it: `1`, `a`, `A`, `i` or `I`.
-    kind: char,
+    pub(crate) kind: char,
     before: String,
     after: String,
 }

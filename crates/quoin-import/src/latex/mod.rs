@@ -623,6 +623,20 @@ impl Reader<'_> {
                 self.made_title = true;
             }
             "tableofcontents" => self.block(Block::Outline(None)),
+            "listoffigures" | "listoftables" => {
+                let tables = name == "listoftables";
+                let what = if tables { "Tables" } else { "Figures" };
+                self.block(Block::Captions {
+                    tables,
+                    title: Some(format!("List of {what}")),
+                });
+            }
+            "appendix" => {
+                let begun = |b: &Block| matches!(b, Block::Appendix);
+                if self.body && !self.out.iter().any(begun) {
+                    self.block(Block::Appendix);
+                }
+            }
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
                 self.block(Block::PageBreak);
@@ -2115,6 +2129,8 @@ impl Reader<'_> {
             }
         }
         doc.numbered = numbered;
+        // The letters are for headings that have numbers.
+        doc.blocks.retain(|b| numbered || *b != Block::Appendix);
         let deepest = self.contents.unwrap_or(if self.chapters { 2 } else { 3 });
         // Chapters are 0 to LaTeX, and 1 in `heading`.
         let levels = deepest + 2 - i32::from(least);

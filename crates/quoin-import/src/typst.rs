@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{Config, Document, INDEX_FILE, STYLES_FILE};
+use quoin_source::{APPENDIX, Config, Document, INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
     Align, Block, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference,
@@ -346,6 +346,15 @@ fn block(b: &Block) -> String {
         Block::Turn(side) => format!("#set page(flipped: {side})"),
         Block::Outline(None) => "#outline()".into(),
         Block::Outline(Some(depth)) => format!("#outline(depth: {depth})"),
+        Block::Captions { tables, title } => {
+            let kind = if *tables { "table" } else { "image" };
+            let title = title.as_ref().map_or_else(
+                || "none".into(),
+                |t| format!("[{}]", content(&[Inline::Text(t.clone())])),
+            );
+            format!("#outline(title: {title}, target: figure.where(kind: {kind}))")
+        }
+        Block::Appendix => APPENDIX.trim_end().into(),
         Block::Index(columns) => format!("#index-list(title: none, columns: {columns})"),
         Block::Math { typst, label } => {
             let label = label

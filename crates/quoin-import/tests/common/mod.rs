@@ -84,6 +84,9 @@ pub fn check(imported: &Imported) {
                 && !t.starts_with("#show link: ")
                 && !t.starts_with("#show table: ")
                 && !t.starts_with("#line(")
+                // What the contents dialog and an added appendix write too.
+                && !t.starts_with("figure.where(kind: ")
+                && *t != "#counter(heading).update(0)"
                 && !t.contains("#none")
         })
         .collect();

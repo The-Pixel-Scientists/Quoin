@@ -5,7 +5,7 @@
 use roxmltree::Node;
 
 use super::cite::Works;
-use super::runs::{Line, Wrap, tag};
+use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
@@ -131,6 +131,25 @@ impl Word<'_> {
         self.depth -= 1;
     }
 
+    /// Typst makes the lists of figures and tables too, from `field`, such
+    /// as `TOC \\c "Figure"`. A list of other things stays as it is.
+    fn captions(&mut self, field: &str, out: &mut Vec<Piece>) -> bool {
+        let words = instruction(field);
+        let mut of = words
+            .iter()
+            .skip_while(|w| !matches!(&w[..], "\\c" | "\\a"));
+        let tables = match of.nth(1).map(|w| w.to_lowercase()).as_deref() {
+            Some("figure" | "figures") => false,
+            Some("table" | "tables") => true,
+            _ => return false,
+        };
+        out.push(Piece::Block(Block::Captions {
+            tables,
+            title: self.over_captions.take().filter(|t| !t.trim().is_empty()),
+        }));
+        true
+    }
+
     /// Typst makes the table of contents, once.
     pub(super) fn contents(&mut self, out: &mut Vec<Piece>) {
         if !std::mem::replace(&mut self.outline, true) {
@@ -138,8 +157,10 @@ impl Word<'_> {
         }
     }
 
-    pub(super) fn in_contents(&self) -> bool {
-        self.in_field("TOC")
+    /// The field of the contents list that the words here are in.
+    fn contents_field(&self) -> Option<String> {
+        let of = |f: &&Field| f.showing && f.instruction.trim_start().starts_with("TOC");
+        self.fields.iter().find(of).map(|f| f.instruction.clone())
     }
 
     /// Typst makes the index too, from the words marked for it.
@@ -174,7 +195,7 @@ impl Word<'_> {
             role = Role::Heading(level);
         }
 
-        let was_contents = self.in_contents();
+        let was_contents = self.contents_field();
         let was_works = self.in_works();
         let was_index = self.index.is_some() && self.in_field("INDEX");
         let mut line = Line {
@@ -192,8 +213,21 @@ impl Word<'_> {
             f.wraps = 0;
         }
         let boxes = std::mem::take(&mut self.boxes);
-        if was_contents || line.contents || role == Role::Contents {
-            self.contents(out);
+        let begins = was_contents.is_none();
+        let field = was_contents.or(line.contents.take());
+        if field.is_some() || role == Role::Contents {
+            // One of captions was put in where it began.
+            let of_captions = match &field {
+                Some(f) => f.contains("\\c") && (!begins || self.captions(f, out)),
+                None => {
+                    let next = lists_captions(node);
+                    self.over_captions = next.then_some(plain(&line.done));
+                    next
+                }
+            };
+            if !of_captions {
+                self.contents(out);
+            }
             self.section_end(settings, out);
             return;
         }
@@ -289,6 +323,18 @@ impl Word<'_> {
         }
     }
 
+    /// The list a paragraph is in, and at which level.
+    fn list_of(&self, style: Option<&str>, settings: Option<Node>) -> Option<(String, usize)> {
+        settings
+            .and_then(list_of)
+            .or_else(|| {
+                let chain = self.styles.chain(style?);
+                chain.into_iter().find_map(|s| s.list.clone())
+            })
+            // List 0 takes a paragraph out of the list its style is in.
+            .filter(|(id, _)| id != "0")
+    }
+
     /// Turns a paragraph's runs into the piece its style makes them.
     pub(super) fn place(
         &mut self,
@@ -350,11 +396,22 @@ impl Word<'_> {
                 }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));
+                let form = self.list_of(style, settings).and_then(|(id, at)| {
+                    let levels = self.numbering.lists.get(&id)?;
+                    Some(levels.get(at)?.as_ref()?.1.kind)
+                });
+                if level == 1
+                    && let Some(form) = form
+                    && self.heads.replace(form).is_some_and(|b| b != 'A')
+                    && form == 'A'
+                {
+                    out.push(Piece::Block(Block::Appendix));
+                }
                 out.push(Piece::Block(Block::Heading {
                     level,
                     body,
                     label,
-                    unnumbered: false,
+                    unnumbered: form.is_none(),
                 }));
                 return;
             }
@@ -371,15 +428,7 @@ impl Word<'_> {
             _ => {}
         }
 
-        let list = settings
-            .and_then(list_of)
-            .or_else(|| {
-                let chain = self.styles.chain(style?);
-                chain.into_iter().find_map(|s| s.list.clone())
-            })
-            // List 0 takes a paragraph out of the list its style is in.
-            .filter(|(id, _)| id != "0");
-        if let Some((id, level)) = list {
+        if let Some((id, level)) = self.list_of(style, settings) {
             let number = self.count(&id, level);
             let indent = settings
                 .and_then(|s| Look::read(None, Some(s)).indent)
@@ -616,6 +665,17 @@ impl Word<'_> {
 fn all<'a, 'b: 'a>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
     node.descendants()
         .filter(move |n| n.tag_name().name() == name)
+}
+
+/// Whether a list of figures or tables begins in the paragraph after `node`,
+/// which is then its title.
+fn lists_captions(node: Node) -> bool {
+    let after = node.next_siblings().skip(1).find(Node::is_element);
+    let field = after.filter(|n| n.tag_name().name() == "p").map(|n| {
+        let words = all(n, "instrText").filter_map(|i| i.text());
+        words.collect::<String>()
+    });
+    field.is_some_and(|f| f.trim_start().starts_with("TOC") && f.contains("\\c"))
 }
 
 /// The names of the bookmarks that start in `node`.
