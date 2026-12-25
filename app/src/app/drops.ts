@@ -10,7 +10,7 @@ const KINDS: [DropKind, readonly string[]][] = [
   ['picture', ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf']],
   ['data', ['csv', 'tsv', 'json']],
   ['bibliography', ['bib', 'yml', 'yaml']],
-  ['document', ['docx', 'docm', 'dotx', 'md', 'markdown', 'tex', 'quoin']],
+  ['document', ['docx', 'docm', 'dotx', 'md', 'markdown', 'qmd', 'rmd', 'tex', 'quoin']],
   ['text', ['txt', 'text']],
   ['typst', ['typ']],
 ];

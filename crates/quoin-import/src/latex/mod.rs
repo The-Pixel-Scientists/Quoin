@@ -9,7 +9,7 @@
 //! everything they can point at is known.
 
 mod cite;
-mod names;
+pub(crate) mod names;
 mod source;
 mod table;
 
@@ -24,13 +24,13 @@ use crate::edges::{Edge, PAGE, PAGES, settle};
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference,
-    Table, Width, each_label, each_run, each_runs, index_mark, plain,
+    Table, Width, all_runs, each_label, each_run, each_runs, index_mark, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::tex_math;
+use crate::works::Works;
 
-use cite::Works;
 use names::{ACCENTS, BEFORE_REFERENCE, COLOURS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup};
 use source::{END, Files, Input, label_form, settings, short_label, split};
 
@@ -2244,24 +2244,8 @@ impl Reader<'_> {
     }
 }
 
-/// Calls `f` on `runs` and on the runs in them.
-fn all_runs(runs: &mut Vec<Inline>, f: &mut dyn FnMut(&mut Vec<Inline>)) {
-    f(runs);
-    for r in runs {
-        match r {
-            Inline::Marked(_, body)
-            | Inline::Coloured(_, body)
-            | Inline::Link { body, .. }
-            | Inline::Jump { body, .. }
-            | Inline::Styled { body, .. } => all_runs(body, f),
-            Inline::Footnote { body, .. } => each_runs(body, &mut |r| all_runs(r, f)),
-            _ => {}
-        }
-    }
-}
-
 /// `text` without the word for what the reference after it points at.
-fn without_word(text: &str, page: bool) -> Option<String> {
+pub(crate) fn without_word(text: &str, page: bool) -> Option<String> {
     let trimmed = text.trim_end_matches(['\u{a0}', ' ', '\u{2009}']);
     let word = BEFORE_REFERENCE
         .iter()
@@ -2305,7 +2289,7 @@ fn without_pictures(tex: &str) -> (String, bool) {
 }
 
 /// A label Typst can read, from one LaTeX can.
-fn label_name(label: &str) -> String {
+pub(crate) fn label_name(label: &str) -> String {
     let mut out = String::new();
     for c in label.trim().chars() {
         if typst_syntax::is_id_continue(c) || matches!(c, ':' | '.' | '-') {

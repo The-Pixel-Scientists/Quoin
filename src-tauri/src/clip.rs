@@ -60,6 +60,16 @@ pub struct RichCell {
     rows: usize,
 }
 
+/// A citation that reads otherwise than its style has it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CiteForm {
+    /// The year alone, after a sentence that names the authors.
+    Year,
+    /// The authors as part of the sentence.
+    Prose,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Run {
@@ -81,9 +91,9 @@ pub enum Run {
         reference: String,
         /// The page or other words after a citation.
         words: Option<String>,
-        /// Only the year of a citation.
+        /// How a citation reads, when not as its style has it.
         #[serde(default)]
-        year: bool,
+        form: Option<CiteForm>,
         /// How it read where it was copied.
         #[serde(default)]
         shown: String,
@@ -324,11 +334,15 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
         Run::Reference {
             reference,
             words,
-            year,
+            form,
             ..
-        } if *year || words.is_some() => Inline::Cite {
+        } if form.is_some() || words.is_some() => Inline::Cite {
             key: reference.clone(),
-            how: if *year { Cited::Year } else { Cited::Plain },
+            how: match form {
+                Some(CiteForm::Year) => Cited::Year,
+                Some(CiteForm::Prose) => Cited::Prose,
+                None => Cited::Plain,
+            },
             detail: words.iter().cloned().map(Inline::Text).collect(),
         },
         Run::Reference { reference, .. } => {
@@ -581,13 +595,14 @@ mod tests {
             {"type": "quote", "blocks": [{"type": "paragraph", "runs": [
                 {"reference": "here", "shown": "Tides"}, {"text": " "},
                 {"reference": "gone", "shown": "Smith, 2020"}, {"text": " "}, {"reference": "old"},
-                {"text": " "}, {"reference": "here", "year": true, "shown": "2020"}]}]}]))
+                {"text": " "}, {"reference": "here", "form": "year", "shown": "2020"},
+                {"text": " "}, {"reference": "here", "form": "prose", "words": "p. 3", "shown": "Lee (2020, p. 3)"}]}]}]))
         .unwrap();
         assert!(refers(&blocks));
         settle(&mut blocks, &|name| name == "here");
         assert_eq!(
             markup(&written(&blocks)).trim(),
-            "#quote(block: true)[#ref(<here>) Smith, 2020 \\@old #cite(<here>, form: \"year\")]"
+            "#quote(block: true)[#ref(<here>) Smith, 2020 \\@old #cite(<here>, form: \"year\") #cite(<here>, form: \"prose\", supplement: [p. 3])]"
         );
     }
 

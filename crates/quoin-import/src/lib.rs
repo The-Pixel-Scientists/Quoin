@@ -19,6 +19,7 @@ mod omml;
 mod pictures;
 pub mod tex_math;
 mod typst;
+mod works;
 mod xml;
 
 pub use docx::{Remark, Returned, Said, Template, returned};
@@ -41,7 +42,9 @@ use notes::Notes;
 use pictures::Pictures;
 
 /// The extensions [`import`] reads.
-pub const EXTENSIONS: &[&str] = &["docx", "docm", "dotx", "md", "markdown", "tex"];
+pub const EXTENSIONS: &[&str] = &[
+    "docx", "docm", "dotx", "md", "markdown", "qmd", "rmd", "tex",
+];
 
 /// A source file larger than this is refused rather than read into memory.
 const MAX_SOURCE_BYTES: u64 = 200 * 1024 * 1024;
@@ -85,7 +88,11 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let file_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     let mut comments = Vec::new();
     let mut doc = match ext.as_str() {
-        "md" | "markdown" => markdown::read(&text(bytes)?, folder, &mut pictures, &mut notes),
+        "md" | "markdown" => {
+            markdown::read(&text(bytes)?, folder, false, &mut pictures, &mut notes)
+        }
+        // Quarto and R Markdown, which run through Pandoc.
+        "qmd" | "rmd" => markdown::read(&text(bytes)?, folder, true, &mut pictures, &mut notes),
         "tex" => latex::read(bytes, folder, &mut pictures, &mut notes)?,
         _ => {
             let write = |mut doc: model::Doc| {

@@ -25,9 +25,8 @@ use super::runs::instruction;
 use crate::model::{Block, Cited, Doc, Inline, each_runs};
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
+use crate::works::{FILE, fit};
 use crate::xml::{attr, elements, words};
-
-const FILE: &str = "references.bib";
 
 /// The start of the tag of a citation by Mendeley Cite, before its JSON in
 /// base64, and that of its list of works.
@@ -348,81 +347,6 @@ impl Works {
             full: false,
         }
     }
-}
-
-/// Has the citations among `runs` read as they did, in a style that cites
-/// like this.
-fn fit(runs: &mut Vec<Inline>, cites: Cites, in_note: bool) {
-    let text = |t: &str| Inline::Text(t.into());
-    for mut run in std::mem::take(runs) {
-        match &mut run {
-            Inline::Marked(_, body)
-            | Inline::Coloured(_, body)
-            | Inline::Styled { body, .. }
-            | Inline::Link { body, .. }
-            | Inline::Jump { body, .. } => fit(body, cites, in_note),
-            Inline::Footnote { body, .. } => {
-                // The style writes the note itself.
-                if cites == Cites::InNotes
-                    && let Some(mut only) = only_citations(body)
-                {
-                    runs.append(&mut only);
-                    continue;
-                }
-                each_runs(body, &mut |r| fit(r, cites, true));
-            }
-            Inline::Cite { how, .. } => {
-                // Typst has no brackets around a year alone, nor a note in
-                // a note, and says no page with either.
-                if cites == Cites::ByYear && *how == Cited::Year {
-                    let after = detail_of(&mut run);
-                    runs.push(text("("));
-                    runs.push(run);
-                    runs.extend(after);
-                    runs.push(text(")"));
-                    continue;
-                }
-                if *how == Cited::Year {
-                    *how = Cited::Plain;
-                }
-                if cites == Cites::InNotes && in_note {
-                    *how = Cited::Full;
-                    let after = detail_of(&mut run);
-                    runs.push(run);
-                    runs.extend(after);
-                    continue;
-                }
-            }
-            _ => {}
-        }
-        runs.push(run);
-    }
-}
-
-/// What a citation says after the work, taken out of it.
-fn detail_of(cite: &mut Inline) -> Vec<Inline> {
-    let Inline::Cite { detail, .. } = cite else {
-        return Vec::new();
-    };
-    let detail = std::mem::take(detail);
-    let comma = (!detail.is_empty()).then(|| Inline::Text(", ".into()));
-    comma.into_iter().chain(detail).collect()
-}
-
-/// The citations of a note with nothing else in it.
-fn only_citations(note: &[Block]) -> Option<Vec<Inline>> {
-    let [Block::Paragraph(runs)] = note else {
-        return None;
-    };
-    let mut out = Vec::new();
-    for run in runs {
-        match run {
-            Inline::Cite { .. } => out.push(run.clone()),
-            Inline::Text(t) if !t.contains(char::is_alphanumeric) => {}
-            _ => return None,
-        }
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 /// The works in a citation written as CSL JSON.

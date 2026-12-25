@@ -9,7 +9,7 @@ import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 
 export function ImportDropped({ name, onImport, onClose }: { name: string | null; onImport: () => void; onClose: () => void }) {
   // Pictures are found from where the file is, which a drop does not say.
-  const beside = name !== null && /\.(md|markdown|tex)$/i.test(name);
+  const beside = name !== null && /\.(md|markdown|qmd|rmd|tex)$/i.test(name);
   const parcel = name !== null && isParcel(name);
   return (
     <Dialog

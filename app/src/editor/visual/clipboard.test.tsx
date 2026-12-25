@@ -130,8 +130,12 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect(readClipboard('<table><tr><td><p>In a <b>box</b></p></td></tr></table>')).toEqual([p('In a ', strong('box'))]);
   });
 
+  it('the authors of a citation as part of the sentence', () => {
+    expect(readClipboard('<p><span class="q-chip q-chip-cite" data-target="smith" data-form="prose">Smith (2020)</span></p>')).toEqual([p({ reference: 'smith', form: 'prose', shown: 'Smith (2020)' })]);
+  });
+
   it('the year alone of a citation from Quoin', () => {
-    expect(readClipboard('<p>Smith (<span class="q-chip q-chip-cite" data-target="smith" data-form="year">2020</span>)</p>')).toEqual([p('Smith (', { reference: 'smith', year: true, shown: '2020' }, ')')]);
+    expect(readClipboard('<p>Smith (<span class="q-chip q-chip-cite" data-target="smith" data-form="year">2020</span>)</p>')).toEqual([p('Smith (', { reference: 'smith', form: 'year', shown: '2020' }, ')')]);
   });
 
   it('from Quoin itself, with its lists, tables, links and references', () => {

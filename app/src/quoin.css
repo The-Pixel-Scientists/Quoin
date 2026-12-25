@@ -369,9 +369,10 @@
 .q-visual .q-chip-cite::after {
   content: ')';
 }
-/* The page prints no brackets round a year alone. */
-.q-visual .q-chip-cite[data-form='year']::before,
-.q-visual .q-chip-cite[data-form='year']::after {
+/* The page prints no brackets round a year alone, nor round authors who are
+   part of the sentence. */
+.q-visual .q-chip-cite[data-form]::before,
+.q-visual .q-chip-cite[data-form]::after {
   content: none;
 }
 /* These open to be changed (#186). */
