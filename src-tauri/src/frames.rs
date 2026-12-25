@@ -12,7 +12,8 @@ use std::path::Path;
 
 use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
-use quoin_compile::{Compiled, Compiler};
+use quoin_compile::page_pictures::{PagePicture, lift};
+use quoin_compile::{Compiled, Compiler, Finished};
 use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
@@ -63,11 +64,16 @@ pub struct FramePicture {
 pub struct Drawn {
     #[serde(flatten)]
     pub compiled: Compiled,
-    /// Missing when the pages are, so the interface keeps the last ones.
+    /// The pictures that the pages name, but for those the caller has.
+    pub pictures: Vec<PagePicture>,
+    /// The document changed while its pages were being set.
+    pub behind: bool,
+    /// Missing when the pages are, or are behind, so the interface keeps the
+    /// last ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames: Option<Vec<PlacedFrame>>,
     /// What to put right for people who cannot see the pages (#188).
-    /// Missing when the pages are.
+    /// Missing in the same cases.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<Finding>>,
 }
@@ -385,12 +391,19 @@ pub async fn put_frame<R: Runtime>(
 }
 
 /// Compiles, and says where the frames are.
-pub(crate) fn draw(open: &mut Open, known: &HashSet<String>) -> Drawn {
-    let compiled = open.compiler.compile(known);
-    let drew = compiled.pages.is_some();
+pub(crate) fn draw(open: &mut Open, done: Finished, known: &HashSet<String>) -> Drawn {
+    let (mut compiled, current) = open.compiler.keep(done);
+    // Where things are written has moved when the text has changed.
+    let drew = current && compiled.pages.is_some();
     Drawn {
+        pictures: compiled
+            .pages
+            .as_mut()
+            .map(|pages| lift(pages, known))
+            .unwrap_or_default(),
         frames: drew.then(|| placed(&open.compiler, &open.editors)),
         findings: drew.then(|| open.compiler.findings()),
+        behind: !current,
         compiled,
     }
 }
@@ -424,7 +437,9 @@ mod tests {
         }
 
         fn draw(&mut self) -> Vec<PlacedFrame> {
-            let drawn = draw(&mut self.open, &HashSet::new());
+            let known = HashSet::new();
+            let done = self.open.compiler.start().finish(&known);
+            let drawn = draw(&mut self.open, done, &known);
             assert!(
                 drawn.compiled.diagnostics.is_empty(),
                 "{:?}",

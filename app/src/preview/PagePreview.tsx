@@ -9,12 +9,13 @@
 // the person has scrolled away from it (issue #213). Only the pages near the
 // view are drawn. The others are blank sheets of the same size.
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Page } from '../app/store.tsx';
 import type { PagePoint } from '../app/backend.ts';
+import { inRuns } from './runs.ts';
 
 /** Points to CSS pixels. */
 const PX_PER_PT = 96 / 72;
@@ -41,6 +42,8 @@ function useNear(sheet: RefObject<HTMLElement | null>): boolean {
 const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page: Page; index: number; zoom: number; onPoint?: ((point: PagePoint) => void) | undefined }) {
   const sheet = useRef<HTMLDivElement>(null);
   const near = useNear(sheet);
+  // Its links go nowhere from here, so the keyboard does not stop at them.
+  const drawing = useMemo(() => (near ? inRuns(page.svg).replace(/<a(?=\s)/g, '<a tabindex="-1"') : ''), [near, page.svg]);
   return (
     <div
       ref={sheet}
@@ -58,10 +61,9 @@ const DrawnPage = memo(function DrawnPage({ page, index, zoom, onPoint }: { page
         onPoint({ page: index, x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale });
       }}
       // Typst's SVG of the person's own document: no script, drawn as is.
-      // Its letters are shapes and its links go nowhere from here, so neither
-      // the keyboard nor a screen reader stops at them.
+      // Its letters are shapes, so a screen reader has nothing to read.
       aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: near ? page.svg.replace(/<a(?=\s)/g, '<a tabindex="-1"') : '' }}
+      dangerouslySetInnerHTML={{ __html: drawing }}
     />
   );
 });

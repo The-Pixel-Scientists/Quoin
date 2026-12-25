@@ -10,7 +10,7 @@ use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
 use crate::marks::only_colour;
 use crate::reading::{Cell, cells};
-use crate::{Arg, Document, EditError, Inline, Patch, PhraseError};
+use crate::{Arg, BlockView, Document, EditError, Inline, Patch, PhraseError};
 use crate::{callee_name, escape_text, joins_call, string_literal};
 
 /// A footnote and its words, for changing them.
@@ -168,8 +168,16 @@ fn tokens(text: &[char]) -> Vec<String> {
 impl Document {
     /// Every footnote that has words of its own, in the order of the source.
     pub fn notes(&self) -> Vec<Note> {
+        Note::all(&self.view())
+    }
+}
+
+impl Note {
+    /// The footnotes of a document whose view is `blocks`, where that has
+    /// been worked out already.
+    pub fn all(blocks: &[BlockView]) -> Vec<Self> {
         let mut found = Vec::new();
-        for b in self.view() {
+        for b in blocks {
             notes_in(&b.inlines, &mut found);
         }
         found
@@ -180,7 +188,9 @@ impl Document {
             })
             .collect()
     }
+}
 
+impl Document {
     /// Patch to make the footnote at `call` read `words`, where it now reads
     /// as [`Document::notes`] says. Only the words that differ are written,
     /// so what is emphasised or cited in the rest of the note stays.

@@ -11,10 +11,10 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Colour, Config, Counting, DataItem, DataUse, Document,
-    Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed, Listing, Look,
-    MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot, Stands, Styles,
-    Take, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, Counting, Counts, DataItem, DataUse,
+    Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed, Listing,
+    Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot, Stands,
+    Styles, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -760,7 +760,7 @@ pub struct View {
     /// The header, footer and page numbers, for the same form (#197).
     pub running: Running,
     /// Words and characters in the text a reader sees, for the status line.
-    pub counts: quoin_source::Counts,
+    pub counts: Counts,
     /// What stays selected after an edit that keeps a selection, such as
     /// bold or italic, as byte offsets `[from, to]`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -974,13 +974,13 @@ impl EditorDoc {
     }
 
     pub fn view(&self, caret: Option<usize>) -> View {
+        let blocks = self.doc.view();
         View {
             source: self.doc.source().to_string(),
-            blocks: self.doc.view(),
             targets: self.doc.targets(),
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
-            notes: self.doc.notes(),
+            notes: Note::all(&blocks),
             entries: self.doc.entries(),
             counting: Some(self.doc.counting_start())
                 .filter(|c| **c != Counting::default())
@@ -988,11 +988,12 @@ impl EditorDoc {
             slots: self.doc.slots(),
             caret,
             assistant: false,
-            counts: self.doc.counts(),
+            counts: Counts::of(&blocks),
             settings: self.doc.doc_settings(),
             running: self.doc.running(),
             selection: None,
             frame: None,
+            blocks,
         }
     }
 

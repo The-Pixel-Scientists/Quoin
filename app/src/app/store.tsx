@@ -24,6 +24,7 @@ import type { Answer, Stopped } from './notSaved.ts';
 import { useSavingByItself } from './bySelf.ts';
 import { useUnsavedCopy } from './unsaved.ts';
 import type { Left } from './unsaved.ts';
+import { PagePictures } from './pagePictures.ts';
 
 export interface Page {
   hash: string;
@@ -227,7 +228,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   /** Text of every file opened in this document, whether it is saved, and what the file last held on disk where that is known. */
   const texts = useRef(new Map<string, Held>());
   /** Page drawings by hash, so unchanged pages never cross from the shell again. */
-  const drawn = useRef(new Map<string, string>());
+  const drawn = useRef(new Map<string, Page>());
+  /** The pictures on them, which cross once too. */
+  const pictures = useRef(new PagePictures());
   /** Edits and compiles run one after another, in the order they were made. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const compiling = useRef(false);
@@ -286,24 +289,31 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         // Only edits made before this compile starts are on its pages.
         const since = typedAt.current;
         typedAt.current = null;
-        const out = await backend.compile([...drawn.current.keys()]);
+        const out = await backend.compile([...drawn.current.keys(), ...pictures.current.names()]);
         if (since !== null) setLatency(performance.now() - since);
         setDiagnostics(out.diagnostics);
         setMillis(out.millis);
         if (out.pages) {
           const next: Page[] = [];
-          const keep = new Map<string, string>();
+          const keep = new Map<string, Page>();
+          pictures.current.add(out.pictures ?? []);
           for (const p of out.pages) {
-            const svg = p.svg ?? drawn.current.get(p.hash) ?? '';
-            keep.set(p.hash, svg);
-            next.push({ hash: p.hash, width: p.width, height: p.height, svg });
+            // The same page as before stays the same object, so it is not looked at again.
+            const page = keep.get(p.hash) ?? drawn.current.get(p.hash) ?? { hash: p.hash, width: p.width, height: p.height, svg: pictures.current.drawn(p.hash, p.svg ?? '') };
+            keep.set(p.hash, page);
+            next.push(page);
           }
           drawn.current = keep;
+          pictures.current.keepOnly(keep);
           last.current = { pages: next, stopped: null };
           setPages(next);
-          // The same empty list each time, so a document without frames draws no more than before.
-          setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
-          setFindings(out.findings ?? null);
+          // It was written in meanwhile. What lies where is said with the next pages.
+          if (out.behind) again.current = true;
+          else {
+            // The same empty list each time, so a document without frames draws no more than before.
+            setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
+            setFindings(out.findings ?? null);
+          }
           setStale(false);
         } else {
           last.current = { ...last.current, stopped: out.diagnostics.find((d) => d.severity === 'error')?.message ?? 'Typst could not draw them' };
@@ -336,6 +346,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       const before = texts.current;
       texts.current = new Map(mine);
       drawn.current = new Map();
+      pictures.current.keepOnly(drawn.current);
       let main: string;
       try {
         main = (await load(info.main)).text;

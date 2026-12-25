@@ -85,6 +85,27 @@ fn pages_the_caller_holds_come_back_without_svg() {
 }
 
 #[test]
+fn a_document_can_be_written_in_while_its_pages_are_set() {
+    // Issue #314.
+    let folder = Folder::new("behind", &[("main.typ", "One")]);
+    let mut compiler = open(&folder);
+    let known = HashSet::new();
+    let started = compiler.start();
+    compiler.set_source("main.typ", "One and two").unwrap();
+    let (old, current) = compiler.keep(started.finish(&known));
+    assert!(!current);
+    let started = compiler.start();
+    // The same text again changes nothing.
+    compiler.set_source("main.typ", "One and two").unwrap();
+    let (new, current) = compiler.keep(started.finish(&known));
+    assert!(current);
+    assert_ne!(old.pages.unwrap()[0].hash, new.pages.unwrap()[0].hash);
+    let started = compiler.start();
+    compiler.refresh();
+    assert!(!compiler.keep(started.finish(&known)).1);
+}
+
+#[test]
 fn unsaved_text_wins_until_it_is_forgotten() {
     let folder = Folder::new("overlay", &[("main.typ", "Saved")]);
     let mut compiler = open(&folder);

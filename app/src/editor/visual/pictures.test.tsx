@@ -40,8 +40,10 @@ describe('pictures in the writing (issue #169)', () => {
 
     // Typing above it moves it in the source; it is still shown.
     const looks: Looks = new Map([['a.png', { url: 'blob:picture-1' }]]);
+    const shown = card().querySelector('img')!;
     rerender(editor(looks, moved(view, 3)));
-    expect(card().querySelector('img')!.src).toBe('blob:picture-1');
+    expect(card().querySelector('img')).toBe(shown);
+    expect(shown.src).toBe('blob:picture-1');
     const from = view.source.indexOf('image(');
     expect(Number(card().querySelector('button')!.dataset['from'])).toBeGreaterThan(from);
   });

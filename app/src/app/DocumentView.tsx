@@ -31,7 +31,7 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, build, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, pieceIn, quotationSource, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
@@ -152,6 +152,7 @@ function sayWords(here: number, rest: Rest | null, main: boolean): string {
 const WORD = '@max-4xl:sr-only';
 const NO_CITATIONS: Citation[] = [];
 const NO_WORDS: ReadonlySet<string> = new Set();
+const NOT_COMMENTED: readonly { from: number; to: number }[] = [];
 
 /** The menu entry for a block, or null when the block is not one the menu can change. */
 function kindId(kind: BlockKind | null): string | null {
@@ -208,7 +209,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     followWrites(keepPlaces);
     return () => followWrites(null);
   }, [followWrites, keepPlaces]);
-  const commented = useMemo(() => comments.placed.filter((p) => p.at && !p.thread.resolved).map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) })), [comments.placed, text]);
+  const commented = useMemo(() => {
+    const open = comments.placed.filter((p) => p.at && !p.thread.resolved);
+    return open.length === 0 ? NOT_COMMENTED : open.map((p) => ({ from: byteOffset(text, p.at!.from), to: byteOffset(text, p.at!.to) }));
+  }, [comments.placed, text]);
   /** Whether the preset shows this Insert bar button; all show when it names none. */
   const onBar = (id: string) => !toolbar || toolbar.includes(id);
   const [choosingSnippet, setChoosingSnippet] = useState(false);
@@ -239,7 +243,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedAt]);
   /** Pictures with no alt text, for the status line (issue #18). */
-  const bare = useMemo(() => (visual && shown?.file === file ? build(shown.view).pictures.filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
+  const bare = useMemo(() => (visual && shown?.file === file ? picturesIn(shown.view).filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
   // A dialog that took the place of another gives the keyboard back to no one,
   // a moment after it closes, so this comes after that.
@@ -301,6 +305,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   }, [focusWriting]);
   /** Words to underline, and the one being asked about (issue #22). */
   const [misspelt, setMisspelt] = useState<ReadonlySet<string>>(NO_WORDS);
+  const wordReader = useRef(new WordReader());
   const [spellingAt, setSpellingAt] = useState<{ word: string; from: number; to: number } | null>(null);
   const [wordsAdded, setWordsAdded] = useState(0);
   const spellingOn = visual && prefs.spelling !== 'off' && backend.spelling !== undefined;
@@ -310,12 +315,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       return;
     }
     const language = prefs.spelling === 'en-US' ? 'en-US' : 'en-GB';
-    const words = wordsInView(shown.view);
     let live = true;
     // Wait for a pause in typing, so each keystroke does not ask.
     const timer = setTimeout(() => {
+      // Each word once: a long report has tens of thousands, and most of them again and again.
+      const words = [...new Set(wordsInView(shown.view, wordReader.current))];
       backend.spelling!.check(language, words).then(
-        (bad) => live && setMisspelt(new Set(bad)),
+        // The same words as before are the same set, so that nothing is drawn again for them.
+        (bad) => live && setMisspelt((had) => (had.size === new Set(bad).size && bad.every((w) => had.has(w)) ? had : new Set(bad))),
         () => live && setMisspelt(NO_WORDS),
       );
     }, 300);
@@ -912,7 +919,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       const math = mathsIn(shown.view).find((m) => holds(m.range));
       if (math) return setMathAt({ range: math.range, source: math.source, alt: math.alt ?? '', describe: true });
     } else {
-      const picture = build(shown.view).pictures.find((p) => holds(p.call));
+      const picture = picturesIn(shown.view).find((p) => holds(p.call));
       if (picture) return setAltFor(picture);
     }
     say('That one is made by code, so it has no box to fill in. Its words go in the Typst view.', 'neutral');

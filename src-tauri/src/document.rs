@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::editor::{Edit, EditorDoc, Needs, View};
 use crate::frames::{self, Drawn};
+use crate::setter::Setter;
 use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
@@ -60,6 +61,8 @@ pub(crate) struct Open {
     /// Files Quoin has just copied into the folder, which go again if the
     /// person decides against them (#219).
     pub(crate) fresh: HashSet<String>,
+    /// Where its pages are set.
+    setter: Setter,
 }
 
 impl Open {
@@ -88,6 +91,7 @@ impl Open {
             _watch: None,
             editors: HashMap::new(),
             fresh: HashSet::new(),
+            setter: Setter::new().unwrap(),
         }
     }
 
@@ -129,6 +133,7 @@ impl Documents {
                 _watch: None,
                 editors: HashMap::new(),
                 fresh: HashSet::new(),
+                setter: Setter::new().unwrap(),
             },
         );
     }
@@ -438,6 +443,7 @@ pub(crate) async fn open_in<R: Runtime>(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    let setter = Setter::new().map_err(crate::words::words)?;
     let info = info(&location);
     let _ = window.set_title(&format!("{} - Fairfold Quoin", info.name));
     crate::files::add_recent(app, recent_path(&location));
@@ -464,6 +470,7 @@ pub(crate) async fn open_in<R: Runtime>(
             _watch: watch,
             editors: HashMap::new(),
             fresh: HashSet::new(),
+            setter,
         },
     );
     Ok(info)
@@ -884,8 +891,9 @@ pub fn refresh_document<R: Runtime>(
     Ok(())
 }
 
-/// Compiles the open document, and says where its frames are. Pages whose hash is in `known` come back
-/// without their SVG.
+/// Compiles the open document, and says where its frames are. Pages whose hash
+/// is in `known` come back without their SVG, and pictures named there not at
+/// all.
 #[tauri::command]
 pub async fn compile<R: Runtime>(
     window: WebviewWindow<R>,
@@ -893,13 +901,16 @@ pub async fn compile<R: Runtime>(
     known: Vec<String>,
 ) -> Result<Drawn, String> {
     let open = documents.get(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let setter = open.lock().map_err(|e| e.to_string())?.setter.clone();
+    let work = move || {
         let known: HashSet<String> = known.into_iter().collect();
+        // The document can be written in while Typst works.
+        let started = open.lock().map_err(|e| e.to_string())?.compiler.start();
+        let done = started.finish(&known);
         let mut open = open.lock().map_err(|e| e.to_string())?;
-        Ok(frames::draw(&mut open, &known))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        Ok(frames::draw(&mut open, done, &known))
+    };
+    setter.run(work).await?
 }
 
 /// Where a click on a page leads: usually the source text that drew it

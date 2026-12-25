@@ -1501,8 +1501,15 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const end = bytes(view.source);
     blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true });
   }
+  placed.set(view, pictures);
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
 }
+
+/** The pictures of each view that has been built. */
+const placed = new WeakMap<EditorView, readonly Picture[]>();
+
+/** The pictures in a view. The editor has built it already when it is on screen, and in a long document that takes a while. */
+export const picturesIn = (view: EditorView): readonly Picture[] => placed.get(view) ?? build(view).pictures;
 
 /** What a quotation says it is from, or null where that is more than words. */
 export function quotationSource(view: EditorView, index: number): string | null {
@@ -1868,8 +1875,30 @@ export function wordsIn(text: string): { word: string; index: number }[] {
   return [...text.matchAll(WORD)].map((m) => ({ word: m[0], index: m.index }));
 }
 
+/**
+ * `wordsIn` for something read again after every letter: a paragraph that
+ * reads as it did before is not looked through again. `next` starts a new
+ * reading, and forgets the paragraphs that the last one did not meet.
+ */
+export class WordReader {
+  private last = new Map<string, readonly { word: string; index: number }[]>();
+  private now = new Map<string, readonly { word: string; index: number }[]>();
+
+  next(): this {
+    this.last = this.now;
+    this.now = new Map();
+    return this;
+  }
+
+  read(text: string): readonly { word: string; index: number }[] {
+    const known = this.now.get(text) ?? this.last.get(text) ?? wordsIn(text);
+    this.now.set(text, known);
+    return known;
+  }
+}
+
 /** Every word the visual editor shows of a view, for the spelling check. */
-export function wordsInView(view: EditorView): string[] {
+export function wordsInView(view: EditorView, words = new WordReader()): string[] {
   const out: string[] = [];
   const styles = new Set((view.styles?.character ?? []).map((s) => s.name));
   /** The text as it is drawn: a word that is bold only in part is one word. */
@@ -1885,7 +1914,7 @@ export function wordsInView(view: EditorView): string[] {
       })
       .join('');
   const walk = (inlines: Inline[]) => {
-    for (const w of wordsIn(read(inlines))) out.push(w.word);
+    for (const w of words.read(read(inlines))) out.push(w.word);
   };
   const walkArgs = (args: Arg[]) => {
     for (const a of args) {
@@ -1893,6 +1922,7 @@ export function wordsInView(view: EditorView): string[] {
       else if (a.type === 'call') walkArgs(a.args);
     }
   };
+  words.next();
   for (const b of view.blocks) walk(b.inlines);
   return out;
 }

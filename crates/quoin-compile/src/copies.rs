@@ -6,6 +6,7 @@
 //! here or by any other Typst.
 
 use std::path::{Component, Path};
+use std::sync::Arc;
 
 use serde_json::Value;
 use typst::diag::EcoVec;
@@ -56,8 +57,9 @@ impl Compiler {
     /// Has the pages, and what is exported on its own, be the copy for row
     /// `row`, from 1.
     pub fn show_row(&mut self, row: usize) {
-        self.world.libraries = Libraries::new(Some(row));
+        self.world.libraries = Arc::new(Libraries::new(Some(row)));
         self.row = row;
+        self.changes += 1;
     }
 
     /// The row whose copy the pages show, from 1.
@@ -71,15 +73,17 @@ impl Compiler {
         Self {
             world: QuoinWorld {
                 main: self.world.main,
-                libraries: Libraries::new(None),
+                libraries: Arc::new(Libraries::new(None)),
                 fonts: self.world.fonts.clone(),
                 own_fonts: self.world.own_fonts,
                 files: files_of(root),
                 overlay: self.world.overlay.clone(),
-                time: Time::system(),
+                time: Arc::new(Time::system()),
             },
             last: None,
             row: 1,
+            changes: 0,
+            set: None,
         }
     }
 
@@ -99,14 +103,14 @@ impl Compiler {
         let made = typst::compile::<PagedDocument>(&world).output;
         // What was kept to make one copy sooner is of little use to the next.
         comemo::evict(3);
-        made.map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+        made.map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
     }
 
     /// The copy for row `row`, from 1, as a tagged PDF.
     pub fn copy_pdf(&self, row: usize) -> Result<Vec<u8>, Vec<Diagnostic>> {
         let document = self.copy(row)?;
         typst_pdf::pdf(&document, &pdf_options())
-            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+            .map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
     }
 
     /// The copies for rows 1 to `count`, one after another in one PDF, to
@@ -131,7 +135,7 @@ impl Compiler {
             ..pdf_options()
         };
         typst_pdf::pdf(&document, &options)
-            .map_err(|e| (1, e.iter().map(|d| self.diagnostic(d)).collect()))
+            .map_err(|e| (1, e.iter().map(|d| self.world.diagnostic(d)).collect()))
     }
 }
 

@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use crate::{Arg, Document, EditError, Inline, Patch, escape_text};
+use crate::{Arg, BlockView, Document, EditError, Inline, Patch, escape_text};
 
 impl Document {
     /// Source ranges of every match of `query` in the document's own text.
@@ -166,8 +166,16 @@ impl Document {
     /// Word and character counts over the text a reader sees. Code and
     /// chips are not counted; maths counts as one word.
     pub fn counts(&self) -> Counts {
-        let mut c = Counts::default();
-        for b in self.view() {
+        Counts::of(&self.view())
+    }
+}
+
+impl Counts {
+    /// The counts of a document whose view is `blocks`, where that has been
+    /// worked out already.
+    pub fn of(blocks: &[BlockView]) -> Self {
+        let mut c = Self::default();
+        for b in blocks {
             if b.inlines.is_empty()
                 || matches!(
                     b.kind,

@@ -34,6 +34,7 @@ mod look;
 mod maths;
 mod numbers;
 mod own_styles;
+pub mod page_pictures;
 mod pdf_comments;
 mod pdf_update;
 mod pptx;
@@ -504,8 +505,10 @@ pub enum FontHome {
 }
 
 /// How many compiles what Typst has worked out is kept for without being
-/// used, as in Typst's own `watch`.
-const KEPT: usize = 10;
+/// used. Typst's own `watch` has 10. In a report of 115 pages each one more
+/// was 150 MB, and 3 were as quick as 10. With 1, a letter now and then took
+/// three times as long.
+const KEPT: usize = 3;
 
 /// Whether Typst has something called `name`, such as `quote`.
 pub fn is_typsts(name: &str) -> bool {
@@ -519,6 +522,52 @@ pub struct Compiler {
     last: Option<PagedDocument>,
     /// The row the pages are for, in a document with a copy for each.
     row: usize,
+    /// How often something it is made of has changed.
+    changes: u64,
+    /// The same, when its pages were last set.
+    set: Option<u64>,
+}
+
+/// A document whose pages are to be set. It has all that Typst reads, as it
+/// was.
+pub struct Started {
+    world: QuoinWorld,
+    changes: u64,
+    /// Whether these pages have been set before.
+    again: bool,
+}
+
+/// What came of setting the pages of a [`Started`] document.
+pub struct Finished {
+    compiled: Compiled,
+    document: Option<PagedDocument>,
+    changes: u64,
+}
+
+impl Started {
+    /// Sets the pages and draws them. Those whose hash is in `known` come
+    /// without their SVG.
+    pub fn finish(self, known: &HashSet<String>) -> Finished {
+        let started = Instant::now();
+        let warned = self.world.typeset(self.again);
+        let mut diagnostics = self.world.warnings(&warned.warnings);
+        let (pages, document) = match warned.output {
+            Ok(document) => (Some(draw(&document, known)), Some(document)),
+            Err(errors) => {
+                diagnostics.splice(0..0, errors.iter().map(|d| self.world.diagnostic(d)));
+                (None, None)
+            }
+        };
+        Finished {
+            compiled: Compiled {
+                pages,
+                diagnostics,
+                millis: started.elapsed().as_secs_f64() * 1000.0,
+            },
+            document,
+            changes: self.changes,
+        }
+    }
 }
 
 impl Compiler {
@@ -540,15 +589,17 @@ impl Compiler {
         Ok(Self {
             world: QuoinWorld {
                 main,
-                libraries: Libraries::new(None),
+                libraries: Arc::new(Libraries::new(None)),
                 fonts,
                 own_fonts,
                 files: files_of(&location.root),
                 overlay: HashMap::new(),
-                time: Time::system(),
+                time: Arc::new(Time::system()),
             },
             last: None,
             row: 1,
+            changes: 0,
+            set: None,
         })
     }
 
@@ -582,6 +633,7 @@ impl Compiler {
     pub fn set_source(&mut self, path: &str, text: &str) -> Result<(), FileError> {
         let id = project_file(path)?;
         match self.world.overlay.get_mut(&id) {
+            Some(source) if source.text() == text => return Ok(()),
             Some(source) => {
                 source.replace(text);
             }
@@ -591,6 +643,7 @@ impl Compiler {
                     .insert(id, Source::new(id, text.to_owned()));
             }
         }
+        self.changes += 1;
         Ok(())
     }
 
@@ -611,7 +664,7 @@ impl Compiler {
             .and_then(|id| self.world.overlay.get(&id))
             .is_some_and(|source| source.text() != text);
         if newer {
-            self.world.files.reset();
+            self.world.reread();
         } else {
             self.forget_source(path);
         }
@@ -619,16 +672,18 @@ impl Compiler {
 
     /// Goes back to the disk copy of one file.
     pub fn forget_source(&mut self, path: &str) {
+        self.changes += 1;
         if let Ok(id) = project_file(path) {
             self.world.overlay.remove(&id);
         }
-        self.world.files.reset();
+        self.world.reread();
     }
 
     /// Reads every file from disk again, after something outside Quoin
     /// changed them. Text set with [`Compiler::set_source`] is kept.
     pub fn refresh(&mut self) {
-        self.world.files.reset();
+        self.changes += 1;
+        self.world.reread();
     }
 
     /// The same, for `files` that changed. Fonts are looked for again when
@@ -656,37 +711,41 @@ impl Compiler {
     /// Compiles the document and draws its pages. Pages whose hash is in
     /// `known` come back without their SVG.
     pub fn compile(&mut self, known: &HashSet<String>) -> Compiled {
-        let started = Instant::now();
-        let warned = self.typeset();
-        let mut diagnostics = self.warnings(&warned.warnings);
-        let pages = match warned.output {
-            Ok(document) => {
-                let pages = draw(&document, known);
-                self.last = Some(document);
-                Some(pages)
-            }
-            Err(errors) => {
-                diagnostics.splice(0..0, errors.iter().map(|d| self.diagnostic(d)));
-                None
-            }
-        };
-        Compiled {
-            pages,
-            diagnostics,
-            millis: started.elapsed().as_secs_f64() * 1000.0,
+        let done = self.start().finish(known);
+        self.keep(done).0
+    }
+
+    /// The document as it is now, for its pages to be set while it is
+    /// written in further. [`Compiler::keep`] takes what comes of it.
+    pub fn start(&self) -> Started {
+        Started {
+            world: self.world.clone(),
+            changes: self.changes,
+            again: self.set == Some(self.changes),
         }
+    }
+
+    /// Takes in the pages that [`Compiler::start`] began. Answers whether
+    /// they are of the document as it still is.
+    pub fn keep(&mut self, done: Finished) -> (Compiled, bool) {
+        if done.document.is_some() {
+            self.last = done.document;
+        }
+        self.set = Some(done.changes);
+        (done.compiled, done.changes == self.changes)
     }
 
     /// Compiles the document without drawing it, and hands over its pages,
     /// or nothing when it has errors. The pages stand alone, so they can be
     /// drawn while the document is edited further.
     pub fn pages(&mut self) -> (Option<Pages>, Vec<Diagnostic>) {
-        let warned = self.typeset();
-        let mut diagnostics = self.warnings(&warned.warnings);
+        let warned = self.world.typeset(self.set == Some(self.changes));
+        self.set = Some(self.changes);
+        let mut diagnostics = self.world.warnings(&warned.warnings);
         match warned.output {
             Ok(document) => (Some(Pages(document)), diagnostics),
             Err(errors) => {
-                diagnostics.splice(0..0, errors.iter().map(|d| self.diagnostic(d)));
+                diagnostics.splice(0..0, errors.iter().map(|d| self.world.diagnostic(d)));
                 (None, diagnostics)
             }
         }
@@ -696,16 +755,6 @@ impl Compiler {
     pub fn unsaved(&self, path: &str) -> Option<&str> {
         let id = project_file(path).ok()?;
         self.world.overlay.get(&id).map(Source::text)
-    }
-
-    /// The pages by Typst. It keeps what it works out, to do the next one
-    /// sooner, and never lets go of it by itself: in a short report that was
-    /// most of a megabyte for each letter typed. What the last few did not
-    /// use goes.
-    fn typeset(&self) -> Warned<SourceResult<PagedDocument>> {
-        let made = typst::compile(&self.world);
-        typst::comemo::evict(KEPT);
-        made
     }
 
     /// Compiles without drawing, to see where things land. Answers whether
@@ -878,7 +927,7 @@ impl Compiler {
         };
         let written = typst::compile::<typst_html::HtmlDocument>(&world)
             .output
-            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect())
+            .map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
@@ -937,9 +986,11 @@ impl Compiler {
             read: None,
         };
         let warned = typst::compile::<PagedDocument>(&world);
-        let document = warned
-            .output
-            .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+        let document = warned.output.map_err(|e| {
+            e.iter()
+                .map(|d| self.world.diagnostic(d))
+                .collect::<Vec<_>>()
+        })?;
         match format {
             ExportFormat::Pdf { standard } => {
                 let list: Vec<typst_pdf::PdfStandard> =
@@ -958,8 +1009,11 @@ impl Compiler {
                     standards,
                     ..pdf_options()
                 };
-                let file = typst_pdf::pdf(&document, &options)
-                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+                let file = typst_pdf::pdf(&document, &options).map_err(|e| {
+                    e.iter()
+                        .map(|d| self.world.diagnostic(d))
+                        .collect::<Vec<_>>()
+                })?;
                 if standard.is_some() || remarks.is_empty() {
                     return Ok(vec![file]);
                 }
@@ -982,8 +1036,11 @@ impl Compiler {
                     tagged: false,
                     ..pdf_options()
                 };
-                let file = typst_pdf::pdf(&document, &options)
-                    .map_err(|e| e.iter().map(|d| self.diagnostic(d)).collect::<Vec<_>>())?;
+                let file = typst_pdf::pdf(&document, &options).map_err(|e| {
+                    e.iter()
+                        .map(|d| self.world.diagnostic(d))
+                        .collect::<Vec<_>>()
+                })?;
                 let marked = print::marked(file, &document).ok_or_else(|| {
                     vec![Diagnostic {
                         severity: Level::Error,
@@ -1105,59 +1162,6 @@ impl Compiler {
             _ => points,
         }
     }
-
-    /// Typst's warnings, with each font that is missing said once. Typst says
-    /// so again at every place that asks for it.
-    fn warnings(&self, all: &[SourceDiagnostic]) -> Vec<Diagnostic> {
-        let mut missing = HashSet::new();
-        all.iter()
-            .filter_map(|d| {
-                let Some(font) = d.message.strip_prefix(NO_FONT) else {
-                    return Some(self.diagnostic(d));
-                };
-                missing.insert(font).then(|| Diagnostic {
-                    message: format!(
-                        "The font {} is not on this computer, so another stands in.",
-                        font_name(font)
-                    ),
-                    ..self.diagnostic(d)
-                })
-            })
-            .collect()
-    }
-
-    fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
-        // A problem found inside the live data functions is with the call
-        // that used them: show the person that, not the function's code.
-        let in_data = |span: DiagSpan| span.id().is_some_and(|id| file_name(id) == data::DATA_FILE);
-        let from_data = in_data(d.span);
-        let span = if from_data {
-            d.trace
-                .iter()
-                .map(|t| t.span.into())
-                .find(|s| !in_data(*s))
-                .unwrap_or(d.span)
-        } else {
-            d.span
-        };
-        let file = span.id().map(file_name);
-        let range = self.world.range(span).map(|r| (r.start, r.end));
-        Diagnostic {
-            severity: match d.severity {
-                Severity::Error => Level::Error,
-                Severity::Warning => Level::Warning,
-            },
-            message: if from_data {
-                data::plain_message(&d.message)
-            } else {
-                d.message.to_string()
-            },
-            file,
-            range,
-            hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
-            package: missing_package(&d.message),
-        }
-    }
 }
 
 /// The pages of one good compile.
@@ -1272,17 +1276,18 @@ fn file_name(id: FileId) -> String {
     }
 }
 
+#[derive(Clone)]
 struct QuoinWorld {
     main: FileId,
-    libraries: Libraries,
+    libraries: Arc<Libraries>,
     fonts: Arc<FontStore>,
     /// How many of them, from the first, are in the document's folder.
     own_fonts: usize,
-    files: FileStore<FolderLoader>,
+    files: Arc<FileStore<FolderLoader>>,
     /// Text being edited and not yet saved, parsed in place so Typst can
     /// reuse what it knew about the old text.
     overlay: HashMap<FileId, Source>,
-    time: Time,
+    time: Arc<Time>,
 }
 
 /// Typst's library as each kind of drawing or export needs it.
@@ -1332,6 +1337,83 @@ fn inputs(preview: bool, row: Option<usize>) -> Dict {
     let preview = preview.then(|| ("quoin".into(), Value::Str("preview".into())));
     let row = row.map(|row| ("row".into(), Value::Str(row.to_string().into())));
     preview.into_iter().chain(row).collect()
+}
+
+impl QuoinWorld {
+    /// Has every file read from disk again.
+    fn reread(&mut self) {
+        match Arc::get_mut(&mut self.files) {
+            Some(files) => files.reset(),
+            // The pages are being set from those it has.
+            None => self.files = files_of(self.files.loader().root.path()),
+        }
+    }
+
+    /// The pages by Typst. It keeps what it works out, to do the next one
+    /// sooner, and never lets go of it by itself: in a short report that was
+    /// most of a megabyte for each letter typed. What the last few did not
+    /// use goes. Pages set `again` with nothing changed use only the whole of
+    /// it, not the parts, so they do not count: the next letter needs those.
+    fn typeset(&self, again: bool) -> Warned<SourceResult<PagedDocument>> {
+        let made = typst::compile(self);
+        if !again {
+            typst::comemo::evict(KEPT);
+        }
+        made
+    }
+
+    /// Typst's warnings, with each font that is missing said once. Typst says
+    /// so again at every place that asks for it.
+    fn warnings(&self, all: &[SourceDiagnostic]) -> Vec<Diagnostic> {
+        let mut missing = HashSet::new();
+        all.iter()
+            .filter_map(|d| {
+                let Some(font) = d.message.strip_prefix(NO_FONT) else {
+                    return Some(self.diagnostic(d));
+                };
+                missing.insert(font).then(|| Diagnostic {
+                    message: format!(
+                        "The font {} is not on this computer, so another stands in.",
+                        font_name(font)
+                    ),
+                    ..self.diagnostic(d)
+                })
+            })
+            .collect()
+    }
+
+    fn diagnostic(&self, d: &SourceDiagnostic) -> Diagnostic {
+        // A problem found inside the live data functions is with the call
+        // that used them: show the person that, not the function's code.
+        let in_data = |span: DiagSpan| span.id().is_some_and(|id| file_name(id) == data::DATA_FILE);
+        let from_data = in_data(d.span);
+        let span = if from_data {
+            d.trace
+                .iter()
+                .map(|t| t.span.into())
+                .find(|s| !in_data(*s))
+                .unwrap_or(d.span)
+        } else {
+            d.span
+        };
+        let file = span.id().map(file_name);
+        let range = self.range(span).map(|r| (r.start, r.end));
+        Diagnostic {
+            severity: match d.severity {
+                Severity::Error => Level::Error,
+                Severity::Warning => Level::Warning,
+            },
+            message: if from_data {
+                data::plain_message(&d.message)
+            } else {
+                d.message.to_string()
+            },
+            file,
+            range,
+            hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
+            package: missing_package(&d.message),
+        }
+    }
 }
 
 /// The page preview's world.
@@ -1444,11 +1526,11 @@ impl IdeWorld for QuoinWorld {
 
 /// Reads project files from the document folder and packages from the
 /// folders Typst keeps them in.
-fn files_of(root: &Path) -> FileStore<FolderLoader> {
-    FileStore::new(FolderLoader {
+fn files_of(root: &Path) -> Arc<FileStore<FolderLoader>> {
+    Arc::new(FileStore::new(FolderLoader {
         root: FsRoot::new(root.to_path_buf()),
         packages: package_folders(),
-    })
+    }))
 }
 
 struct FolderLoader {
