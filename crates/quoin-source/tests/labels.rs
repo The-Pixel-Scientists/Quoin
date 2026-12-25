@@ -116,6 +116,7 @@ fn what_has_no_name_yet_can_be_pointed_at() {
         shown,
         [
             ("heading", "Two bold"),
+            ("equation", "$ y $"),
             ("figure", "A dot"),
             ("table", "Counts"),
             ("equation", "$ a + b $"),

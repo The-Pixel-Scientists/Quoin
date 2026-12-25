@@ -625,6 +625,17 @@ function drawIn(el: HTMLElement, svg: string) {
   }
 }
 
+/** Puts the drawing of an equation in `el`, as big as the words around it. */
+export function drawEquationIn(el: HTMLElement, drawn: EquationDrawing) {
+  drawIn(el, drawn.svg);
+  const svg = el.querySelector('svg');
+  if (!svg) return;
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('width', `${drawn.width}em`);
+  svg.setAttribute('height', `${drawn.height}em`);
+  svg.style.verticalAlign = `${-drawn.below}em`;
+}
+
 /** An equation as the pages show it (issue #291). A copy of it holds its source, as `toDOM` has it. */
 export function drawnEquation(chip: PMNode): HTMLElement {
   const { drawn, label, target, title, ownLine, number } = chip.attrs as { drawn: EquationDrawing; label: string; target: string | null; title: string | null; ownLine: boolean; number: string | null };
@@ -635,14 +646,7 @@ export function drawnEquation(chip: PMNode): HTMLElement {
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', number ? `${target ?? label} ${number}` : (target ?? label));
   if (number) el.dataset['number'] = number;
-  drawIn(el, drawn.svg);
-  const svg = el.querySelector('svg');
-  if (svg) {
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('width', `${drawn.width}em`);
-    svg.setAttribute('height', `${drawn.height}em`);
-    svg.style.verticalAlign = `${-drawn.below}em`;
-  }
+  drawEquationIn(el, drawn);
   return el;
 }
 
@@ -1600,9 +1604,12 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         at += 1;
         continue;
       }
-      if (i.type === 'text' && i.exact && i.text.length > 0) {
+      // One that the source writes with a backslash, or a dash it writes as
+      // hyphens, is a letter like the others (issue #376).
+      const one = i.type === 'text' && [...i.text].length === 1;
+      if (i.type === 'text' && i.text.length > 0 && (i.exact || one)) {
         content.push(schema.text(i.text, [...outer, ...i.marks.map((m) => schema.marks[m]!.create())]));
-        runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, exactText: i.text });
+        runs.push({ pmFrom: at, pmTo: at + i.text.length, src: i.range, ...(i.exact ? { exactText: i.text } : {}) });
         at += i.text.length;
       } else {
         const { label, kind, title, target, words, note, drawn, ownLine } = chipLabel(i, ctx);
@@ -2319,9 +2326,7 @@ export function reach(doc: PMNode, pos: number, back: boolean, word: boolean): n
 
 /** A paragraph's words as they are read, one letter for each position in it. What is not words is U+FFFC. */
 export function readOut(block: PMNode): string {
-  // A character the source writes with a backslash is a chip that shows it.
-  const shown = (leaf: PMNode) => (leaf.attrs['kind'] === 'fixed-text' && String(leaf.attrs['label']).length === 1 ? String(leaf.attrs['label']) : '\ufffc');
-  return block.textBetween(0, block.content.size, undefined, shown);
+  return block.textBetween(0, block.content.size, undefined, '\ufffc');
 }
 
 /** Each paragraph of the page with words to check for grammar (issue #288), once. */
@@ -2388,9 +2393,7 @@ export function addressIn(words: string): Address | null {
 export function addressBefore(doc: PMNode, pos: number): Address | null {
   const $pos = doc.resolve(pos);
   if (!$pos.parent.inlineContent) return null;
-  // A character the source writes with a backslash is a chip that shows it.
-  const shown = (leaf: PMNode) => (leaf.attrs['kind'] === 'fixed-text' && String(leaf.attrs['label']).length === 1 ? String(leaf.attrs['label']) : '\ufffc');
-  const words = /[^\s\ufffc]*$/.exec($pos.parent.textBetween(0, $pos.parentOffset, undefined, shown))![0];
+  const words = /[^\s\ufffc]*$/.exec($pos.parent.textBetween(0, $pos.parentOffset, undefined, '\ufffc'))![0];
   const found = addressIn(words);
   if (!found) return null;
   const start = pos - words.length;

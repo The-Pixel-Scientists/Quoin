@@ -501,7 +501,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       pane.current?.focus();
       setAskedAt({ from: sel.from, to: sel.to, block: sel.place?.index ?? null, naming: namingFor(shown.view, sel.place) });
       if (what === 'math') {
-        setMathAt({ at: sel.to });
+        setMathAt({ at: sel.to, alone: sel.blank });
         return;
       }
       if (what === 'link' && sel.link) {
@@ -1961,7 +1961,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} apply={applyReference} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}

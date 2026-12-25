@@ -30,8 +30,8 @@ fn replace_all_escapes_and_undoes() {
     assert_eq!(doc.error_count(), 0);
     assert_eq!(
         doc.find_text("*stars*", true).len(),
-        0,
-        "stars are escaped, so split runs"
+        2,
+        "a star with a backslash is found as it is read"
     );
     let para = doc.blocks()[0].range.clone();
     assert_eq!(
@@ -71,4 +71,52 @@ fn a_match_is_shown_with_the_words_around_it() {
     );
     let (before, _, after) = around("#table(columns: 2, [A port], [Ships])\n", 0);
     assert_eq!((before.trim(), after.trim()), ("A", "Ships"));
+}
+
+/// `src` with every `query` replaced.
+fn replaced(src: &str, query: &str, with: &str) -> String {
+    let mut doc = open(src);
+    let patch = doc.replace_all(query, with, false).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.error_count(), 0, "{}", doc.source());
+    doc.source().to_owned()
+}
+
+/// Words are found as they are read, not as the source writes them (#376).
+#[test]
+fn signs_with_a_backslash_and_words_partly_bold_are_found() {
+    for (src, query, with, now) in [
+        ("From 3\\-9 March.\n", "3-9", "4-9", "From 4\\-9 March.\n"),
+        ("Is it h\\/v?\n", "h/v", "v", "Is it v?\n"),
+        ("A\nport wall.\n", "a port", "Quay", "Quay wall.\n"),
+        ("The *quick* fox.\n", "the quick", "A", "A fox.\n"),
+        (
+            "The *quick brown* fox.\n",
+            "quick brown fox",
+            "hen",
+            "The *hen*.\n",
+        ),
+        (
+            "The *quick brown* fox.\n",
+            "brown fox",
+            "hen",
+            "The *quick hen*.\n",
+        ),
+        ("Un#emph[do]ne.\n", "undone", "Over", "Over.\n"),
+        ("Say \"so\", crew's.\n", "“so”, crew’s", "no", "Say no.\n"),
+    ] {
+        assert_eq!(open(src).find_text(query, false).len(), 1, "{src}");
+        assert_eq!(replaced(src, query, with), now);
+    }
+    // Two paragraphs, or words with a formula between them, are not one.
+    for (src, query) in [("One\n\ntwo.\n", "one two"), ("One $x$two.\n", "one two")] {
+        assert!(open(src).find_text(query, false).is_empty(), "{src}");
+    }
+    let doc = open("The *quick* brown fox.\n");
+    let at = doc.find_text("quick brown", true);
+    let (before, words, after) = doc.in_context(&at).remove(0);
+    assert_eq!(
+        (&*before, &*words, after.trim()),
+        ("The ", "quick brown", "fox.")
+    );
 }

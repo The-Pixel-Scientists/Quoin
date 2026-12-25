@@ -1079,12 +1079,23 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     let at = "- one\n- ".len();
     doc.apply(&doc.split_block(at).unwrap()).unwrap();
     assert_eq!(doc.source(), "- one\n\n\n\n- two");
+    for (source, then) in [
+        ("- one\n- \n\nTwo", "- one\n\n\n\nTwo"),
+        ("- one\n- \n", "- one\n\n\n"),
+    ] {
+        let mut doc = open(source);
+        doc.apply(&doc.split_block(at).unwrap()).unwrap();
+        assert_eq!(doc.source(), then);
+    }
     // What a space after signs makes of them, at the start of a paragraph
     // (#122, #269) and within one.
     for (source, then) in [
         ("One.\n\n\\-", Some("One.\n\n- ")),
         ("One.\n\n\\*|Two", Some("One.\n\n- Two")),
         ("1\\.", Some("+ ")),
+        ("3\\.|Two", Some("3. Two")),
+        ("(a)", Some("+ ")),
+        ("(b)", None),
         ("\\+", Some("+ ")),
         ("\\#|Ports\n\nTwo", Some("= Ports\n\nTwo")),
         ("\\#\\#", Some("== ")),

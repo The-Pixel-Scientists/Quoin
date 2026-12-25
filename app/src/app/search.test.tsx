@@ -121,7 +121,7 @@ describe('the find bar in every file', () => {
           if (all[i]) at = all[i].from;
           return { count: all.length, index: i };
         },
-        selection: () => ({ from: at, to: at, place: null, link: null }),
+        selection: () => ({ from: at, to: at, place: null, link: null, blank: false }),
         reveal: (o: number) => void (at = o),
         endFind: () => {},
         focus: () => {},

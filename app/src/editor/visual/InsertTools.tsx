@@ -5,12 +5,13 @@
 // writes the Typst. Numbers are never written: Typst counts footnotes,
 // headings and figures when it draws the page, so they follow any change.
 
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { Edit, RefTarget, Unnamed } from './model.ts';
+import { NO_EQUATIONS, drawEquationIn } from './model.ts';
+import type { Edit, EquationDrawing, Equations, RefTarget, Unnamed } from './model.ts';
 
 /** What is being asked for. */
 export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'tally' | 'comment' | 'name' | 'colour' | 'style' | 'entry' | 'symbol' | 'number';
@@ -80,13 +81,15 @@ interface Props {
   files?: readonly string[];
   /** The file on screen. */
   file?: string | null;
+  /** What its equations look like. */
+  equations?: Equations;
   /** Sends the edit; answers why it was refused, or null. A reference may be to something that takes its label as its name first. */
   apply: (edit: Edit, names?: Unnamed) => Promise<string | null>;
   onClose: () => void;
 }
 
 /** The dialog for whatever is being asked for. */
-export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOTHING_BESIDE, expert = false, files = [], file = null, apply, onClose }: Props) {
+export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOTHING_BESIDE, expert = false, files = [], file = null, equations = NO_EQUATIONS, apply, onClose }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [asking, at]);
   const send = async (edit: Edit, names?: Unnamed) => {
@@ -98,7 +101,7 @@ export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOT
   return (
     <>
       <FootnoteDialog open={asking === 'footnote'} {...common} />
-      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} beside={beside} expert={expert} files={files} file={file} {...common} />
+      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} beside={beside} expert={expert} files={files} file={file} equations={equations} {...common} />
       <LinkDialog open={asking === 'link'} {...common} />
       <NameDialog open={asking === 'name'} taken={targets.map((t) => t.name)} {...common} />
     </>
@@ -196,7 +199,13 @@ interface Point {
   unnamed?: Unnamed;
 }
 
-function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, file, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; beside: Beside; expert: boolean; files: readonly string[]; file: string | null }) {
+/** An equation as the pages show it. */
+function Equation({ drawn, source }: { drawn: EquationDrawing; source: string }) {
+  const place = useCallback((el: HTMLSpanElement | null) => void (el && drawEquationIn(el, drawn)), [drawn]);
+  return <span ref={place} role="img" aria-label={source} className="min-w-0 flex-1 overflow-hidden py-1 [&>svg]:inline-block [&>svg]:overflow-visible" />;
+}
+
+function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, file, equations, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; beside: Beside; expert: boolean; files: readonly string[]; file: string | null; equations: Equations }) {
   const change = at?.change ?? null;
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -208,7 +217,7 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
     const said = (f: string | null | undefined, kind: RefTarget['kind'], nth: number | undefined): string => {
       const all = f ? beside[f] : undefined;
       const by = { heading: all?.headings, figure: all?.figures, table: all?.figures, equation: all?.equations, other: undefined }[kind];
-      const number = (nth === undefined ? undefined : by?.[nth])?.trim().replace(/[:.]$/, '');
+      const number = (nth === undefined ? undefined : by?.[nth])?.trim().replace(/[:.]$/, '').replace(/^\((.+)\)$/, '$1');
       if (!number) return KIND_WORD[kind];
       // A heading or an equation has only its number there.
       return /^\p{L}{2}/u.test(number) ? number : `${KIND_WORD[kind]} ${number}`;
@@ -221,6 +230,8 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
     ];
     return all.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
   }, [targets, nameless, beside, files, file]);
+  // The words of a point have no line ends and no more than one space in a row.
+  const pictured = useMemo(() => new Map([...equations].flatMap(([source, d]) => (d ? [[source.trim().replace(/\s+/g, ' '), d] as const] : []))), [equations]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
     return f ? points.filter((t) => `${t.name ?? ''} ${t.text} ${KIND_WORD[t.kind]} ${t.said}`.toLowerCase().includes(f)) : points;
@@ -277,7 +288,7 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
               <label key={t.key} ref={pick === t ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t && 'bg-accent-soft')}>
                 <input type="radio" name="target" checked={pick === t} onChange={() => setChosen(t.key)} />
                 <span className="font-semibold">{t.said}</span>{' '}
-                <span className="min-w-0 flex-1 truncate">{t.text || t.name || 'No caption'}</span>{' '}
+                {t.kind === 'equation' && pictured.has(t.text) ? <Equation drawn={pictured.get(t.text)!} source={t.text} /> : <span className="min-w-0 flex-1 truncate">{t.text || t.name || 'No caption'}</span>}{' '}
                 {expert && t.name && <code className="text-xs text-muted">@{t.name}</code>}
               </label>
             ))}

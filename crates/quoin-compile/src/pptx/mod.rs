@@ -29,6 +29,7 @@ use crate::dom::{
     attr, collapse, collect_rows, dividing_level, figure_alt, has_blocks, is_block, tag, text_of,
 };
 use crate::drawn::{self, Picture};
+use crate::equation_numbers;
 use crate::laid_out;
 use crate::maths;
 use crate::numbers::Form;
@@ -722,8 +723,14 @@ fn note_id(el: &HtmlElement, para: &mut Para) {
 fn display(el: &HtmlElement) -> Para {
     let mut para = Para::new(Kind::Maths);
     note_id(el, &mut para);
+    // Its number is what a cross-reference to it says, so programs that show
+    // the text rather than the equation have that too.
+    let text = match equation_numbers::of(el) {
+        Some(number) => format!("{} {number}", maths::line(el)),
+        None => maths::line(el),
+    };
     para.runs.push(Run {
-        text: maths::line(el),
+        text,
         look: Look::default(),
         link: None,
         maths: Some(maths::omml(el, maths::Office::PowerPoint)),

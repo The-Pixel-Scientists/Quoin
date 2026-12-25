@@ -1,54 +1,91 @@
 //! Find and replace over the text a reader sees.
 //!
 //! Only owned text is searched: locked chips, code, maths and raw text are
-//! left alone, so a replacement can never rewrite code. A match must lie
-//! inside one run of plain text, so a phrase that is half bold is not found.
+//! left alone, so a replacement can never rewrite code. A match may be bold
+//! in part, or have a sign in it that the source writes with a backslash.
 
 use std::ops::Range;
 
+use crate::reading::{Cell, cells, plain_letter};
 use crate::{Arg, BlockView, Document, EditError, Inline, Patch, escape_text};
 
 impl Document {
     /// Source ranges of every match of `query` in the document's own text.
     pub fn find_text(&self, query: &str, match_case: bool) -> Vec<Range<usize>> {
-        if query.is_empty() {
+        let found = self.found(query, match_case);
+        found
+            .iter()
+            .map(|m| m[0].range.start..m[m.len() - 1].range.end)
+            .collect()
+    }
+
+    /// The letters of each match.
+    fn found(&self, query: &str, match_case: bool) -> Vec<Vec<Cell>> {
+        // Any quotes and spaces are as good as those on the keyboard.
+        let fold = |c: char| match match_case {
+            true => plain_letter(c),
+            false => plain_letter(c).to_lowercase().next().unwrap_or(c),
+        };
+        let needle: Vec<char> = query.chars().map(fold).collect();
+        if needle.is_empty() {
             return Vec::new();
         }
-        let mut runs = Vec::new();
-        for b in self.view() {
-            text_runs(&b.inlines, &mut runs);
-        }
-        let needle = if match_case {
-            query.to_string()
-        } else {
-            query.to_lowercase()
-        };
         let mut out = Vec::new();
-        for (text, start) in runs {
-            // Lowercasing can change byte lengths; search char by char.
-            let hay: Vec<(usize, char)> = text.char_indices().collect();
-            let pat: Vec<char> = needle.chars().collect();
-            let fold = |c: char| {
-                if match_case {
-                    c
-                } else {
-                    c.to_lowercase().next().unwrap_or(c)
-                }
-            };
-            let mut i = 0;
-            while i + pat.len() <= hay.len() {
-                if (0..pat.len()).all(|k| fold(hay[i + k].1) == pat[k]) {
-                    let s = hay[i].0;
-                    let e = hay.get(i + pat.len()).map_or(text.len(), |(o, _)| *o);
-                    out.push(start + s..start + e);
-                    i += pat.len();
-                } else {
-                    i += 1;
+        for b in self.view() {
+            let mut runs = vec![Vec::new()];
+            self.runs(&b.inlines, &mut runs);
+            for run in runs {
+                let mut i = 0;
+                while i + needle.len() <= run.len() {
+                    let here = &run[i..i + needle.len()];
+                    if here.iter().zip(&needle).all(|(c, n)| fold(c.ch) == *n) {
+                        out.push(here.to_vec());
+                        i += needle.len();
+                    } else {
+                        i += 1;
+                    }
                 }
             }
         }
-        out.sort_by_key(|r| r.start);
+        out.sort_by_key(|m: &Vec<Cell>| m[0].range.start);
         out
+    }
+
+    /// The letters that stand next to each other in `inlines`, however they
+    /// are dressed. The last run goes on in what comes next.
+    fn runs(&self, inlines: &[Inline], out: &mut Vec<Vec<Cell>>) {
+        for i in inlines {
+            match i {
+                Inline::Text { .. } => {
+                    let mut own = Vec::new();
+                    cells(std::slice::from_ref(i), &mut own);
+                    for cell in own {
+                        match cell.is_text() {
+                            true => out.last_mut().expect("there is one").push(cell),
+                            // A paragraph break in a frame.
+                            false => out.push(Vec::new()),
+                        }
+                    }
+                }
+                Inline::Call { name, args, .. } => {
+                    let apart = !self.only_dresses(name, args);
+                    for a in args {
+                        if let Arg::Content { inlines, .. } = a {
+                            if apart {
+                                out.push(Vec::new());
+                            }
+                            self.runs(inlines, out);
+                        }
+                    }
+                    if apart {
+                        out.push(Vec::new());
+                    }
+                }
+                // Neither shows on the page.
+                Inline::Label { .. } | Inline::Comment { .. } => {}
+                _ => out.push(Vec::new()),
+            }
+        }
     }
 
     /// The words of each match as a reader sees them, with those of its
@@ -60,18 +97,22 @@ impl Document {
             let mut runs = Vec::new();
             let i = blocks.partition_point(|b| b.range.end < at.end);
             if let Some(block) = blocks.get(i) {
-                every_run(&block.inlines, &mut runs);
+                self.every_run(&block.inlines, &mut runs);
             }
             for (text, range, exact) in runs {
-                if range.end <= at.start {
-                    before.push_str(&text);
-                } else if range.start >= at.end {
-                    after.push_str(&text);
-                } else if exact {
-                    let (from, to) = (at.start - range.start, at.end - range.start);
-                    before.push_str(&text[..from]);
-                    words = text[from..to].to_string();
-                    after.push_str(&text[to..]);
+                for (i, c) in text.char_indices() {
+                    let own = match exact {
+                        true => range.start + i..range.start + i + c.len_utf8(),
+                        false => range.clone(),
+                    };
+                    let part = if own.end <= at.start {
+                        &mut before
+                    } else if own.start >= at.end {
+                        &mut after
+                    } else {
+                        &mut words
+                    };
+                    part.push(c);
                 }
             }
             (before, words, after)
@@ -91,62 +132,68 @@ impl Document {
         if replacement.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
-        let found = self.find_text(query, match_case);
+        let found = self.found(query, match_case);
         if found.is_empty() {
             return Err(EditError::OutOfBounds);
         }
-        let s = self.source();
-        let edits = found
-            .into_iter()
-            .map(|r| {
-                let before = s[..r.start].chars().next_back();
-                let after = s[r.end..].chars().next();
-                let text = escape_text(replacement, before, after);
-                (r, text)
-            })
-            .collect();
+        let mut edits = Vec::new();
+        for m in &found {
+            edits.extend(self.put_over(m, replacement)?);
+        }
         Ok(self.combine(edits))
     }
-}
 
-/// Plain text runs whose shown text is their source text, with offsets.
-fn text_runs(inlines: &[Inline], out: &mut Vec<(String, usize)>) {
-    for i in inlines {
-        match i {
-            Inline::Text {
-                text, range, exact, ..
-            } if *exact => out.push((text.clone(), range.start)),
-            Inline::Call { args, .. } => {
-                for a in args {
-                    if let Arg::Content { inlines, .. } = a {
-                        text_runs(inlines, out);
-                    }
-                }
+    /// The edits that put `text` in place of the letters in `row`. Where
+    /// those are bold only in part, it looks as the first of them does.
+    pub(crate) fn put_over(
+        &self,
+        row: &[Cell],
+        text: &str,
+    ) -> Result<Vec<(Range<usize>, String)>, EditError> {
+        let s = self.source();
+        let next = |i: &usize| row[*i - 1].range.end == row[*i].range.start;
+        let alike = (1..row.len()).take_while(next).count() + 1;
+        let first = row[0].range.start..row[alike - 1].range.end;
+        let before = s[..first.start].chars().next_back();
+        let after = s[first.end..].chars().next();
+        let put = escape_text(text, before, after);
+        let mut edits = vec![(first.clone(), put)];
+        if let Some(rest) = row.get(alike) {
+            let gone = self.delete_range(rest.range.start..row[row.len() - 1].range.end)?;
+            if gone.range.start < first.end {
+                return Err(EditError::PartlyFormatted);
             }
-            _ => {}
+            edits.push((gone.range, gone.text));
         }
+        Ok(edits)
     }
-}
 
-/// Every run of text, with where it is and whether it is shown as it is
-/// written. Parts of a figure or table are a space apart.
-fn every_run(inlines: &[Inline], out: &mut Vec<(String, Range<usize>, bool)>) {
-    for i in inlines {
-        match i {
-            Inline::Text {
-                text, range, exact, ..
-            } => out.push((text.clone(), range.clone(), *exact)),
-            Inline::Linebreak { range } => out.push((" ".into(), range.clone(), false)),
-            Inline::Call { args, .. } => {
-                for a in args {
-                    if let Arg::Content { inlines, range, .. } = a {
-                        out.push((" ".into(), range.start..range.start, false));
-                        every_run(inlines, out);
-                        out.push((" ".into(), range.end..range.end, false));
+    /// Every run of text, with where it is and whether it is shown as it is
+    /// written. Parts of a figure or table are a space apart.
+    fn every_run(&self, inlines: &[Inline], out: &mut Vec<(String, Range<usize>, bool)>) {
+        for i in inlines {
+            match i {
+                Inline::Text {
+                    text, range, exact, ..
+                } => out.push((text.clone(), range.clone(), *exact)),
+                Inline::Linebreak { range } => out.push((" ".into(), range.clone(), false)),
+                Inline::Call { name, args, .. } => {
+                    let apart = !self.only_dresses(name, args);
+                    let space = |at: usize, out: &mut Vec<_>| {
+                        if apart {
+                            out.push((" ".into(), at..at, false));
+                        }
+                    };
+                    for a in args {
+                        if let Arg::Content { inlines, range, .. } = a {
+                            space(range.start, out);
+                            self.every_run(inlines, out);
+                            space(range.end, out);
+                        }
                     }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
 }

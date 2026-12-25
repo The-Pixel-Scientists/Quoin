@@ -165,7 +165,7 @@ export interface VisualEditorHandle {
   /** The headings in it. */
   sections: () => readonly Heading[];
   /** The selection in source bytes, and the block it is in. */
-  selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null } | null;
+  selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null; /** The cursor is on an empty line. */ blank: boolean } | null;
 }
 
 /** One word, as the shell replaces it in place. */
@@ -542,9 +542,7 @@ function lineAt(b: Built, state: EditorState): { from: number; to: number } | nu
   const { from } = state.selection;
   const block = blockAt(b, from);
   if (block?.role !== 'block' || block.kind.type !== 'paragraph' || from !== block.pmTo) return null;
-  // A sign that Typst reads as more than itself is a chip here.
-  const signs = state.doc.textBetween(block.pmFrom, block.pmTo, undefined, (n) => (n.type.name === 'chip' ? (n.attrs['label'] as string) : ' '));
-  return ['---', '***'].includes(signs.trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
+  return ['---', '***'].includes(state.doc.textBetween(block.pmFrom, block.pmTo, undefined, '\ufffc').trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
 }
 
 const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter' };
@@ -708,6 +706,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const built = useRef<Built>(first);
   /** The cursor is to be brought into sight when the keyboard comes back. */
   const seek = useRef(false);
+  /** Until when a picture that comes up may push the cursor out of sight, having just been put in. */
+  const pushed = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** How much of the queue is still to be done, and how much of that is keys and clicks held until it is. */
   const behind = useRef(0);
@@ -912,7 +912,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           show(answer, { ...movedWith(before, answer.source, keep), whole, ...chosen });
           if (v.hasFocus() && edits.some((e) => MAY_LEAVE_SIGHT.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
           // What a dialog puts in shows once the dialog gives the keyboard back.
-          seek.current = !v.hasFocus() && edits.some((e) => e.op.startsWith('insert'));
+          const added = edits.some((e) => e.op.startsWith('insert'));
+          seek.current = !v.hasFocus() && added;
+          if (added) pushed.current = Date.now() + 3000;
           handedOut.current.add(answer);
           latest.current.onView(answer);
         }
@@ -1371,6 +1373,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           seek.current = false;
           return false;
         },
+        // Scrolled away by hand, it stays there when a picture comes up.
+        wheel: () => void (pushed.current = 0),
         // Before any of it goes on the clipboard.
         copy: remember,
         cut: remember,
@@ -1799,6 +1803,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     pm.current = v;
     tellCaret(v.state);
     gone.current = false;
+    // A picture has no height until it is read, after the cursor was put in sight.
+    const risen = (e: Event) => {
+      if (e.target instanceof HTMLImageElement && Date.now() < pushed.current && v.hasFocus()) v.dispatch(v.state.tr.scrollIntoView());
+    };
+    v.dom.addEventListener('load', risen, true);
     return () => {
       dropLine.hide();
       gone.current = true;
@@ -1936,9 +1945,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const v = pm.current;
         if (!v) return;
         const sel = v.state.selection;
-        const picked = v.state.doc.textBetween(sel.from, sel.to);
-        const same = matchCase ? picked === query : picked.toLowerCase() === query.toLowerCase();
-        if (!same || sel.empty) return;
+        if (!findIn(v.state.doc, query, matchCase).some((f) => f.from === sel.from && f.to === sel.to)) return;
         await run((bb, state) => {
           const r = toSourceRange(bb, state.selection.from, state.selection.to);
           return r && r.to > r.from ? [{ op: 'replaceText', from: r.from, to: r.to, text }] : [];
@@ -1993,11 +2000,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!r) return null;
         const place = placeOf(blockAt(b, head));
         if (place) place.colour = colourAt(v.state);
-        return { ...r, place, link: linkAt(v.state.doc, from, to) };
+        const { depth, parent } = v.state.selection.$head;
+        const blank = depth === 1 && parent.type.name === 'paragraph' && parent.content.size === 0;
+        return { ...r, place, link: linkAt(v.state.doc, from, to), blank };
       },
     }),
     [run],
   );
 
-  return <div ref={host} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}`} />;
+  return <div ref={host} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
 });
