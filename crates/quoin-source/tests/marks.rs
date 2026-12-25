@@ -489,3 +489,16 @@ fn words_are_made_plain() {
     );
     assert_eq!(plain("Nothing on it.\n", "Nothing", "it"), None);
 }
+
+#[test]
+fn a_selection_from_the_edge_of_dressed_words_takes_none_of_them() {
+    let source = "An _it_ and *bold* end.\n";
+    let doc = Document::open(source, Config::default());
+    // From just inside the end of the first to just inside the second.
+    let from = source.find("_ and").unwrap();
+    let to = source.find("bold").unwrap();
+    let (patch, _) = doc.make_marked(from..to, Dressing::Underline).unwrap();
+    let mut doc = Document::open(source, Config::default());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "An _it_#underline[ and ]*bold* end.\n");
+}

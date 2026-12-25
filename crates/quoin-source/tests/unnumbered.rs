@@ -174,3 +174,41 @@ fn a_heading_written_as_a_call_can_be_written_with_signs() {
         assert_eq!(signed(left), None, "{left}");
     }
 }
+
+#[test]
+fn a_label_right_against_a_heading_is_part_of_it() {
+    let mut doc = open("= One<one>\n\nWords.\n");
+    assert_eq!(doc.blocks()[0].range, 0..10);
+    assert_eq!(doc.blocks()[2].kind, BlockKind::Paragraph);
+    numbered(&mut doc, "One", false);
+    let source = doc.source().to_string();
+    assert!(source.starts_with(&unnumbered_rule("one")), "{source}");
+    assert!(source.ends_with("= One<one>\n\nWords.\n"), "{source}");
+}
+
+#[test]
+fn nothing_goes_in_between_a_heading_and_its_label() {
+    for source in ["= One <one>\n\nWords.\n", "= One<one>\n\nWords.\n"] {
+        let named = source.split_once("\n\n").unwrap().0;
+        let at = "= One".len();
+        let doc = open(source);
+        for patch in [
+            doc.insert_line(at).unwrap().0,
+            doc.paste_text(at, "- a\n- b").unwrap(),
+            doc.split_block(at).unwrap(),
+        ] {
+            let mut doc = open(source);
+            doc.apply(&patch).unwrap();
+            assert!(
+                doc.source().starts_with(&format!("{named}\n")),
+                "{}",
+                doc.source()
+            );
+        }
+    }
+    // The same for the label of what was a heading.
+    let mut doc = open("- One <one>\n");
+    let patch = doc.split_block("- One".len()).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "- One <one>\n- \n");
+}

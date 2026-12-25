@@ -686,6 +686,7 @@ impl Document {
     /// text) it goes after the whole block.
     pub fn insert_block(&self, at: usize, markup: &str) -> Result<Patch, EditError> {
         let s = self.source();
+        let at = self.past_label(at);
         match self.spot(at)? {
             Spot::Blank(blank) => Ok(self.in_blank(&blank, at, markup)),
             Spot::Split(paragraph) => {

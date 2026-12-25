@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! What points at something that is not in the document (issue #400): a
-//! cross-reference to a table since deleted, or a citation when the list of
-//! sources is gone. Typst makes no pages at all then. Here they are made
-//! with `??` in its place, as LaTeX does, and it is said.
+//! cross-reference to a table since deleted, or to a heading that is now a
+//! paragraph (issue #402), or a citation when the list of sources is gone.
+//! Typst makes no pages at all then. Here they are made with `??` in its
+//! place, as LaTeX does, and it is said.
 //!
 //! Typst reads other sources than those written. What stands in for each
 //! such place is as long as it, so every other place in the file stays.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use typst::comemo::Track;
 use typst::diag::SourceDiagnostic;
 use typst::foundations::{Label, NativeElement, Selector};
 use typst::introspection::Introspector;
-use typst::model::BibliographyElem;
+use typst::model::{BibliographyElem, Refable};
 use typst::syntax::{FileId, LinkedNode, Source, SyntaxKind, VirtualRoot, ast};
 use typst::utils::PicoStr;
 use typst_layout::PagedDocument;
@@ -33,16 +34,32 @@ const MOST: usize = 20;
 /// The largest list of sources that is looked in for one, in bytes.
 const LARGEST: u64 = 8 * 1024 * 1024;
 
-/// The names that are pointed at and that nothing in the document has.
+/// Why a name is pointed at in vain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Nothing has it.
+    Gone,
+    /// What has it has no number to say. A link can still lead there.
+    NoNumber,
+    /// More than one thing has it.
+    Several,
+}
+
+type Names = BTreeMap<String, Why>;
+
+/// What is pointed at and cannot be.
 #[derive(Clone, Default)]
 pub(crate) struct Nowhere {
-    names: BTreeSet<String>,
+    names: Names,
+    /// What has those of the names that something has. Typst is asked again once
+    /// that is another thing.
+    had: BTreeMap<String, String>,
     read: Arc<Mutex<HashMap<FileId, StandIn>>>,
 }
 
 /// A file as Typst reads it.
 struct StandIn {
-    names: BTreeSet<String>,
+    names: Names,
     written: Source,
     read: Source,
 }
@@ -51,6 +68,8 @@ struct StandIn {
 struct Place {
     name: String,
     range: Range<usize>,
+    /// Whether it needs a number to say, and not only a place to lead to.
+    says: bool,
     /// What is written for each part of it that goes.
     instead: Vec<(Range<usize>, String)>,
 }
@@ -103,7 +122,8 @@ impl Nowhere {
         let mut places = Vec::new();
         each(&LinkedNode::new(source.root()), &mut |node| {
             if let Some(place) = points_at(node)
-                && self.names.contains(&place.name)
+                && let Some(why) = self.names.get(&place.name)
+                && (place.says || *why != Why::NoNumber)
             {
                 places.push(place);
             }
@@ -115,7 +135,10 @@ impl Nowhere {
     /// are none, and it is no use to try again.
     pub(crate) fn with(&self, errors: &[SourceDiagnostic], world: &QuoinWorld) -> Option<Self> {
         let mut names = self.names.clone();
-        for error in errors.iter().filter(|e| is_missing(&e.message)) {
+        for error in errors {
+            let Some(why) = in_vain(&error.message) else {
+                continue;
+            };
             let Some(id) = error
                 .span
                 .id()
@@ -131,16 +154,16 @@ impl Nowhere {
                     && place.range.start <= at.start
                     && at.end <= place.range.end
                 {
-                    names.insert(place.name);
+                    names.insert(place.name, why);
                 }
             });
         }
         self.of(names)
     }
 
-    /// These without those that `document` has after all, once one is put
-    /// back. Nothing when it has none of them.
-    pub(crate) fn without(&self, document: &PagedDocument) -> Option<Self> {
+    /// These without those that `document`, which starts with `main`, has
+    /// after all, once one is put back. Nothing when it has none of them.
+    pub(crate) fn without(&mut self, document: &PagedDocument, main: &str) -> Option<Self> {
         if self.names.is_empty() {
             return None;
         }
@@ -149,19 +172,35 @@ impl Nowhere {
             .into_iter()
             .map(|(key, _)| key)
             .collect();
+        // A rule for references may let them point at anything.
+        let rules = main.matches("#show ref").count();
         let mut names = self.names.clone();
-        names.retain(|name| {
+        names.retain(|name, why| {
             let Some(label) = Label::new(PicoStr::intern(name)) else {
                 return true;
             };
-            !cited.contains(&label) && introspector.query(&Selector::Label(label)).is_empty()
+            let there = introspector.query(&Selector::Label(label));
+            if cited.contains(&label) || *why == Why::Gone {
+                return !cited.contains(&label) && there.is_empty();
+            }
+            let has: Vec<String> = there
+                .iter()
+                .map(|it| {
+                    let numbering = it.with::<dyn Refable>().map(|it| it.numbering().is_some());
+                    format!("{} {numbering:?} {rules}", it.func().name())
+                })
+                .collect();
+            let has = has.join("\n");
+            *self.had.entry(name.clone()).or_insert_with(|| has.clone()) == has
         });
+        self.had.retain(|name, _| names.contains_key(name));
         self.of(names)
     }
 
-    fn of(&self, names: BTreeSet<String>) -> Option<Self> {
+    fn of(&self, names: Names) -> Option<Self> {
         (names != self.names).then(|| Self {
             names,
+            had: self.had.clone(),
             read: Arc::clone(&self.read),
         })
     }
@@ -201,8 +240,13 @@ impl Nowhere {
                     ),
                     None => (
                         format!(
-                            "A reference points at “{}”, which is not in the document, so the pages say {UNKNOWN} there.",
-                            place.name
+                            "A reference points at “{}”, which {}, so the pages say {UNKNOWN} there.",
+                            place.name,
+                            match self.names[&place.name] {
+                                Why::Gone => "is not in the document",
+                                Why::Several => "is the name of more than one thing",
+                                Why::NoNumber => "has no number",
+                            }
                         ),
                         vec![
                             "In the writing, click it to point it at something else, or delete it."
@@ -226,10 +270,20 @@ impl Nowhere {
     }
 }
 
-/// Whether `message` is what Typst says of a name nothing has.
-fn is_missing(message: &str) -> bool {
-    (message.starts_with("label `<") && message.ends_with("` does not exist in the document"))
+/// Why a name is pointed at in vain, where `message` is what Typst says of
+/// that.
+fn in_vain(message: &str) -> Option<Why> {
+    let label = message.starts_with("label `<");
+    if label && message.ends_with("` does not exist in the document")
         || message == "the document does not contain a bibliography"
+    {
+        return Some(Why::Gone);
+    }
+    if label && message.ends_with("` occurs multiple times in the document") {
+        return Some(Why::Several);
+    }
+    let bare = message.starts_with("cannot reference ");
+    bare.then_some(Why::NoNumber)
 }
 
 fn each(node: &LinkedNode, see: &mut impl FnMut(&LinkedNode)) {
@@ -246,6 +300,7 @@ fn points_at(node: &LinkedNode) -> Option<Place> {
         return Some(Place {
             name: made.target().to_owned(),
             range: node.range(),
+            says: true,
             instead: vec![(node.range(), unknown(node.range().len()))],
         });
     }
@@ -281,6 +336,7 @@ fn points_at(node: &LinkedNode) -> Option<Place> {
     Some(Place {
         name: label.get().to_owned(),
         range: whole,
+        says: called.as_str() != "link",
         instead,
     })
 }

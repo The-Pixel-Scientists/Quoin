@@ -2,8 +2,10 @@
 //! back when all of it is undone, no words are lost that they did not delete,
 //! and typing is never refused.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
+use quoin_compile::{Compiler, Level, Location};
 use quoin_source::{Arg, Config, Document, Inline, Place, RowChange};
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
@@ -284,7 +286,9 @@ fn copied(view: &View, at: usize, to: usize, place: usize) -> Edit {
     edit
 }
 
-fn write(source: &str, seed: u64, config: Config) {
+/// Edits `source` as `seed` has it, then undoes it all. `made` is told of
+/// each edit that was made, with the text before it and after it.
+fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &str, &str)) {
     let mut dice = Dice(seed * 0x9E37_79B9 + 1);
     let mut doc = EditorDoc::with(source, config);
     let mut done = Vec::new();
@@ -376,6 +380,7 @@ fn write(source: &str, seed: u64, config: Config) {
             let before = (doc.source().to_string(), letters(&doc));
             match doc.edit(&edit) {
                 Ok(view) => {
+                    made(&edit, &before.0, &view.source);
                     if let Some(at) = view.caret {
                         assert!(view.source.is_char_boundary(at), "{done:#?}");
                         caret = at;
@@ -425,7 +430,7 @@ fn write(source: &str, seed: u64, config: Config) {
 fn random_keys_lose_no_words() {
     for seed in 1..=100 {
         for source in DOCUMENTS {
-            write(source, seed, Config::default());
+            write(source, seed, Config::default(), &mut |_, _, _| ());
         }
         for source in PROMPTS {
             let config = Config {
@@ -433,7 +438,36 @@ fn random_keys_lose_no_words() {
                 template_functions: vec!["prompt".into(), "slot".into()],
                 ..Config::default()
             };
-            write(source, seed, config);
+            write(source, seed, config, &mut |_, _, _| ());
+        }
+    }
+}
+
+#[test]
+fn random_keys_never_stop_the_pages() {
+    const DOT: &[u8] = include_bytes!("../icons/32x32.png");
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["a.png", "b.png", "c.png", "d.png"] {
+        std::fs::write(folder.path().join(name), DOT).unwrap();
+    }
+    std::fs::write(folder.path().join("main.typ"), "").unwrap();
+    let place = Location::find(folder.path()).unwrap();
+    let mut pages = Compiler::open(&place).unwrap();
+    let mut stops = |text: &str| -> Vec<String> {
+        pages.set_source("main.typ", text).unwrap();
+        let said = pages.compile(&HashSet::new()).diagnostics;
+        let errors = said.into_iter().filter(|d| d.severity == Level::Error);
+        errors.map(|d| d.message).collect()
+    };
+    for seed in 1..=6 {
+        for source in DOCUMENTS {
+            write(source, seed, Config::default(), &mut |edit, was, now| {
+                let why = stops(now);
+                assert!(
+                    why.is_empty() || !stops(was).is_empty(),
+                    "{why:?} after {edit:?} on {was:?}, now {now:?}"
+                );
+            });
         }
     }
 }

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
 use crate::{
     Block, BlockKind, Document, EditError, Patch, is_item, is_setting, joins_call, mark_at_start,
@@ -29,6 +29,11 @@ impl Document {
     /// as bold or a quotation, still holds the rest of them.
     pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
         let mut patch = self.cut_out(range)?;
+        if patch.text.is_empty()
+            && let Some(end) = self.name_after(&patch.range)
+        {
+            patch.range.end = end;
+        }
         let (before, rest) = self.source().split_at(patch.range.start);
         let rest = &rest[patch.range.len()..];
         let ends = |b: &Block| b.range.end >= before.len() && b.range.start < before.len();
@@ -40,7 +45,7 @@ impl Document {
             made && signs.chars().all(|c| "=-+.0123456789".contains(c))
         });
         let breaks = LinkedNode::new(self.syntax())
-            .leaf_at(before.len(), typst_syntax::Side::Before)
+            .leaf_at(before.len(), Side::Before)
             .is_some_and(|n| n.kind() == SyntaxKind::Linebreak && n.range().end == before.len());
         if (signs || breaks)
             && patch.text.is_empty()
@@ -53,7 +58,34 @@ impl Document {
         if patch.text.is_empty() && joins_call(rest) && self.call_ends_at(before.len()) {
             patch.text.push(';');
         }
+        // So would a letter that now follows the full stop after a call.
+        let stop = before.len().saturating_sub(1);
+        if patch.text.is_empty()
+            && before.ends_with('.')
+            && joins_call(&format!(".{rest}"))
+            && self.call_ends_at(stop)
+        {
+            patch.range.start = stop;
+            patch.text.push_str(";.");
+        }
         Ok(patch)
+    }
+
+    /// The end of the label of the figure or other call that `range` ends
+    /// with, if it takes all of that and not the label.
+    fn name_after(&self, range: &Range<usize>) -> Option<usize> {
+        let s = self.source();
+        let gone = range.start + s[range.clone()].trim_end().len();
+        let root = LinkedNode::new(self.syntax());
+        let call = std::iter::successors(root.leaf_at(gone, Side::Before), |n| n.parent().cloned())
+            .take_while(|n| n.range().end == gone)
+            .find(|n| n.kind() == SyntaxKind::FuncCall)?;
+        let mut next = call.next_sibling()?;
+        if next.kind() == SyntaxKind::Space {
+            next = next.next_sibling()?;
+        }
+        let its = next.kind() == SyntaxKind::Label && next.range().end > range.end;
+        (its && call.range().start >= range.start).then(|| next.range().end)
     }
 
     fn cut_out(&self, range: Range<usize>) -> Result<Patch, EditError> {

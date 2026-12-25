@@ -284,8 +284,11 @@ fn write(
     Ok(())
 }
 
+/// What the pages say `??` for when a heading has no number to say.
+const NO_NUMBER: &str = "has no number";
+
 /// What is wrong with the document in `root`, or nothing when its pages
-/// come out.
+/// come out with a number for each reference.
 fn trouble(root: &Path) -> Option<String> {
     let opened = Location::find(root).map_err(|e| e.to_string());
     let compiler = opened.and_then(|l| Compiler::open(&l).map_err(|e| e.to_string()));
@@ -293,11 +296,15 @@ fn trouble(root: &Path) -> Option<String> {
         Ok(mut compiler) => compiler.compile(&HashSet::new()),
         Err(why) => return Some(why),
     };
+    let mut said = done.diagnostics.into_iter();
     if done.pages.is_some() {
-        return None;
+        let bare = said.find(|d| d.message.contains(NO_NUMBER));
+        return bare.map(|d| d.message);
     }
-    let first = done.diagnostics.into_iter().next();
-    Some(first.map_or("The pages do not come out.".into(), |d| d.message))
+    Some(
+        said.next()
+            .map_or("The pages do not come out.".into(), |d| d.message),
+    )
 }
 
 /// Puts the document in `root` in the template `id`.
@@ -315,7 +322,7 @@ fn change(root: &Path, id: &str, templates: &Path) -> Result<Done, String> {
     };
     // A reference to a heading needs what the old template may have given.
     let main = Location::find(root).map_err(|e| e.to_string())?.main;
-    if why.contains("numbering")
+    if why.contains(NO_NUMBER)
         && let Some(file) = done.iter_mut().find(|f| f.path == main)
         && let Some(is) = &file.is
     {
@@ -453,7 +460,7 @@ mod tests {
             fs::write(root.join("main.typ"), WRITTEN).unwrap();
             fs::write(root.join("chapters/one.typ"), "= Costs\n\nToo much.\n").unwrap();
             let before = all_files(&root);
-            // Without a number for headings the reference stops the pages.
+            // Without a number for headings the reference has none to say.
             assert!(trouble(&root).is_some());
             let done = change(&root, shipped.id, &none).unwrap();
             assert!(trouble(&root).is_none(), "{}", shipped.id);

@@ -839,7 +839,7 @@ impl Document {
         // The text before `at` stays in its block and the text after it
         // follows the pasted blocks as a paragraph of its own, each still
         // bold or struck through where it was.
-        let (at, closes, opens) = self.split_markup(at, None);
+        let (at, closes, opens) = self.split_markup(self.past_label(at), None);
         let tail = s[at..block.range.end].trim();
         let head_empty = s[block.range.start..at].trim().is_empty();
         let mut text = closes;
@@ -1377,9 +1377,10 @@ impl Document {
             // The empty line is there already.
             return self.write_in_blank(block.range.clone(), at, String::new());
         }
-        // At the end of a heading's words its label stays with them.
+        // At the end of the words of a heading, or of what was one, its label
+        // stays with them.
         let index = self.blocks.iter().position(|b| b.range == block.range);
-        let label = index.and_then(|n| self.label_of_heading(n));
+        let label = index.and_then(|n| self.label_at_end(n));
         let at = match label {
             Some((_, label)) if label.contains(&at) => label.end,
             _ => at,
@@ -2746,6 +2747,12 @@ fn map_blocks(root: &SyntaxNode, config: &Config) -> Vec<Block> {
             // `= Intro <intro>`: the label names the heading, so it is part
             // of the heading's block.
             (node.len() + space.len() + label.len(), 3)
+        } else if kind == SyntaxKind::Heading
+            && let Some(label) = children.get(i + 1)
+            && label.kind() == SyntaxKind::Label
+        {
+            // `= Intro<intro>` names it too.
+            (node.len() + label.len(), 2)
         } else {
             (node.len(), 1)
         };
