@@ -31,7 +31,7 @@ import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
-import { STAYING } from './stay.ts';
+import { halfway, STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
 import type { Address, BlockMap, Built, Case, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
@@ -699,7 +699,7 @@ function toHold(file: string, built: Built, view: EditorView, state: EditorState
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
-  const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
+  const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && ['chip', 'call'].includes(node.attrs['kind'] as string));
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
@@ -863,6 +863,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (skip) drawn = drawn.apply(drawn.tr.setSelection(skip));
       const prompt = wholePrompt(drawn);
       if (prompt) drawn = drawn.apply(drawn.tr.setSelection(prompt));
+      const half = halfway(v.state.doc, drawn.doc);
+      if (half) v.updateState(EditorState.create({ doc: half, selection: TextSelection.between(half.resolve(drawn.selection.anchor), half.resolve(drawn.selection.head)), plugins: v.state.plugins }));
       v.updateState(drawn);
       tellCaret(v.state);
     },

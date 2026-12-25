@@ -586,6 +586,12 @@
   border-top: 1px solid var(--color-divider);
   border-inline-start: 1px solid var(--color-divider);
 }
+.q-visual .q-table-many {
+  font-size: 0.8em;
+}
+.q-visual .q-table-many .q-cell {
+  padding-inline: 0.35em;
+}
 /* The table lays out the cells of every row itself. */
 .q-visual .q-row {
   display: contents;

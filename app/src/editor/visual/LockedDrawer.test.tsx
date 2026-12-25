@@ -46,6 +46,15 @@ describe('the locked-block drawer (issue #15)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('offers to write in a heading that is a call (issue #387)', async () => {
+    const onHeading = vi.fn(async () => null);
+    const onClose = vi.fn();
+    render(<LockedDrawer source="#heading(numbering: none)[Works]" colourise={async () => []} onSave={async () => null} onHeading={onHeading} onClose={onClose} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Write in this heading' }));
+    expect(onHeading).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
   it('has no axe violations', async () => {
     render(<LockedDrawer source="#set text(size: 11pt)" colourise={async () => []} onSave={async () => null} onClose={() => {}} />);
     await screen.findByRole('dialog');

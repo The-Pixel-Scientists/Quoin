@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use typst_syntax::ast::{self, Arg, AstNode, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{BlockKind, Document, EditError, Patch};
@@ -197,4 +198,82 @@ impl Document {
         })
         .collect()
     }
+
+    /// The heading written as the call that starts at `at`, such as
+    /// `#heading(level: 2, numbering: none)[Notes]`, where it says nothing
+    /// that signs and a label cannot, and stands on a line of its own.
+    pub(crate) fn called_heading(&self, at: usize) -> Option<Called> {
+        let s = self.source();
+        let (_, block) = self.block_at(at).filter(|(_, b)| b.range.start == at)?;
+        let at = at + s[at..].starts_with('#').then_some(1)?;
+        let root = LinkedNode::new(self.src.root());
+        let node = root
+            .children()
+            .find(|n| n.range().start == at && n.kind() == SyntaxKind::FuncCall)?;
+        let call = node.cast::<ast::FuncCall>()?;
+        if !matches!(call.callee(), Expr::Ident(name) if name.as_str() == "heading") {
+            return None;
+        }
+        let (mut level, mut numbered, mut words) = (1, true, None);
+        for arg in call.args().items() {
+            match arg {
+                Arg::Pos(Expr::ContentBlock(body)) if words.is_none() => {
+                    let body = node.find(body.span())?.range();
+                    words = Some(body.start + 1..body.end - 1);
+                }
+                Arg::Named(n) => match (n.name().as_str(), n.expr()) {
+                    ("level", Expr::Int(n)) if (1..=6).contains(&n.get()) => level = n.get(),
+                    ("numbering", Expr::None(_)) => numbered = false,
+                    _ => return None,
+                },
+                _ => return None,
+            }
+        }
+        let words = words.filter(|w| !s[w.clone()].trim().is_empty())?;
+        let end = node.range().end;
+        let rest = s[end..block.range.end].trim();
+        let named = rest.starts_with('<') && rest.ends_with('>') && !rest.contains(' ');
+        (rest.is_empty() || named).then(|| Called {
+            level: usize::try_from(level).unwrap_or(1),
+            numbered,
+            words,
+            call: block.range.start..end,
+            label: named.then(|| rest[1..rest.len() - 1].to_string()),
+        })
+    }
+
+    /// Patch to write the heading that is a call at `at` with signs, so that
+    /// it can be written in like any other. With it, where its words then end.
+    pub fn sign_heading(&self, at: usize) -> Result<(Patch, usize), EditError> {
+        let heading = self.called_heading(at).ok_or(EditError::WrongKind)?;
+        let words = self.on_one_line(heading.words)?;
+        let mut text = format!("{} {}", "=".repeat(heading.level), words.trim());
+        let signed = text.len();
+        let mut edits = Vec::new();
+        if !heading.numbered {
+            let name = heading.label.as_deref().unwrap_or(UNNUMBERED);
+            if heading.label.is_none() {
+                text.push_str(&format!(" <{UNNUMBERED}>"));
+            }
+            if !self.unnumbered().iter().any(|(n, _)| *n == name) {
+                let rule = self.settings_patch(unnumbered_rule(name));
+                edits.push((rule.range, rule.text));
+            }
+        }
+        let after = text.len() - signed;
+        edits.push((heading.call, text));
+        // The heading is the last of what changes.
+        let patch = self.combine(edits);
+        let end = patch.range.start + patch.text.len() - after;
+        Ok((patch, end))
+    }
+}
+
+/// See [`Document::called_heading`].
+pub(crate) struct Called {
+    level: usize,
+    numbered: bool,
+    pub(crate) words: Range<usize>,
+    call: Range<usize>,
+    label: Option<String>,
 }

@@ -197,4 +197,19 @@ describe('the cursor', () => {
     expect(movedWith('Up\n- Two\nDown', 'Up\n\nTwo\n\nDown', at(6))).toEqual(at(5));
     expect(movedWith('  - Two\n- Three', '- Two\n- Three', at(4))).toEqual(at(2));
   });
+
+  it('never selects what lies between two places that say the same', () => {
+    const filler = 'The harbour master reads the swell at the bar before six. '.repeat(20);
+    const chapter = `See the authors.\n\n#heading(numbering: none)[Questions]\n\n${filler}\n\n`;
+    const before = `#set text(size: 11pt)\n\n${chapter}${chapter}End.\n`;
+    const from = before.lastIndexOf('#heading');
+    const to = before.indexOf(']', from) + 1;
+    const after = `#set text(size: 11pt)\n#show <x>: set heading(numbering: none)\n\n${chapter}${chapter.replace('#heading(numbering: none)[Questions]', '= Questions <x>')}End.\n`;
+    const now = movedWith(before, after, { from, to });
+    expect(now.to - now.from).toBeLessThan(60);
+    expect(now.from).toBeGreaterThan(after.indexOf('#heading') + chapter.length / 2);
+    // A few words close by say more than many far away.
+    const cursor = movedWith(before, after, { from: from - 5, to: from - 5 });
+    expect(cursor).toEqual({ from: after.lastIndexOf('= Questions') - 5, to: after.lastIndexOf('= Questions') - 5 });
+  });
 });

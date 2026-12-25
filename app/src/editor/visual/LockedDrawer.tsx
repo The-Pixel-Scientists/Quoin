@@ -55,6 +55,7 @@ export function LockedDrawer({
   source,
   colourise,
   onSave,
+  onHeading,
   onClose,
 }: {
   /** The locked Typst being edited, or null when the drawer is shut. */
@@ -62,6 +63,8 @@ export function LockedDrawer({
   colourise: (text: string) => Promise<Token[]>;
   /** Saves the new text; answers why it was refused, or null. */
   onSave: (text: string) => Promise<string | null>;
+  /** For a heading written as a call: makes it one like any other, to write in. */
+  onHeading?: (() => Promise<string | null>) | undefined;
   onClose: () => void;
 }) {
   const [text, setText] = useState('');
@@ -89,13 +92,15 @@ export function LockedDrawer({
     };
   }, [text, source, colourise]);
 
+  const saveText = () => (changed ? save(() => onSave(text)) : undefined);
+
   const pieces = useMemo(() => colour(text, tokens), [text, tokens]);
   const changed = source !== null && text !== source;
 
-  const save = async () => {
-    if (!changed || saving) return;
+  const save = async (send: () => Promise<string | null>) => {
+    if (saving) return;
     setSaving(true);
-    const why = await onSave(text);
+    const why = await send();
     setSaving(false);
     if (why) setRefused(why);
     else onClose();
@@ -147,7 +152,7 @@ export function LockedDrawer({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
-                  void save();
+                  void saveText();
                 }
               }}
               className="absolute inset-0 resize-none overflow-auto bg-transparent p-3 break-words whitespace-pre-wrap text-transparent caret-ink outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-focus"
@@ -159,8 +164,13 @@ export function LockedDrawer({
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
+            {onHeading && (
+              <Button onClick={() => void save(onHeading)} disabled={changed || saving} className="mr-auto">
+                Write in this heading
+              </Button>
+            )}
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" onClick={() => void save()} disabled={!changed || saving} aria-keyshortcuts="Control+Enter Meta+Enter">
+            <Button variant="primary" onClick={() => void saveText()} disabled={!changed || saving} aria-keyshortcuts="Control+Enter Meta+Enter">
               Save Typst
             </Button>
           </div>

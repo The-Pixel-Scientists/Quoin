@@ -34,6 +34,9 @@ pub struct BlockView {
     /// A heading that takes no number where others have one (#387).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unnumbered: bool,
+    /// A heading written as a call, which signs can say as well (#387).
+    #[serde(rename = "calledHeading", skip_serializing_if = "std::ops::Not::not")]
+    pub called_heading: bool,
     /// The slot this block starts, when it is one of the template's slot
     /// markers, `#slot("...")` (#30).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -307,6 +310,8 @@ impl Document {
                 prompt: self.is_prompt(index),
                 prompt_level: self.prompt_level(index),
                 unnumbered: numberless.is_some(),
+                called_heading: self.source()[b.range.clone()].starts_with("#heading")
+                    && self.called_heading(b.range.start).is_some(),
                 slot: self.slot_marker(index),
             });
         }

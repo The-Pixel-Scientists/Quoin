@@ -33,6 +33,8 @@ export function setVisualTarget(target: VisualTarget | null) {
 
 /** How many bytes on each side of a cursor say which words it was in. */
 const AROUND = 24;
+/** How many bytes further than the text grew or shrank a cursor's words can have moved and still be close by. */
+const NEARBY = 256;
 
 /**
  * Where a cursor at source bytes `keep` belongs after a change somewhere
@@ -52,19 +54,21 @@ export function movedWith(before: string, after: string, keep: { from: number; t
   // A character for each byte, for finding what was around the cursor where
   // more than one place changed.
   const bytes = new TextDecoder('latin1');
+  const grown = Math.abs(b.length - a.length);
   const move = (at: number, beyond: boolean) => {
     if (beyond && at >= a.length - tail) return at + b.length - a.length;
     if (at <= head) return at;
     if (at >= a.length - tail) return at + b.length - a.length;
     const after = bytes.decode(b);
-    const find = (start: number, end: number) => {
+    const find = (start: number, end: number, near: boolean) => {
       const words = bytes.decode(a.subarray(start, end));
       if (!words) return -1;
       let nearest = -1;
       for (let i = after.indexOf(words); i >= 0; i = after.indexOf(words, i + 1)) {
         if (nearest < 0 || Math.abs(i - start) < Math.abs(nearest - start)) nearest = i;
       }
-      return nearest < 0 ? -1 : nearest + at - start;
+      if (nearest < 0 || (near && Math.abs(nearest - start) > grown + NEARBY)) return -1;
+      return nearest + at - start;
     };
     // The words on both sides, or else the rest of the line on one, as when
     // an item loses its marker and gains an empty line below.
@@ -73,12 +77,28 @@ export function movedWith(before: string, after: string, keep: { from: number; t
       while (step > 0 ? i < a.length && a[i] !== 10 : i > 0 && a[i - 1] !== 10) i += step;
       return i;
     };
-    for (const i of [find(Math.max(0, at - AROUND), at + AROUND), find(at, Math.min(line(at, 1), at + AROUND)), find(Math.max(line(at, -1), at - AROUND), at)]) {
-      if (i >= 0) return i;
+    // A few of them close by say more than all of them far away, since a
+    // report can say the same in every chapter.
+    for (const near of [true, false]) {
+      for (const [start, end] of [
+        [Math.max(0, at - AROUND), at + AROUND],
+        [at, Math.min(line(at, 1), at + AROUND)],
+        [Math.max(line(at, -1), at - AROUND), at],
+      ] as const) {
+        const i = find(start, end, near);
+        if (i >= 0) return i;
+      }
     }
     return head;
   };
-  return { from: move(keep.from, past), to: move(keep.to, past && keep.to === keep.from) };
+  const from = move(keep.from, past);
+  const to = move(keep.to, past && keep.to === keep.from);
+  // What is selected can grow by what was put in and no more. If it did, one
+  // end is at the same words somewhere else, and the next letter typed would
+  // go over all that lies between.
+  if (to >= from && to - from <= keep.to - keep.from + grown + NEARBY) return { from, to };
+  const one = Math.abs(from - keep.from) < Math.abs(to - keep.to) ? from : to;
+  return { from: one, to: one };
 }
 
 interface Window {

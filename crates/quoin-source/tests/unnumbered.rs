@@ -136,3 +136,41 @@ fn it_stays_without_one_as_its_words_are_cut_and_joined() {
         "Before.\n\n= Thanks <unnumbered>\n\n= to all <unnumbered>\n\nAfter it.\n\n= Last\n"
     );
 }
+
+#[test]
+fn a_heading_written_as_a_call_can_be_written_with_signs() {
+    let rule = unnumbered_rule("unnumbered");
+    let signed = |source: &str| {
+        let mut doc = open(source);
+        let at = source.find("#heading").unwrap();
+        let said = doc.view()[block(&doc, "#heading")].called_heading;
+        let made = doc.sign_heading(at);
+        assert_eq!(made.is_ok(), said, "{source}");
+        let (patch, end) = made.ok()?;
+        doc.apply_locked(&patch).unwrap();
+        assert!(doc.source()[..end].ends_with("others"), "{source}");
+        Some(doc.source().to_string())
+    };
+    assert_eq!(
+        signed("Words.\n\n#heading(level: 2, numbering: none)[Works _of_\nothers]\n\nMore.\n"),
+        Some(format!(
+            "{rule}\nWords.\n\n== Works _of_ others <unnumbered>\n\nMore.\n"
+        ))
+    );
+    assert_eq!(
+        signed("#heading[Works of others] <works>\n").as_deref(),
+        Some("= Works of others <works>\n")
+    );
+    let named = signed("#heading(numbering: none)[Works of others] <works>\n").unwrap();
+    assert!(named.contains(&unnumbered_rule("works")));
+    // What signs have no way to say, or what has words beside it, stays.
+    for left in [
+        "#heading(outlined: false)[Works of others]\n",
+        "#heading(level: 9)[Works of others]\n",
+        "#heading(numbering: \"1\")[Works of others]\n",
+        "#heading[Works of others] and more\n",
+        "#heading[ ]\n",
+    ] {
+        assert_eq!(signed(left), None, "{left}");
+    }
+}

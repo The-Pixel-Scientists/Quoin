@@ -622,6 +622,7 @@ impl Compiler {
                 own_fonts,
                 files: files_of(&location.root),
                 overlay: HashMap::new(),
+                kept: HashMap::new(),
                 time: Arc::new(Time::system()),
             },
             last: None,
@@ -666,9 +667,16 @@ impl Compiler {
                 source.replace(text);
             }
             None => {
-                self.world
-                    .overlay
-                    .insert(id, Source::new(id, text.to_owned()));
+                // The pages set from the text before are most of the next.
+                let source = match self.world.source(id) {
+                    Ok(mut source) => {
+                        source.replace(text);
+                        source
+                    }
+                    Err(_) => Source::new(id, text.to_owned()),
+                };
+                self.world.kept.remove(&id);
+                self.world.overlay.insert(id, source);
             }
         }
         self.changes += 1;
@@ -693,9 +701,14 @@ impl Compiler {
             .is_some_and(|source| source.text() != text);
         if newer {
             self.world.reread();
-        } else {
-            self.forget_source(path);
+            return;
         }
+        if let Ok(id) = project_file(path)
+            && let Some(source) = self.world.overlay.remove(&id)
+        {
+            self.world.kept.insert(id, source);
+        }
+        self.refresh();
     }
 
     /// Goes back to the disk copy of one file.
@@ -1417,6 +1430,9 @@ struct QuoinWorld {
     /// Text being edited and not yet saved, parsed in place so Typst can
     /// reuse what it knew about the old text.
     overlay: HashMap<FileId, Source>,
+    /// Those since saved, while the disk says the same. What was last set
+    /// knows its places in them, and not in the same text parsed anew.
+    kept: HashMap<FileId, Source>,
     time: Arc<Time>,
 }
 
@@ -1483,6 +1499,11 @@ impl QuoinWorld {
             // The pages are being set from those it has.
             None => self.files = files_of(self.files.loader().root.path()),
         }
+        let files = &self.files;
+        self.kept.retain(|id, source| {
+            let on_disk = files.source(*id);
+            on_disk.is_ok_and(|on_disk| on_disk.text() == source.text())
+        });
     }
 
     /// The pages by Typst. It keeps what it works out, to do the next one
@@ -1570,7 +1591,10 @@ impl World for QuoinWorld {
     fn source(&self, id: FileId) -> FileResult<Source> {
         match self.overlay.get(&id) {
             Some(source) => Ok(source.clone()),
-            None => self.files.source(id),
+            None => match self.kept.get(&id) {
+                Some(source) => Ok(source.clone()),
+                None => self.files.source(id),
+            },
         }
     }
 

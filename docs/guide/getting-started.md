@@ -55,6 +55,9 @@ they will in the finished document.
   cursor under it and choose **Take the number off the heading** in the command palette
   (Ctrl+K). The others count on as if it were not there. **Give the heading its number
   back** undoes it.
+- A heading written the long way in Typst, as `#heading(numbering: none)[Thanks]`, shows
+  as a grey box with its words in. Click it and choose **Write in this heading** to have
+  one you can write in.
 - The foot of the window says which page the cursor is on and how many words there are,
   or how many you have selected. Click the page, or press Ctrl+G, to go to another.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or

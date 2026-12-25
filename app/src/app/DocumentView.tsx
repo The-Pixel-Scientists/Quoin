@@ -150,6 +150,8 @@ export type TakeFiles = (files: File[], at: number | null) => void;
 
 const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
+/** How long the next caret question waits for the letters still being typed, in milliseconds. */
+const CARET_WAIT = 150;
 /** How long the writing is: this file's words, and the whole document's where it has more files (#212). With some `chosen`, how many of them. */
 function sayWords(here: number, rest: Rest | null, main: boolean, chosen: number): string {
   if (chosen > 0) return `${chosen.toLocaleString()} of ${sayWords(here, rest, main, 0)}`;
@@ -206,6 +208,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const places = useRef(new Map<string, { offset: number; text: string }>());
   /** Only the newest caret question counts; older answers are dropped. */
   const asked = useRef(0);
+  /** When it was last sent to the shell. */
+  const caretSent = useRef(-Infinity);
   const expert = prefs.mode === 'expert';
 
   // Comments on this file, kept beside the document (issue #28).
@@ -265,6 +269,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // Only the range picks the text: the drawer keeps what it opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockedAt]);
+  /** Whether that is a heading written as a call (#387). */
+  const lockedHeading = lockedText !== null && shown?.view.blocks.some((b) => b.calledHeading && b.range.start === lockedAt?.start);
   /** Pictures with no alt text, for the status line (issue #18). */
   const bare = useMemo(() => (visual && shown?.file === file ? picturesIn(shown.view).filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
@@ -920,10 +926,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       if (!file) return;
       caretWas.current = { file, offset };
       const n = ++asked.current;
-      void backend.jumpFromCursor(file, offset).then(
-        (points) => n === asked.current && setCarets(points),
-        () => n === asked.current && setCarets([]),
-      );
+      const ask = () => {
+        if (n !== asked.current) return;
+        caretSent.current = performance.now();
+        void backend.jumpFromCursor(file, offset).then(
+          (points) => n === asked.current && setCarets(points),
+          () => n === asked.current && setCarets([]),
+        );
+      };
+      // In a long document each answer takes the shell as long as a letter,
+      // and the next letter would wait for it. While typing, only the last counts.
+      if (performance.now() - caretSent.current > CARET_WAIT) ask();
+      else setTimeout(ask, CARET_WAIT);
     },
     [backend, file],
   );
@@ -2054,6 +2068,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         source={lockedText}
         colourise={backend.highlight}
         onSave={async (t) => (lockedAt && pane.current ? pane.current.apply({ op: 'replaceLocked', from: lockedAt.start, to: lockedAt.end, text: t }, true) : 'The visual editor is not open.')}
+        onHeading={lockedHeading ? async () => (lockedAt && pane.current ? pane.current.apply({ op: 'signHeading', at: lockedAt.start }, true) : 'The visual editor is not open.') : undefined}
         onClose={() => setLockedAt(null)}
       />
 

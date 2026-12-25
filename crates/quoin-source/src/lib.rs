@@ -1920,6 +1920,11 @@ impl Document {
                     }
                     open.extend(kids.into_iter().rev());
                 }
+                // What it is all in, such as the brackets of a call.
+                _ if r.start < range.start && range.end < r.end => {
+                    let kids: Vec<_> = node.children().collect();
+                    open.extend(kids.into_iter().rev());
+                }
                 // The item itself, not one inside it.
                 SyntaxKind::ListItem | SyntaxKind::EnumItem if r.start == range.start => {
                     let kids: Vec<_> = node.children().collect();
@@ -2199,7 +2204,7 @@ impl Document {
     /// locked-block drawer's edit: the person is changing the Typst on
     /// purpose. Apply it with [`Document::apply_locked`].
     pub fn replace_locked(&self, range: Range<usize>, text: &str) -> Result<Patch, EditError> {
-        if !self.locked_ranges().contains(&range) {
+        if !self.locked_ranges().contains(&range) && !self.is_call(&range) {
             return Err(EditError::WrongKind);
         }
         Ok(Patch {
@@ -2249,6 +2254,26 @@ impl Document {
         };
         *self = candidate;
         Ok(undo)
+    }
+
+    /// Whether `range` is a call among the words, such as `#h(1em)`, with its
+    /// `#`. The view shows its name, and it is changed whole.
+    fn is_call(&self, range: &Range<usize>) -> bool {
+        if !self.src.text().is_char_boundary(range.start)
+            || !self.src.text()[range.start..].starts_with('#')
+        {
+            return false;
+        }
+        let call = range.start + 1..range.end;
+        let root = LinkedNode::new(self.src.root());
+        let mut at = root.leaf_at(call.start, typst_syntax::Side::After);
+        while let Some(node) = at {
+            if node.range() == call && node.kind() == SyntaxKind::FuncCall {
+                return true;
+            }
+            at = node.parent().cloned();
+        }
+        false
     }
 
     fn locked_ranges(&self) -> Vec<Range<usize>> {
