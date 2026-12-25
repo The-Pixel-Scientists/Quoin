@@ -731,6 +731,29 @@ describe('the visual editor (issue #12)', () => {
     expect(document.activeElement).toBe(writing);
   });
 
+  it.each(['basic', 'expert'])('opens a document ready to be typed in, in %s', async (mode) => {
+    localStorage.setItem('quoin.mode', mode);
+    render(<App backend={visualBackend().backend} />);
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await waitFor(() => expect(document.activeElement).toBe(writing));
+    // So does typing with the keyboard nowhere, as a dialog can leave it.
+    act(() => writing.blur());
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'w' });
+    expect(document.activeElement).toBe(writing);
+  });
+
+  it('leaves the keyboard where someone put it while the document opened', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    await waitFor(() => screen.getByRole('textbox', { name: 'Visual editor for main.typ' }));
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    settings.focus();
+    await act(() => new Promise((then) => setTimeout(then, 20)));
+    expect(document.activeElement).toBe(settings);
+  });
+
   it('takes typing to the writing after a button is pressed (issue #213)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={visualBackend().backend} />);
@@ -860,7 +883,7 @@ describe('page and source (issue #13)', () => {
     const editor = await box();
     editor.focus();
     editor.setSelectionRange(4, 4);
-    editor.dispatchEvent(new Event('select', { bubbles: true }));
+    document.dispatchEvent(new Event('selectionchange'));
     await user.click(screen.getByRole('button', { name: 'Pages' }));
     await backend.write('main.typ', 'Above. One two three');
     await act(() => changed(['main.typ']));
@@ -879,7 +902,7 @@ describe('page and source (issue #13)', () => {
     await waitFor(() => expect(document.querySelector('[data-page="0"]')).toBeTruthy());
     editor.focus();
     editor.setSelectionRange(8, 8);
-    editor.dispatchEvent(new Event('select', { bubbles: true }));
+    document.dispatchEvent(new Event('selectionchange'));
     await waitFor(() => expect(calls.carets.at(-1)).toEqual(['main.typ', 9]));
     await waitFor(() => expect(document.querySelector('[data-caret]')).toBeTruthy());
   });

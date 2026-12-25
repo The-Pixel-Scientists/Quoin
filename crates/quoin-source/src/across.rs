@@ -51,6 +51,17 @@ fn further_out(words: &str, indent: usize, at: usize) -> (String, usize) {
 }
 
 impl Document {
+    /// The words that an `#align` holds, and whether it has no label.
+    pub(crate) fn aligned_words(&self, block: usize) -> Option<(Range<usize>, bool)> {
+        let aligned = self.aligned(block)?;
+        Some((aligned.words, aligned.label.is_empty()))
+    }
+
+    /// Whether a block is words set in the middle or to the right.
+    pub(crate) fn is_aligned(&self, block: usize) -> bool {
+        self.aligned(block).is_some()
+    }
+
     /// What the `#align` that block `i` is holds, when it says no more than
     /// a side.
     fn aligned(&self, i: usize) -> Option<Aligned> {

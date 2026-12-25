@@ -112,6 +112,30 @@ describe('the visual editor', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'joinWithNext', block: 0 }]));
   });
 
+  it('does nothing, and says nothing, for Delete at the very end', async () => {
+    const edits: Edit[] = [];
+    const refused = vi.fn();
+    const one: EditorView = { source: 'One.', blocks: [{ index: 0, kind: { type: 'paragraph' }, range: { start: 0, end: 4 }, depth: 0, inlines: [{ type: 'text', text: 'One.', range: { start: 0, end: 4 }, exact: true, marks: [] }] }] };
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={one} send={async (e) => (edits.push(e), one)} onView={() => {}} onRefused={refused} />);
+    act(() => ref.current!.reveal(4));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Delete' });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    // The one edit is Enter's.
+    await waitFor(() => expect(edits).toEqual([{ op: 'splitBlock', at: 4 }]));
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it('brings an empty nested item out a level with Enter', async () => {
+    const edits: Edit[] = [];
+    const nested: EditorView = { source: '  - \n', blocks: [{ index: 0, kind: { type: 'list_item' }, range: { start: 2, end: 4 }, depth: 1, inlines: [] }] };
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={nested} send={async (e) => (edits.push(e), nested)} onView={() => {}} onRefused={() => {}} />);
+    act(() => ref.current!.reveal(4));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'outdentItem', block: 0 }]));
+  });
+
   it('keeps the cursor on its words when an item moves in or out', async () => {
     const item = (from: number, depth: number) => ({ index: 0, kind: { type: 'list_item' as const }, range: { start: from, end: from + 5 }, depth, inlines: [{ type: 'text' as const, text: 'Two', range: { start: from + 2, end: from + 5 }, exact: true, marks: [] }] });
     const nested: EditorView = { source: '  - Two\n', blocks: [item(2, 1)] };

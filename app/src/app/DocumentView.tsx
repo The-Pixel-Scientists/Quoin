@@ -1139,11 +1139,28 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     }
   }, [pagesOnly, file, visual, select, text]);
 
+  // A document opens ready to be typed in, unless someone is already busy
+  // with something else in the window.
+  const greeted = useRef(false);
+  const ready = !pagesOnly && file !== null && (!visual || shown?.file === file);
+  useEffect(() => {
+    if (greeted.current || !ready) return;
+    const wait = setTimeout(() => {
+      greeted.current = true;
+      if (document.activeElement !== document.body || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (pane.current) pane.current.focus();
+      else editor.current?.focus({ preventScroll: true });
+    });
+    return () => clearTimeout(wait);
+  }, [ready]);
+
   // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
   // Someone who pressed it out of habit and types on finds the words go
   // where they were going, not nowhere (#172). So does someone who types with
   // a button pressed last: left to itself, WebKit on Linux puts the letter
   // where it last drew the cursor, which may be another paragraph (#213).
+  // With the keyboard nowhere at all, as a dialog can leave it, the writing
+  // is the only place the words can be meant for.
   const tabbedOut = useRef(false);
   const toldOfTab = useRef(false);
   const onTabOut = useCallback(
@@ -1158,7 +1175,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const pressed = document.activeElement?.matches('button') && selectionInWriting();
-      if (!(tabbedOut.current || pressed) || !pane.current || e.defaultPrevented || e.isComposing) return;
+      const nowhere = document.activeElement === document.body;
+      if (!(tabbedOut.current || pressed || nowhere) || !pane.current || e.defaultPrevented || e.isComposing) return;
       // A space presses a button or turns a page, so it is not typing here.
       if (e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey) return;
       const on = e.target instanceof Element ? e.target : null;

@@ -1,0 +1,254 @@
+//! Somebody who presses keys at random. Every document they start from comes
+//! back when all of it is undone, no words are lost that they did not delete,
+//! and typing is never refused.
+
+use std::ops::Range;
+
+use quoin_source::{Arg, Config, Document, Inline};
+
+use crate::editor::{Edit, EditorDoc, Kind, MarkKind, View};
+
+const DOCUMENTS: &[&str] = &[
+    "",
+    "One two.",
+    "Intro words:\n- a b\n- c\nAfter it.\n= Head\nText\n+ one\n+ two\n",
+    "A *bold* and _it_ #underline[un der] x#footnote[A note.] end \\ more.\n\nTwo *words*\n\n\
+     #quote(block: true)[Said by.]\n\n#align(center)[Mid _dle_]\n\nLast [1] of\nit\n",
+    "Start.\n\n- One *b*\n- Two\n  - Three\n\n  - Loose\n- Four\n\n+ A\n+ B\n\n= Head <h>\n\nSee @h.\n",
+    "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
+];
+
+const TYPED: &[&str] = &[
+    "a",
+    "two words",
+    "é",
+    "*",
+    "_",
+    "#let x",
+    "$5",
+    "@you",
+    "<b>",
+    "=",
+    "- x",
+    "/",
+    "//",
+    "\\",
+    "[",
+    "]",
+    "(",
+    ";",
+    "\"",
+    "--",
+    "漢字",
+    "1.",
+    "1. ",
+    " ",
+    "x ",
+    " x",
+    ".",
+    "- ",
+    "= ",
+];
+
+const PASTED: &[&str] = &["one", "one\ntwo", "a\n\nb\n\nc", "- x\n- y"];
+
+const MARKS: [MarkKind; 4] = [
+    MarkKind::Strong,
+    MarkKind::Emph,
+    MarkKind::Highlight,
+    MarkKind::Super,
+];
+
+/// The same numbers each time for the same seed.
+struct Dice(u64);
+
+impl Dice {
+    fn upto(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    fn of<'a, T>(&mut self, from: &'a [T]) -> &'a T {
+        &from[self.upto(from.len())]
+    }
+}
+
+/// The runs of words in `inlines` and in the calls that dress them.
+fn runs<'a>(inlines: &'a [Inline], out: &mut Vec<(&'a str, Range<usize>, bool)>) {
+    for i in inlines {
+        match i {
+            Inline::Text {
+                text, range, exact, ..
+            } => out.push((text, range.clone(), *exact)),
+            Inline::Call { args, .. } => {
+                for a in args {
+                    if let Arg::Content { inlines, .. } = a {
+                        runs(inlines, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Everywhere the cursor can go in the words of a line, for each line.
+fn places(view: &View) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    for b in &view.blocks {
+        let mut words = Vec::new();
+        runs(&b.inlines, &mut words);
+        let mut at = Vec::new();
+        for (text, range, exact) in words {
+            at.push(range.start);
+            if exact {
+                at.extend(text.char_indices().map(|(i, _)| range.start + i));
+            }
+            at.push(range.end);
+        }
+        at.dedup();
+        if !at.is_empty() {
+            out.push(at);
+        }
+    }
+    out
+}
+
+/// The letters of the document, without spaces, signs and numbers: a number
+/// may turn into that of an item.
+fn letters(doc: &EditorDoc) -> String {
+    let source = doc.source();
+    let all = Document::open(source, Config::default()).plain_text(0..source.len());
+    all.chars().filter(|c| c.is_alphabetic()).collect()
+}
+
+/// One key press, or a few that belong together, at `at` or from there to
+/// `to`. The second answer is whether the letters stay as they are.
+fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, bool) {
+    let cut = Edit::DeleteRange {
+        from: at,
+        to,
+        then: true,
+        pressed: false,
+    };
+    let selected = to > at;
+    let over = |edit: Edit| match selected {
+        true => vec![cut.clone(), edit],
+        false => vec![edit],
+    };
+    match dice.upto(12) {
+        0..=3 => {
+            let text = (*dice.of(TYPED)).to_string();
+            (over(Edit::InsertText { at, text }), false)
+        }
+        4 => (over(Edit::SplitBlock { at }), !selected),
+        5 => (over(Edit::BreakLine { at }), !selected),
+        6 => {
+            let text = (*dice.of(PASTED)).to_string();
+            (over(Edit::PasteText { at, text }), false)
+        }
+        7 if selected => (
+            vec![Edit::MakeMarked {
+                from: at,
+                to,
+                mark: *dice.of(&MARKS),
+            }],
+            true,
+        ),
+        7 | 8 => (vec![Edit::JoinWithNext { block }], true),
+        9 => {
+            let kind = match dice.upto(4) {
+                0 => Kind::Paragraph,
+                1 => Kind::Heading { level: 2 },
+                2 => Kind::ListItem,
+                _ => Kind::EnumItem,
+            };
+            (vec![Edit::SetBlockKind { block, kind }], true)
+        }
+        _ => (
+            vec![Edit::DeleteRange {
+                from: at,
+                to,
+                then: false,
+                pressed: false,
+            }],
+            !selected,
+        ),
+    }
+}
+
+fn write(source: &str, seed: u64) {
+    let mut dice = Dice(seed * 0x9E37_79B9 + 1);
+    let mut doc = EditorDoc::with(source, Config::default());
+    let mut done = Vec::new();
+    for _ in 0..12 {
+        let view = doc.view(None);
+        let mut lines = places(&view);
+        if lines.is_empty() {
+            lines.push(vec![0]);
+        }
+        // The cursor, or a selection in the line or up to another one.
+        let line = dice.of(&lines);
+        let one = *dice.of(line);
+        let other = match dice.upto(3) {
+            0 => dice.of(&lines).clone(),
+            1 => line.clone(),
+            _ => vec![one],
+        };
+        let other = *dice.of(&other);
+        let (at, to) = (one.min(other), one.max(other));
+        let block = view.blocks.iter().rfind(|b| b.range.start <= at);
+        let (edits, keeps) = press(&mut dice, block.map_or(0, |b| b.index), at, to);
+        let mut caret = at;
+        for mut edit in edits {
+            // What goes in place of a selection goes where the cursor is.
+            if let Edit::InsertText { at, .. }
+            | Edit::PasteText { at, .. }
+            | Edit::SplitBlock { at }
+            | Edit::BreakLine { at } = &mut edit
+            {
+                *at = caret;
+            }
+            done.push(format!("{edit:?} on {:?}", doc.source()));
+            let before = (doc.source().to_string(), letters(&doc));
+            match doc.edit(&edit) {
+                Ok(view) => {
+                    if let Some(at) = view.caret {
+                        assert!(view.source.is_char_boundary(at), "{done:#?}");
+                        caret = at;
+                    }
+                    if keeps {
+                        assert_eq!(letters(&doc), before.1, "{done:#?}");
+                    }
+                }
+                Err(why) => {
+                    assert_eq!(doc.source(), before.0, "{done:#?}");
+                    let typed = matches!(edit, Edit::InsertText { .. });
+                    assert!(!typed, "{why} {done:#?}");
+                    break;
+                }
+            }
+        }
+    }
+    for _ in 0..done.len() * 2 {
+        let back = doc.edit(&Edit::Undo);
+        assert!(
+            back.is_ok(),
+            "{:?} on {:?} {done:#?}",
+            back.err(),
+            doc.source()
+        );
+    }
+    assert_eq!(doc.source(), source, "{done:#?}");
+}
+
+#[test]
+fn random_keys_lose_no_words() {
+    for seed in 1..=100 {
+        for source in DOCUMENTS {
+            write(source, seed);
+        }
+    }
+}
