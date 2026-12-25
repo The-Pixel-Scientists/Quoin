@@ -59,7 +59,7 @@ const FIGURES: [&str; 6] = [
 ];
 
 /// What makes the headings after it an appendix: letters, from A.
-const APPENDIX: &str =
+pub const APPENDIX: &str =
     "#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n";
 
 /// Deepest level of heading a contents list can stop at.

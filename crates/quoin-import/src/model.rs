@@ -165,6 +165,14 @@ pub enum Block {
     Turn(bool),
     /// The table of contents, to this level when there are headings below it.
     Outline(Option<usize>),
+    /// The list of figures, or of tables.
+    Captions {
+        tables: bool,
+        /// None stands over it when there is no title.
+        title: Option<String>,
+    },
+    /// The headings from here on count A, B, C.
+    Appendix,
     /// The index, in this many columns, of the words marked for it.
     Index(u8),
     /// The works cited, from a file in the document folder.
@@ -416,6 +424,8 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::PageBreak
             | Block::Turn(_)
             | Block::Outline(_)
+            | Block::Captions { .. }
+            | Block::Appendix
             | Block::Index(_) => {}
         }
     }

@@ -1049,7 +1049,10 @@ mod export {
                 .map(|s| s.split('"').next().unwrap().to_owned())
                 .collect()
         };
-        let anchors = after(&all, "w:anchor=\"");
+        let mut anchors = after(&all, "w:anchor=\"");
+        // The heading and the table are pointed to by their numbers.
+        let fields = all.split(" REF ").skip(1);
+        anchors.extend(fields.map(|f| f.split(' ').next().unwrap().to_owned()));
         let names = after(&all, "w:name=\"");
         assert_eq!(anchors.len(), 4, "{all}");
         for anchor in &anchors {
@@ -1212,7 +1215,8 @@ mod export {
         assert_eq!(doc.matches(" TOC \\o &quot;1-3&quot; ").count(), 1, "{doc}");
         for part in ["begin", "separate", "end"] {
             let mark = format!("w:fldCharType=\"{part}\"");
-            assert_eq!(doc.matches(&mark).count(), 5, "{part}: {doc}");
+            // One for each page, one for each list, and the figure's number.
+            assert_eq!(doc.matches(&mark).count(), 7, "{part}: {doc}");
         }
 
         // One with fewer levels keeps to them, and one that leaves a heading

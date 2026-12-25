@@ -5,7 +5,7 @@
 use roxmltree::Node;
 
 use super::cite::Works;
-use super::runs::{Line, Wrap, tag};
+use super::runs::{Field, Line, Wrap, instruction, tag};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
@@ -131,6 +131,25 @@ impl Word<'_> {
         self.depth -= 1;
     }
 
+    /// Typst makes the lists of figures and tables too, from `field`, such
+    /// as `TOC \\c "Figure"`. A list of other things stays as it is.
+    fn captions(&mut self, field: &str, out: &mut Vec<Piece>) -> bool {
+        let words = instruction(field);
+        let mut of = words
+            .iter()
+            .skip_while(|w| !matches!(&w[..], "\\c" | "\\a"));
+        let tables = match of.nth(1).map(|w| w.to_lowercase()).as_deref() {
+            Some("figure" | "figures") => false,
+            Some("table" | "tables") => true,
+            _ => return false,
+        };
+        out.push(Piece::Block(Block::Captions {
+            tables,
+            title: None,
+        }));
+        true
+    }
+
     /// Typst makes the table of contents, once.
     pub(super) fn contents(&mut self, out: &mut Vec<Piece>) {
         if !std::mem::replace(&mut self.outline, true) {
@@ -140,6 +159,12 @@ impl Word<'_> {
 
     pub(super) fn in_contents(&self) -> bool {
         self.in_field("TOC")
+    }
+
+    /// The field of the contents list that the words here are in.
+    fn contents_field(&self) -> Option<String> {
+        let of = |f: &&Field| f.showing && f.instruction.trim_start().starts_with("TOC");
+        self.fields.iter().find(of).map(|f| f.instruction.clone())
     }
 
     /// Typst makes the index too, from the words marked for it.
@@ -192,8 +217,16 @@ impl Word<'_> {
             f.wraps = 0;
         }
         let boxes = std::mem::take(&mut self.boxes);
-        if was_contents || line.contents || role == Role::Contents {
-            self.contents(out);
+        if was_contents || line.contents.is_some() || role == Role::Contents {
+            let field = line.contents.or_else(|| self.contents_field());
+            // One of captions was put in where it began.
+            let of_captions = field.is_some_and(|f| {
+                let begins = !was_contents;
+                f.contains("\\c") && (!begins || self.captions(&f, out))
+            });
+            if !of_captions {
+                self.contents(out);
+            }
             self.section_end(settings, out);
             return;
         }
@@ -289,6 +322,18 @@ impl Word<'_> {
         }
     }
 
+    /// The list a paragraph is in, and at which level.
+    fn list_of(&self, style: Option<&str>, settings: Option<Node>) -> Option<(String, usize)> {
+        settings
+            .and_then(list_of)
+            .or_else(|| {
+                let chain = self.styles.chain(style?);
+                chain.into_iter().find_map(|s| s.list.clone())
+            })
+            // List 0 takes a paragraph out of the list its style is in.
+            .filter(|(id, _)| id != "0")
+    }
+
     /// Turns a paragraph's runs into the piece its style makes them.
     pub(super) fn place(
         &mut self,
@@ -350,11 +395,22 @@ impl Word<'_> {
                 }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));
+                let form = self.list_of(style, settings).and_then(|(id, at)| {
+                    let levels = self.numbering.lists.get(&id)?;
+                    Some(levels.get(at)?.as_ref()?.1.kind)
+                });
+                if level == 1
+                    && let Some(form) = form
+                    && self.heads.replace(form).is_some_and(|b| b != 'A')
+                    && form == 'A'
+                {
+                    out.push(Piece::Block(Block::Appendix));
+                }
                 out.push(Piece::Block(Block::Heading {
                     level,
                     body,
                     label,
-                    unnumbered: false,
+                    unnumbered: form.is_none(),
                 }));
                 return;
             }
@@ -371,15 +427,7 @@ impl Word<'_> {
             _ => {}
         }
 
-        let list = settings
-            .and_then(list_of)
-            .or_else(|| {
-                let chain = self.styles.chain(style?);
-                chain.into_iter().find_map(|s| s.list.clone())
-            })
-            // List 0 takes a paragraph out of the list its style is in.
-            .filter(|(id, _)| id != "0");
-        if let Some((id, level)) = list {
+        if let Some((id, level)) = self.list_of(style, settings) {
             let number = self.count(&id, level);
             let indent = settings
                 .and_then(|s| Look::read(None, Some(s)).indent)

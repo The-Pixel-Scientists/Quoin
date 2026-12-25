@@ -64,3 +64,14 @@ fn lines_small_capitals_and_the_depth_of_the_contents_are_kept() {
     );
     assert!(imported.main.contains("author: (\"Ada\", \"Bo\")"));
 }
+
+#[test]
+fn numbers_and_what_points_to_them_are_kept() {
+    let text = "#set heading(numbering: \"1.1\")\n\n#outline(title: none, target: figure.where(kind: table))\n\n= One <one>\n\nSee @one, @under, @more, @boats and #ref(<boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(columns: 2, [a], [b]),\n  caption: [Boats],\n) <boats>\n\n#heading(numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>\n";
+    let imported = there_and_back(text);
+    assert!(imported.main.contains("#set heading(numbering: \"1.1\")"));
+    assert_eq!(
+        words(&imported),
+        "#outline(title: none, target: figure.where(kind: table))\n\n= One <one>\n\nSee #ref(<one>), #ref(<under>), #ref(<more>), #ref(<fig-boats>) and #ref(<fig-boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [a], [b],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\n#heading(level: 1, numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>"
+    );
+}

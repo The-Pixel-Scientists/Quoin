@@ -28,6 +28,7 @@ use crate::colours;
 use crate::docx_cites::{self, Cites};
 use crate::docx_contents::{self, FIELD_END, Pages};
 use crate::docx_edges;
+use crate::docx_numbers::{self, Counted, Numbers};
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
     lay_cells, span, tag, text_of, words_of,
@@ -101,6 +102,8 @@ pub(crate) fn docx(
         pictures: 0,
         figure_alt: None,
         cites: Cites::of(document, world),
+        numbers: Numbers::of(document),
+        swallow: 0,
         info: document.info().clone(),
         remarks: Remarks::new(remarks),
         remarks_in_note: String::new(),
@@ -358,6 +361,9 @@ pub(crate) struct Writer<'a> {
     side: Option<&'static str>,
     pictures: usize,
     cites: Cites,
+    pub(crate) numbers: Numbers,
+    /// Letters to leave out, as Word writes them itself.
+    swallow: usize,
     info: DocumentInfo,
     remarks: Remarks<'a>,
     /// The marks of comments on a footnote's words. Word takes none in
@@ -423,7 +429,9 @@ impl Writer<'_> {
     pub(crate) fn start_paragraph(&mut self, style: Option<&'static str>) {
         self.finish_paragraph();
         let number = match (style, self.lists.last()) {
-            (Some("ListParagraph"), Some(&num)) => Some((num, self.lists.len() - 1)),
+            (Some("ListParagraph"), Some(&num)) => {
+                Some((self.numbers.ways() + num, self.lists.len() - 1))
+            }
             _ => None,
         };
         self.paragraph = Some(Paragraph {
@@ -554,6 +562,14 @@ impl Writer<'_> {
     }
 
     fn text(&mut self, text: &str, style: RunStyle) {
+        let text = match self.swallow {
+            0 => text,
+            n => {
+                let end = text.char_indices().nth(n).map_or(text.len(), |(at, _)| at);
+                self.swallow -= text[..end].chars().count();
+                &text[end..]
+            }
+        };
         if text.is_empty() {
             return;
         }
@@ -684,9 +700,24 @@ impl Writer<'_> {
                     _ => "Heading5",
                 };
                 self.start_paragraph(Some(style));
+                let number = match self.numbers.counted(el) {
+                    Some(Counted::Heading {
+                        way,
+                        level,
+                        letters,
+                    }) => {
+                        self.swallow = letters;
+                        // The style has the first way.
+                        (way > 0).then_some((way + 1, level))
+                    }
+                    // None, whatever the style says.
+                    _ => (self.numbers.ways() > 0 && name != "h1").then_some((0, 0)),
+                };
+                self.paragraph().number = number;
                 self.in_heading = true;
                 self.inlines(el, RunStyle::default());
                 self.in_heading = false;
+                self.swallow = 0;
                 self.finish_paragraph();
             }
             "p" | "dt" | "dd" => {
@@ -769,7 +800,18 @@ impl Writer<'_> {
                     self.body.truncate(self.body.len() - "<w:p/>".len());
                 }
                 self.start_paragraph(Some("Caption"));
+                if let Some(Counted::Caption {
+                    place,
+                    name,
+                    number,
+                }) = self.numbers.counted(el)
+                {
+                    let start = docx_numbers::caption(place, &name, &number);
+                    self.paragraph().xml.push_str(&start);
+                    self.swallow = name.chars().count() + number.chars().count();
+                }
                 self.inlines(el, RunStyle::default());
+                self.swallow = 0;
                 self.finish_paragraph();
             }
             "blockquote" => {
@@ -1016,6 +1058,24 @@ impl Writer<'_> {
 
     fn link(&mut self, el: &HtmlElement, style: RunStyle) {
         let href = attr(el, "href").unwrap_or("");
+        let only_words = (el.children.iter()).all(|c| !matches!(c, HtmlNode::Element(_)));
+        if let Some(id) = href.strip_prefix('#')
+            && only_words
+            && !self.in_contents
+            && let words = text_of(el)
+            && let Some((before, field, shown)) =
+                self.numbers.pointer(id, &words, self.bookmarks.get(id))
+        {
+            self.text(before, style);
+            let p = self.paragraph();
+            p.xml.push_str(&field);
+            p.last = None;
+            self.text(shown, style);
+            let p = self.paragraph();
+            p.xml.push_str(FIELD_END);
+            p.last = None;
+            return;
+        }
         let inner = {
             // Write the link's runs into a paragraph of their own, then move them in.
             let outer = self.paragraph.take();
@@ -1464,12 +1524,23 @@ impl Writer<'_> {
         };
         put(
             "word/styles.xml",
-            own_styles::in_word(&look.in_word(STYLES), &look.own)
+            self.numbers
+                .in_styles(own_styles::in_word(&look.in_word(STYLES), &look.own))
                 .replace("{language}", &language)
                 .as_bytes(),
         )?;
 
         let mut numbering = numbering_head(&self.forms);
+        let (ways, first) = (self.numbers.ways(), KINDS.len() + self.forms.len());
+        numbering.push_str(&self.numbers.abstracts(first));
+        for way in 0..ways {
+            let _ = write!(
+                numbering,
+                "<w:num w:numId=\"{}\"><w:abstractNumId w:val=\"{}\"/></w:num>",
+                way + 1,
+                first + way
+            );
+        }
         for (i, num) in self.nums.iter().enumerate() {
             let Num { level, start, .. } = num;
             let abstract_id = num
@@ -1478,7 +1549,7 @@ impl Writer<'_> {
             let _ = write!(
                 numbering,
                 "<w:num w:numId=\"{}\"><w:abstractNumId w:val=\"{abstract_id}\"/><w:lvlOverride w:ilvl=\"{level}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride></w:num>",
-                i + 1
+                ways + i + 1
             );
         }
         numbering.push_str("</w:numbering>");

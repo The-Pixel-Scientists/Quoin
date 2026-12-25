@@ -184,17 +184,24 @@ impl Writer<'_> {
         for list in elements(el).filter(|e| is_list(e)) {
             self.entries(list, 0, &mut from);
         }
-        let Some(depth) = field else {
-            return true;
+        let what = match field {
+            Some(depth) => format!("TOC \\o &quot;1-{depth}&quot; \\h \\z"),
+            None => match self.numbers.lists(&listed) {
+                Some(field) => field,
+                None => return true,
+            },
         };
         // The field goes round the entries, from inside the first of them to
         // inside the last.
-        let open = field_start(&format!("TOC \\o &quot;1-{depth}&quot; \\h \\z"));
+        let open = field_start(&what);
         let at = self.body[first..].find("</w:pPr>").unwrap_or_default();
         self.body.insert_str(first + at + "</w:pPr>".len(), &open);
         self.body.truncate(self.body.len() - "</w:p>".len());
         self.body.push_str(FIELD_END);
         self.body.push_str("</w:p>");
+        if field.is_none() {
+            return true;
+        }
         // What gives it a button to update it with.
         self.body.insert_str(start, "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>");
         self.body.push_str("</w:sdtContent></w:sdt>");

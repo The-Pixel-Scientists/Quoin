@@ -623,6 +623,20 @@ impl Reader<'_> {
                 self.made_title = true;
             }
             "tableofcontents" => self.block(Block::Outline(None)),
+            "listoffigures" | "listoftables" => {
+                let tables = name == "listoftables";
+                let what = if tables { "Tables" } else { "Figures" };
+                self.block(Block::Captions {
+                    tables,
+                    title: Some(format!("List of {what}")),
+                });
+            }
+            "appendix" => {
+                let begun = |b: &Block| matches!(b, Block::Appendix);
+                if self.body && !self.out.iter().any(begun) {
+                    self.block(Block::Appendix);
+                }
+            }
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
                 self.block(Block::PageBreak);

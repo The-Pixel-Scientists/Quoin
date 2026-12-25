@@ -21,6 +21,7 @@ mod docx;
 mod docx_cites;
 mod docx_contents;
 mod docx_edges;
+mod docx_numbers;
 mod dom;
 mod drawn;
 mod epub;
