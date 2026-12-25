@@ -207,6 +207,23 @@ describe('pasting', () => {
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'pasteRich' }));
   });
 
+  it('gives back what was selected when the paste is refused', async () => {
+    const edits: Edit[] = [];
+    const said = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    const send = async (e: Edit) => {
+      edits.push(e);
+      if (e.op === 'pasteText') throw new Error('Merged cells are in the way.');
+      return view;
+    };
+    render(<VisualEditor ref={ref} file="pieces.typ" view={view} send={send} onView={() => {}} onRefused={said} />);
+    act(() => void ref.current!.find('words', true, 0));
+    const data = { getData: (k: string) => (k === 'text/plain' ? 'a\tb' : ''), items: [], files: [], types: ['text/plain'] };
+    fireEvent(screen.getByRole('textbox'), Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: data }));
+    await waitFor(() => expect(edits.map((e) => e.op)).toEqual(['deleteRange', 'pasteText', 'undo']));
+    expect(said).toHaveBeenCalledWith('Merged cells are in the way.');
+  });
+
   it('takes away what was cut, once it is on the clipboard', async () => {
     const { edits, box, ref } = open();
     act(() => void ref.current!.find('words', true, 0));

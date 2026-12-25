@@ -572,6 +572,13 @@ mod tests {
     }
 
     #[test]
+    fn cells_do_not_take_the_place_of_a_layout() {
+        let layout = "#grid(columns: 2, [Some |words], [Others])\n";
+        let out = pasted(layout, serde_json::json!([]), "x\ty");
+        assert!(out.contains("words]") && out.contains("[Others]"), "{out}");
+    }
+
+    #[test]
     fn cells_do_not_go_over_merged_ones_or_past_a_footer() {
         let table = "#table(\n  columns: 2,\n  table.cell(colspan: 2)[Both],\n  [a], table.cell(fill: red)[b],\n  table.footer[All][1],\n)\n";
         let at = |word: &str| table.find(word).unwrap() + 1;

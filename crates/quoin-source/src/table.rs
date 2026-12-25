@@ -73,6 +73,9 @@ struct Part {
     settings: Vec<String>,
     /// Written `table.header[A][B]`.
     trailing: bool,
+    /// Has lines of its own. Which row they are under would have to be
+    /// guessed, so it stays as it is written.
+    lines: bool,
     cells: Vec<Cell>,
     rows: usize,
 }
@@ -99,7 +102,7 @@ struct Shape {
 }
 
 /// A cell as it will be written. `old` is the one it was.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct New {
     row: usize,
     column: usize,
@@ -444,8 +447,61 @@ impl Draft {
 }
 
 impl Document {
-    fn table_shape(&self, call: &Range<usize>) -> Result<Shape, EditError> {
-        self.owned_block_for(call)?;
+    /// The document with the cells that stand in brackets after those in
+    /// round ones, as in `table(columns: 2)[a][b]`, among the others.
+    fn cells_inside(&self, call: &Range<usize>) -> Result<Option<Self>, EditError> {
+        let (start, node, _) = self.table_node(call)?;
+        let mut edits = Vec::new();
+        let inner = arguments(node, start).into_iter();
+        let parts = inner.filter(|(_, a)| {
+            let name = a.children().next().and_then(callee_name);
+            name.is_some_and(|n| n.ends_with(".header") || n.ends_with(".footer"))
+        });
+        for (at, part) in std::iter::once((start..start + node.len(), node)).chain(parts) {
+            let args = arguments(part, at.start);
+            let Some(n) = args
+                .iter()
+                .position(|(_, a)| a.kind() == SyntaxKind::RightParen)
+            else {
+                continue;
+            };
+            let s = self.source();
+            let behind: Vec<&str> = args[n + 1..].iter().map(|(r, _)| &s[r.clone()]).collect();
+            // `table.header()[a]` is read as it is.
+            if behind.is_empty() || n == 0 {
+                continue;
+            }
+            let close = args[n].0.start;
+            let text = format!("{})", self.after_last_arg(close, &behind.join(", ")));
+            edits.push((close..at.end, text));
+        }
+        if edits.is_empty() {
+            return Ok(None);
+        }
+        let mut text = self.source().to_string();
+        edits.sort_by_key(|(r, _)| r.start);
+        for (range, new) in edits.into_iter().rev() {
+            text.replace_range(range, &new);
+        }
+        Ok(Some(Self::open(text, self.config.clone())))
+    }
+
+    /// `made` in the document that [`Document::cells_inside`] gave, as a
+    /// patch to this one.
+    fn as_patch_here(
+        &self,
+        inside: &Self,
+        made: (Patch, usize),
+    ) -> Result<(Patch, usize), EditError> {
+        let (patch, caret) = made;
+        let mut text = inside.source().to_string();
+        text.replace_range(patch.range, &patch.text);
+        let range = 0..self.source().len();
+        Ok((self.without_ends(Patch { range, text }), caret))
+    }
+
+    /// The call of a table, where it starts and its name.
+    fn table_node(&self, call: &Range<usize>) -> Result<(usize, &SyntaxNode, String), EditError> {
         let root = self.src.root();
         let (start, node) = [call.start, call.start + 1]
             .into_iter()
@@ -453,7 +509,12 @@ impl Document {
             .ok_or(EditError::WrongKind)?;
         let name = node.children().next().and_then(callee_name);
         let name = name.filter(|n| GRIDS.contains(&n.as_str()));
-        let name = name.ok_or(EditError::WrongKind)?;
+        Ok((start, node, name.ok_or(EditError::WrongKind)?))
+    }
+
+    fn table_shape(&self, call: &Range<usize>) -> Result<Shape, EditError> {
+        self.owned_block_for(call)?;
+        let (start, node, name) = self.table_node(call)?;
         let mut shape = Shape {
             name,
             columns: 1,
@@ -517,6 +578,17 @@ impl Document {
         if shape.columns == 0 || shape.close_paren == 0 {
             return Err(EditError::Locked);
         }
+        // Typst takes a header under other rows, which is no place for one.
+        let calls = [&shape.header, &shape.footer].map(|p| p.as_ref().and_then(|p| p.call.clone()));
+        let astray = |c: &Cell| {
+            calls[0].as_ref().is_some_and(|h| c.range.start < h.start)
+                || calls[1].as_ref().is_some_and(|f| f.start < c.range.start)
+        };
+        if shape.body.cells.iter().any(astray)
+            || matches!(&calls, [Some(h), Some(f)] if f.start < h.start)
+        {
+            return Err(EditError::Locked);
+        }
         let columns = shape.columns;
         for part in [
             shape.header.as_mut(),
@@ -551,8 +623,8 @@ impl Document {
                 SyntaxKind::FuncCall => {
                     let inner = a.children().next().and_then(callee_name);
                     if inner.is_some_and(|n| n.ends_with(".hline") || n.ends_with(".vline")) {
-                        // Which row it is under would have to be guessed.
-                        return Err(EditError::Locked);
+                        part.lines = true;
+                        continue;
                     }
                     part.cells.push(self.table_cell(a, r)?);
                 }
@@ -622,6 +694,11 @@ impl Document {
         change: TableChange,
     ) -> Result<(Patch, usize), EditError> {
         use TableChange as C;
+        if let Some(inside) = self.cells_inside(&call)? {
+            // The call starts where it did. Its end is not looked at.
+            let made = inside.change_table(call.start..call.start + 1, row, column, change)?;
+            return self.as_patch_here(&inside, made);
+        }
         let shape = self.table_shape(&call)?;
         let (n, local) = shape.part_of(row).ok_or(EditError::OutOfBounds)?;
         let part = shape.parts()[n].filter(|_| column < shape.columns);
@@ -669,13 +746,13 @@ impl Document {
             }
             C::SortUp | C::SortDown => self.sort(&shape, &mut draft, change == C::SortDown)?,
         }
-        let (patch, caret) = self.write_table(&shape, &draft);
+        let (patch, caret) = self.write_table(&shape, &draft)?;
         Ok((patch, caret.unwrap_or(call.start)))
     }
 
     /// The innermost table with `at` in one of its cells, and the cell's row
     /// and column.
-    fn cell_at(&self, at: usize) -> Option<(Shape, usize, usize)> {
+    fn cell_at(&self, at: usize) -> Option<(Range<usize>, usize, usize)> {
         let mut calls = Vec::new();
         let mut from = 0;
         let mut node = Some(self.src.root());
@@ -685,7 +762,8 @@ impl Document {
                 if start < at && at < start + c.len() {
                     let name = c.children().next().and_then(callee_name);
                     let is_call = c.kind() == SyntaxKind::FuncCall;
-                    if is_call && name.is_some_and(|n| GRIDS.contains(&n.as_str())) {
+                    // A grid is a layout, with writing in its cells.
+                    if is_call && name.is_some_and(|n| n == "table") {
                         calls.push(start..start + c.len());
                     }
                     (from, node) = (start, Some(c));
@@ -694,8 +772,8 @@ impl Document {
                 start += c.len();
             }
         }
-        calls.iter().rev().find_map(|call| {
-            let shape = self.table_shape(call).ok()?;
+        calls.into_iter().rev().find_map(|call| {
+            let shape = self.table_shape(&call).ok()?;
             let mut above = 0;
             let place = shape.parts().into_iter().flatten().find_map(|part| {
                 let mut cells = part.cells.iter();
@@ -704,7 +782,7 @@ impl Document {
                 above += part.rows;
                 place
             });
-            place.map(|(row, column)| (shape, row, column))
+            place.map(|(row, column)| (call, row, column))
         })
     }
 
@@ -722,7 +800,22 @@ impl Document {
         at: usize,
         cells: &[(usize, usize, String)],
     ) -> Result<(Patch, usize), EditError> {
-        let (shape, row, column) = self.cell_at(at).ok_or(EditError::WrongKind)?;
+        let (call, row, column) = self.cell_at(at).ok_or(EditError::WrongKind)?;
+        if let Some(inside) = self.cells_inside(&call)? {
+            let made = inside.fill_from(&call, row, column, cells)?;
+            return self.as_patch_here(&inside, made);
+        }
+        self.fill_from(&call, row, column, cells)
+    }
+
+    fn fill_from(
+        &self,
+        call: &Range<usize>,
+        row: usize,
+        column: usize,
+        cells: &[(usize, usize, String)],
+    ) -> Result<(Patch, usize), EditError> {
+        let shape = self.table_shape(&(call.start..call.start + 1))?;
         let (start, _) = shape.part_of(row).ok_or(EditError::OutOfBounds)?;
         let mut draft = Draft::of(&shape, (1, 0, 0));
         draft.after = true;
@@ -770,8 +863,8 @@ impl Document {
             let old = cell.old.and_then(|i| shape.parts()[n]?.cells.get(i));
             cell.text = Some(old.map_or(text.clone(), |o| o.written(&shape.name, 1, 1, &text)));
         }
-        let (patch, caret) = self.write_table(&shape, &draft);
-        Ok((patch, caret.unwrap_or(at)))
+        let (patch, caret) = self.write_table(&shape, &draft)?;
+        Ok((patch, caret.unwrap_or(call.start)))
     }
 
     /// Puts the rows under the header in the order of the cursor's column.
@@ -825,7 +918,7 @@ impl Document {
             return Ok((Patch { range, text }, caret));
         };
         let range = header.call.clone().ok_or(EditError::WrongKind)?;
-        if !header.settings.is_empty() || header.cells.is_empty() {
+        if header.lines || !header.settings.is_empty() || header.cells.is_empty() {
             return Err(EditError::Locked);
         }
         let cells: Vec<&str> = header.cells.iter().map(|c| &s[c.range.clone()]).collect();
@@ -841,11 +934,33 @@ impl Document {
     }
 
     /// The table as `draft` has it, and where the cursor goes in it.
-    fn write_table(&self, shape: &Shape, draft: &Draft) -> (Patch, Option<usize>) {
+    fn write_table(
+        &self,
+        shape: &Shape,
+        draft: &Draft,
+    ) -> Result<(Patch, Option<usize>), EditError> {
         let mut edits = draft.sides.clone();
         let mut caret = None;
         for (n, cells) in draft.parts.iter().enumerate() {
             let Some(cells) = cells else { continue };
+            let part = shape.parts()[n];
+            let here = (draft.to.0 == n).then_some((draft.to.1, draft.to.2));
+            let cell =
+                here.and_then(|(row, column)| part.and_then(|p| p.cells.get(p.at(row, column)?)));
+            // One that stays as it is keeps every space it has.
+            if part.is_some_and(|p| p.as_new() == *cells)
+                && draft.columns == shape.columns
+                && (here.is_none() || cell.is_some())
+            {
+                if let Some(at) = cell.map(|c| c.range.start + c.inside_at()) {
+                    caret = Some((edits.len(), 0));
+                    edits.push((at..at, String::new()));
+                }
+                continue;
+            }
+            if part.is_some_and(|p| p.lines) {
+                return Err(EditError::Locked);
+            }
             let (range, text, at) = self.write_part(shape, draft, n, cells);
             if let Some(at) = at {
                 caret = Some((edits.len(), at));
@@ -860,7 +975,10 @@ impl Document {
                 .filter(|(r, _)| r.end <= start && r.start < start);
             earlier.fold(start + at, |at, (r, text)| at + text.len() - r.len())
         });
-        (self.without_ends(self.combine(edits)), caret)
+        if edits.is_empty() {
+            return Err(EditError::NoNeighbour);
+        }
+        Ok((self.without_ends(self.combine(edits)), caret))
     }
 
     /// One part of a table with `cells` in it: what it takes the place of,
@@ -945,7 +1063,7 @@ impl Document {
                 && !brackets
             {
                 let ends = before.row != c.row;
-                out.push_str(&breaks.between(before, ends, part));
+                out.push_str(&breaks.between(before, ends.then_some(c.row), part));
             }
             let covers = to.is_some_and(|(row, column)| {
                 (c.row..c.row + c.rows).contains(&row)
@@ -1182,9 +1300,11 @@ struct Breaks {
 }
 
 impl Breaks {
-    fn between(&self, before: &New, ends: bool, part: &Part) -> String {
-        if ends {
-            let line = self.lines.get(before.row).filter(|l| !l.is_empty());
+    /// `next` is the row of the cell after, when that starts one.
+    fn between(&self, before: &New, next: Option<usize>, part: &Part) -> String {
+        if let Some(next) = next {
+            let line = next.checked_sub(1).and_then(|r| self.lines.get(r));
+            let line = line.filter(|l| !l.is_empty());
             return line.or(self.row.as_ref()).cloned().unwrap_or_default();
         }
         // As it was, with a remark that is in it.

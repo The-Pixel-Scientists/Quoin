@@ -13,6 +13,9 @@ const TABLES: &[&str] = &[
     "#table(columns: (auto, 1fr, 2cm), align: (left, right, center), [a], [b], [c], [d], [e], [f], [g])",
     "#table(\n  columns: 3,\n  align: (left, right, right),\n  table.header(\n    table.cell(rowspan: 2)[Area], table.cell(colspan: 2)[Score],\n    [First], [Second],\n  ),\n  table.cell(rowspan: 2)[North], [1], [2],\n  // A remark.\n  [3], table.cell(align: left + horizon)[4],\n  table.hline(),\n  [South], [5], [6],\n  table.footer([All], table.cell(colspan: 2)[21]),\n)",
     "#table(\n  columns: 4,\n  table.cell(colspan: 2, rowspan: 2)[big], [x], [y],\n  [z], table.cell(rowspan: 3)[tall],\n  [p], [q], [r],\n  [s], [t], [u],\n)",
+    "#table(columns: 2, align: left)[a][b][c][d]",
+    "#table(\n  columns: 2,\n  table.header(repeat: false)[Name][Age],\n  table.cell(rowspan: 2)[a], table.cell(rowspan: 2)[b],\n  table.hline(),\n  [c], [d],\n)",
+    "#table(columns: 2, table.header([A], [B], table.hline()), [1], [2], [3], [4])",
     "#grid(columns: 3, gutter: 4pt, [one], [two], [three], [four], [five], [six])",
 ];
 

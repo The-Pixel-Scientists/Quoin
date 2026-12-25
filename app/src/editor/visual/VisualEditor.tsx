@@ -685,6 +685,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           } catch (e) {
             refused = e instanceof Error ? e.message : String(e);
             if (!quiet) latest.current.onRefused(refused);
+            // What was to go in place of the selection did not, so that stays.
+            if (last?.op === 'deleteRange') answer = await latest.current.send({ op: 'undo' }).catch(() => answer);
             break;
           }
         }

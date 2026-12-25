@@ -381,3 +381,63 @@ fn a_footer_follows_its_columns() {
         "{out}"
     );
 }
+
+#[test]
+fn cells_in_brackets_behind_the_call_go_among_the_others() {
+    let src = "#table(columns: 2)[a][b][c][d]\n";
+    assert_eq!(
+        after(src, 1, 0, C::RowBelow),
+        "#table(columns: 2, [a], [b], [c], [d], [|], [])\n"
+    );
+    let src =
+        "#table(\n  columns: 2,\n  table.header(repeat: false)[Name][Age],\n  [Ann], [32],\n)\n";
+    assert_eq!(
+        after(src, 1, 1, C::ColumnAfter),
+        "#table(\n  columns: 3,\n  table.header(repeat: false, [Name], [Age], []),\n  [Ann], [32], [|],\n)\n"
+    );
+    // A cell that is a call of its own stays one.
+    let src = "#table(columns: 1, link(\"https://a.org\")[a], [b])\n";
+    let out = after(src, 1, 0, C::RowUp);
+    assert!(out.contains("[|b], link(\"https://a.org\")[a])"), "{out}");
+}
+
+#[test]
+fn a_header_under_other_rows_is_left_alone() {
+    let src = "#table(columns: 2, [Title], [], table.header[A][B], [1], [2])\n";
+    for change in [C::RowBelow, C::AlignRight, C::ColumnAfter] {
+        assert_eq!(refused(src, 0, 0, change), EditError::Locked);
+    }
+    let src = "#table(columns: 1, table.footer[A], [1])\n";
+    assert_eq!(refused(src, 0, 0, C::RowBelow), EditError::Locked);
+    let doc = open(src);
+    let at = src.find("[1").unwrap() + 1;
+    assert!(doc.fill_cells(at, &[(0, 0, "x".into())]).is_err());
+}
+
+#[test]
+fn a_header_with_lines_stays_as_written() {
+    let src = "#table(\n  columns: 2,\n  table.header([A], [B], table.hline()),\n  [1], [2],\n)\n";
+    let out = after(src, 1, 0, C::RowBelow);
+    assert!(
+        out.contains("table.header([A], [B], table.hline()),\n  [1], [2],\n  [|], [],\n)"),
+        "{out}"
+    );
+    let out = after(src, 0, 1, C::AlignRight);
+    assert!(
+        out.contains("table.header([A], [|B], table.hline())"),
+        "{out}"
+    );
+    // A column would have to go in the header too.
+    assert_eq!(refused(src, 1, 0, C::ColumnAfter), EditError::Locked);
+    assert_eq!(refused(src, 0, 0, C::Header), EditError::Locked);
+}
+
+#[test]
+fn lines_stay_under_rows_that_are_merged_downwards() {
+    let src = "#table(\n  columns: 2,\n  table.cell(rowspan: 2)[a], table.cell(rowspan: 2)[b],\n  table.hline(),\n  [c], [d],\n)\n";
+    let out = after(src, 2, 1, C::RowBelow);
+    assert!(
+        out.contains("[b],\n  table.hline(),\n  [c], [d],\n  [], [|],"),
+        "{out}"
+    );
+}
