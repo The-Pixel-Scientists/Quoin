@@ -134,6 +134,7 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
         }
     );
     out.push_str(PAGE);
+    out.push_str(&look.in_css());
     out.push_str(&lines(look));
     out.push_str(PRINTED);
     out
@@ -141,7 +142,7 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
 
 /// What a book adds to its own style sheet.
 pub(crate) fn book(look: &Look) -> String {
-    let mut out = lines(look);
+    let mut out = lines(look) + &look.in_css();
     let mut colours = String::new();
     for n in 1..=6 {
         let part = match n {

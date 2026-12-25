@@ -20,6 +20,7 @@ const APART: &[&str] = &[
     "figure",
     "grid",
     "heading",
+    "line",
     "outline",
     "pad",
     "pagebreak",

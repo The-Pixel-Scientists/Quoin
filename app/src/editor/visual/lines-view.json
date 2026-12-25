@@ -1,0 +1,381 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 51,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 51,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 53,
+        "start": 51
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 58,
+            "start": 55
+          },
+          "text": "One",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 58,
+        "start": 53
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 60,
+        "start": 58
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 72,
+            "start": 60
+          },
+          "text": "First words.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 72,
+        "start": 60
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 74,
+        "start": 72
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 85,
+            "start": 74
+          },
+          "text": "More words.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 85,
+        "start": 74
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 87,
+        "start": 85
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "length",
+              "range": {
+                "end": 105,
+                "start": 101
+              },
+              "source": "100%",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "line",
+          "range": {
+            "end": 106,
+            "start": 87
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 106,
+        "start": 87
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 108,
+        "start": 106
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 110,
+            "start": 108
+          },
+          "text": "-",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 112,
+            "start": 110
+          },
+          "text": "-",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 114,
+            "start": 112
+          },
+          "text": "-",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 114,
+        "start": 108
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 116,
+        "start": 114
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "length",
+              "range": {
+                "end": 133,
+                "start": 130
+              },
+              "source": "30%",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "line",
+          "range": {
+            "end": 134,
+            "start": 116
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 134,
+        "start": 116
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 136,
+        "start": 134
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 138,
+            "start": 136
+          },
+          "text": "*",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 140,
+            "start": 138
+          },
+          "text": "*",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 142,
+            "start": 140
+          },
+          "text": "*",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 143,
+            "start": 142
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 143,
+        "start": 136
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": [
+      53
+    ]
+  },
+  "counts": {
+    "blocks": 7,
+    "characters": 32,
+    "words": 7
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "sections": [
+    {
+      "block": 2,
+      "level": 1,
+      "nth": 0,
+      "start": 53,
+      "text": "One"
+    }
+  ],
+  "settings": {
+    "indent": "1.5em",
+    "spacing": "0.65em"
+  },
+  "source": "#set par(first-line-indent: 1.5em, spacing: 0.65em)\n\n= One\n\nFirst words.\n\nMore words.\n\n#line(length: 100%)\n\n\\-\\-\\-\n\n#line(length: 30%)\n\n\\*\\*\\*\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

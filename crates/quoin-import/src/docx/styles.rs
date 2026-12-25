@@ -33,6 +33,8 @@ pub(super) struct Look {
     /// Whether it has a line over it and under it, and none at its sides.
     pub(super) lines: Option<(bool, bool)>,
     pub(super) indent: Option<f64>,
+    /// How much further in the first line starts, in centimetres.
+    pub(super) first: Option<f64>,
     pub(super) align: Option<Align>,
 }
 
@@ -90,7 +92,11 @@ impl Look {
                                 .unwrap_or_else(|| "000000".into())
                         });
                 }
-                "ind" => out.indent = twips(n, "left").or_else(|| twips(n, "start")),
+                "ind" => {
+                    out.indent = twips(n, "left").or_else(|| twips(n, "start"));
+                    let hangs = attr(n, "hanging").map(|_| 0.0);
+                    out.first = hangs.or_else(|| twips(n, "firstLine"));
+                }
                 "jc" => {
                     out.align = match attr(n, "val") {
                         Some("center") => Some(Align::Centre),
@@ -122,6 +128,7 @@ impl Look {
             fill: self.fill.or(under.fill),
             bar: self.bar.or(under.bar),
             indent: self.indent.or(under.indent),
+            first: self.first.or(under.first),
             align: self.align.or(under.align),
         }
     }

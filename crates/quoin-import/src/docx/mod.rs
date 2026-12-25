@@ -103,6 +103,7 @@ fn read_with(
         counts: HashMap::new(),
         styled: Vec::new(),
         depth: 0,
+        starts: Vec::new(),
         outline: false,
         heads: None,
         heads_in: None,
@@ -147,6 +148,7 @@ fn read_with(
         page,
         text_size: word.styles.text_size(),
         justified: word.styles.justified(),
+        indent: first_line(&word.starts, word.styles.text_size()),
         language: word.styles.language.clone(),
         index: word.index.is_some(),
         ..Default::default()
@@ -259,6 +261,20 @@ struct Section {
     single: bool,
 }
 
+/// How far in the first line of a paragraph starts, in ems, where most of
+/// those that follow another have one further in. They are all given in
+/// centimetres.
+fn first_line(starts: &[f64], points: Option<f64>) -> Option<f64> {
+    let mut further: Vec<f64> = starts.iter().copied().filter(|s| *s > 0.1).collect();
+    if further.len() * 2 <= starts.len() {
+        return None;
+    }
+    further.sort_by(f64::total_cmp);
+    // Word's own size, where none is given.
+    let em = points.unwrap_or(10.0) / 72.0 * 2.54;
+    Some(further[further.len() / 2] / em)
+}
+
 /// Whether a setting such as `titlePg` is there and on.
 fn is_set(node: Node, name: &str) -> bool {
     child(node, name).is_some_and(is_on)
@@ -281,6 +297,9 @@ struct Word<'a> {
     /// names they get.
     styled: Vec<(String, DocStyle)>,
     depth: usize,
+    /// How much further in the first line of each paragraph of the text
+    /// itself starts, in centimetres.
+    starts: Vec<f64>,
     /// The table of contents is written.
     outline: bool,
     /// How the last numbered heading of the first level counts.

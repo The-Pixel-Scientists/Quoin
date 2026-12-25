@@ -487,6 +487,10 @@ pub enum Edit {
     InsertPageBreak {
         at: usize,
     },
+    /// Puts a line across the page (#374).
+    InsertLine {
+        at: usize,
+    },
     SetPageBreak {
         block: usize,
         next: NextPage,
@@ -1753,6 +1757,7 @@ impl EditorDoc {
             Edit::InsertEntry { at, entry } => d.insert_entry(*at, entry),
             Edit::SetEntry { from, to, entry } => d.set_entry(*from..*to, entry),
             Edit::InsertPageBreak { at } => with_caret(d.insert_page_break(*at), &mut set_caret),
+            Edit::InsertLine { at } => with_caret(d.insert_line(*at), &mut set_caret),
             Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
             // The window's command turns it into the next (chapters.rs).
             Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),

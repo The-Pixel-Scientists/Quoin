@@ -261,12 +261,17 @@ export interface DocSettings {
   /** The space between lines and between paragraphs, as Typst. */
   leading?: string;
   spacing?: string;
+  /** How far in the first line of a paragraph starts (issue #374), as Typst. */
+  indent?: string;
   justify?: string;
   /** How many columns the text is in, as Typst. */
   columns?: string;
   /** How the lines are numbered, as Typst: `"1"`. */
   lines?: string;
 }
+
+/** Whether the first line of a paragraph starts further in: `1.5em`, or `(amount: 1.5em, all: true)`. */
+export const isIndented = (indent: string | undefined) => /[1-9]/.test(indent ?? '');
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
 export interface Running {
@@ -405,6 +410,8 @@ export type Edit =
   | { op: 'insertEntry'; at: number; entry: Entry }
   | { op: 'setEntry'; from: number; to: number; entry: Entry }
   | { op: 'insertPageBreak'; at: number }
+  /** A line from one side of the text to the other (issue #374). */
+  | { op: 'insertLine'; at: number }
   | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean }
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
@@ -681,14 +688,15 @@ export const schema = new Schema({
         ['span', { class: 'q-chip' }, n.attrs['label'] as string],
       ],
     },
-    // A table of contents, a page break (issue #199) or a chapter (#207), drawn as what it
-    // is: the pages show the headings and the new page.
+    // A table of contents, a page break (issue #199), a chapter (#207) or a line across the
+    // page (#374), drawn as what it is: the pages show the headings and the new page.
     piece: {
       group: 'block',
       atom: true,
       selectable: true,
       attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, title: { default: 'Click to change it or take it out.' } },
       toDOM: (n) => {
+        if (n.attrs['name'] === 'line') return ['div', { class: 'q-block q-piece q-piece-line', contenteditable: 'false', role: 'separator', 'aria-label': n.attrs['label'] as string, title: 'A line across the page. To take it out, click it and press Delete.' }];
         const detail = n.attrs['detail'] as string | null;
         const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
         return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
@@ -936,7 +944,7 @@ export interface BlockMap {
    * the break between the two, which goes when they are joined.
    */
   breakBefore?: SourceRange;
-  /** A table of contents, a page break or a chapter, which takes no words. */
+  /** A table of contents, a page break, a line or a chapter, which takes no words. */
   piece?: Piece['name'] | 'chapter';
   /** It says who or what a quotation is from. */
   source?: true;
@@ -1882,15 +1890,15 @@ const TARGETS: Record<string, Listed> = { image: 'figures', table: 'tables' };
 /** The lists of marked words (issue #307). */
 const MARKED: Record<string, Listed> = { 'index-list': 'index', 'glossary-list': 'glossary' };
 
-/** A table of contents or a page break that is a block of its own (issue #199). */
+/** A table of contents, a page break (issue #199) or a line (#374) that is a block of its own. */
 export type Piece = {
   /** Its index in the shell's view. */
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null } | { name: 'line' });
 
-/** The table of contents or page break that is all there is in a block, or null. */
+/** The table of contents, page break or line that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
   const [only, ...more] = b.inlines.filter((i) => i.type !== 'text' || i.text.trim() !== '');
   if (b.kind.type !== 'paragraph' || more.length > 0 || only?.type !== 'call') return null;
@@ -1906,6 +1914,8 @@ export function pieceOf(b: BlockView): Piece | null {
     const known = next === 'any' || next === 'odd' || next === 'even';
     return { name: 'pagebreak', block: b.index, next: known ? next : 'any', side: null, plain: known && positional(args).length === 0 };
   }
+  // One of some other length, or at a slant, stays as it was written.
+  if (only.name === 'line') return value('length') === '100%' && args.every((a) => a.name === 'length' || a.name === 'stroke') ? { name: 'line', block: b.index, plain: true } : null;
   const marked = MARKED[only.name];
   if (only.name !== 'outline' && !marked) return null;
   const heading = named(args, 'title');
@@ -1978,6 +1988,7 @@ export function fileFrom(from: string, path: string): string | null {
 
 /** What a table of contents or page break says of itself in the writing. */
 function pieceDetail(p: Piece): string | null {
+  if (p.name === 'line') return null;
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') return p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
   const depth = p.depth === null ? null : p.depth === 1 ? 'top headings only' : `down to heading ${p.depth}`;
@@ -1989,6 +2000,7 @@ const CALL_NAMES: Record<string, string> = {
   outline: 'Table of contents',
   bibliography: 'Bibliography',
   pagebreak: 'Page break',
+  line: 'Line across the page',
   colbreak: 'Column break',
   'v': 'Vertical space',
 };

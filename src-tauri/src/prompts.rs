@@ -53,6 +53,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertContents { at, .. }
         | Edit::InsertEntry { at, .. }
         | Edit::InsertPageBreak { at }
+        | Edit::InsertLine { at }
         | Edit::InsertData { at, .. }
         | Edit::AddChapter { at, .. }
         | Edit::IncludeFile { at, .. } => (Becomes::Nothing, vec![at]),

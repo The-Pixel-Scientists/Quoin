@@ -148,6 +148,7 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
         ("heading text", "font", "\"Source Sans 3\""),
         ("par", "leading", "1.1em"),
         ("par", "spacing", "1.65em"),
+        ("par", "first-line-indent", "1.5em"),
         ("par", "justify", "true"),
     ] {
         let p = doc.set_doc_setting(rule, name, Some(value)).unwrap();
@@ -155,12 +156,29 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     }
     assert_eq!(
         doc.source(),
-        "#set text(lang: \"en\", font: \"Georgia\")\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
+        "#set text(lang: \"en\", font: \"Georgia\")\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, first-line-indent: 1.5em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
     );
     let s = doc.doc_settings();
-    let all = [s.font, s.heading_font, s.leading, s.spacing, s.justify];
+    let all = [
+        s.font,
+        s.heading_font,
+        s.leading,
+        s.spacing,
+        s.indent,
+        s.justify,
+    ];
     let all: Vec<_> = all.iter().flatten().map(String::as_str).collect();
-    assert_eq!(all, ["Georgia", "Source Sans 3", "1.1em", "1.65em", "true"]);
+    assert_eq!(
+        all,
+        [
+            "Georgia",
+            "Source Sans 3",
+            "1.1em",
+            "1.65em",
+            "1.5em",
+            "true"
+        ]
+    );
     let p = doc.set_doc_setting("heading text", "font", None).unwrap();
     doc.apply_locked(&p).unwrap();
     assert_eq!(doc.doc_settings().heading_font, None);

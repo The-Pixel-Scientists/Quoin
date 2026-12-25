@@ -97,7 +97,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'insertLine', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -211,6 +211,8 @@ interface Props {
   view: EditorView;
   /** Basic hides the document's settings (#124); the cursor steps past them. */
   hideSettings?: boolean;
+  /** Paragraphs start with an indented line, and have no space between them (issue #374). */
+  indented?: boolean;
   /** Sends one edit; answers the new view, or throws with why it was refused. */
   send: (edit: Edit) => Promise<EditorView>;
   /** The new view after an edit, for the store and the preview. */
@@ -535,7 +537,17 @@ function acrossCells(view: PMView, key: string): Selection | null {
   return TextSelection.create(doc, at + Math.min($head.parentOffset, size));
 }
 
-const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', chapter: 'Chapter' };
+/** Three hyphens or stars that are all there is before the cursor in a paragraph with nothing else: Enter makes a line of them (issue #374). */
+function lineAt(b: Built, state: EditorState): { from: number; to: number } | null {
+  const { from } = state.selection;
+  const block = blockAt(b, from);
+  if (block?.role !== 'block' || block.kind.type !== 'paragraph' || from !== block.pmTo) return null;
+  // A sign that Typst reads as more than itself is a chip here.
+  const signs = state.doc.textBetween(block.pmFrom, block.pmTo, undefined, (n) => (n.type.name === 'chip' ? (n.attrs['label'] as string) : ' '));
+  return ['---', '***'].includes(signs.trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
+}
+
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
@@ -671,7 +683,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -732,7 +744,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   }, []);
   /** Opens a table of contents or a page break for changing, or a chapter to write in. */
   const openPiece = useCallback((node: PMNode) => {
-    if (node.type.name !== 'piece' || !latest.current.onPiece) return false;
+    if (node.type.name !== 'piece' || node.attrs['name'] === 'line' || !latest.current.onPiece) return false;
     latest.current.onPiece(node.attrs['index'] as number);
     return true;
   }, []);
@@ -1538,6 +1550,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
           // Enter on a selected picture asks for its alt text.
           const sel = v.state.selection;
+          // A line has nothing to open, so Enter goes on under it.
+          if (sel instanceof NodeSelection && sel.node.attrs['name'] === 'line') {
+            const block = sel.node.attrs['index'] as number;
+            void run(() => [{ op: 'startAfter', block }]);
+            return true;
+          }
           if (sel instanceof NodeSelection && (openMath(sel.node) || openData(sel.node) || openChip(sel.node) || openPiece(sel.node))) return true;
           if (sel instanceof NodeSelection && sel.node.type.name === 'picture') {
             const p = built.current.pictures.find((x) => x.call.start === sel.node.attrs['from']);
@@ -1602,6 +1620,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const address = addressBefore(state.doc, state.selection.from);
             ended = () => linkAddress(bb, address);
             if (end > at) return [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }];
+            const drawn = lineAt(bb, state);
+            if (drawn) return [{ op: 'deleteRange', from: drawn.from, to: drawn.to }, { op: 'insertLine', at: drawn.from }];
             // An empty item comes out a level, and then out of the list.
             const block = blockAt(bb, state.selection.from);
             if (block && block.pmFrom === block.pmTo && ITEMS.includes(block.kind.type) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
@@ -1658,10 +1678,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if ((block.kind.type === 'heading' || block.title) && block.pmFrom === block.pmTo && (key === 'Delete' || !bb.blocks[bb.blocks.indexOf(block) - 1]?.editable)) {
               return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
             }
-            // A page break goes in one press, as it came. A table of contents
+            // A page break or a line goes in one press, as it came. A table of contents
             // is selected first, and the next press takes it out.
             const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
-            if (beside?.piece === 'pagebreak') return [{ op: 'removePiece', block: beside.index }];
+            if (beside?.piece === 'pagebreak' || beside?.piece === 'line') return [{ op: 'removePiece', block: beside.index }];
             // So is a picture, a table or a chart.
             const card = beside && !block.blank ? state.doc.resolve(beside.pmFrom) : null;
             let figure = card?.nodeAfter?.type.name === 'figure' ? card.pos : null;
@@ -1979,5 +1999,5 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  return <div ref={host} className="min-h-0 flex-1 overflow-y-auto px-10 py-8" />;
+  return <div ref={host} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}`} />;
 });

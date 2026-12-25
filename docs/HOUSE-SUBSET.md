@@ -169,6 +169,7 @@ every file in `tests/corpus`.
 | Table of contents | `#outline()` as a block of its own, with `title` (words or `none`) and `depth`. A list of figures or tables has `target: figure.where(kind: image)` or `kind: table`, and no `depth` |
 | Page break | `#pagebreak()` as a block of its own, with `to: "odd"` or `to: "even"` for the side it goes to |
 | Page break that turns the pages after it | `#set page(flipped: true)` as a block of its own, after the first words, and `false` to turn them upright again. Before the first words it is a setting of the whole document |
+| Line across the page | `#line(length: 100%)` as a block of its own. One of another length or at a slant stays as it was written |
 | Shift+Enter, or Enter in a table cell | ` \ `, a new line in the same paragraph |
 | Enter | A paragraph break, or a new `-` or `+` list item at the same indent |
 | Move blocks up or down | Trades places with the block above or below, with the space between them kept. A list item takes those under it, comments go with what they are beside, and settings and slot markers stay |

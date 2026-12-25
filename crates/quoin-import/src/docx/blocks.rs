@@ -509,6 +509,22 @@ impl Word<'_> {
             .indent
             .or_else(|| style.and_then(|s| self.styles.look(s).indent))
             .unwrap_or(0.0);
+        // The first of a chapter has its first line where the others start.
+        let follows = matches!(out.last(), Some(Piece::Block(Block::Paragraph(_))));
+        // A cell or a note is deeper.
+        if follows && self.depth <= 3 && align.is_none_or(|a| a == Align::Left) {
+            let first = direct
+                .first
+                .or_else(|| self.styles.look(style?).first)
+                .or_else(|| {
+                    self.styles
+                        .by_id
+                        .get(self.styles.normal.as_ref()?)?
+                        .look
+                        .first
+                });
+            self.starts.push(first.unwrap_or(0.0));
+        }
         let after_item = matches!(out.last(), Some(Piece::Item { .. } | Piece::More(_)));
         if after_item && indent > 0.6 && !styled {
             out.push(Piece::More(paragraph));

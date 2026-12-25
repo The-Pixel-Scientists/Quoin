@@ -36,6 +36,7 @@ These come across:
   you can use and change
 - an [index](index-glossary.md), with the words marked for it
 - page size, margins, columns, text size and language
+- indented first lines, where most paragraphs have one
 - numbers for the lines
 - the header, the footer and the page number, which you can change in **Settings**, and
   whether the first page is without them
@@ -63,7 +64,8 @@ These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, tables, figures, figures side by side and in parts,
 footnotes, lists, code, page size, margins, two columns and what runs across
-them, numbered lines, wide pages, text size, and headers and footers set with
+them, numbered lines, wide pages, text size, indented first lines where
+`\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with
 `draftwatermark`, and kinds of figure the document makes for itself, such as
 maps. Commands the document defines for itself are worked out as they are read.
