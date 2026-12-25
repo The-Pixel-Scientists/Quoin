@@ -206,3 +206,61 @@ fn a_list_that_counts_its_own_way_minds_what_is_around_it() {
     assert_eq!(refused(2, 'x', "."), Some(EditError::WrongKind));
     assert_eq!(refused(2, 'a', "\""), Some(EditError::WrongKind));
 }
+
+/// Has the item `at` count as `number`.
+fn number(doc: &mut Document, at: &str, number: usize) {
+    let block = index_of(doc, at);
+    let start = doc.blocks()[block].range.start;
+    let words = at.split_once(' ').unwrap().1;
+    let was = start + at.len() - words.len();
+    let (patch, moved) = doc.set_number(block, number).unwrap();
+    apply(doc, patch);
+    // The words the cursor is in are where the answer says.
+    assert!(doc.source()[was.saturating_add_signed(moved)..].starts_with(words));
+}
+
+#[test]
+fn a_list_counts_from_another_number() {
+    let src = "+ one\n+ two\n  + in\n  + also\n+ three\n\nWords\n\n+ four\n+ five\n";
+    let mut doc = open(src);
+    number(&mut doc, "+ four", 4);
+    assert_eq!(doc.source(), src.replace("+ four", "4. four"));
+    number(&mut doc, "4. four", 12);
+    assert_eq!(doc.source(), src.replace("+ four", "12. four"));
+    // The number it would have anyway needs no writing.
+    number(&mut doc, "12. four", 1);
+    assert_eq!(doc.source(), src);
+    // One further down, and one in another.
+    number(&mut doc, "+ three", 7);
+    number(&mut doc, "+ also", 0);
+    let both = src
+        .replace("+ three", "7. three")
+        .replace("+ also", "0. also");
+    assert_eq!(doc.source(), both);
+    number(&mut doc, "0. also", 2);
+    number(&mut doc, "7. three", 3);
+    assert_eq!(doc.source(), src);
+}
+
+#[test]
+fn numbers_that_are_written_out_move_together() {
+    let mut doc = open("1. one\n2. two\n  1. in\n3. three\n+ four\n5. five\n9. nine\n10. ten\n");
+    number(&mut doc, "1. one", 6);
+    assert_eq!(
+        doc.source(),
+        "6. one\n7. two\n  1. in\n8. three\n+ four\n10. five\n9. nine\n10. ten\n"
+    );
+    // After a dot a list counts afresh.
+    let mut doc = open("4. one\n- dot\n1. two\n2. three\n");
+    number(&mut doc, "1. two", 5);
+    assert_eq!(doc.source(), "4. one\n- dot\n5. two\n6. three\n");
+    number(&mut doc, "5. two", 1);
+    assert_eq!(doc.source(), "4. one\n- dot\n+ two\n2. three\n");
+
+    let doc = open("Words\n\n+ one\n");
+    let refused = |block, number| doc.set_number(block, number).err();
+    let one = index_of(&doc, "+ one");
+    assert_eq!(refused(0, 2), Some(EditError::WrongKind));
+    assert_eq!(refused(one, 10_000), Some(EditError::WrongKind));
+    assert_eq!(refused(99, 2), Some(EditError::OutOfBounds));
+}

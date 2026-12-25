@@ -25,6 +25,7 @@ export const INSERT_BUTTONS: readonly { id: string; title: string }[] = [
   { id: 'math', title: 'Equation' },
   { id: 'data', title: 'Data' },
   { id: 'link', title: 'Link' },
+  { id: 'symbol', title: 'Special character' },
   { id: 'comment', title: 'Comment' },
   { id: 'name', title: 'Name it' },
   { id: 'snippet', title: 'Snippet' },

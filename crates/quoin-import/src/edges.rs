@@ -121,11 +121,15 @@ pub fn settle(
             notes.add(Kind::HeadersFooters, format!("“{}”", edge.words));
         }
     }
+    // All pages get the same, as with the words, so what is across only some
+    // of them stays out.
+    let across = header.watermark.as_ref().or(footer.watermark.as_ref());
+    let mark = across.cloned().unwrap_or_default();
     for edge in [&header, &footer].into_iter().chain(others) {
         if edge.pictures {
             notes.add(Kind::HeadersFooters, "a picture");
         }
-        if let Some(words) = &edge.watermark {
+        if let Some(words) = edge.watermark.as_ref().filter(|w| **w != mark) {
             notes.add(Kind::Watermark, format!("“{words}”"));
         }
     }
@@ -135,6 +139,7 @@ pub fn settle(
     let mut out = Running {
         header: header.words,
         footer: footer.words,
+        mark,
         ..Default::default()
     };
     if let Some((top, (side, count))) = number {
@@ -148,6 +153,28 @@ pub fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_across_some_pages_are_not_put_on_all() {
+        let with = |words: &str| Edge {
+            watermark: Some(words.into()),
+            ..Edge::default()
+        };
+        let settled = |header, others: &[Edge]| {
+            let mut notes = Notes::default();
+            let made = settle(header, Edge::default(), others, "1", &mut notes);
+            (made.mark, notes.sentences())
+        };
+        let said = |words: &str| vec![format!("The watermark “{words}” was left out.")];
+        // On the cover alone.
+        let cover = settled(Edge::default(), &[with("SAMPLE")]);
+        assert_eq!(cover, (String::new(), said("SAMPLE")));
+        // Another on the cover, and the same.
+        let both = settled(with("DRAFT"), &[with("SAMPLE")]);
+        assert_eq!(both, ("DRAFT".into(), said("SAMPLE")));
+        let same = settled(with("DRAFT"), &[with("DRAFT")]);
+        assert_eq!(same, ("DRAFT".into(), vec![]));
+    }
 
     #[test]
     fn a_number_leaves_the_words_whole() {

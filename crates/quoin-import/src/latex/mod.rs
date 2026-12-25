@@ -213,12 +213,31 @@ struct Edges {
     places: Vec<(bool, Side, String)>,
     /// Those of left pages alone.
     left: Vec<String>,
+    /// What is across the pages.
+    mark: String,
+    /// It is turned off, or is on the first page alone.
+    mark_off: bool,
+    mark_first: bool,
 }
 
 impl Edges {
     fn set(&mut self, top: bool, side: Side, tex: &str) {
         self.places.retain(|p| (p.0, p.1) != (top, side));
         self.places.push((top, side, tex.to_string()));
+    }
+
+    /// The options of the `draftwatermark` package.
+    fn watermark(&mut self, options: Vec<(String, String)>) {
+        for (key, value) in options {
+            let on = !value.trim().eq_ignore_ascii_case("false");
+            match key.as_str() {
+                "text" => self.mark = value,
+                "stamp" => self.mark_off = !on,
+                "nostamp" | "final" => self.mark_off = on,
+                "firstpage" | "firstpageonly" => self.mark_first = on,
+                _ => {}
+            }
+        }
     }
 
     /// `\\fancyhead[LE,RO]{..}` and the like. `top` is none for both edges.
@@ -1116,6 +1135,10 @@ impl Reader<'_> {
                             self.works.style = Some(style.trim().into());
                         }
                     }
+                    "draftwatermark" => {
+                        self.running.mark = "DRAFT".into();
+                        self.running.watermark(options);
+                    }
                     "biblatex-chicago" => self.works.style = Some("chicago".into()),
                     _ => {}
                 }
@@ -1168,6 +1191,11 @@ impl Reader<'_> {
                 let date = self.input.group();
                 let runs = self.front(&date);
                 self.doc.date = Some(plain(&runs)).filter(|d| !d.trim().is_empty());
+            }
+            "SetWatermarkText" => self.running.mark = self.input.group(),
+            "DraftwatermarkOptions" => {
+                let options = settings(&self.input.group());
+                self.running.watermark(options);
             }
             "pagestyle" => match self.input.group().trim() {
                 "empty" => self.running.bare = true,
@@ -2255,6 +2283,23 @@ impl Reader<'_> {
 
     /// The header, footer and page number, once all is read.
     fn running(&mut self) -> Running {
+        let mark = std::mem::take(&mut self.running.mark);
+        let mut mark = self.edge(&without_pictures(&mark).0).trim().to_string();
+        if self.running.mark_off {
+            mark.clear();
+        }
+        // Quoin's are on every page.
+        if self.running.mark_first && !mark.is_empty() {
+            self.notes.add(Kind::Watermark, format!("“{mark}”"));
+            mark.clear();
+        }
+        Running {
+            mark,
+            ..self.edges()
+        }
+    }
+
+    fn edges(&mut self) -> Running {
         let told = std::mem::take(&mut self.running);
         if !told.on {
             let mut out = crate::model::Page::default().running;

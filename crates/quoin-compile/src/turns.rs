@@ -260,6 +260,11 @@ impl Paper {
         (self.turned(side).0 - left - right) as usize
     }
 
+    /// The shorter side of the paper.
+    pub(crate) fn shorter(&self) -> usize {
+        self.size.0.min(self.size.1) as usize
+    }
+
     /// The end of a section's settings.
     pub(crate) fn section(&self, side: bool) -> String {
         let (w, h) = self.turned(side);

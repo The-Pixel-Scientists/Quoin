@@ -29,12 +29,13 @@ import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
 import { EntryDialog } from '../editor/visual/EntryDialog.tsx';
 import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
-import { ListTools } from '../editor/visual/ListTools.tsx';
+import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
 import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
+import { SymbolDialog } from '../editor/visual/SymbolDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
 import type { Tool } from '../ui/ToolRow.tsx';
@@ -1449,6 +1450,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           {place?.link ? 'Change link' : 'Link'}
         </Button>
       ) },
+    onBar('symbol') && { id: 'symbol', group: 'Add', fold: 17, node: (
+        <Button variant="quiet" onClick={() => ask('symbol')} title="A character that has no key, such as ° or é">
+          Special character
+        </Button>
+      ) },
     onBar('comment') && { id: 'comment', group: 'Add', fold: 5, node: (
         <Button variant="quiet" onClick={() => ask('comment')} aria-keyshortcuts="Control+Alt+K Meta+Alt+K" title={tip('Comment', 'comment')}>
           Comment
@@ -1470,7 +1476,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           Snippet
         </Button>
       ) },
-    counting !== null && { id: 'counting', node: <ListTools form={counting} choose={(form) => pane.current?.setCounting(form)} /> },
+    counting !== null && { id: 'counting', node: <ListTools form={counting.form} choose={(form) => pane.current?.setCounting(form)} startFrom={() => ask('number')} /> },
     onBar('styles') && styles && (styles.paragraph.length > 0 || styles.character.length > 0) && { id: 'styles', group: 'Words', fold: 8, node: (
         <>
           <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
@@ -1521,9 +1527,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
       ['Add a link…', 'web address url insert', () => ask('link'), 'link'],
+      counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
+      ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
       ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
+      ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings()],
       ['Document settings…', 'page setup title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
     ];
     return list
@@ -1864,6 +1873,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         }}
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
+      <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
+      <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} files={inOrder} file={file} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar

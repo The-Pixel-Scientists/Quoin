@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use roxmltree::{Document, Node};
 
 use super::faces::{Face, Faces, Rule, Side, Theme, points, rule};
+use crate::docx::edges::letters;
 use crate::docx::package::{Package, Relation};
 use crate::docx::runs::{instruction, symbol};
 use crate::notes::{Kind, Notes};
@@ -1034,7 +1035,7 @@ impl<'a> Edges<'a> {
 
     /// Drawings as Word wrote them before 2010, and still does watermarks.
     fn old_drawing(&mut self, node: Node, line: &mut Line) {
-        if let Some(words) = find(node, "textpath").and_then(|t| attr(t, "string")) {
+        if let Some(words) = letters(node) {
             self.notes.add(Kind::Watermark, format!("“{words}”"));
             return;
         }

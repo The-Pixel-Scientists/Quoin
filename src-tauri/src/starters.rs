@@ -995,6 +995,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn words_go_across_the_pages_of_every_template() {
+        let dir = temp("across");
+        let templates = dir.join("templates");
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let doc = dir.join(s.id);
+            let location = create(&doc, s.id, &templates).unwrap();
+            let pages = || {
+                let mut compiler = Compiler::open(&location).unwrap();
+                compiler.export(&quoin_compile::ExportFormat::Svg).unwrap()
+            };
+            let without = pages();
+            let mut main = mapped(s);
+            let mut want = main.running();
+            want.mark = "DRAFT".into();
+            let patch = main.set_running(&want).unwrap();
+            main.apply_locked(&patch).unwrap();
+            fs::write(doc.join("main.typ"), main.source()).unwrap();
+            let with = pages();
+            assert_eq!(with.len(), without.len(), "{}", s.id);
+            assert!(
+                with.iter().zip(&without).all(|(a, b)| a != b),
+                "{}: a page has no words across it",
+                s.id
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Fills every slot of a starter's main file with its own name.
     fn filled(s: &Shipped) -> String {
         let mut text = s.main.to_string();

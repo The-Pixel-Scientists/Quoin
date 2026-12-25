@@ -144,7 +144,7 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
         true => vec![cut.clone(), edit],
         false => vec![edit],
     };
-    match dice.upto(12) {
+    match dice.upto(13) {
         0..=3 => {
             let text = (*dice.of(TYPED)).to_string();
             (over(Edit::InsertText { at, text }), false)
@@ -172,6 +172,10 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
                 _ => Kind::EnumItem,
             };
             (vec![Edit::SetBlockKind { block, kind }], true)
+        }
+        10 => {
+            let number = dice.upto(12);
+            (vec![Edit::SetNumber { block, number, at }], true)
         }
         _ => (
             vec![Edit::DeleteRange {

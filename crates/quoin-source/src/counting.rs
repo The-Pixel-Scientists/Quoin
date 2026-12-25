@@ -14,6 +14,8 @@ use crate::{BlockKind, Document, EditError, Patch, is_item, string_literal};
 /// The signs Typst counts with that the editor offers.
 const SIGNS: [char; 5] = ['1', 'a', 'A', 'i', 'I'];
 const PLAIN: &str = "1.";
+/// The highest number a list can be made to count from.
+const MOST: usize = 9999;
 
 /// What numbered lists count with at some place in a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +171,75 @@ impl Document {
         let first = (0..i).rev().filter(ends).take_while(items).last();
         let last = (i..self.blocks.len()).filter(ends).take_while(items).last();
         first.unwrap_or(i)..last.unwrap_or(i)
+    }
+
+    /// The number written at the start of numbered item `i`, and the length
+    /// of its marker without the space: `5.` or `+`.
+    fn marker(&self, i: usize) -> (Option<usize>, usize) {
+        let text = &self.source()[self.blocks[i].range.clone()];
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        match text[..digits].parse() {
+            Ok(number) if text[digits..].starts_with('.') => (Some(number), digits + 1),
+            _ => (None, 1),
+        }
+    }
+
+    /// Patch to have numbered item `block` count as `number`, with what comes
+    /// after it in its list counting on from there. The second answer is how
+    /// far the words of the item move.
+    pub fn set_number(&self, block: usize, number: usize) -> Result<(Patch, isize), EditError> {
+        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if b.kind != BlockKind::EnumItem || number > MOST {
+            return Err(EditError::WrongKind);
+        }
+        let list = self.list_around(block);
+        let deep = b.depth;
+        // The items beside it, from the last that ends another list.
+        let level = |range: Range<usize>| {
+            range.filter(move |i| {
+                let b = &self.blocks[*i];
+                is_item(&b.kind) && b.depth <= deep
+            })
+        };
+        let beside = |i: &usize| {
+            let b = &self.blocks[*i];
+            b.depth == deep && b.kind == BlockKind::EnumItem
+        };
+        let mut last = 0;
+        for i in level(list.start..block) {
+            last = match beside(&i) {
+                true => self.marker(i).0.unwrap_or(last + 1),
+                false => 0,
+            };
+        }
+
+        let (written, length) = self.marker(block);
+        let mark = match number == last + 1 {
+            true => "+".to_string(),
+            false => format!("{number}."),
+        };
+        let moved = mark.len() as isize - length as isize;
+        let start = b.range.start;
+        let mut to = start + length;
+        let mut text = mark;
+        // Numbers that are written out and go up by one still do.
+        let (mut was, mut now) = (written.unwrap_or(last + 1), number);
+        for i in level(block + 1..list.end + 1).take_while(beside) {
+            (was, now) = (was.saturating_add(1), now + 1);
+            let (written, length) = self.marker(i);
+            match written {
+                None => {}
+                Some(n) if n == was => {
+                    let at = self.blocks[i].range.start;
+                    text.push_str(&self.source()[to..at]);
+                    text.push_str(&format!("{now}."));
+                    to = at + length;
+                }
+                Some(_) => break,
+            }
+        }
+        let range = start..to;
+        Ok((Patch { range, text }, moved))
     }
 
     /// Patch to have the numbered list that block `block` is in count with

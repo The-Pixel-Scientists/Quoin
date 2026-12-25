@@ -260,6 +260,50 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
 }
 
 #[test]
+fn words_across_the_pages_come_as_they_print() {
+    let marked = |setup: &str| {
+        let imported = with(setup, "Words.");
+        let page = imported.main.lines().find(|l| l.starts_with("#set page"));
+        let page = page.unwrap_or_default();
+        let words = page.split_once("20%), \"").map(|(_, w)| w);
+        let words = words.and_then(|w| w.split('"').next()).unwrap_or_default();
+        (words.to_string(), imported.notes)
+    };
+    let is = |setup: &str, words: &str| {
+        assert_eq!(marked(setup), (words.to_string(), vec![]), "{setup}");
+    };
+    is("\\usepackage{draftwatermark}", "DRAFT");
+    is("\\usepackage[text=Sample]{draftwatermark}", "Sample");
+    is(
+        "\\usepackage{draftwatermark}\\SetWatermarkText{Not yet}",
+        "Not yet",
+    );
+    // Turned off, whatever it would say.
+    is("\\usepackage[final]{draftwatermark}", "");
+    is(
+        "\\usepackage[stamp=false]{draftwatermark}\\SetWatermarkText{Not yet}",
+        "",
+    );
+    is(
+        "\\usepackage{draftwatermark}\\DraftwatermarkOptions{stamp=false}",
+        "",
+    );
+    is(
+        "\\usepackage[stamp=false]{draftwatermark}\\DraftwatermarkOptions{stamp=true,text=Sample}",
+        "Sample",
+    );
+    for first in ["firstpage", "firstpageonly=true"] {
+        assert_eq!(
+            marked(&format!("\\usepackage[{first}]{{draftwatermark}}")),
+            (
+                String::new(),
+                vec!["The watermark “DRAFT” was left out.".into()]
+            )
+        );
+    }
+}
+
+#[test]
 fn contents_go_as_deep_as_they_went() {
     let text = "\\tableofcontents\n\\section{One}\n\\subsection{Two}\n\\subsubsection{Three}";
     let first = |setup: &str| {

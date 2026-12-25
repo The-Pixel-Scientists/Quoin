@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -87,7 +87,8 @@ describe('document settings as a form (#124)', () => {
   });
 
   it('sets the header, footer and page numbers together (#197)', () => {
-    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft' }]);
+    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft', mark: '' }]);
+    expect(settingEdits(was, { ...was, mark: ' DRAFT ' })).toEqual([{ op: 'setRunning', numbers: null, top: false, side: 'center', header: '', footer: '', mark: 'DRAFT' }]);
     // Where a number would go is nothing when there is none.
     expect(settingEdits(was, { ...was, place: 'top right' })).toEqual([]);
   });

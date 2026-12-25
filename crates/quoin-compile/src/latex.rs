@@ -24,6 +24,7 @@ use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 use crate::colours;
 use crate::docx::leads_to;
 use crate::docx_contents;
+use crate::docx_edges;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, contains, data_uri, figure_alt, find_title, is_block,
     lay_cells, pixel_size, tag, text_of, words_of,
@@ -69,6 +70,7 @@ pub(crate) fn latex(
             })
             .map(|title: String| escape(&title)),
         world: Some(world),
+        mark: docx_edges::running(world, None).mark,
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -86,6 +88,8 @@ struct Writer<'a> {
     works: Option<Works>,
     /// LaTeX's own words, such as "Figure", are in English.
     english: bool,
+    /// Words across every page.
+    mark: String,
     /// How many letters of the words that come next are a number that LaTeX
     /// writes.
     swallow: usize,
@@ -1180,7 +1184,11 @@ impl<'a> Writer<'a> {
         let works = self.works.iter().map(|w| &w.entries);
         let about = info.title.iter().chain(&info.author).chain(&info.keywords);
         let about = about.map(|w| w.as_str());
-        let words = self.title.iter().chain([&self.out]).chain(works);
+        let words = self
+            .title
+            .iter()
+            .chain([&self.out, &self.mark])
+            .chain(works);
         let mut words = words.map(String::as_str).chain(about);
         let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
         let mut tex = look.in_latex(PREAMBLE);
@@ -1192,6 +1200,15 @@ impl<'a> Writer<'a> {
             if self.works.is_some() {
                 // BibLaTeX asks for it with babel.
                 tex.push_str("\\usepackage{csquotes}\n");
+            }
+        }
+        if !self.mark.is_empty() {
+            tex.push_str("\\usepackage{draftwatermark}\n");
+            let _ = writeln!(tex, "\\SetWatermarkText{{{}}}", escape(&self.mark));
+            // As they come, five or six letters fill the page.
+            let letters = self.mark.chars().count();
+            if letters > 6 {
+                let _ = writeln!(tex, "\\SetWatermarkScale{{{:.2}}}", 6.0 / letters as f64);
             }
         }
         if let Some(works) = &self.works {
