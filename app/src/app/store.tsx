@@ -284,6 +284,10 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     });
   }, []);
 
+  /** What the person knows a file as: its path in Expert, and its name in the list of files in Basic. */
+  const calls = useRef<(file: string) => string>((f) => f);
+  calls.current = !doc || prefs.mode === 'expert' ? (f) => f : fileNames(doc, chapters);
+  const nameOf = useCallback((f: string) => calls.current(f), []);
   const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger', action?: Toast['action']) => {
     const id = nextToast.current++;
     // Only the newest message keeps a button: an older Undo would undo the wrong step.
@@ -539,13 +543,13 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const editIn = useCallback(
     (target: string, e: Edit) =>
       make(target, e).then(
-        (made) => (made ? null : `${target} changed meanwhile. Try again.`),
+        (made) => (made ? null : `${nameOf(target)} changed meanwhile. Try again.`),
         (why: unknown) => message(why),
       ),
     [make],
   );
-  useAssistantEdits({ backend, textOf, make, say });
-  const search = useSearch({ backend, queue, textOf, make, say });
+  useAssistantEdits({ backend, textOf, make, say, nameOf });
+  const search = useSearch({ backend, queue, textOf, make, say, nameOf });
 
   const answerLeft = useCallback(
     (answer: 'back' | 'drop' | 'later') => {
@@ -706,7 +710,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         markUnsaved();
         const names = beside.map(!doc || prefs.mode === 'expert' ? (f) => f : fileNames({ ...doc, files: [...doc.files, ...beside] }, chapters));
         const kept = beside.length > 0 ? ` The other version is kept as ${names.join(' and ')}.` : '';
-        if (!quiet || kept) say((written.length === 1 ? `Saved ${written[0]}.` : `Saved ${written.length} files.`) + kept, 'success', false, beside.length > 0 && backend.comparing?.compareKept ? { label: 'See what differs', run: () => setDiffering(beside[0]!) } : undefined);
+        if (!quiet || kept) say((written.length === 1 ? `Saved ${nameOf(written[0]!)}.` : `Saved ${written.length} files.`) + kept, 'success', false, beside.length > 0 && backend.comparing?.compareKept ? { label: 'See what differs', run: () => setDiffering(beside[0]!) } : undefined);
         if (!quiet) await settle(true);
         return isSaved();
       } catch (e) {
@@ -753,6 +757,15 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     await queue.current;
     return backend.readReviewed!(path);
   }, [backend]);
+  /** The button that opens a file just made or, where it is not `one` to look at, its folder. */
+  const lookAt = useCallback(
+    (path: string, one: boolean): Toast['action'] => {
+      if (!backend.openMade) return undefined;
+      const to = one ? path : path.replace(/[^\\/]*$/, '');
+      return { label: one ? 'Open' : 'Open the folder', run: () => void backend.openMade!(to).catch((e: unknown) => say(`It could not be opened: ${message(e)}`, 'danger')) };
+    },
+    [backend, say],
+  );
   const exportAs = useCallback(
     async (path: string, format: ExportFormat) => {
       try {
@@ -761,7 +774,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         if (copies) say('Making the copies. You can go on writing.');
         const written = await (copies ? backend.copies!.export(path, copies.by) : (format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
         const name = (p: string) => p.split(/[\\/]/).pop();
-        say(copies?.by ? `Exported ${written.length === 1 ? 'a PDF' : `${written.length} PDFs`} to the folder ${written[0]!.split(/[\\/]/).at(-2)}.` : written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success');
+        const one = written.length === 1 && !copies?.by;
+        say(copies?.by ? `Exported ${written.length === 1 ? 'a PDF' : `${written.length} PDFs`} to the folder ${written[0]!.split(/[\\/]/).at(-2)}.` : written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.`, 'success', false, lookAt(written[0] ?? path, one));
       } catch (e) {
         // Say what Typst found, which for a standard is what to change.
         const first = e instanceof ExportFailed ? e.diagnostics.find((d) => d.severity === 'error') : undefined;
@@ -769,7 +783,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         say(`Nothing was written: ${message(e)}${detail}`, 'danger', true);
       }
     },
-    [backend, remarks, say, settled],
+    [backend, remarks, say, settled, lookAt],
   );
 
   const parcelContents = useCallback(async () => {
@@ -781,12 +795,12 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       try {
         await settled();
         await backend.parcel!.send(path, chosen);
-        say(`Made ${path.split(/[\\/]/).pop()}. It is ready to send.`, 'success');
+        say(`Made ${path.split(/[\\/]/).pop()}. It is ready to send.`, 'success', false, lookAt(path, false));
       } catch (e) {
         say(`Nothing was written: ${message(e)}`, 'danger', true);
       }
     },
-    [backend, say, settled],
+    [backend, say, settled, lookAt],
   );
 
   const removeKept = useCallback(
@@ -846,7 +860,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         const files = await backend.files();
         setDoc((d) => (d ? { ...d, files } : d));
         setDiskChanges((n) => n + 1);
-        if (kept.length > 0) say(`${kept.join(', ')} changed outside Quoin. Your unsaved edits are kept, and Quoin will ask what to do with the other version when you save.`, 'neutral', true);
+        if (kept.length > 0) say(`${kept.map(nameOf).join(', ')} changed outside Quoin. Your unsaved edits are kept, and Quoin will ask what to do with the other version when you save.`, 'neutral', true);
         await queue.current;
         await compile();
       } catch (e) {

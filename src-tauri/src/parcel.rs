@@ -389,10 +389,12 @@ pub async fn parcel_contents<R: Runtime>(
 pub async fn send_parcel<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
+    made: tauri::State<'_, crate::files::Files>,
     path: PathBuf,
     with: With,
 ) -> Result<(), String> {
     let open = documents.get(window.label())?;
+    let goes = path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let open = open.lock().map_err(|e| e.to_string())?;
         let root = &open.location.root;
@@ -417,6 +419,7 @@ pub async fn send_parcel<R: Runtime>(
     })
     .await
     .map_err(|e| e.to_string())?
+    .inspect(|()| made.note_made(&[goes]))
 }
 
 #[cfg(test)]

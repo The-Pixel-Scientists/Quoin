@@ -186,6 +186,7 @@ pub fn show_copy<R: Runtime>(
 pub async fn export_copies<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
+    made: tauri::State<'_, crate::files::Files>,
     path: PathBuf,
     by: Option<String>,
 ) -> Result<Vec<PathBuf>, ExportError> {
@@ -218,6 +219,7 @@ pub async fn export_copies<R: Runtime>(
     })
     .await
     .map_err(|e| failed(e.to_string()))?
+    .inspect(|paths| made.note_made(paths))
 }
 
 fn failed(message: String) -> ExportError {

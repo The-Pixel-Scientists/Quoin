@@ -14,6 +14,7 @@ import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
+import { onEnter } from '../../ui/onEnter.ts';
 import type { ChartKind, DataDrawing, DataItem, DataUse, Edit } from './model.ts';
 import { DRAWING_WIDTH } from './useDrawings.ts';
 
@@ -409,7 +410,7 @@ export function DataDialog({ open, at, use, start = null, copies = null, data, o
         <p className="text-sm text-muted">Reading the document’s data files…</p>
       ) : (
         <DialogBody>
-          <div ref={form} className="flex flex-col gap-4">
+          <div ref={form} className="flex flex-col gap-4" onKeyDown={onEnter(() => void go())}>
             <div className="flex flex-wrap items-end gap-3">
               {files.length > 0 ? (
                 <Field label="File" className="flex-1">

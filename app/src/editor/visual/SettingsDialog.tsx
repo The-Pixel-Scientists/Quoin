@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
+import { onEnter } from '../../ui/onEnter.ts';
 import type { Design, FontFamily } from '../../app/backend.ts';
 import { FontRow } from '../../ui/FontRow.tsx';
 import type { DocSettings, Edit, Running } from './model.ts';
@@ -292,7 +293,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
       }
     >
       <DialogBody>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2" onKeyDown={onEnter(() => void save())}>
           {!templated && (
             <label className="flex flex-col gap-1 text-sm font-semibold">
               Title

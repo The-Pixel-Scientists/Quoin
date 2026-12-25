@@ -142,7 +142,7 @@ describe('the data dialog (issue #27)', () => {
     await user.type(screen.getByLabelText('What to call people'), 'People asked');
     await user.type(screen.getByLabelText('Caption'), 'Trust by nation');
     await user.type(screen.getByLabelText(/^Alt text/), 'Wales leads.');
-    await user.click(button('Add chart'));
+    await user.type(screen.getByLabelText('Caption'), '{Enter}');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(edits).toEqual([{ op: 'insertData', at: 12, caption: 'Trust by nation', alt: 'Wales leads.', item: { type: 'chart', file: 'data/survey.csv', at: [], kind: 'bar', x: 'nation', y: ['share', 'people'], names: ['share', 'People asked'], xTitle: null, yTitle: null } }]);
   });
