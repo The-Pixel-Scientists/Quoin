@@ -87,6 +87,21 @@ export function typstString(text: string): string {
   return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 }
 
+const languages = new Intl.DisplayNames(['en'], { type: 'language' });
+
+const MARGIN_SIDES: Record<string, string> = { x: 'at the sides', y: 'above and below', top: 'above', bottom: 'below', left: 'on the left', right: 'on the right', inside: 'inside', outside: 'outside', rest: 'elsewhere' };
+
+/** A value that is none of the choices, without its Typst signs where that can be done. */
+export function inWords(value: string): string {
+  const spaced = (v: string) => v.trim().replace(/^"(.*)"$/, '$1').replace(/(\d)(cm|mm|in|pt|em)$/, '$1 $2');
+  if (/^[a-z]{2,3}(-[a-z]{2})?$/.test(value)) return languages.of(value) ?? value;
+  if (!/^\(.*\)$/.test(value)) return spaced(value);
+  const sides = value.slice(1, -1).split(',').filter((s) => s.trim()).map((s) => s.split(':'));
+  // Anything but a length for each side stays as it is written.
+  if (!sides.every(([name, size, more]) => MARGIN_SIDES[name!.trim()] && size && /^ *[\d.]+(cm|mm|in|pt|em) *$/.test(size) && more === undefined)) return value;
+  return sides.map(([name, size]) => `${spaced(size!)} ${MARGIN_SIDES[name!.trim()]}`).join(', ');
+}
+
 interface Form {
   title: string;
   author: string;
@@ -157,7 +172,7 @@ function Choice({ label, value, onChange, options, none = null }: { label: strin
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={field}>
         {none !== null && <option value="">{none}</option>}
-        {!known && <option value={value}>As it is now ({value})</option>}
+        {!known && <option value={value}>As it is now ({inWords(value)})</option>}
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
