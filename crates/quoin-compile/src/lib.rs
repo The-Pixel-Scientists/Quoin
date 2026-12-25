@@ -18,6 +18,7 @@ mod colours;
 pub mod copies;
 pub mod data;
 mod docx;
+mod docx_cites;
 mod docx_contents;
 mod docx_edges;
 mod dom;
@@ -44,6 +45,7 @@ mod references;
 mod remarks;
 pub use references::{Beside, Numbered, Printed};
 pub use remarks::{Remark, Said};
+mod rules;
 mod sizes;
 pub mod sources;
 mod stories;
@@ -938,6 +940,7 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
                 laid_out::settle(&mut document);
@@ -1336,6 +1339,7 @@ fn html_library(row: Option<usize>) -> Library {
     laid_out::keep_words(&mut library);
     numbers::keep_patterns(&mut library);
     equation_numbers::keep(&mut library);
+    rules::keep(&mut library);
     library
 }
 

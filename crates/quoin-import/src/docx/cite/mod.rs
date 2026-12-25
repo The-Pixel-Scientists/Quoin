@@ -66,6 +66,8 @@ struct Work {
     /// What it is called, the same wherever it is cited. Empty when only
     /// what is said of it can tell.
     name: String,
+    /// The key it had where it comes from, when that is known.
+    key: String,
     source: Source,
     before: String,
     /// The page and the like.
@@ -155,7 +157,7 @@ impl Works {
             ["BIBLIOGRAPHY", ..] => {
                 for (name, source) in self.listed.clone() {
                     let title = source.title.clone();
-                    if self.key(&name, source).is_none() {
+                    if self.key(&name, "", source).is_none() {
                         notes.add(Kind::BibliographyEntries, title);
                     }
                 }
@@ -202,7 +204,9 @@ impl Works {
     fn cites(&mut self, works: Vec<Work>) -> Option<Vec<Inline>> {
         let mut out = Vec::new();
         // All of them or none, so that no work goes without a word.
-        let keys = works.iter().map(|w| self.key(&w.name, w.source.clone()));
+        let keys = works
+            .iter()
+            .map(|w| self.key(&w.name, &w.key, w.source.clone()));
         let keys: Option<Vec<String>> = keys.collect();
         for (work, key) in works.into_iter().zip(keys?) {
             let before = work.before.trim();
@@ -226,8 +230,9 @@ impl Works {
         (!out.is_empty()).then_some(out)
     }
 
-    /// The key of a work, which goes in the file the first time.
-    fn key(&mut self, name: &str, mut source: Source) -> Option<String> {
+    /// The key of a work, which goes in the file the first time: the one it
+    /// `had`, where that is one to write.
+    fn key(&mut self, name: &str, had: &str, mut source: Source) -> Option<String> {
         let name = match name.is_empty() {
             true => format!("{source:?}"),
             false => name.to_string(),
@@ -235,7 +240,14 @@ impl Works {
         if let Some(key) = self.keys.get(&name) {
             return Some(key.clone());
         }
-        let first = key(&source);
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-_:.".contains(c);
+        let first = match had.starts_with(|c: char| c.is_ascii_alphabetic())
+            && had.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && had.chars().all(plain)
+        {
+            true => had.to_string(),
+            false => key(&source),
+        };
         let taken = |k: &String| self.keys.values().any(|t| t == k);
         let key = std::iter::once(first.clone())
             .chain((b'b'..=b'z').map(|c| format!("{first}{}", char::from(c))))
@@ -376,12 +388,18 @@ fn csl_work(item: &Value) -> Option<Work> {
     let name = ["uris", "uri"].iter().find_map(|k| item[*k][0].as_str());
     Some(Work {
         name: name.unwrap_or_default().into(),
+        key: of["citation-key"].as_str().unwrap_or_default().into(),
         source,
         before: words("prefix"),
         at: place(&words("label"), &words("locator")),
         after: words("suffix"),
-        how: match item["suppress-author"].as_bool() {
-            Some(true) => Cited::Year,
+        // How Quoin wrote it, which no other program has a word for.
+        how: match (item["quoinForm"].as_str(), &item["suppress-author"]) {
+            (Some("prose"), _) => Cited::Prose,
+            (Some("full"), _) => Cited::Full,
+            (Some("author"), _) => Cited::OnlyAuthors,
+            (Some("year"), _) => Cited::OnlyYear,
+            (_, Value::Bool(true)) => Cited::Year,
             _ => Cited::Plain,
         },
     })

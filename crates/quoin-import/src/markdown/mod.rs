@@ -109,7 +109,7 @@ pub fn read(
         }
     }
     if front.contents {
-        first.push(Block::Outline);
+        first.push(Block::Outline(None));
     }
     let mut works = std::mem::take(&mut reader.works);
     let missing = std::mem::take(&mut reader.missing);
@@ -124,10 +124,13 @@ pub fn read(
         blocks,
         ..Default::default()
     };
-    settle_title(&mut doc);
+    let above = settle_title(&mut doc);
     let titled = matches!(doc.blocks.first(), Some(Block::Heading { level: 0, .. }));
     let after = usize::from(titled);
     doc.blocks.splice(after..after, first);
+    // Three to Pandoc, unless the file says.
+    let levels = front.contents_depth.unwrap_or(3);
+    doc.list_contents_to(levels.saturating_sub(above.into()));
     // Turning the page back with nothing after it would add an empty one.
     if matches!(doc.blocks.last(), Some(Block::Turn(_))) {
         doc.blocks.pop();
@@ -1037,7 +1040,9 @@ fn percent_decode(url: &str) -> String {
 /// A document that starts with the only heading of level 1 has that for its
 /// title, unless the front matter gives it another. The sections under it
 /// start at level 1.
-fn settle_title(doc: &mut Doc) {
+///
+/// Answers how many levels the headings went up by.
+fn settle_title(doc: &mut Doc) -> u8 {
     let top = doc
         .blocks
         .iter()
@@ -1056,7 +1061,7 @@ fn settle_title(doc: &mut Doc) {
             *level = 0;
         }
     } else if doc.title.is_none() {
-        return;
+        return 0;
     }
     let mut levels: Vec<&mut u8> = doc
         .blocks
@@ -1070,6 +1075,7 @@ fn settle_title(doc: &mut Doc) {
     for level in &mut levels {
         **level -= above;
     }
+    above
 }
 
 /// Puts each footnote's text where it is first marked, and points later

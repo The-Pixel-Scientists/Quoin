@@ -81,6 +81,7 @@ pub fn read(
         made_title: false,
         numbers_headings: true,
         chapters: false,
+        contents: None,
         works: Works::default(),
         at_is_letter: false,
         running: Edges::default(),
@@ -177,6 +178,8 @@ struct Reader<'a> {
     /// `secnumdepth` leaves room for at least the first kind of section.
     numbers_headings: bool,
     chapters: bool,
+    /// `tocdepth`: the last kind of section in the table of contents.
+    contents: Option<i32>,
     works: Works,
     at_is_letter: bool,
     running: Edges,
@@ -619,7 +622,7 @@ impl Reader<'_> {
                 self.end_paragraph();
                 self.made_title = true;
             }
-            "tableofcontents" => self.block(Block::Outline),
+            "tableofcontents" => self.block(Block::Outline(None)),
             "newpage" | "clearpage" | "cleardoublepage" | "pagebreak" | "eject" => {
                 self.input.option();
                 self.block(Block::PageBreak);
@@ -627,11 +630,13 @@ impl Reader<'_> {
             "setcounter" => {
                 let counter = self.input.group();
                 let to = self.input.group();
-                if counter.trim() == "secnumdepth"
-                    && let Ok(deepest) = to.trim().parse::<i32>()
-                {
-                    // Chapters are 0 and sections 1.
-                    self.numbers_headings = deepest >= i32::from(!self.chapters);
+                // Chapters are 0 and sections 1.
+                match (counter.trim(), to.trim().parse::<i32>()) {
+                    ("secnumdepth", Ok(deepest)) => {
+                        self.numbers_headings = deepest >= i32::from(!self.chapters);
+                    }
+                    ("tocdepth", Ok(deepest)) => self.contents = Some(deepest),
+                    _ => {}
                 }
             }
             "keywords" => {
@@ -2110,6 +2115,10 @@ impl Reader<'_> {
             }
         }
         doc.numbered = numbered;
+        let deepest = self.contents.unwrap_or(if self.chapters { 2 } else { 3 });
+        // Chapters are 0 to LaTeX, and 1 in `heading`.
+        let levels = deepest + 2 - i32::from(least);
+        doc.list_contents_to(usize::try_from(levels).unwrap_or(0));
     }
 
     /// Gives labels their names and references what they point at.

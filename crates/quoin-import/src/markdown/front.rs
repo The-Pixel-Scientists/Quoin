@@ -18,6 +18,8 @@ pub(super) struct FrontMatter {
     pub(super) cites_all: bool,
     pub(super) numbered: bool,
     pub(super) contents: bool,
+    /// How many levels of heading they list.
+    pub(super) contents_depth: Option<usize>,
     /// Has settings that only Pandoc, Quarto or R Markdown read.
     pub(super) pandoc: bool,
 }
@@ -174,6 +176,10 @@ impl FrontMatter {
             }
             "toc" | "table-of-contents" => {
                 self.contents |= is_yes(v);
+                self.pandoc = true;
+            }
+            "toc-depth" | "toc_depth" => {
+                self.contents_depth = value(v).and_then(|v| v.parse().ok());
                 self.pandoc = true;
             }
             _ => {}

@@ -122,6 +122,12 @@ The paper and its margins are the document's, and pages on their side are so in
 Word too. A page break starts a new page there, though not always a right-hand or
 left-hand one. Drawings and diagrams arrive as pictures.
 
+Citations are ones that Zotero can work with. Someone who has it can add to them in
+Word, choose another style and have the list of works made again. Without it
+they are ordinary words. They stay words for Zotero too in three cases: in a style
+that cites in notes, in a document with more than one list of works, and when the
+list has works that you do not cite.
+
 If the document has comments, tick **With the comments** to send them too, with
 their answers. Leave it unticked for a clean copy.
 

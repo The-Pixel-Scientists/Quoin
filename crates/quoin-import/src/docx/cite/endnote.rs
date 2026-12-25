@@ -92,6 +92,7 @@ fn work(cite: Node) -> Option<Work> {
     let library = key.and_then(|k| attr(k, "db-id")).unwrap_or_default();
     let number = at(record, &["rec-number"]);
     Some(Work {
+        key: String::new(),
         name: match number.is_empty() || library.is_empty() {
             true => String::new(),
             false => format!("{library} {number}"),
