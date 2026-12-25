@@ -239,6 +239,13 @@ impl Document {
                         w.structural(n, o, o + n.len(), &mut v);
                         w.sequence(rest, &[], &mut v);
                     } else {
+                        // Those before the first word are the block's too.
+                        let words = nodes.first().map_or(b.range.start, |(o, _)| *o);
+                        let lead = b.range.start..words.max(b.range.start);
+                        if b.kind == BlockKind::Paragraph && !lead.is_empty() {
+                            let spaces = self.source()[lead.clone()].to_string();
+                            w.text(spaces, lead, true, &[], &mut v);
+                        }
                         w.sequence(&nodes, &[], &mut v);
                     }
                     // Spaces typed at the end of the line belong to the block

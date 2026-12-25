@@ -1186,7 +1186,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             const { from: at, to: end } = r;
             const address = addressBefore(state.doc, state.selection.from);
             ended = () => linkAddress(bb, address);
-            return end > at ? [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }] : [{ op: 'splitBlock', at }];
+            if (end > at) return [{ op: 'deleteRange', from: at, to: end }, { op: 'splitBlock', at }];
+            // An empty item comes out a level, and then out of the list.
+            const block = blockAt(bb, state.selection.from);
+            if (block && block.pmFrom === block.pmTo && ITEMS.includes(block.kind.type) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
+            return [{ op: 'splitBlock', at }];
           }).then((refused) => refused === null && ended());
           return true;
         }
@@ -1254,7 +1258,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               const before = bb.blocks[bb.blocks.indexOf(block) - 1];
               return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
-            if (key === 'Delete' && sel.head === block.pmTo) return takeBlank(bb.blocks[bb.blocks.indexOf(block) + 1]) ?? [{ op: 'joinWithNext', block: block.index }];
+            if (key === 'Delete' && sel.head === block.pmTo) {
+              const after = bb.blocks[bb.blocks.indexOf(block) + 1];
+              return takeBlank(after) ?? (after ? [{ op: 'joinWithNext', block: block.index }] : []);
+            }
             let other = reach(state.doc, sel.head, key === 'Backspace', byWord);
             // As many of the presses as there are letters for in this paragraph.
             for (let next = other; pressed.times > 0; other = next) {

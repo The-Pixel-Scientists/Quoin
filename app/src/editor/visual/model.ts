@@ -1500,7 +1500,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   if (nodes.length === 0) {
     nodes.push(schema.nodes['paragraph']!.create({ index: -1, from: 0, to: 0 }));
     const end = bytes(view.source);
-    blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true });
+    blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true, blank: { start: end, end }, keep: true });
   }
   placed.set(view, pictures);
   return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };

@@ -33,7 +33,7 @@ impl Document {
     /// Patch to put `markup`, words of one paragraph, among the words at
     /// `at`, with where the cursor goes after them.
     pub fn paste_words(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
-        if self.blocks().is_empty() {
+        if self.source().is_empty() {
             let text = markup.to_string();
             return self.tried(Patch { range: 0..0, text }, markup);
         }
@@ -88,7 +88,7 @@ impl Document {
     /// Patch to put `markup`, one or more blocks, at `at`: where the words
     /// split, or below a heading the cursor is at the end of.
     pub fn paste_written(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
-        if self.blocks().is_empty() {
+        if self.source().is_empty() {
             let text = markup.to_string();
             return self.tried(Patch { range: 0..0, text }, markup);
         }

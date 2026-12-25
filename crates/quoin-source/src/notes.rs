@@ -497,7 +497,7 @@ impl Document {
     }
 
     /// Whether `call` only dresses the words it holds.
-    fn call_dresses(&self, call: &LinkedNode) -> bool {
+    pub(crate) fn call_dresses(&self, call: &LinkedNode) -> bool {
         let mut parts = call.children();
         let name = parts.next().and_then(|c| callee_name(c.get()));
         name.is_some_and(|name| {

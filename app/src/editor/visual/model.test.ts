@@ -305,6 +305,13 @@ describe('selections that start or end on locked Typst (#114)', () => {
   });
 });
 
+it('has a line to write on in a file with nothing in it', () => {
+  const built = build({ source: '', blocks: [] });
+  expect(built.blocks).toHaveLength(1);
+  expect(built.blocks[0]).toMatchObject({ editable: true, keep: true, blank: { start: 0, end: 0 } });
+  expect(toSourceRange(built, 1, 1)).toEqual({ from: 0, to: 0 });
+});
+
 describe('reach', () => {
   const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('Two  brown foxes, 👩‍🚒 end')])]);
   const text = doc.textContent;

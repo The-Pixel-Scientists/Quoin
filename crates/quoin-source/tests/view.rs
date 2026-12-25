@@ -287,7 +287,8 @@ fn a_new_line_in_the_same_paragraph() {
     ] {
         assert_eq!(broken(from).unwrap(), to);
     }
-    assert!(broken("A\n\n|\n\nB\n").is_err());
+    // An empty paragraph is an empty line already.
+    assert_eq!(broken("A\n\n|\n\nB\n").unwrap(), "A\n\n|\n\nB\n");
 }
 
 #[test]

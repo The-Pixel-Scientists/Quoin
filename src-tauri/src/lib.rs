@@ -22,6 +22,8 @@ mod parcel;
 pub mod presets;
 pub mod print;
 mod publish;
+#[cfg(test)]
+mod random_writer;
 mod reviewed;
 pub mod samples;
 pub mod search;

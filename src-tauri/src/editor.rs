@@ -600,6 +600,22 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// Where typing, pasting, deleting and Enter change the words.
+    fn places(&mut self) -> Vec<&mut usize> {
+        match self {
+            Self::InsertText { at, .. }
+            | Self::InsertMarked { at, .. }
+            | Self::PasteText { at, .. }
+            | Self::PasteRich { at, .. }
+            | Self::SplitBlock { at }
+            | Self::BreakLine { at } => vec![at],
+            Self::DeleteRange { from, to, .. } | Self::ReplaceText { from, to, .. } => {
+                vec![from, to]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether the document's frames file has to be this version's.
     pub fn uses_frames(&self) -> bool {
         matches!(
@@ -917,6 +933,7 @@ struct Step {
     moved: Option<(usize, usize)>,
 }
 
+#[derive(Clone)]
 struct Change {
     patch: Patch,
     locked: bool,
@@ -1070,6 +1087,54 @@ impl EditorDoc {
     }
 
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
+        let joining = self.joining;
+        let made = self.edit_after(edit, now, Vec::new());
+        let Err(why) = made else { return made };
+        if why != describe(EditError::BreaksSyntax) {
+            return Err(why);
+        }
+        // Signs do not work inside a word: `x*bold*` is an open star. With
+        // the bold and italic beside it written as calls, and brackets that
+        // lose their other half as words, the edit may do.
+        let mut edit = edit.clone();
+        let places = edit.places();
+        let (Some(from), Some(to)) = (places.iter().min(), places.iter().max()) else {
+            return Err(why);
+        };
+        let at = **from..**to;
+        let Some((patch, signs)) = self.doc.signs_apart(at) else {
+            return Err(why);
+        };
+        let calls = Change {
+            patch,
+            locked: false,
+        };
+        let Ok(back) = apply_all(&mut self.doc, &[calls]) else {
+            return Err(why);
+        };
+        self.joining = joining;
+        for at in edit.places() {
+            *at = signs
+                .iter()
+                .fold(*at, |at, patch| match patch.range.end <= at {
+                    true => at + patch.text.len() - patch.range.len(),
+                    false => at,
+                });
+        }
+        self.edit_after(&edit, now, back.changes.clone())
+            .map_err(|_| {
+                let _ = put_back(&mut self.doc, &back.changes);
+                why
+            })
+    }
+
+    /// The edit itself. `before` undoes what was changed for it already.
+    fn edit_after(
+        &mut self,
+        edit: &Edit,
+        now: Instant,
+        before: Vec<Change>,
+    ) -> Result<View, String> {
         let joining = std::mem::take(&mut self.joining);
         let d = &self.doc;
         let mut set_caret = None;
@@ -1099,7 +1164,7 @@ impl EditorDoc {
                 let Some(step) = from.pop() else {
                     return Ok(self.view(None));
                 };
-                let back = match apply_all(&mut self.doc, &step.changes) {
+                let back = match put_back(&mut self.doc, &step.changes) {
                     Ok(back) => back,
                     Err(e) => {
                         from.push(step);
@@ -1539,24 +1604,32 @@ impl EditorDoc {
         }
         .map_err(describe)?;
         let patch = self.doc.keep_semicolon(patch);
+        let patch = match edit {
+            // What is typed over the words comes next.
+            Edit::DeleteRange { then: true, .. } => patch,
+            Edit::DeleteRange { .. } | Edit::InsertText { .. } => self.doc.apart_from_item(patch),
+            _ => patch,
+        };
         if patch.range.is_empty() && patch.text.is_empty() {
             // Room already, or in its place already: only the cursor moves.
             return Ok(self.view(set_caret));
         }
         let caret = set_caret.or(match edit {
+            // What follows a list pasted into bold words starts bold again.
+            Edit::PasteText { at, .. } => {
+                let opens = self.doc.opens_again(*at);
+                let pasted = patch.text.strip_suffix(&opens).unwrap_or(&patch.text);
+                Some(patch.range.start + pasted.trim_end_matches('\n').len())
+            }
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. }
-            | Edit::PasteText { .. }
-            | Edit::PasteRich { .. }
-            | Edit::StartBlock { .. } => {
+            Edit::InsertText { .. } | Edit::PasteRich { .. } | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.
-            Edit::JoinWithNext { .. } | Edit::BreakLine { .. } => {
-                Some(patch.range.start + patch.text.len())
-            }
+            Edit::JoinWithNext { .. } => Some(patch.range.start + 1),
+            Edit::BreakLine { .. } => Some(patch.range.start + patch.text.len()),
             // An empty item that ended its list leaves the cursor on the
             // empty line, after the second line break.
             Edit::SplitBlock { .. }
@@ -1589,6 +1662,17 @@ impl EditorDoc {
             Edit::DeleteRange { .. }
                 if patch.text.contains('=')
                     && patch.text.trim().trim_start_matches('=').is_empty() =>
+            {
+                Some(patch.range.start + patch.text.len())
+            }
+            // What came before a quotation is gone: the cursor goes in it.
+            Edit::DeleteRange { .. }
+                if patch.text.starts_with('#')
+                    && patch.text.trim_end_matches(['*', '_']).ends_with('[')
+                    && matches!(
+                        self.doc.source()[..patch.range.start].chars().next_back(),
+                        None | Some('\n')
+                    ) =>
             {
                 Some(patch.range.start + patch.text.len())
             }
@@ -1661,7 +1745,7 @@ impl EditorDoc {
                 Listing::Add(patch) => Some(patch),
                 // A citation of an entry that nothing reads stops the pages.
                 Listing::ByHand => {
-                    let _ = apply_all(&mut self.doc, &back.changes);
+                    let _ = put_back(&mut self.doc, &back.changes);
                     return Err(format!(
                         "The bibliography in this file gets its list of files from other Typst, which Quoin does not change. Add \"/{file}\" to that list in the Typst view, then add the citation again."
                     ));
@@ -1704,13 +1788,14 @@ impl EditorDoc {
                 Ok(first) => back.changes.splice(0..0, first.changes),
                 Err(e) => {
                     // All or nothing: the edit alone would be an error.
-                    let _ = apply_all(&mut self.doc, &back.changes);
+                    let _ = put_back(&mut self.doc, &back.changes);
                     return Err(describe(e));
                 }
             };
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
         }
+        back.changes.extend(before);
         self.keep_run(back, edit, run, joining);
         // A step of its own, so one Undo gives back what was typed (#269).
         if let (Some(mut patch), Some(typed)) = (signs, caret) {
@@ -1777,6 +1862,28 @@ fn selecting(
     })
 }
 
+/// Undoes changes that [`apply_all`] made, or does undone ones again. Answers
+/// what takes that back.
+fn put_back(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
+    let mut back: Vec<Change> = Vec::new();
+    for Change { patch, locked } in changes {
+        let patch = match doc.put_back(patch) {
+            Ok(patch) => patch,
+            Err(e) => {
+                let _ = put_back(doc, &back);
+                return Err(e);
+            }
+        };
+        let locked = *locked;
+        back.insert(0, Change { patch, locked });
+    }
+    Ok(Step {
+        changes: back,
+        assistant: false,
+        moved: None,
+    })
+}
+
 /// Applies `changes` in order and answers the step that takes them back.
 /// On error nothing changes.
 fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> {
@@ -1796,7 +1903,7 @@ fn apply_all(doc: &mut Document, changes: &[Change]) -> Result<Step, EditError> 
                 },
             ),
             Err(e) => {
-                let _ = apply_all(doc, &back);
+                let _ = put_back(doc, &back);
                 return Err(e);
             }
         }
@@ -1946,6 +2053,69 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn an_edit_beside_bold_words_writes_them_as_a_call() {
+        let at = "One ".len();
+        for (source, asked, made, caret) in [
+            (
+                "One *two* x\n",
+                Edit::InsertText {
+                    at,
+                    text: "a".into(),
+                },
+                "One a#strong[two] x\n",
+                "One a",
+            ),
+            (
+                "One *two* x\n",
+                Edit::DeleteRange {
+                    from: at - 1,
+                    to: at,
+                    pressed: false,
+                    then: false,
+                },
+                "One#strong[two] x\n",
+                "One",
+            ),
+            (
+                "See [1] x\n",
+                Edit::DeleteRange {
+                    from: at,
+                    to: at + 1,
+                    pressed: true,
+                    then: false,
+                },
+                "See 1\\] x\n",
+                "See ",
+            ),
+        ] {
+            let mut doc = EditorDoc::open(source, []);
+            let v = edit(&mut doc, asked);
+            assert_eq!(v.source, made);
+            assert_eq!(v.caret, Some(caret.len()));
+            // One step to take back, and to do again.
+            assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+            assert_eq!(edit(&mut doc, Edit::Redo).source, made);
+        }
+    }
+
+    #[test]
+    fn deleting_up_to_a_quotation_leaves_the_cursor_in_it() {
+        let source = "One\n\n#quote(block: true)[Said by.]\n";
+        let mut doc = EditorDoc::open(source, []);
+        let v = edit(
+            &mut doc,
+            Edit::DeleteRange {
+                from: 0,
+                to: source.find("by").unwrap(),
+                pressed: false,
+                then: true,
+            },
+        );
+        assert_eq!(v.source, "#quote(block: true)[by.]\n");
+        assert_eq!(v.caret, v.source.find("by"));
     }
 
     #[test]

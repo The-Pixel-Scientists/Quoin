@@ -1211,7 +1211,8 @@ impl Document {
         let s = self.source();
         let words = &s[next.range.clone()];
         let sign = match next.kind {
-            BlockKind::Paragraph => 0,
+            // The space left where its first word was.
+            BlockKind::Paragraph => words.len() - words.trim_start_matches(' ').len(),
             BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
                 words.find(' ').map_or(words.len(), |i| i + 1)
             }

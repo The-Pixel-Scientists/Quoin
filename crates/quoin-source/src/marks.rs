@@ -132,7 +132,7 @@ pub(crate) fn call_end(after: &str) -> String {
 }
 
 /// The patch that makes `was` read `now`.
-fn between(was: &str, now: &str) -> Patch {
+pub(crate) fn between(was: &str, now: &str) -> Patch {
     let same = |a: &mut dyn Iterator<Item = (char, char)>| {
         a.take_while(|(a, b)| a == b)
             .map(|(a, _)| a.len_utf8())
@@ -166,10 +166,8 @@ pub(crate) fn split(around: &[Dress], mut at: usize) -> (usize, String, String) 
 }
 
 impl Document {
-    /// Patch to put `mark` on the text in `range`, or to take it off where
-    /// all of that text has it. The rest of what had it keeps it. Answers
-    /// where the text then is, too.
-    pub fn make_marked(
+    /// [`Document::make_marked`] for words in one paragraph.
+    pub(crate) fn mark_words(
         &self,
         range: Range<usize>,
         mark: Dressing,
@@ -301,7 +299,7 @@ impl Document {
         let (Patch { range: r, text }, bare) = made;
         let next = format!("{}{text}{}", &s[..r.start], &s[r.end..]);
         let next = Document::open(next, self.config.clone());
-        let (Patch { range: r, text }, selected) = next.make_marked(bare, mark)?;
+        let (Patch { range: r, text }, selected) = next.mark_words(bare, mark)?;
         let t = next.source();
         let made = format!("{}{text}{}", &t[..r.start], &t[r.end..]);
         Ok(Some((between(s, &made), selected)))
@@ -309,7 +307,10 @@ impl Document {
 
     /// `made`, unless it changes what the text says, as a mark that starts
     /// or ends between two brackets the person typed would.
-    fn same_words(&self, made: (Patch, Range<usize>)) -> Result<(Patch, Range<usize>), EditError> {
+    pub(crate) fn same_words(
+        &self,
+        made: (Patch, Range<usize>),
+    ) -> Result<(Patch, Range<usize>), EditError> {
         let s = self.source();
         let Patch { range, text } = &made.0;
         let next = format!("{}{text}{}", &s[..range.start], &s[range.end..]);
@@ -320,8 +321,8 @@ impl Document {
         Ok(made)
     }
 
-    /// Whether all the text in `range` has `mark`, in pieces of its own.
-    fn all_marked(&self, range: &Range<usize>, mark: Dressing) -> bool {
+    /// Where each piece of text in `range` starts.
+    pub(crate) fn text_in(&self, range: &Range<usize>) -> Vec<usize> {
         fn words(node: &LinkedNode, within: &Range<usize>, out: &mut Vec<usize>) {
             let r = node.range();
             if r.end <= within.start || r.start >= within.end {
@@ -333,6 +334,7 @@ impl Document {
                 | SyntaxKind::Escape
                 | SyntaxKind::SmartQuote
                 | SyntaxKind::Shorthand => out.push(r.start.max(within.start)),
+                SyntaxKind::Equation | SyntaxKind::Raw => {}
                 kind => {
                     for child in node.children() {
                         // What a call holds, not what is said of it.
@@ -343,11 +345,17 @@ impl Document {
                 }
             }
         }
+        let mut at = Vec::new();
+        words(&LinkedNode::new(self.syntax()), range, &mut at);
+        at
+    }
+
+    /// Whether all the text in `range` has `mark`, in pieces of its own.
+    pub(crate) fn all_marked(&self, range: &Range<usize>, mark: Dressing) -> bool {
         if matches!(mark, Dressing::Colour(_)) {
             return false;
         }
-        let mut at = Vec::new();
-        words(&LinkedNode::new(self.syntax()), range, &mut at);
+        let at = self.text_in(range);
         let has = |at: usize| {
             let around = self.dress_around(at + 1);
             around
@@ -359,7 +367,7 @@ impl Document {
 
     /// Whether a call in the text ends at `at`, where a bracket or a full
     /// stop would carry it on.
-    fn call_ends_at(&self, at: usize) -> bool {
+    pub(crate) fn call_ends_at(&self, at: usize) -> bool {
         let leaf = LinkedNode::new(self.syntax()).leaf_at(at, Side::Before);
         std::iter::successors(leaf, |n| n.parent().cloned())
             .take_while(|n| n.range().end == at)
@@ -433,7 +441,9 @@ impl Document {
         } else {
             close_new
         };
-        let start = whole.start + text.len() + open_new.len() + opens.len() + (range.start - from);
+        // The words may start after the end of something they do not hold.
+        let first_word = range.start.max(from);
+        let start = whole.start + text.len() + open_new.len() + opens.len() + (first_word - from);
         text.push_str(&format!("{open_new}{middle}{close_new}"));
         if !last.is_empty() {
             text.push_str(&again(&last, &text, &s[whole.end..]));
@@ -442,7 +452,7 @@ impl Document {
             range: whole.clone(),
             text,
         };
-        (patch, start..start + range.len())
+        (patch, start..start + range.end.saturating_sub(first_word))
     }
 
     /// Where markup in `range` that `mark` makes needless opens and closes.

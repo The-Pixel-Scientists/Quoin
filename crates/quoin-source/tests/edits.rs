@@ -282,8 +282,174 @@ fn delete_at_the_end_joins_paragraphs() {
     let p = doc.join_with_next(0).unwrap();
     doc.apply(&p).unwrap();
     assert_eq!(doc.source(), "First. Second.");
-    let doc = open("First.\n\n= Heading");
-    assert_eq!(doc.join_with_next(0), Err(EditError::NoNeighbour));
+}
+
+#[test]
+fn delete_takes_in_a_heading_an_item_or_a_quotation() {
+    for (source, made) in [
+        ("First.\n\n= Heading\n", "First. Heading\n"),
+        ("First.\n\n- one\n- two\n", "First. one\n- two\n"),
+        ("First.\n\n Two.\n", "First. Two.\n"),
+        ("= Title\n\nTwo\nlines\n", "= Title Two lines\n"),
+        ("One\n\n#quote(block: true)[Two.]\n", "One Two.\n"),
+        ("One\n\n#align(center)[ Two. ]\n", "One Two.\n"),
+        (
+            "#quote(block: true)[One.]\n\nTwo\n",
+            "#quote(block: true)[One. Two]\n",
+        ),
+        (
+            "#quote(block: true)[One.]\n\n#align(right)[Two]\n",
+            "#quote(block: true)[One. Two]\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        doc.apply(&doc.join_with_next(0).unwrap()).unwrap();
+        assert_eq!(doc.source(), made);
+    }
+    for source in [
+        // Whose words they are would be lost.
+        "One\n\n#quote(block: true, attribution: [Ann])[Two.]\n",
+        "One\n\n#figure(image(\"a.png\"))\n",
+        "One\n",
+    ] {
+        let doc = open(source);
+        assert_eq!(doc.join_with_next(0), Err(EditError::NoNeighbour));
+    }
+}
+
+/// `source` with `[[` and `]]` around the words to delete, and what is left.
+#[track_caller]
+fn deleted(source: &str, left: &str) {
+    let from = source.find("[[").unwrap();
+    let to = source.find("]]").unwrap() - 2;
+    let mut doc = open(&source.replacen("[[", "", 1).replacen("]]", "", 1));
+    let patch = doc.delete_range(from..to).unwrap();
+    doc.apply(&patch).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(doc.source(), left);
+}
+
+#[test]
+fn what_a_selection_cuts_through_keeps_the_rest_of_its_words() {
+    deleted("One [[two *bo]]ld* x\n", "One *ld* x\n");
+    deleted("*bo[[ld* two]] x\n", "*bo* x\n");
+    deleted(
+        "One [[two\n\n#quote(block: true)[Said]] by.]\n",
+        "One \n\n#quote(block: true)[ by.]\n",
+    );
+    deleted(
+        "#quote(block: true)[Said[[ by.]\n\n]]Last\n",
+        "#quote(block: true)[Said]\n\nLast\n",
+    );
+    deleted(
+        "= A[[\n\n#quote(block: true)[One]] two]\n",
+        "= A\n\n#quote(block: true)[ two]\n",
+    );
+    deleted(
+        "#table(columns: 2, [A[[b], [c]]d])\n",
+        "#table(columns: 2, [A], [d])\n",
+    );
+    // Else the brackets would be the call's.
+    deleted("#sub[a][[ b]][c]\n", "#sub[a];[c]\n");
+    // Centred words that lose all they hold go too.
+    deleted("One[[\n\n#align(center)[Two]]]\n", "One\n");
+}
+
+#[test]
+fn a_selection_that_starts_at_a_bare_heading_goes() {
+    deleted("a\n\n=[[\n\n- x]]\n", "a\n\n\n");
+    deleted("a\n\n=[[\n\n\\*]]b\n", "a\n\nb\n");
+}
+
+#[test]
+fn signs_beside_an_edit_are_written_as_calls() {
+    let doc = open("a *b* [1] _c_\n");
+    let made = |range| {
+        let mut doc = open(doc.source());
+        doc.apply(&doc.signs_apart(range).unwrap().0).unwrap();
+        doc.source().to_string()
+    };
+    assert_eq!(made(1..2), "a #strong[b] [1] _c_\n");
+    assert_eq!(made(12..12), "a *b* [1] #emph[c]\n");
+    // Only a bracket that loses the other one.
+    assert_eq!(made(6..7), "a *b* \\[1\\] _c_\n");
+    assert_eq!(doc.signs_apart(6..9), None);
+}
+
+#[test]
+fn a_new_file_takes_words() {
+    for source in ["", " ", "\n"] {
+        let mut doc = open(source);
+        doc.apply(&doc.insert_text(0, "One").unwrap()).unwrap();
+        assert_eq!(doc.source().trim(), "One", "{source:?}");
+    }
+}
+
+#[test]
+fn typing_over_the_first_word_stays_in_its_paragraph() {
+    for (source, at) in [
+        ("First.\n\nOne two.\n", 8),
+        ("One two.\n", 0),
+        ("- One two\n", 2),
+    ] {
+        let mut doc = open(source);
+        doc.apply(&doc.delete_range(at..at + 3).unwrap()).unwrap();
+        doc.apply(&doc.insert_text(at, "Three").unwrap()).unwrap();
+        assert_eq!(doc.source(), source.replacen("One", "Three", 1));
+    }
+}
+
+#[test]
+fn a_paragraph_after_a_list_does_not_start_with_a_space() {
+    // Typst would take it into the item.
+    let mut doc = open("- a\n\nOne two.\n");
+    let patch = doc.apart_from_item(doc.delete_range(5..8).unwrap());
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "- a\n\ntwo.\n");
+    let patch = doc.apart_from_item(doc.insert_text(5, " ").unwrap());
+    assert!(patch.text.is_empty() && patch.range.is_empty());
+}
+
+#[test]
+fn typed_words_stay_apart_from_the_signs_before_them() {
+    for (source, at, text, made) in [
+        ("= A\n\n=\n", 6, "x", "= A\n\n= x\n"),
+        ("a \\\nb\n", 3, "x", "a \\ x\nb\n"),
+        (
+            "#quote(block: true)[ ]\n",
+            21,
+            "1. ",
+            "#quote(block: true)[ 1\\. ]\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        doc.apply(&doc.insert_text(at, text).unwrap()).unwrap();
+        assert_eq!(doc.source(), made);
+    }
+}
+
+#[test]
+fn items_apart_from_each_other_are_lines_of_their_own() {
+    let doc = open("- One\n\n  - In\n\n  - In too\n- \n\n  - Under none\n");
+    let items: Vec<usize> = doc
+        .blocks()
+        .iter()
+        .filter(|b| b.kind == BlockKind::ListItem)
+        .map(|b| b.depth)
+        .collect();
+    assert_eq!(items, [0, 1, 1, 0, 1]);
+}
+
+#[test]
+fn paragraphs_pasted_into_bold_words_are_bold_each() {
+    for (pasted, made) in [
+        ("x\n\ny", "a *bo x*\n\n*yld* c\n"),
+        ("- x\n- y", "a *bo*\n\n- x\n- y\n\n*ld* c\n"),
+    ] {
+        let mut doc = open("a *bo ld* c\n");
+        let at = if pasted.starts_with('-') { 5 } else { 6 };
+        doc.apply(&doc.paste_text(at, pasted).unwrap()).unwrap();
+        assert_eq!(doc.source(), made);
+    }
 }
 
 #[test]
@@ -297,8 +463,10 @@ fn backspace_after_a_heading_or_item_joins_a_one_line_paragraph() {
         doc.apply(&doc.join_with_next(0).unwrap()).unwrap();
         assert_eq!(doc.source(), joined);
     }
-    let doc = open("= Title\n\nTwo\nlines.");
-    assert_eq!(doc.join_with_next(0), Err(EditError::MultiLine));
+    // Two lines go on the heading's one.
+    let mut doc = open("= Title\n\nTwo\nlines.");
+    doc.apply(&doc.join_with_next(0).unwrap()).unwrap();
+    assert_eq!(doc.source(), "= Title Two lines.");
 }
 
 #[test]
@@ -314,11 +482,51 @@ fn block_kinds_change_by_their_markers() {
         .unwrap();
     assert_eq!(doc.source(), "Title");
     assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
-    let doc = open("Two\nlines");
-    assert_eq!(
-        doc.set_block_kind(0, BlockKind::Heading(1)),
-        Err(EditError::MultiLine)
-    );
+}
+
+#[test]
+fn words_over_several_lines_change_kind_on_one() {
+    let heading = BlockKind::Heading(1);
+    for (source, kind, made) in [
+        ("Two\nlines\n", heading.clone(), "= Two lines\n"),
+        (
+            "See #link(\"a\")[b\nc] and\nso on.\n",
+            heading.clone(),
+            "= See #link(\"a\")[b\nc] and so on.\n",
+        ),
+        ("- a\n  b\n  - c\n", heading.clone(), "= a b\n  - c\n"),
+        // One kind of item is written over as many lines as another.
+        (
+            "- a\n  b\n\n  c\n",
+            BlockKind::EnumItem,
+            "+ a\n  b\n\n  c\n",
+        ),
+    ] {
+        let mut doc = open(source);
+        doc.apply(&doc.set_block_kind(0, kind).unwrap()).unwrap();
+        assert_eq!(doc.source(), made);
+    }
+    for source in ["#figure(\n[x])\n", "a $\nb$\n"] {
+        let doc = open(source);
+        let made = doc.set_block_kind(0, heading.clone());
+        assert_eq!(made, Err(EditError::MultiLine), "{source:?}");
+    }
+}
+
+#[test]
+fn an_item_that_holds_a_list_does_not_become_one_line() {
+    let doc = open("- Two\n  - Three\n\n  More of three.\n");
+    for kind in [BlockKind::Heading(1), BlockKind::Paragraph] {
+        assert_eq!(doc.set_block_kind(0, kind), Err(EditError::MultiLine));
+    }
+}
+
+#[test]
+fn a_nested_item_leaves_its_list_as_a_heading() {
+    let mut doc = open("- Two\n  - Three\n  - Four\n");
+    let made = doc.set_block_kind(2, BlockKind::Heading(3)).unwrap();
+    doc.apply(&made).unwrap();
+    assert_eq!(doc.source(), "- Two\n=== Three\n  - Four\n");
 }
 
 #[test]
@@ -746,7 +954,7 @@ fn pasted_lines_keep_apart_as_lists_tables_and_paragraphs() {
     let mut doc = open("Alpha one.");
     let p = doc.paste_text(5, "- x\n- y").unwrap();
     doc.apply(&p).unwrap();
-    assert_eq!(doc.source(), "Alpha\n\n- x\n- y\n\n one.");
+    assert_eq!(doc.source(), "Alpha\n\n- x\n- y\n\none.");
     // Prose with blank lines still reads single breaks as wrapping.
     let mut doc = open("Alpha.");
     doc.apply(&doc.paste_text(6, " A wrapped\nline.\n\nNext.").unwrap())

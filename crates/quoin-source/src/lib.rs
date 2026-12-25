@@ -8,13 +8,14 @@
 
 use std::ops::Range;
 
-use typst_syntax::{Source, SyntaxKind, SyntaxNode, parse};
+use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 mod clip;
 pub use clip::is_plain_equation;
 mod counting;
+mod cut;
 pub use counting::{Counting, counting_at_start};
 mod data;
 pub use data::{
@@ -33,6 +34,7 @@ pub use highlight::{Token, highlight};
 mod labels;
 pub use labels::{Nameless, Target};
 mod insert;
+mod many;
 mod marks;
 mod moves;
 mod notes;
@@ -477,6 +479,16 @@ impl Document {
         }
         let mut blocks = map_blocks(root, &effective);
         give_trailing_spaces(&mut blocks, src.text());
+        give_leading_spaces(&mut blocks, src.text());
+        if blocks.is_empty() {
+            // A file with nothing in it is one empty line to write on.
+            blocks.push(Block {
+                kind: BlockKind::Break,
+                range: 0..0,
+                locked: Vec::new(),
+                depth: 0,
+            });
+        }
         Self {
             src,
             blocks,
@@ -549,6 +561,16 @@ impl Document {
     fn owned_block_for(&self, range: &Range<usize>) -> Result<&Block, EditError> {
         if range.start > range.end || range.end > self.src.text().len() {
             return Err(EditError::OutOfBounds);
+        }
+        if !self.src.text().is_char_boundary(range.start)
+            || !self.src.text().is_char_boundary(range.end)
+        {
+            return Err(EditError::OutOfBounds);
+        }
+        if let [block] = self.blocks.as_slice()
+            && block.kind == BlockKind::Break
+        {
+            return Ok(block);
         }
         // An insertion at the very end of a block belongs to that block.
         // An insertion at a block's start belongs to that block unless it
@@ -638,11 +660,41 @@ impl Document {
         if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        let before = self.src.text()[..at].chars().next_back();
+        let line = &self.src.text()[..at];
+        let number = text.starts_with(|c: char| c.is_ascii_digit());
+        let words = line
+            .trim_end_matches(|c: char| number && c.is_ascii_digit())
+            .trim_end_matches([' ', '\t']);
+        // The spaces a line starts with do not count.
+        let of_item = is_item(&block.kind)
+            && line.get(block.range.start..).is_some_and(|l| {
+                nothing_but_a_marker(l.trim_end_matches(|c: char| c.is_ascii_digit()))
+            });
+        let before = match words.ends_with(['\n', '[']) {
+            true => words.chars().next_back(),
+            false if of_item => Some('\n'),
+            false => line.chars().next_back(),
+        };
         let after = self.src.text()[at..].chars().next();
         let mut text = escape_text(text, before, after);
+        // The backslash that breaks a line needs a space after it.
+        let breaks = |n: &LinkedNode| n.kind() == SyntaxKind::Linebreak && n.range().end == at;
+        if !text.starts_with(' ')
+            && LinkedNode::new(self.src.root())
+                .leaf_at(at, typst_syntax::Side::Before)
+                .is_some_and(|n| breaks(&n))
+        {
+            text.insert(0, ' ');
+        }
         if text.starts_with('.') && self.after_a_year(at) {
             text.insert(0, '\\');
+        }
+        // A heading or an item needs a space after its signs.
+        if matches!(block.kind, BlockKind::Heading(_)) || is_item(&block.kind) {
+            let signs = &self.src.text()[block.range.start..at.max(block.range.start)];
+            if !signs.is_empty() && signs.chars().all(|c| "=-+.0123456789".contains(c)) {
+                text.insert(0, ' ');
+            }
         }
         Ok(Patch {
             range: at..at,
@@ -656,9 +708,16 @@ impl Document {
         let line = &self.src.text()[..at];
         let line = &line[line.rfind('\n').map_or(0, |i| i + 1)..];
         let before = line.trim_end_matches(|c: char| c.is_ascii_digit());
-        line.len() - before.len() > MOST_FIGURES
-            && (nothing_but_a_marker(before)
-                || before.strip_suffix('[').is_some_and(|b| !b.ends_with('\\')))
+        // In brackets and in an item nothing makes a list as you type, so no
+        // number may.
+        let in_brackets = before
+            .trim_end_matches([' ', '\t'])
+            .strip_suffix('[')
+            .is_some_and(|b| !b.ends_with('\\'));
+        let figures = line.len() - before.len();
+        let in_item = !before.trim().is_empty() && nothing_but_a_marker(before);
+        figures > 0 && (in_brackets || in_item)
+            || figures > MOST_FIGURES && nothing_but_a_marker(before)
     }
 
     /// Typing into an empty paragraph: Enter at the end of a block leaves
@@ -717,10 +776,12 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         // The text before `at` stays in its block and the text after it
-        // follows the pasted blocks as a paragraph of its own.
+        // follows the pasted blocks as a paragraph of its own, each still
+        // bold or struck through where it was.
+        let (at, closes, opens) = self.split_markup(at, None);
         let tail = s[at..block.range.end].trim();
         let head_empty = s[block.range.start..at].trim().is_empty();
-        let mut text = String::new();
+        let mut text = closes;
         if !head_empty {
             text.push_str("\n\n");
         }
@@ -728,10 +789,13 @@ impl Document {
         if !tail.is_empty() || block.range.end < s.len() {
             text.push_str("\n\n");
         }
+        let spaces = s[at..].len() - s[at..].trim_start_matches(' ').len();
+        let end = if tail.is_empty() { at } else { at + spaces };
+        text.push_str(&opens);
         // Pasted at the very start, the blocks go in before this one.
         let start = if head_empty { block.range.start } else { at };
         Ok(Patch {
-            range: start..at,
+            range: start..end,
             text,
         })
     }
@@ -747,12 +811,17 @@ impl Document {
         let s = self.src.text();
         let before = s[blank.start..at].matches('\n').count();
         let after = s[at..blank.end].matches('\n').count();
-        if before < 2
+        // Nothing comes before the first line of the file to keep apart from.
+        // On a line of its own, one line end more makes the empty line.
+        if (before < 1 && blank.start > 0)
             || !s[blank.clone()]
                 .trim_matches([' ', '\t', '\r', '\n'])
                 .is_empty()
         {
             return Err(EditError::WrongKind);
+        }
+        if before == 1 && blank.start > 0 {
+            written.insert(0, '\n');
         }
         if blank.end < s.len() {
             for _ in after..2 {
@@ -796,6 +865,11 @@ impl Document {
             text: escape_text(text, before, after),
             range,
         })
+    }
+
+    /// The markup that words after a split at `at` start with again.
+    pub fn opens_again(&self, at: usize) -> String {
+        self.split_markup(at, None).2
     }
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
@@ -848,6 +922,8 @@ impl Document {
         }
         let separator = match block.kind {
             BlockKind::Paragraph | BlockKind::Heading(_) => "\n\n".to_string(),
+            // A new item cannot start inside brackets.
+            _ if self.in_brackets(at) > 0 => " ".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
             BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
             _ => return Err(EditError::WrongKind),
@@ -855,13 +931,20 @@ impl Document {
         if !self.src.text().is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
+        // Bold does not go on over an empty line: each paragraph has its own.
+        let (at, closes, opens) = match separator.contains('\n') {
+            true => self.split_markup(at, None),
+            false => (at, String::new(), String::new()),
+        };
         let before = self.src.text()[..at].chars().next_back();
         let after = self.src.text()[at..].chars().next();
         let last = paragraphs.len() - 1;
         let mut out = String::new();
         for (i, p) in paragraphs.iter().enumerate() {
             if i > 0 {
+                out.push_str(&closes);
                 out.push_str(&separator);
+                out.push_str(&opens);
             }
             let b = if i == 0 {
                 before
@@ -875,6 +958,30 @@ impl Document {
             range: at..at,
             text: out,
         })
+    }
+
+    /// How many of the calls around `at` only dress words.
+    fn calls_around(&self, at: usize) -> usize {
+        let around = self.dress_around(at);
+        around.iter().filter(|d| d.1.starts_with('#')).count()
+    }
+
+    /// How many brackets of calls `at` is in, such as a footnote's.
+    fn in_brackets(&self, at: usize) -> usize {
+        let mut depth = 0;
+        let mut node = LinkedNode::new(self.src.root());
+        loop {
+            let next = node
+                .children()
+                .find(|c| c.range().start < at && at < c.range().end);
+            match next {
+                Some(c) => {
+                    depth += usize::from(c.kind() == SyntaxKind::ContentBlock);
+                    node = c;
+                }
+                None => return depth,
+            }
+        }
     }
 
     /// Patch to set the level of the heading at `block`.
@@ -975,7 +1082,7 @@ impl Document {
     pub fn break_line(&self, at: usize) -> Result<Patch, EditError> {
         let block = self.block_for_words(at)?;
         if block.kind == BlockKind::Break {
-            return Err(EditError::WrongKind);
+            return self.write_in_blank(block.range.clone(), at, String::new());
         }
         let s = self.src.text();
         let spaces = s[at..].len() - s[at..].trim_start_matches([' ', '\t']).len();
@@ -1178,6 +1285,10 @@ impl Document {
     /// becomes two, and a list item gets a new item after it.
     pub fn split_block(&self, at: usize) -> Result<Patch, EditError> {
         let block = self.owned_block_for(&(at..at))?;
+        if block.kind == BlockKind::Break {
+            // The empty line is there already.
+            return self.write_in_blank(block.range.clone(), at, String::new());
+        }
         // Return on an empty item ends the list: the item becomes the empty
         // line after it (#122).
         if is_item(&block.kind) {
@@ -1196,6 +1307,10 @@ impl Document {
                 });
             }
         }
+        if block.kind != BlockKind::Paragraph && self.in_brackets(at) > self.calls_around(at) {
+            // A new item or heading cannot start inside brackets.
+            return Err(EditError::WrongKind);
+        }
         let mut text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
@@ -1207,7 +1322,17 @@ impl Document {
         // Inside bold or italic text the split closes the markup on the old
         // line and opens it again on the new one; at either end of it the
         // split moves outside (#120).
-        let (at, closes, opens) = self.split_markup(at, None);
+        let s = self.src.text();
+        let mut split = self.split_markup(at, None);
+        let spaces = s[at..].len() - s[at..].trim_start_matches(' ').len();
+        if spaces > 0 {
+            // Nothing but a space left in bold is not worth opening it for.
+            let after = self.split_markup(at + spaces, None);
+            if after.2.len() < split.2.len() {
+                split = after;
+            }
+        }
+        let (at, closes, opens) = split;
         if matches!(block.kind, BlockKind::Heading(_)) {
             let own = &self.src.text()[block.range.clone()];
             let signs = own.len() - own.trim_start_matches('=').trim_start_matches(' ').len();
@@ -1237,6 +1362,14 @@ impl Document {
         while end < block.range.end && src[end] == b' ' {
             end += 1;
         }
+        // The backslash of a line break would hide the bracket after it.
+        if !closes.is_empty()
+            && let Some(n) = LinkedNode::new(self.src.root())
+                .leaf_at(start, typst_syntax::Side::Before)
+                .filter(|n| n.kind() == SyntaxKind::Linebreak)
+        {
+            start = n.range().start;
+        }
         // "1. x" or "= x" from the middle of a line stays words at the
         // start of the new one.
         let rest = &self.src.text()[end..block.range.end.max(end)];
@@ -1246,9 +1379,19 @@ impl Document {
         // after it, or there is no empty line to write on.
         let last = text == "\n\n" && end == src.len() && opens.is_empty();
         let text = if last { "\n\n\n" } else { &text };
+        // "1." with nothing after it on its line would be an empty item.
+        let head = &s[block.range.start..start];
+        let number = block.kind == BlockKind::Paragraph && closes.is_empty();
+        let head = match mark_at_start(head).filter(|_| number) {
+            Some(at) => {
+                start = block.range.start + at;
+                format!("\\{}", &head[at..])
+            }
+            None => String::new(),
+        };
         Ok(Patch {
             range: start..end + mark.unwrap_or(0),
-            text: format!("{closes}{text}{opens}{kept}"),
+            text: format!("{head}{closes}{text}{opens}{kept}"),
         })
     }
 
@@ -1320,7 +1463,7 @@ impl Document {
         let mut i = block + 1;
         while i < self.blocks.len() {
             let n = &self.blocks[i];
-            if n.kind == BlockKind::Break && !self.src.text()[n.range.clone()].contains("\n\n") {
+            if n.kind == BlockKind::Break {
                 i += 1;
                 continue;
             }
@@ -1424,24 +1567,85 @@ impl Document {
             i += 1;
         }
         let next = self.blocks.get(i).ok_or(EditError::NoNeighbour)?;
-        // A slot marker stays on a line of its own.
-        if next.kind != BlockKind::Paragraph
-            || self.slot_marker(i).is_some()
-            || self.slot_marker(block).is_some()
-        {
+        // A slot marker stays on a line of its own, and so does a figure.
+        let alone = |i: usize| self.slot_marker(i).is_some() || self.is_figure(i);
+        if alone(block) || alone(i) {
             return Err(EditError::NoNeighbour);
         }
-        if one_line
-            && self.src.text()[next.range.clone()]
-                .trim_end()
-                .contains('\n')
-        {
-            return Err(EditError::MultiLine);
+        // What is left of a heading or an item is its words.
+        let sign = match next.kind {
+            BlockKind::Paragraph => 0,
+            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
+                let text = &self.src.text()[next.range.clone()];
+                text.find(' ').map_or(text.trim_end().len(), |i| i + 1)
+            }
+            _ => return Err(EditError::NoNeighbour),
+        };
+        let s = self.src.text();
+        let words = &s[next.range.start + sign..next.range.end];
+        let sign = sign + words.len() - words.trim_start_matches([' ', '\t']).len();
+        let line = |words: &str| !one_line || !words.trim_end().contains('\n');
+        // The words go into a quotation or centred words before them, and come
+        // out of one that they are in.
+        let apart = |i: usize| self.is_quotation(i) || self.is_aligned(i);
+        if apart(block) || apart(i) {
+            let ends = match apart(block) {
+                true => self.words_held(block).ok_or(EditError::NoNeighbour)?.0.end,
+                false => b.range.end,
+            };
+            let words = match apart(i) {
+                true => match self.words_held(i) {
+                    Some((words, true)) => words,
+                    _ => return Err(EditError::NoNeighbour),
+                },
+                false => next.range.start + sign..next.range.end,
+            };
+            let words = match line(&s[words.clone()]) {
+                true => s[words].to_string(),
+                false => self.on_one_line(words)?,
+            };
+            let words = words.trim_end();
+            let last = next.range.start + s[next.range.clone()].trim_end().len();
+            return Ok(Patch {
+                range: ends..last,
+                text: format!(" {words}{}", s[ends..b.range.end].trim_start()),
+            });
+        }
+        let words = next.range.start + sign..next.range.end;
+        if !line(&s[words.clone()]) {
+            return Ok(Patch {
+                range: b.range.end..next.range.end,
+                text: format!(" {}", self.on_one_line(words)?),
+            });
         }
         Ok(Patch {
-            range: b.range.end..next.range.start,
+            range: b.range.end..words.start,
             text: " ".to_string(),
         })
+    }
+
+    /// Whether a block is a figure, a table or a picture.
+    fn is_figure(&self, block: usize) -> bool {
+        let start = self.blocks[block].range.start + 1;
+        LinkedNode::new(self.src.root())
+            .children()
+            .find(|n| n.range().start == start && n.kind() == SyntaxKind::FuncCall)
+            .and_then(|call| callee_name(call.children().next()?.get()))
+            .is_some_and(|name| ["figure", "table", "image"].contains(&name.as_str()))
+    }
+
+    /// The one paragraph that a quotation or centred words hold, and whether
+    /// they say nothing else, such as whose words they are.
+    fn words_held(&self, block: usize) -> Option<(Range<usize>, bool)> {
+        let s = self.src.text();
+        let (words, only) = self
+            .quoted_words(block)
+            .or_else(|| self.aligned_words(block))?;
+        let one = typst_syntax::parse(&s[words.clone()]).children().all(|n| {
+            let line = matches!(n.kind(), SyntaxKind::Parbreak | SyntaxKind::Heading);
+            !line && item_kind(n).is_none()
+        });
+        one.then_some((words, only))
     }
 
     /// Patch to turn a one-line block into another kind: a paragraph, a
@@ -1459,8 +1663,25 @@ impl Document {
             _ => return Err(EditError::WrongKind),
         };
         if text.trim_end().contains('\n') {
-            return Err(EditError::MultiLine);
+            // One kind of item is written over as many lines as another.
+            return match is_item(&b.kind) && is_item(&kind) {
+                true => self.kind_by_marker(block, marker_len, kind),
+                false => self.kind_on_one_line(block, marker_len, kind),
+            };
         }
+        self.kind_by_marker(block, marker_len, kind)
+    }
+
+    /// [`Document::set_block_kind`] for a block whose signs are `marker_len`
+    /// long, which has no line breaks but those inside brackets.
+    fn kind_by_marker(
+        &self,
+        block: usize,
+        marker_len: usize,
+        kind: BlockKind,
+    ) -> Result<Patch, EditError> {
+        let b = &self.blocks[block];
+        let text = &self.src.text()[b.range.clone()];
         let marker = match kind {
             BlockKind::Paragraph => String::new(),
             BlockKind::Heading(level) if (1..=6).contains(&level) => {
@@ -1475,16 +1696,21 @@ impl Document {
             range: b.range.start..b.range.start + marker_len,
             text: marker,
         };
+        if !is_item(&kind) && is_item(&b.kind) {
+            // Set in under an item, it would be a part of that item.
+            patch.range.start -= self.indent_of(b.range.start).len();
+        }
+        if kind != BlockKind::Paragraph {
+            let words = &text[marker_len..];
+            patch.range.end += words.len() - words.trim_start_matches([' ', '\t']).len();
+        }
         // A paragraph that starts with a marker character would turn into
         // something else when the marker is removed; escape it.
-        if kind == BlockKind::Paragraph {
-            let rest = &text[marker_len..];
-            if rest.starts_with(['=', '-', '+', '/'])
-                || rest
-                    .split_once('.')
-                    .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
-            {
-                patch.text.push('\\');
+        if !matches!(kind, BlockKind::Heading(_)) {
+            let rest = &text[patch.range.end - b.range.start..];
+            if let Some(at) = mark_at_start(rest) {
+                patch.text.push_str(&format!("{}\\", &rest[..at]));
+                patch.range.end += at;
             }
         }
         if kind == BlockKind::Paragraph && b.kind != BlockKind::Paragraph {
@@ -1509,12 +1735,101 @@ impl Document {
                 patch.text.insert(0, '\n');
             }
             if below.is_some_and(|n| words(n) && one_line(&source[b.range.end..n.range.start])) {
-                patch.text.push_str(&text[marker_len..]);
+                patch.text.push_str(&source[patch.range.end..b.range.end]);
                 patch.text.push('\n');
                 patch.range.end = b.range.end;
             }
         }
         Ok(patch)
+    }
+
+    /// The words in `range`, which people may have written over several
+    /// lines by hand, on one line.
+    fn on_one_line(&self, range: Range<usize>) -> Result<String, EditError> {
+        let s = self.src.text();
+        let mut one = String::new();
+        let mut at = range.start;
+        let mut open = vec![LinkedNode::new(self.src.root())];
+        while let Some(node) = open.pop() {
+            let r = node.range();
+            if r.end <= range.start || r.start >= range.end {
+                continue;
+            }
+            // An item inside this one would leave its sign among the words.
+            if r.start > range.start
+                && matches!(
+                    node.kind(),
+                    SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+                )
+            {
+                return Err(EditError::MultiLine);
+            }
+            if !s[r.clone()].trim_end().contains('\n') && node.kind() != SyntaxKind::Space {
+                continue;
+            }
+            match node.kind() {
+                SyntaxKind::Space if r.end < range.end && s[r.clone()].contains('\n') => {
+                    one.push_str(&s[at..r.start]);
+                    // After a line break there is a space already.
+                    one.push(' ');
+                    at = r.end;
+                }
+                SyntaxKind::Space => {}
+                SyntaxKind::Markup | SyntaxKind::Strong | SyntaxKind::Emph => {
+                    let kids: Vec<_> = node.children().collect();
+                    // A comment to the end of its line would take the next in.
+                    if kids.iter().any(|k| {
+                        k.kind() == SyntaxKind::LineComment
+                            && k.range().start >= range.start
+                            && k.range().end < range.end
+                    }) {
+                        return Err(EditError::MultiLine);
+                    }
+                    open.extend(kids.into_iter().rev());
+                }
+                // The item itself, not one inside it.
+                SyntaxKind::ListItem | SyntaxKind::EnumItem if r.start == range.start => {
+                    let kids: Vec<_> = node.children().collect();
+                    open.extend(kids.into_iter().rev());
+                }
+                // The brackets of a link or a footnote may go over many lines.
+                SyntaxKind::Hash => {}
+                SyntaxKind::FuncCall if self.call_dresses(&node) => {}
+                _ => return Err(EditError::MultiLine),
+            }
+        }
+        one.push_str(&s[at..range.end]);
+        Ok(one)
+    }
+
+    /// [`Document::set_block_kind`] for words written over several lines, as
+    /// people do by hand. A heading ends with its line, so the lines are
+    /// joined first.
+    fn kind_on_one_line(
+        &self,
+        block: usize,
+        marker_len: usize,
+        kind: BlockKind,
+    ) -> Result<Patch, EditError> {
+        let range = self.blocks[block].range.clone();
+        let s = self.src.text();
+        let one = self.on_one_line(range.clone())?;
+        let joined = format!("{}{one}{}", &s[..range.start], &s[range.end..]);
+        let next = Document::open(joined, self.config.clone());
+        let block = next
+            .blocks
+            .iter()
+            .position(|b| b.range.start == range.start)
+            .ok_or(EditError::MultiLine)?;
+        let patch = next.kind_by_marker(block, marker_len, kind)?;
+        let t = next.source();
+        let made = format!(
+            "{}{}{}",
+            &t[..patch.range.start],
+            patch.text,
+            &t[patch.range.end..]
+        );
+        Ok(marks::between(s, &made))
     }
 
     /// Patch to start a heading or list item on the empty line Return
@@ -1695,166 +2010,6 @@ impl Document {
         self.set_named_arg(call, name, &string_literal(text))
     }
 
-    /// Patch to delete `range`.
-    pub fn delete_range(&self, range: Range<usize>) -> Result<Patch, EditError> {
-        let (range, closes, opens) = self.crossing_dress(range);
-        if !closes.is_empty() || !opens.is_empty() {
-            let inside = |b: &Block| b.range.start <= range.start && range.end <= b.range.end;
-            if self.blocks.iter().any(inside) {
-                self.owned_block_for(&range)?;
-                let text = format!("{closes}{opens}");
-                if self.src.text()[range.clone()] == text {
-                    // Nothing but the markup itself.
-                    return Err(EditError::BreaksSyntax);
-                }
-                return Ok(Patch { range, text });
-            }
-        }
-        let touched = self
-            .blocks
-            .iter()
-            .filter(|b| b.range.start < range.end && b.range.end > range.start)
-            .count();
-        if touched > 1 {
-            return self.delete_across(range);
-        }
-        let range = self.with_empty_dress(range);
-        let block = self.owned_block_for(&range)?;
-        Ok(self.keeping_words(range, block.range.end))
-    }
-
-    /// Patch to delete `range`, in a block that ends at `end`. What follows
-    /// may now start the line, where "1999. Then" would read as a list item.
-    /// A backslash before the full stop keeps it words.
-    fn keeping_words(&self, range: Range<usize>, end: usize) -> Patch {
-        let s = self.src.text();
-        let line = s[..range.start].rfind('\n').map_or(0, |i| i + 1);
-        if !range.is_empty()
-            && nothing_but_a_marker(&s[line..range.start])
-            && let Some(at) = mark_at_start(&s[range.end..end.max(range.end)])
-        {
-            let kept = &s[range.end..range.end + at];
-            return Patch {
-                text: format!("{kept}\\"),
-                range: range.start..range.end + at,
-            };
-        }
-        Patch {
-            range,
-            text: String::new(),
-        }
-    }
-
-    /// Whether a block the person writes in (not a break) ends at or
-    /// before `at`.
-    fn owned_text_before(&self, at: usize) -> bool {
-        self.blocks.iter().any(|b| {
-            b.range.end <= at
-                && b.kind.is_owned()
-                && !matches!(b.kind, BlockKind::Break | BlockKind::Comment)
-        })
-    }
-
-    /// Deleting a selection that runs over several blocks (#114), as
-    /// select all and Delete does. Text, headings, list items and the
-    /// locked pieces inside them go; the blocks at either end join. Locked
-    /// blocks inside the selection go too, except settings, style rules,
-    /// imports and definitions, which shape the whole document and are
-    /// kept in order. A selection that starts or ends partway into
-    /// something locked is refused.
-    fn delete_across(&self, range: Range<usize>) -> Result<Patch, EditError> {
-        let s = self.src.text();
-        if range.end > s.len() || !s.is_char_boundary(range.start) || !s.is_char_boundary(range.end)
-        {
-            return Err(EditError::OutOfBounds);
-        }
-        // The signs that make a heading, up to its words.
-        let signs = |b: &Block| {
-            let of = &s[b.range.clone()];
-            let words = of.trim_start_matches('=').trim_start_matches([' ', '\t']);
-            b.range.start..b.range.end - words.len()
-        };
-        let heading_at = |at: usize, inside: bool| {
-            self.blocks.iter().find(|b| {
-                matches!(b.kind, BlockKind::Heading(_))
-                    && if inside {
-                        signs(b).end <= at && at < b.range.end
-                    } else {
-                        signs(b).end == at
-                    }
-            })
-        };
-        // A heading whose words all go is a heading no more, or it would
-        // print its number over nothing. What is left of the last block
-        // keeps being what it was.
-        let mut lead = "";
-        let mut range = range;
-        if let Some(first) = heading_at(range.start, false) {
-            range.start = first.range.start;
-            if let Some(last) = heading_at(range.end, true) {
-                lead = &s[signs(last)];
-            }
-        }
-        let mut kept: Vec<&str> = Vec::new();
-        for b in self
-            .blocks
-            .iter()
-            .filter(|b| b.range.start < range.end && b.range.end > range.start)
-        {
-            let whole = range.start <= b.range.start && b.range.end <= range.end;
-            if !b.kind.is_owned() {
-                if !whole {
-                    return Err(EditError::Locked);
-                }
-                let code = s[b.range.clone()].trim();
-                if is_setting(code) {
-                    kept.push(code);
-                }
-                continue;
-            }
-            for chip in &b.locked {
-                let touches = chip.start < range.end && range.start < chip.end;
-                if touches && !(range.start <= chip.start && chip.end <= range.end) {
-                    return Err(EditError::Locked);
-                }
-            }
-        }
-        let mut text = kept.join("\n\n");
-        if !text.is_empty() {
-            if range.start > 0 && !s[..range.start].ends_with('\n') {
-                text.insert_str(0, "\n\n");
-            }
-            if range.end < s.len() && !s[range.end..].starts_with('\n') {
-                text.push_str("\n\n");
-            }
-        }
-        text.push_str(lead);
-        // Deleting everything after the settings leaves a blank line to
-        // type on, which the editor shows as an empty paragraph.
-        let rest = &s[range.end..];
-        let before = format!("{}{text}", &s[..range.start]);
-        if rest.trim().is_empty()
-            && !before.trim().is_empty()
-            && !self.owned_text_before(range.start)
-        {
-            let have =
-                before.len() - before.trim_end_matches('\n').len() + rest.matches('\n').count();
-            for _ in have..3 {
-                text.push('\n');
-            }
-        }
-        // The rest of the last block now follows what is left of the first.
-        if text.is_empty()
-            && let Some(last) = self
-                .blocks
-                .iter()
-                .find(|b| b.range.start < range.end && range.end < b.range.end)
-        {
-            return Ok(self.keeping_words(range, last.range.end));
-        }
-        Ok(Patch { range, text })
-    }
-
     /// Apply a patch, reparse and check it. On error the document is
     /// unchanged.
     /// Returns the patch that undoes it.
@@ -1888,6 +2043,22 @@ impl Document {
         };
         *self = candidate;
         Ok(undo)
+    }
+
+    /// Puts back what an edit changed: `patch` is what the edit answered, and
+    /// the file is as it was after it. The file was fine before, so nothing
+    /// is asked of it but to fit. Returns the patch that does the edit again.
+    pub fn put_back(&mut self, patch: &Patch) -> Result<Patch, EditError> {
+        let s = self.src.text();
+        let was = s.get(patch.range.clone()).ok_or(EditError::OutOfBounds)?;
+        let again = Patch {
+            range: patch.range.start..patch.range.start + patch.text.len(),
+            text: was.to_string(),
+        };
+        let mut next = self.src.clone();
+        next.edit(patch.range.clone(), &patch.text);
+        *self = Document::from_source(next, self.config.clone());
+        Ok(again)
     }
 
     /// Patch to replace the locked piece at exactly `range` (a chip or a
@@ -2363,6 +2534,8 @@ fn nothing_but_a_marker(before: &str) -> bool {
 }
 
 fn at_line_start(prefix: &[char], before: Option<char>) -> bool {
+    let spaces = prefix.iter().take_while(|c| **c == ' ').count();
+    let prefix = &prefix[spaces..];
     let digits = prefix
         .iter()
         .rev()
@@ -2542,6 +2715,30 @@ fn give_trailing_spaces(blocks: &mut Vec<Block>, text: &str) {
     }
 }
 
+/// The same for the spaces a paragraph starts with. They are there once its
+/// first word is deleted, and the word typed in its place goes before them,
+/// not in a paragraph of its own. Code at the start of a line keeps its place.
+fn give_leading_spaces(blocks: &mut Vec<Block>, text: &str) {
+    for i in (1..blocks.len()).rev() {
+        let gap = &text[blocks[i - 1].range.clone()];
+        let start = blocks[i].range.start;
+        let n = gap.len() - gap.trim_end_matches([' ', '\t']).len();
+        if n == 0
+            || blocks[i].kind != BlockKind::Paragraph
+            || blocks[i - 1].kind != BlockKind::Break
+            || text[start..].starts_with('#')
+            || !(gap.len() == n && start == n || gap[..gap.len() - n].ends_with('\n'))
+        {
+            continue;
+        }
+        blocks[i].range.start -= n;
+        blocks[i - 1].range.end -= n;
+        if blocks[i - 1].range.is_empty() {
+            blocks.remove(i - 1);
+        }
+    }
+}
+
 fn is_item(kind: &BlockKind) -> bool {
     matches!(
         kind,
@@ -2579,32 +2776,37 @@ fn push_item(
         locked: locked.clone(),
         depth,
     };
-    let Some(body) = node
-        .children()
-        .last()
-        .filter(|c| c.kind() == SyntaxKind::Markup)
-    else {
+    let mut parts = node.children().rev();
+    let Some(body) = parts.next().filter(|c| c.kind() == SyntaxKind::Markup) else {
         blocks.push(whole);
         return;
     };
     let body_start = start + node.len() - body.len();
-    let kids: Vec<&SyntaxNode> = body.children().collect();
+    let mut kids: Vec<&SyntaxNode> = body.children().collect();
+    let mut kids_start = body_start;
+    // An item with no words of its own has the line break before its body.
+    if let Some(gap) = parts.next()
+        && gap.leaf_text().contains('\n')
+        && kids.first().is_some_and(|k| item_kind(k).is_some())
+    {
+        kids.insert(0, gap);
+        kids_start -= gap.len();
+    }
+    let gap = |k: &SyntaxNode| matches!(k.kind(), SyntaxKind::Space | SyntaxKind::Parbreak);
     let Some(first) = (0..kids.len().saturating_sub(1)).find(|&j| {
-        kids[j].kind() == SyntaxKind::Space
-            && kids[j].leaf_text().contains('\n')
-            && item_kind(kids[j + 1]).is_some()
+        gap(kids[j]) && kids[j].leaf_text().contains('\n') && item_kind(kids[j + 1]).is_some()
     }) else {
         blocks.push(whole);
         return;
     };
     if !kids[first..]
         .iter()
-        .all(|k| k.kind() == SyntaxKind::Space || item_kind(k).is_some())
+        .all(|k| gap(k) || item_kind(k).is_some())
     {
         blocks.push(whole);
         return;
     }
-    let own_end = body_start + kids[..first].iter().map(|k| k.len()).sum::<usize>();
+    let own_end = kids_start + kids[..first].iter().map(|k| k.len()).sum::<usize>();
     blocks.push(Block {
         kind,
         range: start..own_end,
@@ -2617,7 +2819,7 @@ fn push_item(
     });
     let mut o = own_end;
     for k in &kids[first..] {
-        if k.kind() == SyntaxKind::Space {
+        if gap(k) {
             push_merging(
                 blocks,
                 Block {
@@ -2695,6 +2897,8 @@ fn inline_owned(
             children_owned(node, offset, config, chips)
         }
         Markup => markup_owned(node, offset, config, chips),
+        // Nothing but nested items comes after it in an item with no words.
+        Parbreak => true,
         _ => false,
     }
 }

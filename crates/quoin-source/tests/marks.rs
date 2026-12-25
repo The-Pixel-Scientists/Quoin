@@ -402,3 +402,53 @@ fn a_colour_goes_on_the_selected_letters_and_nothing_else() {
         }
     }
 }
+
+/// `source`, with « and » around what is selected, once `mark` is pressed,
+/// with the same around what is selected then.
+fn pressed(source: &str, mark: Dressing) -> String {
+    let from = source.find('«').unwrap();
+    let to = source.find('»').unwrap() - '«'.len_utf8();
+    let mut doc = Document::open(source.replace(['«', '»'], ""), Config::default());
+    let (patch, now) = doc.make_marked(from..to, mark).unwrap();
+    doc.apply(&patch).unwrap();
+    let mut made = doc.source().to_string();
+    made.insert(now.end, '»');
+    made.insert(now.start, '«');
+    made
+}
+
+#[test]
+fn a_mark_goes_on_each_paragraph_of_a_selection() {
+    for (mark, plain, marked) in [
+        (
+            Dressing::Strong,
+            "«One.\n\n= Two\n\n- three\n- four» x\n",
+            "*«One.*\n\n= *Two*\n\n- *three*\n- *four»* x\n",
+        ),
+        (
+            Dressing::Emph,
+            "a «b\n\n#quote(block: true)[c]\n\n#table(columns: 2, [d], [e f»])\n",
+            "a _«b_\n\n#quote(block: true)[_c_]\n\n#table(columns: 2, [_d_], [_e f»_])\n",
+        ),
+        (
+            Dressing::Highlight,
+            "#align(center)[a «b\n\n- c» d]\n",
+            "#align(center)[a #highlight[«b]\n\n- #highlight[c»] d]\n",
+        ),
+        // Settings, maths of its own and locked Typst stay as they are.
+        (
+            Dressing::Strong,
+            "«a $x$\n\n$ y $\n\n#set text(red)\n\n#unknown[t]\n\nb»\n",
+            "*«a $x$*\n\n$ y $\n\n#set text(red)\n\n#unknown[t]\n\n*b»*\n",
+        ),
+    ] {
+        assert_eq!(pressed(plain, mark), marked);
+        assert_eq!(pressed(marked, mark), plain);
+    }
+    // Nothing of the first paragraph is selected but its end.
+    let made = pressed("a«\n\nb»\n", Dressing::Strong);
+    assert_eq!(made, "a\n\n*«b»*\n");
+    // What has it already keeps it, until all of it does.
+    let made = pressed("*«a*\n\nb»\n", Dressing::Strong);
+    assert_eq!(made, "*«a*\n\n*b»*\n");
+}

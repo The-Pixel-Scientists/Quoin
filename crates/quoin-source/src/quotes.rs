@@ -50,6 +50,16 @@ impl Document {
         self.quote_in(block).is_some()
     }
 
+    /// The words a quotation holds, and whether it does not say whose they
+    /// are.
+    pub(crate) fn quoted_words(&self, block: usize) -> Option<(Range<usize>, bool)> {
+        let quote = self.quote_in(block)?;
+        let body = &self.source()[quote.body.clone()];
+        let start = quote.body.start + body.len() - body.trim_start().len();
+        let words = start..start + body.trim().len();
+        Some((words, self.attribution(&quote).is_none()))
+    }
+
     /// The value of the quotation's `attribution`, and the whole argument.
     fn attribution<'a>(&self, quote: &Quote<'a>) -> Option<(LinkedNode<'a>, LinkedNode<'a>)> {
         let named = |a: &LinkedNode<'a>| {
