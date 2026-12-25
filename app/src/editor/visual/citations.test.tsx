@@ -79,6 +79,7 @@ describe('the citation picker (issue #21)', () => {
       { type: 'call', name: 'cite', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'value', name: 'supplement', source: '"ch. 3"', range }] },
       { type: 'call', name: 'ref', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'content', name: 'supplement', range, inlines: [{ type: 'text', text: 'p. 2', range, exact: true, marks: [] }] }] },
       { type: 'call', name: 'cite', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'value', name: 'form', source: '"year"', range }] },
+      { type: 'call', name: 'cite', marks: [], range, args: [{ type: 'value', name: null, source: '<turing>', range }, { type: 'value', name: 'form', source: '"prose"', range }, { type: 'value', name: 'supplement', source: '"p. 5"', range }] },
     ];
     const { doc } = build({ source: 'x', blocks: [{ index: 0, kind: { type: 'paragraph' }, range, depth: 0, inlines }] }, entries);
     const chips: unknown[] = [];
@@ -88,6 +89,7 @@ describe('the citation picker (issue #21)', () => {
       ['Turing 1936, ch. 3', 'ch. 3', 'cite'],
       ['Turing 1936, p. 2', 'p. 2', 'cite'],
       ['1936', null, 'cite'],
+      ['Turing (1936, p. 5)', 'p. 5', 'cite'],
     ]);
   });
 

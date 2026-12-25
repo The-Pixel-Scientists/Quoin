@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Reads Markdown: CommonMark with GitHub's tables, task lists, footnotes
 //! and alerts, YAML front matter, TeX maths between dollar signs, and
-//! definition lists.
+//! definition lists. Also what Pandoc, Quarto, R Markdown and Obsidian add:
+//! citations, captions, references, callouts and the like.
+
+mod attributes;
+mod front;
+mod gather;
+mod lines;
+mod marks;
+mod tables;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 
 use base64::Engine;
@@ -13,18 +22,35 @@ use pulldown_cmark::{
 
 use crate::html::{Piece, pieces};
 use crate::model::{
-    Align, Block, Cell, Doc, Form, Inline, Mark, Picture, Table, each_run, each_runs, plain,
+    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Picture, Table, each_run, each_runs,
+    plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
 use crate::tex_math;
+use crate::works::{FILE, Works};
+use attributes::{Attributes, width};
+use front::FrontMatter;
+use gather::gather;
 
 /// Blocks nested deeper than this are read as plain text, so a file made
 /// to nest without end cannot exhaust the stack.
 const MAX_DEPTH: usize = 14;
 
-pub fn read(text: &str, folder: &Path, pictures: &mut Pictures, notes: &mut Notes) -> Doc {
-    let options = Options::ENABLE_TABLES
+/// `pandoc` is for a file that only makes sense to Pandoc, by its name.
+pub fn read(
+    text: &str,
+    folder: &Path,
+    pandoc: bool,
+    pictures: &mut Pictures,
+    notes: &mut Notes,
+) -> Doc {
+    let text = &with_included(text, folder, &mut 0, notes);
+    let front = FrontMatter::read(&front_of(text));
+    let pandoc = pandoc || front.pandoc;
+    let vault = is_vault(text, folder);
+    let (text, divs) = lines::signs(&tables::redrawn(text), vault);
+    let mut options = Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -33,43 +59,169 @@ pub fn read(text: &str, folder: &Path, pictures: &mut Pictures, notes: &mut Note
         | Options::ENABLE_MATH
         | Options::ENABLE_GFM
         | Options::ENABLE_DEFINITION_LIST;
+    // To GitHub these are plain, or mean something else.
+    options.set(
+        Options::ENABLE_SMART_PUNCTUATION | Options::ENABLE_SUPERSCRIPT | Options::ENABLE_SUBSCRIPT,
+        pandoc,
+    );
+    options.set(Options::ENABLE_WIKILINKS, vault);
     let mut reader = Reader {
-        events: Parser::new_ext(text, options).collect(),
+        source: &text,
+        events: Parser::new_ext(&text, options).into_offset_iter().collect(),
         at: 0,
         depth: 0,
         folder,
+        options,
+        pandoc,
+        divs,
         pictures,
         notes,
-        front: String::new(),
         footnotes: HashMap::new(),
+        works: Works::default(),
+        missing: Vec::new(),
+        alt: Vec::new(),
+        id: None,
     };
+    reader.read_works(&front);
     let blocks = reader.blocks();
-    let front = FrontMatter::read(&reader.front);
+    let title = match (&front.title, &front.subtitle) {
+        (Some(title), Some(below)) if title.ends_with(['?', '!', ':', '.']) => {
+            Some(format!("{title} {below}"))
+        }
+        (Some(title), Some(below)) => Some(format!("{title}: {below}")),
+        (title, below) => title.clone().or_else(|| below.clone()),
+    };
+    // To Pandoc these are Markdown too.
+    let title = title.map(|title| match pandoc {
+        true => reader.line(&title),
+        false => vec![Inline::Text(title)],
+    });
+    let mut first = Vec::new();
+    if let Some(summary) = &front.summary {
+        let name = Inline::Marked(Mark::Strong, vec![Inline::Text("Abstract".into())]);
+        first.push(Block::Paragraph(vec![name]));
+        for part in summary.split("\n\n").filter(|p| !p.trim().is_empty()) {
+            first.push(Block::Paragraph(reader.line(part)));
+        }
+    }
+    if front.contents {
+        first.push(Block::Outline);
+    }
+    let mut works = std::mem::take(&mut reader.works);
+    let missing = std::mem::take(&mut reader.missing);
     let mut footnotes = std::mem::take(&mut reader.footnotes);
     let mut doc = Doc {
-        title: front.title.map(|t| vec![Inline::Text(t)]),
+        title,
         byline: true,
         authors: front.authors,
         date: front.date,
         language: front.language,
+        numbered: front.numbered,
         blocks,
         ..Default::default()
     };
     settle_title(&mut doc);
+    let titled = matches!(doc.blocks.first(), Some(Block::Heading { level: 0, .. }));
+    let after = usize::from(titled);
+    doc.blocks.splice(after..after, first);
+    // Turning the page back with nothing after it would add an empty one.
+    if matches!(doc.blocks.last(), Some(Block::Turn(_))) {
+        doc.blocks.pop();
+    }
     place_footnotes(&mut doc.blocks, &mut footnotes);
-    settle_links(&mut doc.blocks, notes);
+    settle_links(&mut doc, &works, notes);
+    for key in missing {
+        notes.add(Kind::CitationMissing, key);
+    }
+    if !works.is_empty() && !std::mem::replace(&mut works.printed, true) {
+        // Pandoc prints no heading over them, and people write their own.
+        doc.blocks.push(Block::Bibliography {
+            path: FILE.into(),
+            style: String::new(),
+            titled: !matches!(doc.blocks.last(), Some(Block::Heading { .. })),
+            full: false,
+        });
+    }
+    works.settle(&mut doc, pictures, notes);
     doc
 }
 
+/// `text` with the files that Quarto would put in it, each named on a line
+/// such as `{{< include method.qmd >}}`.
+///
+/// `read` counts them, for a file may name itself.
+fn with_included(text: &str, folder: &Path, read: &mut usize, notes: &mut Notes) -> String {
+    const SIGN: &str = "{{< include ";
+    if !text.contains(SIGN) || *read > 100 {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let name = line.trim().strip_prefix(SIGN);
+        let Some(name) = name.and_then(|n| n.strip_suffix(">}}")) else {
+            out.push_str(line);
+            continue;
+        };
+        let name = name.trim().trim_matches(['"', '\'']);
+        *read += 1;
+        match read_beside(folder, name).and_then(|b| crate::text(b).ok()) {
+            Some(text) => {
+                out.push_str(&with_included(&text, folder, read, notes));
+                out.push('\n');
+            }
+            None => notes.add(Kind::FileMissing, name),
+        }
+    }
+    out
+}
+
+/// The settings at the start of a file, before anything else is known.
+fn front_of(text: &str) -> String {
+    let mut events = Parser::new_ext(text, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+    if !matches!(events.next(), Some(Event::Start(Tag::MetadataBlock(_)))) {
+        return String::new();
+    }
+    let words = events.map_while(|e| match e {
+        Event::Text(t) => Some(t.to_string()),
+        _ => None,
+    });
+    words.collect()
+}
+
+/// Whether a file is one of Obsidian's: it is in a vault, or has links in
+/// two square brackets that are not also Markdown's.
+fn is_vault(text: &str, folder: &Path) -> bool {
+    let vault = |f: &Path| f.join(".obsidian").is_dir();
+    folder.ancestors().take(8).any(vault)
+        || text.match_indices("[[").any(|(at, _)| {
+            let inside = &text[at + 2..];
+            let end = inside.find([']', '[', '\n']).unwrap_or(0);
+            let after = inside[end..].strip_prefix("]]");
+            end > 0 && after.is_some_and(|after| !after.starts_with(['(', '[']))
+        })
+}
+
 struct Reader<'a> {
-    events: Vec<Event<'a>>,
+    source: &'a str,
+    /// With where each is in the source.
+    events: Vec<(Event<'a>, Range<usize>)>,
     at: usize,
     depth: usize,
     folder: &'a Path,
+    options: Options,
+    pandoc: bool,
+    /// What the blocks between colons say of themselves, by their number.
+    divs: Vec<Attributes>,
     pictures: &'a mut Pictures,
     notes: &'a mut Notes,
-    front: String,
     footnotes: HashMap<String, Vec<Block>>,
+    works: Works,
+    /// Keys that name no work.
+    missing: Vec<String>,
+    /// The words of the last picture, which may be its caption, and the
+    /// name of that or of the last equation.
+    alt: Vec<Inline>,
+    id: Option<String>,
 }
 
 /// Runs being gathered, with the HTML tags open around them.
@@ -118,16 +270,102 @@ impl Runs {
 
 impl<'a> Reader<'a> {
     fn next(&mut self) -> Option<Event<'a>> {
-        let e = self.events.get(self.at).cloned();
+        let e = self.events.get(self.at).map(|(e, _)| e.clone());
         self.at += 1;
         e
+    }
+
+    fn peek(&self) -> Option<&Event<'a>> {
+        self.events.get(self.at).map(|(e, _)| e)
+    }
+
+    /// A line of Markdown from somewhere else than the text.
+    fn line(&mut self, text: &str) -> Vec<Inline> {
+        let words = text.replace('\n', " ");
+        let mut other = Reader {
+            source: &words,
+            events: Parser::new_ext(&words, self.options)
+                .into_offset_iter()
+                .collect(),
+            at: 0,
+            depth: 0,
+            divs: Vec::new(),
+            footnotes: HashMap::new(),
+            works: std::mem::take(&mut self.works),
+            missing: std::mem::take(&mut self.missing),
+            alt: Vec::new(),
+            id: None,
+            pictures: self.pictures,
+            notes: self.notes,
+            folder: self.folder,
+            pandoc: self.pandoc,
+            options: self.options,
+        };
+        let runs = match other.next() {
+            Some(Event::Start(Tag::Paragraph)) => other.inlines(true),
+            _ => vec![Inline::Text(words.clone())],
+        };
+        self.works = std::mem::take(&mut other.works);
+        self.missing = std::mem::take(&mut other.missing);
+        runs
+    }
+
+    /// What is said in curly brackets right after what was read last, which
+    /// is then read too.
+    fn attributes(&mut self, spaced: bool) -> Option<Attributes> {
+        let end = self.events.get(self.at.checked_sub(1)?)?.1.end;
+        let after = self.source.get(end..)?;
+        let space = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if space > 0 && !spaced {
+            return None;
+        }
+        let (read, length) = Attributes::read(&after[space..])?;
+        let end = end + space + length;
+        while let Some((event, range)) = self.events.get_mut(self.at) {
+            let whole = range.end <= end;
+            match event {
+                Event::Text(_) if whole => {}
+                // The rest of these words stays.
+                Event::Text(t) if range.start < end => {
+                    *t = self.source.get(end..range.end)?.to_string().into();
+                    range.start = end;
+                    break;
+                }
+                _ => break,
+            }
+            self.at += 1;
+        }
+        Some(read)
+    }
+
+    /// The works in the files that the settings name.
+    fn read_works(&mut self, front: &FrontMatter) {
+        for name in &front.bibliography {
+            let text = read_beside(self.folder, name).and_then(|b| crate::text(b).ok());
+            let Some(text) = text else {
+                self.notes.add(Kind::FileMissing, name.as_str());
+                continue;
+            };
+            if name.to_ascii_lowercase().ends_with(".json") {
+                self.works.add_csl(&text, self.notes);
+            } else {
+                self.works.add(&text, self.notes);
+            }
+        }
+        self.works.all = front.cites_all;
+        // Pandoc's own when a document names none.
+        let csl = front.csl.as_deref().map(|csl| {
+            let file = csl.rsplit(['/', '\\']).next().unwrap_or(csl);
+            file.trim_end_matches(".csl")
+        });
+        self.works.csl = Some(csl.unwrap_or("chicago-author-date").into());
     }
 
     /// Blocks up to the end of the element they are in.
     fn blocks(&mut self) -> Vec<Block> {
         let mut out = Vec::new();
         self.depth += 1;
-        while let Some(event) = self.events.get(self.at) {
+        while let Some(event) = self.peek() {
             match event {
                 Event::End(_) => {
                     self.at += 1;
@@ -162,7 +400,7 @@ impl<'a> Reader<'a> {
             }
         }
         self.depth -= 1;
-        out
+        gather(out, &self.divs, self.depth == 0, &mut self.works)
     }
 
     fn block(&mut self, tag: Tag<'a>, out: &mut Vec<Block>) {
@@ -171,13 +409,16 @@ impl<'a> Reader<'a> {
                 let runs = self.inlines(true);
                 self.paragraph(runs, out);
             }
-            Tag::Heading { level, id, .. } => {
+            Tag::Heading {
+                level, id, classes, ..
+            } => {
                 let body = self.inlines(true);
+                let unnumbered = classes.iter().any(|c| &**c == "unnumbered");
                 out.push(Block::Heading {
                     level: level as u8,
                     body,
                     label: id.map(|i| i.to_string()),
-                    unnumbered: false,
+                    unnumbered,
                 });
             }
             Tag::BlockQuote(kind) => {
@@ -196,15 +437,50 @@ impl<'a> Reader<'a> {
                 out.push(Block::Quote(body));
             }
             Tag::CodeBlock(kind) => {
-                let text = self.words();
-                let language = match kind {
-                    CodeBlockKind::Fenced(info) => info
-                        .split([' ', ',', '{'])
-                        .next()
-                        .filter(|l| !l.is_empty())
-                        .map(str::to_string),
-                    CodeBlockKind::Indented => None,
+                let mut text = self.words();
+                let info = match &kind {
+                    CodeBlockKind::Fenced(info) => info.trim(),
+                    CodeBlockKind::Indented => "",
                 };
+                // ```{r} runs, and ```{.r} does not.
+                let runs = info.starts_with('{') && !info.starts_with(['{', '.', '=', '#']);
+                let runs = runs
+                    || info
+                        .strip_prefix('{')
+                        .is_some_and(|i| i.starts_with(char::is_alphabetic));
+                let language = info
+                    .trim_start_matches(['{', '.'])
+                    .split([' ', ',', '{', '}'])
+                    .next()
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string);
+                // For another kind of file than this.
+                if self.pandoc && info.starts_with("{=") {
+                    return;
+                }
+                if self.pandoc && runs {
+                    let settings: Vec<&str> = text
+                        .lines()
+                        .take_while(|l| l.starts_with("#|") || l.starts_with("//|"))
+                        .collect();
+                    let hides = |s: &str| {
+                        let s = s.replace(' ', "").to_ascii_lowercase();
+                        s.contains("include=false") || s.contains("include:false")
+                    };
+                    if hides(info) || settings.iter().any(|s| hides(s)) {
+                        return;
+                    }
+                    let start: usize = text
+                        .split_inclusive('\n')
+                        .take(settings.len())
+                        .map(str::len)
+                        .sum();
+                    text.drain(..start);
+                    self.notes.add(Kind::CodeRuns, "");
+                    if text.trim().is_empty() {
+                        return;
+                    }
+                }
                 if language.as_deref() == Some("math") {
                     let maths = self.maths(&text);
                     out.push(Block::Math {
@@ -223,7 +499,7 @@ impl<'a> Reader<'a> {
                 let mut items = Vec::new();
                 let mut loose = false;
                 while let Some(Event::Start(Tag::Item)) = self.next() {
-                    loose |= matches!(self.events.get(self.at), Some(Event::Start(Tag::Paragraph)));
+                    loose |= matches!(self.peek(), Some(Event::Start(Tag::Paragraph)));
                     items.push(self.blocks());
                 }
                 out.push(Block::List {
@@ -291,7 +567,7 @@ impl<'a> Reader<'a> {
                 let body = self.blocks();
                 self.footnotes.insert(name.to_string(), body);
             }
-            Tag::MetadataBlock(_) => self.front = self.words(),
+            Tag::MetadataBlock(_) => _ = self.words(),
             // An item or a cell outside its list or table does not happen.
             _ => out.extend(self.blocks()),
         }
@@ -304,10 +580,20 @@ impl<'a> Reader<'a> {
         match real.as_slice() {
             [] => {}
             [one] => out.push(match runs.swap_remove(*one) {
+                // To Pandoc a picture's words are its caption.
+                Inline::Picture(picture)
+                    if (self.pandoc || self.id.is_some()) && !self.alt.is_empty() =>
+                {
+                    Block::Figure {
+                        content: Box::new(Block::Picture(picture)),
+                        caption: Some(std::mem::take(&mut self.alt)),
+                        label: self.id.take(),
+                    }
+                }
                 Inline::Picture(picture) => Block::Picture(picture),
                 Inline::DisplayMath(m) => Block::Math {
                     typst: m,
-                    label: None,
+                    label: self.id.take(),
                 },
                 other => Block::Paragraph(vec![other]),
             }),
@@ -325,7 +611,7 @@ impl<'a> Reader<'a> {
                 out.push(Block::Figure {
                     content: Box::new(Block::Picture(picture)),
                     caption: Some(caption).filter(|c| !c.is_empty()),
-                    label: None,
+                    label: self.id.take(),
                 });
             }
             _ => out.push(Block::Paragraph(runs)),
@@ -367,7 +653,8 @@ impl<'a> Reader<'a> {
     fn inlines(&mut self, closes: bool) -> Vec<Inline> {
         let mut runs = Runs::default();
         self.depth += 1;
-        while let Some(event) = self.events.get(self.at) {
+        self.id = None;
+        while let Some(event) = self.peek() {
             match event {
                 Event::End(_) => {
                     self.at += usize::from(closes);
@@ -388,6 +675,7 @@ impl<'a> Reader<'a> {
                 Event::DisplayMath(t) => {
                     let m = self.maths(&t);
                     runs.push(Inline::DisplayMath(m));
+                    self.id = self.attributes(true).and_then(|a| a.id);
                 }
                 Event::SoftBreak => runs.push(Inline::Text(" ".into())),
                 Event::HardBreak => runs.push(Inline::LineBreak),
@@ -425,6 +713,26 @@ impl<'a> Reader<'a> {
                         ..
                     } => {
                         let body = self.inlines(true);
+                        self.attributes(false);
+                        if matches!(link_type, LinkType::WikiLink { .. }) {
+                            // With no words of its own it shows as Obsidian's.
+                            let body = match &body[..] {
+                                [Inline::Text(t)] if **t == *dest_url => {
+                                    let words = t.trim_start_matches('#').replace('#', " > ");
+                                    vec![Inline::Text(words)]
+                                }
+                                _ => body,
+                            };
+                            // Only a heading of this note is in the document.
+                            match dest_url.strip_prefix('#') {
+                                Some(heading) => runs.push(Inline::Link {
+                                    url: format!("#{}", github_slug(heading)),
+                                    body,
+                                }),
+                                None => body.into_iter().for_each(|i| runs.push(i)),
+                            }
+                            continue;
+                        }
                         let url = if link_type == LinkType::Email {
                             format!("mailto:{dest_url}")
                         } else {
@@ -433,10 +741,30 @@ impl<'a> Reader<'a> {
                         runs.push(Inline::Link { url, body });
                     }
                     Tag::Image {
-                        dest_url, title, ..
+                        link_type,
+                        dest_url,
+                        title,
+                        ..
                     } => {
-                        let alt = plain(&self.inlines(true));
-                        let picture = self.picture(&dest_url, &alt);
+                        let words = self.inlines(true);
+                        let mut alt = plain(&words);
+                        let said = self.attributes(false).unwrap_or_default();
+                        let mut wide = said.width();
+                        let in_vault = matches!(link_type, LinkType::WikiLink { .. });
+                        if in_vault {
+                            // Its name again, or how wide it is.
+                            wide = width(alt.split('x').next().unwrap_or_default());
+                            alt = String::new();
+                        }
+                        if let Some(own) = said.get("fig-alt").or_else(|| said.get("alt")) {
+                            alt = own.to_string();
+                        }
+                        let mut picture = self.picture(&dest_url, &alt);
+                        if let Inline::Picture(p) = &mut picture {
+                            p.width = wide;
+                        }
+                        self.alt = if in_vault { Vec::new() } else { words };
+                        self.id = said.id;
                         let shown = matches!(picture, Inline::Picture(_));
                         runs.push(picture);
                         if shown && !title.trim().is_empty() {
@@ -456,7 +784,7 @@ impl<'a> Reader<'a> {
             }
         }
         self.depth -= 1;
-        runs.take()
+        marks::read(runs.take(), self.pandoc, &self.works, &mut self.missing)
     }
 
     /// The picture at `url`, or what stands in for one Quoin cannot bring.
@@ -475,7 +803,12 @@ impl<'a> Reader<'a> {
                 body: vec![Inline::Text(words.to_string())],
             };
         } else {
-            read_beside(self.folder, url)
+            // Obsidian keeps them in a folder of their own, and says only
+            // what they are called.
+            let folders = ["", "attachments/", "assets/", "images/", "media/"];
+            folders
+                .iter()
+                .find_map(|f| read_beside(self.folder, &format!("{f}{url}")))
         };
         let name = if url.starts_with("data:") { alt } else { url };
         let Some(bytes) = bytes else {
@@ -677,71 +1010,6 @@ fn percent_decode(url: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The parts of YAML front matter a document has a place for.
-#[derive(Debug, Default, PartialEq)]
-struct FrontMatter {
-    title: Option<String>,
-    authors: Vec<String>,
-    date: Option<String>,
-    language: Option<String>,
-}
-
-impl FrontMatter {
-    /// Reads `key: value` lines, and lists of names in either of YAML's
-    /// two forms. Anything else in the block is for another program.
-    fn read(yaml: &str) -> Self {
-        fn value(text: &str) -> Option<String> {
-            let text = text.trim();
-            let quoted = |q: char| {
-                text.strip_prefix(q)
-                    .and_then(|t| t.strip_suffix(q))
-                    .map(|t| match q {
-                        '"' => t.replace("\\\"", "\""),
-                        _ => t.replace("''", "'"),
-                    })
-            };
-            let v = quoted('"')
-                .or_else(|| quoted('\''))
-                .unwrap_or_else(|| text.split(" #").next().unwrap_or("").trim().to_string());
-            (!v.is_empty() && !matches!(v.as_str(), "|" | ">" | "~" | "null")).then_some(v)
-        }
-        let mut out = Self::default();
-        let mut key = String::new();
-        for line in yaml.lines() {
-            let inner = line.trim_start();
-            if inner.len() < line.len() || inner.starts_with("- ") {
-                // `- Ann` or `- name: Ann` under `author:`.
-                let item = inner.strip_prefix("- ").unwrap_or(inner);
-                let name = item.strip_prefix("name:");
-                if matches!(key.as_str(), "author" | "authors")
-                    && (name.is_some() || (inner.starts_with("- ") && !item.contains(": ")))
-                {
-                    out.authors.extend(value(name.unwrap_or(item)));
-                }
-                continue;
-            }
-            let Some((k, v)) = line.split_once(':') else {
-                continue;
-            };
-            key = k.trim().to_ascii_lowercase();
-            match key.as_str() {
-                "title" => out.title = value(v),
-                "date" => out.date = value(v),
-                "lang" | "language" => out.language = value(v),
-                "author" | "authors" => {
-                    let v = v.trim();
-                    match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-                        Some(list) => out.authors.extend(list.split(',').filter_map(value)),
-                        None => out.authors.extend(value(v)),
-                    }
-                }
-                _ => {}
-            }
-        }
-        out
-    }
-}
-
 /// A document that starts with the only heading of level 1 has that for its
 /// title, unless the front matter gives it another. The sections under it
 /// start at level 1.
@@ -815,18 +1083,12 @@ fn place_footnotes(blocks: &mut [Block], notes: &mut HashMap<String, Vec<Block>>
 
 /// Points `#section` links at the headings they name, as GitHub makes the
 /// names, and labels only the headings something points at.
-fn settle_links(blocks: &mut [Block], notes: &mut Notes) {
+fn settle_links(doc: &mut Doc, works: &Works, notes: &mut Notes) {
+    let blocks = &mut doc.blocks;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut names: Vec<String> = Vec::new();
-    each_heading(blocks, &mut |body, label| {
-        let slug = label.clone().unwrap_or_else(|| github_slug(&plain(body)));
-        let n = seen.entry(slug.clone()).or_default();
-        names.push(if *n == 0 { slug } else { format!("{slug}-{n}") });
-        *n += 1;
-    });
-    let mut labels: HashMap<String, String> = HashMap::new();
-    let mut taken = HashSet::new();
-    for name in &names {
+    let mut taken: HashSet<String> = works.keys().map(str::to_string).collect();
+    let mut free = |name: &str| {
         let base = label_name(name);
         let mut label = base.clone();
         let mut n = 2;
@@ -834,11 +1096,60 @@ fn settle_links(blocks: &mut [Block], notes: &mut Notes) {
             label = format!("{base}-{n}");
             n += 1;
         }
-        labels.insert(name.clone(), label);
+        label
+    };
+    // What headings say, and whether they have a number to refer to.
+    let mut headings: HashMap<String, (Vec<Inline>, bool)> = HashMap::new();
+    let numbered = doc.numbered;
+    each_heading(blocks, &mut |body, label, plain_one| {
+        let slug = label.clone().unwrap_or_else(|| github_slug(&plain(body)));
+        let n = seen.entry(slug.clone()).or_default();
+        let name = if *n == 0 { slug } else { format!("{slug}-{n}") };
+        *n += 1;
+        let words = body
+            .iter()
+            .filter(|r| !matches!(r, Inline::Footnote { .. }));
+        headings.insert(
+            name.clone(),
+            (words.cloned().collect(), numbered && !plain_one),
+        );
+        names.push(name);
+    });
+    let mut labels: HashMap<String, String> = HashMap::new();
+    for name in &names {
+        labels.insert(name.clone(), free(name));
     }
+    let mut equations = false;
+    each_name(blocks, &mut |name, of_maths| {
+        equations |= of_maths;
+        let label = free(name);
+        labels
+            .entry(std::mem::replace(name, label.clone()))
+            .or_insert(label);
+    });
     let mut used = HashSet::new();
     each_runs(blocks, &mut |runs| {
         each_run(runs, &mut |run| {
+            if let Inline::Reference(name, _) = run {
+                match (labels.get(name.as_str()), headings.get(name.as_str())) {
+                    (Some(label), Some((words, false))) => {
+                        used.insert(name.clone());
+                        *run = Inline::Jump {
+                            label: label.clone(),
+                            body: words.clone(),
+                        };
+                    }
+                    (Some(label), _) => {
+                        used.insert(name.clone());
+                        name.clone_from(label);
+                    }
+                    (None, _) => {
+                        notes.add(Kind::ReferenceMissing, name.as_str());
+                        *run = Inline::Text("??".into());
+                    }
+                }
+                return;
+            }
             let Inline::Link { url, body } = run else {
                 return;
             };
@@ -868,12 +1179,15 @@ fn settle_links(blocks: &mut [Block], notes: &mut Notes) {
         })
     });
     let mut names = names.into_iter();
-    each_heading(blocks, &mut |_, label| {
+    each_heading(blocks, &mut |_, label, _| {
         *label = names
             .next()
             .filter(|n| used.contains(n))
             .and_then(|n| labels.get(&n).cloned());
     });
+    if equations {
+        doc.equations = Equations::Labelled;
+    }
 }
 
 /// Runs in the place of one.
@@ -885,10 +1199,38 @@ fn only_words(mut words: Vec<Inline>) -> Inline {
     }
 }
 
-fn each_heading(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>, &mut Option<String>)) {
+/// Calls `f` with the label of every figure and equation, and whether it is
+/// an equation's.
+fn each_name(blocks: &mut [Block], f: &mut dyn FnMut(&mut String, bool)) {
     for b in blocks {
         match b {
-            Block::Heading { body, label, .. } => f(body, label),
+            Block::Figure {
+                label: Some(label), ..
+            } => f(label, false),
+            Block::Math {
+                label: Some(label), ..
+            } => f(label, true),
+            Block::Quote(body) => each_name(body, f),
+            Block::List { items, .. } => items.iter_mut().for_each(|i| each_name(i, f)),
+            Block::Terms(items) => items.iter_mut().for_each(|(_, m)| each_name(m, f)),
+            _ => {}
+        }
+    }
+}
+
+/// Takes the words of a heading, its label and whether it has no number.
+type OfHeading<'a> = dyn FnMut(&[Inline], &mut Option<String>, bool) + 'a;
+
+/// Calls `f` on every heading.
+fn each_heading(blocks: &mut [Block], f: &mut OfHeading) {
+    for b in blocks {
+        match b {
+            Block::Heading {
+                body,
+                label,
+                unnumbered,
+                ..
+            } => f(body, label, *unnumbered),
             Block::Quote(body) => each_heading(body, f),
             Block::List { items, .. } => items.iter_mut().for_each(|i| each_heading(i, f)),
             _ => {}

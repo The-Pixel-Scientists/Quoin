@@ -417,6 +417,22 @@ pub fn each_run(runs: &mut [Inline], f: &mut dyn FnMut(&mut Inline)) {
     }
 }
 
+/// Calls `f` on `runs` and on the runs in them.
+pub fn all_runs(runs: &mut Vec<Inline>, f: &mut dyn FnMut(&mut Vec<Inline>)) {
+    f(runs);
+    for r in runs {
+        match r {
+            Inline::Marked(_, body)
+            | Inline::Coloured(_, body)
+            | Inline::Link { body, .. }
+            | Inline::Jump { body, .. }
+            | Inline::Styled { body, .. } => all_runs(body, f),
+            Inline::Footnote { body, .. } => each_runs(body, &mut |r| all_runs(r, f)),
+            _ => {}
+        }
+    }
+}
+
 /// Calls `f` on every label a block has, also in footnotes.
 pub fn each_label(blocks: &mut [Block], f: &mut dyn FnMut(&mut Option<String>)) {
     for b in blocks.iter_mut() {

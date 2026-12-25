@@ -227,3 +227,100 @@ fn a_badge_that_is_a_link_is_one_link() {
         "#link(\"https://a.org\")[#strong[Build]status]",
     );
 }
+
+/// Reads `text` as the file `name`, beside a picture and works to cite.
+#[track_caller]
+fn reads(name: &str, text: &str) -> (String, Vec<String>) {
+    let folder = Folder::new();
+    folder.write(name, text.as_bytes());
+    folder.write("quay.png", PNG);
+    folder.write("assets/tide.png", PNG);
+    folder.write("part.qmd", b"From *another* file.\n");
+    folder.write("refs.bib", WORKS.as_bytes());
+    let got = quoin_import::import(&folder.path(name)).unwrap();
+    check(&got);
+    (body(&got.main).trim_end().to_string(), got.notes)
+}
+
+const WORKS: &str = "@article{smith2010, author={Smith, Ann}, title={Walls}, journal={Tides}, year={2010}}\n@book{lee2012, author={Lee, Chris}, title={Harbours}, publisher={Quay Press}, year={2012}}\n";
+
+#[test]
+fn citations_of_pandoc() {
+    let (text, notes) = reads(
+        "a.md",
+        "---\nbibliography: refs.bib\ncsl: styles/apa.csl\n---\nAs @smith2010 [p. 3] says [see @smith2010, p. 4; @lee2012], in [-@lee2012]. Write to a@smith2010 or [@gone].\n\n# References",
+    );
+    assert_eq!(
+        text,
+        "As #cite(<smith2010>, form: \"prose\", supplement: [p. 3]) says see #cite(<smith2010>, supplement: [p. 4])#cite(<lee2012>), in (#cite(<lee2012>, form: \"year\")). Write to a\\@smith2010 or \\[\\@gone\\].\n\n= References\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
+    );
+    let [note] = &notes[..] else {
+        panic!("{notes:?}");
+    };
+    assert!(note.contains("“gone”"), "{note}");
+    // Without works they are only words.
+    converts("Ask @smith2010.", "Ask \\@smith2010.");
+}
+
+#[test]
+fn captions_and_references_of_quarto() {
+    let (text, notes) = reads(
+        "a.qmd",
+        "# Walls {#sec-walls}\n\n# More\n\n![The *quay*](quay.png){#fig-quay width=50%}\n\nSee @fig-quay, [@tbl-one], @eq-one and @sec-walls.\n\n| A |\n|---|\n| 1 |\n\n: A table {#tbl-one}\n\n$$\nx = 1\n$$ {#eq-one}\n\n::: {#fig-two}\n![](quay.png)\n\nIn a box.\n:::\n\nThen @fig-two.",
+    );
+    assert_eq!(
+        text,
+        "= Walls <sec-walls>\n\n= More\n\n#figure(\n  image(\"assets/quay.png\", alt: \"The quay\", width: 50%),\n  caption: [The _quay_],\n) <fig-quay>\n\nSee #ref(<fig-quay>), #ref(<tbl-one>), #ref(<eq-one>) and #link(<sec-walls>)[Walls].\n\n#figure(\n  table(\n    columns: 1,\n    table.header[A],\n    [1],\n  ),\n  caption: [A table],\n) <tbl-one>\n\n$ x = 1 $ <eq-one>\n\n#figure(\n  image(\"assets/quay.png\"),\n  caption: [In a box.],\n) <fig-two>\n\nThen #ref(<fig-two>)."
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn settings_and_boxes_of_quarto() {
+    let (text, _) = reads(
+        "a.qmd",
+        "---\ntitle: The *sea*\nsubtitle: a look\nabstract: |\n  We looked.\n\n  It held.\nformat:\n  html:\n    toc: true\n---\n::: {.callout-warning}\n## Mind the step\n\nWet.\n:::\n\nH~2~O and x^2^ -- [low]{.smallcaps}^[Not *high*.]\n\n{{< pagebreak >}}\n\n{{< include part.qmd >}}\n\n::: {.landscape}\nWide.\n:::",
+    );
+    assert_eq!(
+        text,
+        "#title[The _sea_: a look]\n\n*Abstract*\n\nWe looked.\n\nIt held.\n\n#outline()\n\n#quote(block: true)[\n  *Mind the step*\n\n  Wet.\n]\n\nH#sub[2]O and x#super[2] – #smallcaps[low]#footnote[Not _high_.]\n\n#pagebreak()\n\nFrom _another_ file.\n\n#set page(flipped: true)\n\nWide."
+    );
+}
+
+#[test]
+fn code_that_would_run_is_words() {
+    let (text, notes) = reads(
+        "a.Rmd",
+        "\\begin{equation}\n  y = x\n  (\\#eq:line)\n\\end{equation}\n\nSee \\@ref(eq:line) and Figure \\@ref(fig:p).\n\n```{r p, fig.cap=\"Boats\"}\n#| echo: true\nplot(1)\n```\n\n```{r setup, include=FALSE}\nlibrary(x)\n```\n\n```{.python}\nprint(1)\n```",
+    );
+    assert_eq!(
+        text,
+        "$ y = x $ <eq:line>\n\nSee #ref(<eq:line>, supplement: none) and ??.\n\n```r\nplot(1)\n```\n\n```python\nprint(1)\n```"
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+}
+
+#[test]
+fn notes_of_obsidian() {
+    let (text, notes) = reads(
+        "a.md",
+        "See [[Harbours|the harbours]], [[Walls]] and [[#Low tide]].\n\n![[tide.png|200]]\n\n> [!info]- Bring boots\n> It is **wet**.\n\n==Mind== the gap. %%hidden%%\n\n# Low tide",
+    );
+    assert_eq!(
+        text,
+        "See the harbours, Walls and #link(<low-tide>)[Low tide].\n\n#image(\"assets/tide.png\", width: 5.29cm)\n\n#quote(block: true)[\n  *Bring boots*\n\n  It is *wet*.\n]\n\n#highlight[Mind] the gap.\n\n= Low tide <low-tide>"
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn tables_as_pandoc_writes_them() {
+    let (text, _) = reads(
+        "a.md",
+        "+-------+--------+\n| Month | Boats  |\n+=======+=======:+\n| May   | **12** |\n|       |        |\n|       | -   a  |\n+-------+--------+\n\n: By month {#tbl-boats}\n\n  Month    Boats\n  ------- ------\n  June        14\n\n  : Later",
+    );
+    assert_eq!(
+        text,
+        "#figure(\n  table(\n    columns: 2,\n    align: (auto, right),\n    table.header[Month][Boats],\n    [May], [*12* \\ \\ - a],\n  ),\n  caption: [By month],\n) <tbl-boats>\n\n#figure(\n  table(\n    columns: 2,\n    align: (left, right),\n    table.header[Month][Boats],\n    [June], [14],\n  ),\n  caption: [Later],\n)"
+    );
+}

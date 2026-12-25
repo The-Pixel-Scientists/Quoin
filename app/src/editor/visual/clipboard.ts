@@ -13,7 +13,7 @@ export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' 
 export type RichRun =
   | { text: string; marks?: RichMark[]; link?: string; colour?: string }
   /** `shown` is how it read, for a document that does not have what it points at. */
-  | { reference: string; words?: string; /** Only the year of a citation. */ year?: true; shown: string }
+  | { reference: string; words?: string; /** How a citation reads, when not as its style has it. */ form?: 'year' | 'prose'; shown: string }
   | { math: string }
   | { footnote: string }
   /** A mark for the index or the glossary (issue #307). */
@@ -150,7 +150,7 @@ class Reader {
     const shown = el.textContent ?? '';
     const { target, words, entry, form } = el.dataset;
     const is = (kind: string) => el.classList.contains(`q-chip-${kind}`);
-    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), ...(form === 'year' ? { year: true } : {}), shown });
+    if (target) this.runs.push({ reference: target, ...(words ? { words } : {}), ...(form === 'year' || form === 'prose' ? { form } : {}), shown });
     else if (is('raw')) this.text(shown, { ...around, marks: new Set([...around.marks, 'code']) });
     else if (is('link')) this.text(shown, { ...around, link: shown });
     else if (is('math')) this.runs.push({ math: shown });

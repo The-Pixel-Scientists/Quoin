@@ -70,3 +70,17 @@ as they stand, so they do not change if you add one.
 Headings, lists, tables, footnotes, quotes, code, links, pictures and equations
 come across. Pictures that are on a website become links, because Quoin does not
 fetch them.
+
+Quoin also reads what other programs add to Markdown:
+
+- **Pandoc, Quarto and R Markdown** (`.md`, `.qmd` and `.rmd`): citations and
+  their `.bib` or `.json` file, captions, references to figures, tables,
+  equations and sections, callouts, notes in the line, page breaks, and the
+  title, abstract, contents and numbering from the settings at the top
+- **Obsidian**: callouts, highlights, pictures with a width, and links to a
+  heading. Links to other notes keep only their words, and hidden comments stay
+  behind
+
+Quoin does not run the code in a Quarto or R Markdown document, so its charts
+and results are not there. To have them, render the document to Word first and
+import that.

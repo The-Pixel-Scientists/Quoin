@@ -830,10 +830,14 @@ export function wordsOf(inlines: Inline[]): string {
 const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
 
 /** What a citation shows and says of itself. */
-function citationChip(key: string, c: Citation | undefined, words: string | undefined, /** After a sentence that names the authors. */ yearOnly = false) {
-  const label = `${c ? ((yearOnly && c.year) || citationLabel(c)) : `@${key}`}${words ? `, ${words}` : ''}`;
+function citationChip(key: string, c: Citation | undefined, words: string | undefined, form?: string | null) {
+  // Only the year, after a sentence that names the authors, or the authors as part of it.
+  const note = form === 'year' || form === 'prose' ? form : null;
+  const after = words ? `, ${words}` : '';
+  const known = c?.authors && c.year ? c : null;
+  const label = note === 'prose' && known ? `${known.authors} (${known.year}${after})` : `${c ? ((note === 'year' && c.year) || citationLabel(c)) : `@${key}`}${after}`;
   const title = c ? `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page. Click to change it.` : `A citation of ${key}, which no bibliography file in this document has. Click to change it.`;
-  return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}), ...(yearOnly ? { note: 'year' } : {}) };
+  return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}), ...(note ? { note } : {}) };
 }
 
 /** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
@@ -893,7 +897,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         return referenceChip(key, page ? `${key}(page)` : own ? `${key}[${words}]` : key, words, ctx);
       }
       const form = i.args?.find((a) => a.name === 'form');
-      if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words, form?.type === 'value' && stringValue(form.source) === 'year');
+      if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words, form?.type === 'value' ? stringValue(form.source) : null);
       // A link with no words of its own shows its address.
       const url = i.name === 'link' ? linkUrl(i) : null;
       if (url !== null) return { label: url, kind: 'link', target: url, title: 'A web address. Click to change it.' };
