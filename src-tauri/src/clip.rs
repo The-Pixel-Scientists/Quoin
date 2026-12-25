@@ -4,6 +4,8 @@
 //! here they are written as Typst by the same code that writes an import,
 //! and the source mapper puts that where the cursor is.
 
+use std::collections::HashSet;
+
 use quoin_import::model::{Align, Block, Cell, Cited, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
 use quoin_source::{Document, EditError, Entry, Patch};
@@ -133,6 +135,11 @@ pub fn paste(
     blocks: &[Rich],
     text: &str,
 ) -> Result<(Patch, Option<usize>), EditError> {
+    let cells = cells_of(blocks, text);
+    if !cells.is_empty() && doc.in_table(at) {
+        let (patch, caret) = doc.fill_cells(at, &cells)?;
+        return Ok((patch, Some(caret)));
+    }
     match formatted(doc, at, blocks, text) {
         Some((patch, caret)) => Ok((patch, Some(caret))),
         None => Ok((doc.paste_text(at, text)?, None)),
@@ -242,6 +249,55 @@ fn formatted(doc: &Document, at: usize, rich: &[Rich], text: &str) -> Option<(Pa
         return Some(made);
     }
     doc.paste_written(at, &markup(&blocks)).ok()
+}
+
+/// The most cells that go into those of a table in the document.
+const MOST_CELLS: usize = 20_000;
+
+/// The row, the column and the markup of each cell in what was copied, when
+/// that is one table, or plain words with tabs between them, which is how a
+/// spreadsheet has its cells without their look.
+fn cells_of(rich: &[Rich], text: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    match rich {
+        [Rich::Table { rows, .. }] => {
+            let mut taken = HashSet::new();
+            for (row, cells) in rows.iter().enumerate() {
+                let mut column = 0;
+                for c in cells {
+                    while taken.contains(&(row, column)) {
+                        column += 1;
+                    }
+                    let blocks = written(&c.blocks);
+                    let body = match blocks.as_slice() {
+                        [Block::Paragraph(runs)] => words(runs),
+                        _ => markup(&blocks).trim().to_string(),
+                    };
+                    out.push((row, column, body));
+                    let (wide, deep) = (c.columns.clamp(1, 100), c.rows.clamp(1, 1000));
+                    let places = (row..row + deep)
+                        .flat_map(|r| (column..column + wide).map(move |c| (r, c)));
+                    taken.extend(places);
+                    if out.len() > MOST_CELLS || taken.len() > MOST_CELLS {
+                        return Vec::new();
+                    }
+                }
+            }
+        }
+        [] if text.contains('\t') => {
+            for (row, line) in text.trim_end_matches(['\r', '\n']).lines().enumerate() {
+                for (column, cell) in line.split('\t').enumerate() {
+                    let body = words(&[Inline::Text(cell.trim().to_string())]);
+                    out.push((row, column, body));
+                }
+                if out.len() > MOST_CELLS {
+                    return Vec::new();
+                }
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 /// The items of a list with no list or anything else inside them.
@@ -485,6 +541,57 @@ mod tests {
         let text = pasted("One.\n\n|\n", both, "Two\n\nThree\n\nFour");
         assert!(text.starts_with("One.\n\n#align(right)["), "{text}");
         assert!(text.ends_with("]\n\nFour\n"), "{text}");
+    }
+
+    #[test]
+    fn copied_cells_go_into_the_cells_of_a_table() {
+        let cell = |text: &str, columns: usize| serde_json::json!({"columns": columns, "rows": 1, "blocks": [{"type": "paragraph", "runs": [{"text": text, "marks": ["strong"]}]}]});
+        let copied = serde_json::json!([{"type": "table", "header": 0, "rows": [
+            [cell("a", 1), cell("b*", 1)],
+            [cell("c", 2)],
+        ]}]);
+        let table = "#table(\n  columns: 2,\n  align: (left, right),\n  table.header[Name][Age],\n  [Ann], [32|],\n  table.footer[All][1],\n)\n";
+        // The table grows by a column and a row, above the footer.
+        assert_eq!(
+            pasted(table, copied.clone(), "a\tb*\nc"),
+            "#table(\n  columns: 3,\n  align: (left, right, right),\n  table.header[Name][Age][],\n  [Ann], [*a*], [#strong[b\\*]],\n  [], [*c*], [],\n  table.footer[All][1][],\n)\n"
+        );
+        // Plain words with tabs, from the heading down.
+        assert_eq!(
+            pasted(
+                &table.replace('|', "").replace("Name", "N|ame"),
+                serde_json::json!([]),
+                "x\ty\r\n1\t#2\r\n"
+            ),
+            "#table(\n  columns: 2,\n  align: (left, right),\n  table.header[x][y],\n  [1], [\\#2],\n  table.footer[All][1],\n)\n"
+        );
+        // Outside a table they are a table of their own, and words.
+        let new = pasted("One.\n\n|\n", copied, "a\tb*\nc");
+        assert!(new.contains("#table("), "{new}");
+        assert!(!pasted("One | two.\n", serde_json::json!([]), "x\ty").contains("table"));
+    }
+
+    #[test]
+    fn cells_do_not_go_over_merged_ones_or_past_a_footer() {
+        let table = "#table(\n  columns: 2,\n  table.cell(colspan: 2)[Both],\n  [a], table.cell(fill: red)[b],\n  table.footer[All][1],\n)\n";
+        let at = |word: &str| table.find(word).unwrap() + 1;
+        let doc = Document::open(table, Config::default());
+        let fill = |word: &str, text: &str| paste(&doc, at(word), &[], text);
+        assert_eq!(fill("Both", "x\ty").unwrap_err(), EditError::Merged);
+        assert_eq!(
+            fill("All", "x\ty\nz\tw").unwrap_err(),
+            EditError::PastFooter
+        );
+        // A cell keeps its colour, and the cursor goes after the last words.
+        let (patch, caret) = fill("[a]", "x\tyes").unwrap();
+        let mut doc = Document::open(table, Config::default());
+        doc.apply(&patch).unwrap();
+        let mut now = doc.source().to_string();
+        now.insert(caret.unwrap(), '|');
+        assert!(
+            now.contains("  [x], table.cell(fill: red)[yes|],\n"),
+            "{now}"
+        );
     }
 
     #[test]

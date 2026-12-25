@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { readClipboard, readCopied } from './clipboard.ts';
 import type { Rich, RichRun } from './clipboard.ts';
+import { copiedAs } from './copied.ts';
+import { build } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -139,8 +141,9 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
   });
 
   it('from Quoin itself, with its lists, tables, links and references', () => {
-    const shown = render(<VisualEditor file="main.typ" view={sample as EditorView} send={async () => sample as EditorView} onView={() => {}} onRefused={() => {}} />);
-    const blocks = readClipboard(shown.container.querySelector('.ProseMirror')!.innerHTML)!;
+    const copied = document.createElement('div');
+    copied.append(copiedAs.serializeFragment(build(sample as EditorView).doc.content));
+    const blocks = readClipboard(copied.innerHTML)!;
     const table = blocks.find((b) => b.type === 'table');
     expect(table).toMatchObject({ header: 1 });
     expect(table?.type === 'table' && table.rows.map((r) => r.length)).toEqual([2, 2, 2]);

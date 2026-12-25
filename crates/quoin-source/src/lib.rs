@@ -73,6 +73,7 @@ pub use running::{Running, Side};
 pub use settings::{DocSettings, quote};
 pub use styles::{Style, Styles};
 mod table;
+pub use table::TableChange;
 mod view;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
 
@@ -337,6 +338,10 @@ pub enum EditError {
     MultiLine,
     /// There is no owned block of the right kind next to this one.
     NoNeighbour,
+    /// Merged cells of the table are in the way.
+    Merged,
+    /// More rows of cells than are left in a table's footer.
+    PastFooter,
     /// A label name may hold letters, digits, `-`, `_`, `:` and `.`, and
     /// may not start with a digit or end with `.` or `:`.
     BadName,

@@ -19,10 +19,11 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
+import { copiedAs, copiedText } from './copied.ts';
 import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
@@ -369,23 +370,19 @@ function acrossCells(view: PMView, key: string): Selection | null {
   const { $head } = sel;
   if (beside) return Selection.findFrom(doc.resolve(back ? $head.before() : $head.after()), back ? -1 : 1);
   const table = $head.node(-2);
-  const row = $head.index(-2) + (back ? -1 : 1);
+  const here = $head.parent.attrs as { row: number; column: number; deep: number };
+  const row = back ? here.row - 1 : here.row + here.deep;
+  // The cell that covers the place above or below, which may start further up.
+  let found: { at: number; size: number } | null = null;
+  table.descendants((cell, pos) => {
+    const { row: top, column: left, span, deep } = cell.attrs as { row: number; column: number; span: number; deep: number };
+    if (cell.type.name === 'cell' && top <= row && row < top + deep && left <= here.column && here.column < left + span) found = { at: $head.start(-2) + pos + 1, size: cell.content.size };
+    return cell.type.name === 'row';
+  });
   // Out of the table: what is above it, or its caption, or what is below.
-  if (row < 0 || row >= table.childCount) return Selection.findFrom(doc.resolve(back ? $head.before(-2) : $head.after(-2)), back ? -1 : 1);
-  const span = (cell: PMNode) => cell.attrs['span'] as number;
-  const column = $head.node(-1).children.slice(0, $head.index(-1)).reduce((n, c) => n + span(c), 0);
-  let at = $head.start(-2);
-  for (let i = 0; i < row; i += 1) at += table.child(i).nodeSize;
-  let passed = 0;
-  // Into the row, then past each cell that ends before this column.
-  at += 1;
-  const cells = table.child(row).children;
-  for (const [i, cell] of cells.entries()) {
-    passed += span(cell);
-    if (passed > column || i === cells.length - 1) return TextSelection.create(doc, at + 1 + Math.min($head.parentOffset, cell.content.size));
-    at += cell.nodeSize;
-  }
-  return null;
+  if (!found) return Selection.findFrom(doc.resolve(back ? $head.before(-2) : $head.after(-2)), back ? -1 : 1);
+  const { at, size } = found as { at: number; size: number };
+  return TextSelection.create(doc, at + Math.min($head.parentOffset, size));
 }
 
 const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', chapter: 'Chapter' };
@@ -1035,7 +1032,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!first) waiting.current = typed;
         return true;
       },
-      clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n\n', (leaf) => (leaf.type.name === 'chip' ? chipText(leaf) : '')),
+      clipboardSerializer: copiedAs,
+      clipboardTextSerializer: copiedText,
       handlePaste(view, event) {
         const data = event.clipboardData;
         const plain = pastePlain.current;
@@ -1445,11 +1443,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // Tab moves between cells. Past the last one it adds a row (issue
           // #236), and before the first it leaves the table.
           if (block?.role === 'cell') {
-            const { table, merged } = block.cell!;
+            const { table } = block.cell!;
             const inTable = () => built.current.blocks.filter((x) => x.role === 'cell' && x.cell!.table.start === table.start);
             const cells = inTable();
             const n = cells.indexOf(block) + (e.shiftKey ? -1 : 1);
-            if (n < 0 || (n === cells.length && merged)) {
+            if (n < 0) {
               latest.current.onTabOut?.(e.shiftKey);
               return false;
             }
@@ -1460,7 +1458,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // After the letters typed before it, which go where the cursor is.
             void run((bb, state) => {
               const last = n === cells.length ? blockAt(bb, state.selection.head)?.cell : undefined;
-              if (last) return [{ op: 'addRow', from: last.table.start, to: last.table.end, after: last.row }];
+              if (last) return [{ op: 'changeTable', from: last.table.start, to: last.table.end, row: last.row + last.deep - 1, column: 0, change: 'rowBelow' }];
               go();
               return [];
             }).then((refused) => n === cells.length && !refused && go());

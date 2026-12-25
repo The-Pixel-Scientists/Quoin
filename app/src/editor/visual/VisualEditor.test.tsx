@@ -266,10 +266,10 @@ describe('the visual editor', () => {
   it('moves between table cells with Tab, and Enter is a new line in one (issue #18)', async () => {
     const { ref, box, edits, onPlace } = setup();
     act(() => ref.current!.reveal(at('[Ann]') + 2));
-    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 0, columns: 2 }) }));
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 1, column: 0, columns: 2 }) }));
     expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
     fireEvent.keyDown(box, { key: 'Tab' });
-    await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 0, column: 1 }) })));
+    await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 1, column: 1 }) })));
     fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
     await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ cell: expect.objectContaining({ column: 0 }) })));
     expect(edits).toEqual([{ op: 'breakLine', at: at('[Ann]') + 2 }]);
@@ -281,7 +281,7 @@ describe('the visual editor', () => {
     expect(fireEvent.keyDown(box, { key: 'Tab', shiftKey: true })).toBe(true);
     act(() => ref.current!.reveal(at('[Bo]') + 1));
     expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(false);
-    await waitFor(() => expect(edits).toEqual([expect.objectContaining({ op: 'addRow', after: 1 })]));
+    await waitFor(() => expect(edits).toEqual([expect.objectContaining({ op: 'changeTable', row: 2, change: 'rowBelow' })]));
   });
 
   it('types into a caption between its brackets', async () => {
@@ -425,9 +425,9 @@ describe('the visual editor', () => {
   it('queues edits from the toolbar like any other', async () => {
     const { ref, edits } = setup();
     act(() => {
-      void ref.current!.apply({ op: 'addRow', from: 1, to: 2, after: 0 });
+      void ref.current!.apply({ op: 'changeTable', from: 1, to: 2, row: 1, column: 0, change: 'rowBelow' });
     });
-    await waitFor(() => expect(edits).toEqual([{ op: 'addRow', from: 1, to: 2, after: 0 }]));
+    await waitFor(() => expect(edits).toEqual([{ op: 'changeTable', from: 1, to: 2, row: 1, column: 0, change: 'rowBelow' }]));
   });
 
   it('opens locked Typst in the drawer from the keyboard (issue #15)', async () => {

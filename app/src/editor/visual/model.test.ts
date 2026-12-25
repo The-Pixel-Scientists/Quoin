@@ -149,19 +149,19 @@ describe('the visual model', () => {
     ]);
     const places = built.blocks.filter((b) => b.role === 'cell').map((b) => [b.cell!.row, b.cell!.column]);
     expect(places).toEqual([
-      [null, 0],
-      [null, 1],
       [0, 0],
       [0, 1],
       [1, 0],
       [1, 1],
+      [2, 0],
+      [2, 1],
     ]);
     const empty = built.blocks.filter((b) => b.role === 'cell')[4]!;
     // An empty cell types between its brackets.
     const into = toSource(built, empty.pmFrom)!;
     expect(slice(into - 1, into + 1)).toBe('[]');
     expect(empty.cell!.widths).toBe('(1fr, 2fr)');
-    expect(empty.cell).toMatchObject({ span: 1, hasHeader: true, merged: false });
+    expect(empty.cell).toMatchObject({ span: 1, deep: 1, rows: 3, hasHeader: true, part: { name: 'body', from: 1, to: 3 } });
   });
 
   it('places cells after a merged one by the columns it spans', () => {
@@ -207,7 +207,6 @@ describe('the visual model', () => {
       [1, 1, 1],
       [1, 2, 1],
     ]);
-    expect(b.blocks[0]!.cell!.merged).toBe(true);
     expect(b.doc.child(0).child(0).child(0).child(0).attrs['span']).toBe(2);
   });
 

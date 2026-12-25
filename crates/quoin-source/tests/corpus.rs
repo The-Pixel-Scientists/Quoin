@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use quoin_source::{BlockKind, Config, Document};
+use quoin_source::{BlockKind, Config, Document, TableChange};
 
 fn corpus() -> Vec<(String, String)> {
     // Template starters in tests/corpus, real documents in its documents/.
@@ -234,14 +234,22 @@ fn table_shape_edits_apply_cleanly_in_every_file() {
             calls(&b.inlines, &mut tables);
         }
         for call in tables {
-            let edits = [
-                doc.table_add_row(call.clone(), Some(0)),
-                doc.table_add_row(call.clone(), None),
-                doc.table_delete_row(call.clone(), 0),
-                doc.table_add_column(call.clone(), Some(0)),
-                doc.table_delete_column(call.clone(), 0),
+            let changes = [
+                TableChange::RowAbove,
+                TableChange::RowBelow,
+                TableChange::DeleteRow,
+                TableChange::RowDown,
+                TableChange::ColumnAfter,
+                TableChange::DeleteColumn,
+                TableChange::ColumnRight,
+                TableChange::MergeRight,
+                TableChange::MergeDown,
+                TableChange::AlignRight,
+                TableChange::SortDown,
             ];
-            for patch in edits.into_iter().flatten() {
+            for change in changes {
+                let made = doc.change_table(call.clone(), 0, 0, change);
+                let Ok((patch, _)) = made else { continue };
                 let mut copy = doc.clone();
                 copy.apply(&patch)
                     .unwrap_or_else(|e| panic!("{name} table at {call:?}: {e:?} for {patch:?}"));

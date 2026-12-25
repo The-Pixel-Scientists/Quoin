@@ -393,12 +393,12 @@ describe('the visual editor (issue #12)', () => {
     // Over the writing only: the pages beside it have a bar of their own.
     expect(tools.closest('[data-panel]')?.getAttribute('data-panel')).toBe('source');
     await user.click(within(tools).getByRole('button', { name: 'Add row below' }));
-    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'addRow', after: 0 }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'changeTable', row: 1, change: 'rowBelow' }));
     expect(within(tools).getByRole('button', { name: 'Header row' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(tools).getByRole('button', { name: 'Header row' }));
-    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setHeader', on: false }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'changeTable', change: 'header' }));
     await user.click(within(tools).getByRole('button', { name: 'Merge with next cell' }));
-    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'mergeRight', row: 0, column: 0 }));
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'changeTable', row: 1, column: 0, change: 'mergeRight' }));
     expect(within(tools).queryByRole('button', { name: 'Split cell' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('disabled', true);
   });

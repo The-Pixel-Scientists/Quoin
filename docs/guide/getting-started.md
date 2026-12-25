@@ -69,6 +69,13 @@ they will in the finished document.
 - For a wide table, put a page break before it, click the break and tick **Turn the
   pages after it on their side**. Do the same after the table to turn them upright
   again. To have the whole document on its side, choose that in **Settings**.
+- With the cursor in a table, its tools show above the page: add a row or a column,
+  merge a cell with the next one, and have a column stand on the left, in the middle
+  or on the right. **More** has the rest: move, sort and delete rows and columns, the
+  widths of the columns, and merging with the cell below.
+- Cells copied from a spreadsheet and pasted in a table go into its cells, from the one
+  the cursor is in, over what is there. The table grows to fit them. Pasted anywhere
+  else they are a new table.
 - To put things in another order, press Alt+Shift+Up or Alt+Shift+Down (Control+Shift
   on a Mac). It moves the paragraph, list item, picture, table or chapter you are in,
   or all that you have selected, past the one above or below. **Move up** and **Move

@@ -5,11 +5,12 @@
 // show while the cursor is in a cell. Each sends one edit to the shell,
 // which writes the Typst; nothing here touches the source itself.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
-import type { CellPlace, Edit, FramePlace, Picture, Stands } from './model.ts';
+import { ToolRow, type Tool } from '../../ui/ToolRow.tsx';
+import type { CellPlace, Edit, FramePlace, Picture, Side, Stands, TableChange } from './model.ts';
 
 /** The sizes there are to choose from, as shares of the width of the text. */
 const SIZES = [
@@ -182,34 +183,68 @@ export function widthsOf(cell: CellPlace): string[] {
 export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edit) => void }) {
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
-  const header = cell.row === null;
-  // Rows and columns are counted one cell to a slot, so the mapper leaves
-  // them alone while any cell spans columns; say so rather than fail.
-  const fixed = cell.merged ? 'Split the merged cells first: rows and columns move one cell at a time.' : undefined;
-  const place = header ? null : { ...t, row: cell.row!, column: cell.column };
-  const lastInRow = cell.column + cell.span >= cell.columns;
+  const { row, column, span, deep, part } = cell;
+  const go = (change: TableChange) => apply({ op: 'changeTable', ...t, row, column, change });
+  const tool = (id: TableChange, name: string, not = false): ReactNode => (
+    <Button variant="quiet" onClick={() => go(id)} disabled={not}>
+      {name}
+    </Button>
+  );
+  const under = (group: string, id: TableChange, name: string, not = false): Tool => ({ id, group, fold: Infinity, node: tool(id, name, not) });
+  const side = (id: TableChange, name: string, is: Side): Tool => ({
+    id,
+    fold: 1,
+    group: 'Columns',
+    node: (
+      <Button variant="quiet" aria-pressed={cell.side === is} onClick={() => go(id)} title={`Has the words of this column stand ${name === 'Centre' ? 'in the middle' : `on the ${name.toLowerCase()}`}`}>
+        {name}
+      </Button>
+    ),
+  });
+  const last = column + span >= cell.columns;
+  const tools: Tool[] = [
+    { id: 'rowBelow', node: tool('rowBelow', 'Add row below') },
+    { id: 'columnAfter', node: tool('columnAfter', 'Add column after') },
+    { id: 'mergeRight', fold: 2, group: 'Cells', node: tool('mergeRight', 'Merge with next cell', last) },
+    ...(span > 1 || deep > 1 ? [{ id: 'split', fold: 3, group: 'Cells', node: tool('split', 'Split cell') }] : []),
+    side('alignLeft', 'Left', 'left'),
+    side('alignCentre', 'Centre', 'center'),
+    side('alignRight', 'Right', 'right'),
+    {
+      id: 'header',
+      fold: 4,
+      group: 'Rows',
+      node: (
+        <Button variant="quiet" aria-pressed={cell.hasHeader} onClick={() => go('header')}>
+          Header row
+        </Button>
+      ),
+    },
+    under('Rows', 'rowAbove', 'Add row above'),
+    under('Rows', 'rowUp', 'Move row up', row === part.from),
+    under('Rows', 'rowDown', 'Move row down', row + 1 >= part.to),
+    under('Rows', 'deleteRow', 'Delete row', cell.rows < 2),
+    under('Columns', 'columnBefore', 'Add column before'),
+    under('Columns', 'columnLeft', 'Move column left', column === 0),
+    under('Columns', 'columnRight', 'Move column right', last),
+    under('Columns', 'sortUp', 'Sort rows by it, A to Z'),
+    under('Columns', 'sortDown', 'Sort rows by it, Z to A'),
+    {
+      id: 'widths',
+      group: 'Columns',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={() => setWidths(widthsOf(cell))}>
+          Column widths
+        </Button>
+      ),
+    },
+    under('Columns', 'deleteColumn', 'Delete column', cell.columns < 2),
+    under('Cells', 'mergeDown', 'Merge with cell below', row + deep >= part.to),
+  ];
   return (
-    <div role="toolbar" aria-label="Table" className="flex flex-wrap items-center gap-1.5">
-      <Button onClick={() => apply({ op: 'addRow', ...t, after: header ? null : cell.row })} disabled={cell.merged} title={fixed}>
-        Add row below
-      </Button>
-      <Button onClick={() => !header && apply({ op: 'deleteRow', ...t, row: cell.row! })} disabled={header || cell.merged} title={fixed}>
-        Delete row
-      </Button>
-      <Button onClick={() => apply({ op: 'addColumn', ...t, after: cell.column })} disabled={cell.merged} title={fixed}>
-        Add column after
-      </Button>
-      <Button onClick={() => apply({ op: 'deleteColumn', ...t, column: cell.column })} disabled={cell.columns < 2 || cell.merged} title={fixed}>
-        Delete column
-      </Button>
-      <Button aria-pressed={cell.hasHeader} onClick={() => apply({ op: 'setHeader', ...t, on: !cell.hasHeader })}>
-        Header row
-      </Button>
-      <Button onClick={() => place && apply({ op: 'mergeRight', ...place })} disabled={!place || lastInRow}>
-        Merge with next cell
-      </Button>
-      {cell.span > 1 && place && <Button onClick={() => apply({ op: 'splitCell', ...place })}>Split cell</Button>}
-      <Button onClick={() => setWidths(widthsOf(cell))}>Column widths</Button>
+    <>
+      <ToolRow label="Table" more="More for the table" bare tools={tools} />
       <Dialog
         open={widths !== null}
         onOpenChange={(open) => !open && setWidths(null)}
@@ -250,7 +285,7 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
           ))}
         </div>
       </Dialog>
-    </div>
+    </>
   );
 }
 

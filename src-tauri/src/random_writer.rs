@@ -15,6 +15,7 @@ const DOCUMENTS: &[&str] = &[
     "A *bold* and _it_ #underline[un der] x#footnote[A note.] end \\ more.\n\nTwo *words*\n\n\
      #quote(block: true)[Said by.]\n\n#align(center)[Mid _dle_]\n\nLast [1] of\nit\n",
     "Start.\n\n- One *b*\n- Two\n  - Three\n\n  - Loose\n- Four\n\n+ A\n+ B\n\n= Head <h>\n\nSee @h.\n",
+    "Before.\n\n#figure(table(columns: 2, table.header[Name][Age], [Ann *b*], [32], table.cell(colspan: 2)[Both]), caption: [Who])\n\nAfter.\n",
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
 ];
 
@@ -82,13 +83,18 @@ fn runs<'a>(inlines: &'a [Inline], out: &mut Vec<(&'a str, Range<usize>, bool)>)
             Inline::Text {
                 text, range, exact, ..
             } => out.push((text, range.clone(), *exact)),
-            Inline::Call { args, .. } => {
-                for a in args {
-                    if let Arg::Content { inlines, .. } = a {
-                        runs(inlines, out);
-                    }
-                }
-            }
+            Inline::Call { args, .. } => given(args, out),
+            _ => {}
+        }
+    }
+}
+
+/// The runs of words in what a call is given, such as the cells of a table.
+fn given<'a>(args: &'a [Arg], out: &mut Vec<(&'a str, Range<usize>, bool)>) {
+    for a in args {
+        match a {
+            Arg::Content { inlines, .. } => runs(inlines, out),
+            Arg::Call { args, .. } => given(args, out),
             _ => {}
         }
     }
