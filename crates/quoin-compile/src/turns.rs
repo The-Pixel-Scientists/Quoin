@@ -288,8 +288,8 @@ impl Paper {
         self.size.0.min(self.size.1) as usize
     }
 
-    /// The end of a section's settings.
-    pub(crate) fn section(&self, side: bool) -> String {
+    /// The end of a section's settings, which may have a `single` column.
+    pub(crate) fn section(&self, side: bool, single: bool) -> String {
         let (w, h) = self.turned(side);
         let [top, right, bottom, left] = self.margins;
         let across = if w > h { " w:orient=\"landscape\"" } else { "" };
@@ -305,7 +305,7 @@ impl Paper {
                 "<w:lnNumType w:countBy=\"1\" w:distance=\"140\" w:restart=\"continuous\"/>",
             );
         }
-        if self.columns > 1 {
+        if self.columns > 1 && !single {
             let [_, between] = self.column(side);
             let _ = write!(
                 out,

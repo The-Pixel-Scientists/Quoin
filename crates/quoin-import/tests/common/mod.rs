@@ -80,6 +80,7 @@ pub fn check(imported: &Imported) {
                 && !t.starts_with("#import ")
                 && !t.starts_with("#show selector(heading).or(title): set ")
                 && !t.starts_with("#show title: set align(")
+                && *t != quoin_source::TITLE_ACROSS.trim_end()
                 && !t.starts_with("#show math.equation")
                 && !t.starts_with("#show link: ")
                 && !t.starts_with("#show table: ")

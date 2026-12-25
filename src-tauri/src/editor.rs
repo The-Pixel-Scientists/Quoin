@@ -224,6 +224,16 @@ pub enum Edit {
         width: Option<String>,
         #[serde(default)]
         stands: Option<StandsName>,
+        /// Whether it runs across all the columns (issue #354).
+        #[serde(default)]
+        across: Option<bool>,
+    },
+    /// Has the table at `from..to` run across all the columns, or stay in
+    /// its own.
+    SetAcross {
+        from: usize,
+        to: usize,
+        across: bool,
     },
     /// Makes the changes someone made to a Word copy, those the person chose
     /// (issue #278). Each has its place in the text as it is now.
@@ -791,6 +801,10 @@ pub struct View {
     /// made it again, so the interface can say so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub assistant: bool,
+    /// Whether the pages have more than one column, by the document's
+    /// settings or its template's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub columns: bool,
     /// The document's settings for its form (#124).
     pub settings: quoin_source::DocSettings,
     /// The header, footer and page numbers, for the same form (#197).
@@ -1048,6 +1062,7 @@ impl EditorDoc {
         if self.doc.own_styles() != config.own_styles {
             self.doc = Document::open(self.doc.source(), config.clone());
         }
+        self.doc.follow_columns(config.columns);
     }
 
     pub fn document(&self) -> &Document {
@@ -1057,7 +1072,9 @@ impl EditorDoc {
     pub fn view(&self, caret: Option<usize>) -> View {
         let blocks = self.doc.view();
         let counted = self.doc.counted();
+        let settings = self.doc.doc_settings();
         View {
+            columns: self.doc.in_columns(&settings),
             source: self.doc.source().to_string(),
             targets: self.doc.targets_by(&counted),
             sections: self.doc.sections(&counted),
@@ -1073,7 +1090,7 @@ impl EditorDoc {
             caret,
             assistant: false,
             counts: Counts::of(&blocks),
-            settings: self.doc.doc_settings(),
+            settings,
             running: self.doc.running(),
             selection: None,
             frame: None,
@@ -1540,14 +1557,17 @@ impl EditorDoc {
                 alt,
                 width,
                 stands,
+                across,
             } => {
                 let look = PictureLook {
                     alt: alt.clone(),
                     width: width.clone(),
                     stands: stands.map(Into::into),
+                    across: *across,
                 };
                 d.set_picture(range(*from, *to), &look)
             }
+            Edit::SetAcross { from, to, across } => d.set_across(range(*from, *to), *across),
             Edit::SetArg {
                 from,
                 to,
@@ -2902,6 +2922,28 @@ mod tests {
                 .count()
         };
         assert!(chips(&declared) < chips(&plain));
+    }
+
+    #[test]
+    fn a_table_runs_across_the_columns_in_one_step() {
+        let src = "#set page(columns: 2)\n\n#table(columns: 2, [a], [b])\n";
+        let mut doc = EditorDoc::open(src, None);
+        assert!(doc.view(None).columns);
+        let table = src.find("table(").unwrap();
+        let e: Edit = serde_json::from_value(serde_json::json!({
+            "op": "setAcross", "from": table, "to": src.trim_end().len(), "across": true
+        }))
+        .unwrap();
+        let v = doc.edit(&e).unwrap();
+        assert!(
+            v.source.contains(
+                "#figure(placement: auto, scope: \"parent\", table(columns: 2, [a], [b]))"
+            ),
+            "{}",
+            v.source
+        );
+        assert_eq!(doc.edit(&Edit::Undo).unwrap().source, src);
+        assert!(!EditorDoc::open("Words.\n", None).view(None).columns);
     }
 
     #[test]

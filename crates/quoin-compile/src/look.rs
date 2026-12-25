@@ -23,6 +23,8 @@ pub(crate) struct Look {
     justify: bool,
     /// How many the text is in, from 1.
     pub(crate) columns: usize,
+    /// Whether the title runs across them.
+    pub(crate) title_across: bool,
     /// The lines are numbered.
     pub(crate) lines: bool,
     /// The styles the document made for itself.
@@ -73,6 +75,7 @@ impl Look {
             line: number(s.leading, "em").map(|l| l + LETTERS),
             justify: s.justify.as_deref() == Some("true"),
             columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
+            title_across: document.title_across(),
             lines: s.lines.is_some(),
             own: Vec::new(),
         }

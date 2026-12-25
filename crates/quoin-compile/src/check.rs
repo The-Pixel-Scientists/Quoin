@@ -6,10 +6,11 @@
 //! part. Decoration, such as a page's header, is passed over.
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 
 use serde::Serialize;
-use typst::foundations::{Content, Smart, StyleChain};
-use typst::introspection::{Location, Tag};
+use typst::foundations::{Content, NativeElement, Smart, StyleChain};
+use typst::introspection::{Introspector, Location, Tag};
 use typst::layout::{Frame, FrameItem, HideElem, RepeatElem};
 use typst::math::EquationElem;
 use typst::model::{
@@ -128,9 +129,21 @@ fn check(document: &PagedDocument, world: &QuoinWorld) -> Vec<Finding> {
         out: Vec::new(),
         open: Vec::new(),
         seen: HashSet::new(),
+        described: HashSet::new(),
         page: 0,
         last_level: 0,
     };
+    for content in document.introspector().query(&FigureElem::ELEM.select()) {
+        if let Some(figure) = content.to_packed::<FigureElem>()
+            && floats(figure)
+            && said(figure.alt.get_ref(StyleChain::default()).as_deref())
+        {
+            let _ = figure.body.traverse(&mut |inside| -> ControlFlow<()> {
+                walk.described.insert(inside.span());
+                ControlFlow::Continue(())
+            });
+        }
+    }
     let title = document.info().title.as_deref().unwrap_or_default();
     if title.trim().is_empty() {
         walk.add(Problem::NoTitle, String::new(), None);
@@ -143,6 +156,21 @@ fn check(document: &PagedDocument, world: &QuoinWorld) -> Vec<Finding> {
         walk.frame(&drawn.frame);
     }
     walk.out
+}
+
+/// Whether `figure` goes to the top or the foot of a page. What it holds is
+/// drawn there, and not where the figure begins and ends.
+fn floats(figure: &FigureElem) -> bool {
+    figure.placement.get(StyleChain::default()).is_some()
+}
+
+/// Whether `content` is read out by itself, or looked at for what it lacks.
+fn reads(content: &Content) -> bool {
+    content.is::<ParElem>()
+        || content.is::<ListElem>()
+        || content.is::<EnumElem>()
+        || content.is::<RawElem>()
+        || content.is::<FootnoteElem>()
 }
 
 /// Whether what is at `span` comes from the file of Quoin's own that draws
@@ -177,6 +205,8 @@ struct Walk<'a> {
     /// A header row or a heading in a running head is drawn on every page,
     /// but is one thing.
     seen: HashSet<Location>,
+    /// What stands in a figure that floats and has words for all of it.
+    described: HashSet<Span>,
     page: usize,
     last_level: usize,
 }
@@ -222,7 +252,8 @@ impl Walk<'_> {
             || content.is::<HideElem>()
             || content.is::<RepeatElem>()
             || self.open.last().is_some_and(|o| o.decoration);
-        let within = self.open.iter().any(|o| o.described);
+        let within = self.open.iter().any(|o| o.described)
+            || !content.span().is_detached() && self.described.contains(&content.span());
         let mut open = Open {
             at,
             decoration,
@@ -236,6 +267,18 @@ impl Walk<'_> {
             if let Some(figure) = content.to_packed::<FigureElem>() {
                 let described = said(figure.alt.get_ref(StyleChain::default()).as_deref());
                 open.described = described;
+                let mut looked_at = |c: Content| {
+                    let own = c.is::<ImageElem>()
+                        || c.is::<EquationElem>()
+                        || c.is::<TableElem>()
+                        || reads(&c) && !drawn_by_quoin(c.span());
+                    if own {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                };
+                let readable = floats(figure) && figure.body.traverse(&mut looked_at).is_break();
                 open.figure = Some(Figure {
                     span: content.span(),
                     words: figure
@@ -244,14 +287,9 @@ impl Walk<'_> {
                         .map(|c| c.body.plain_text().to_string())
                         .unwrap_or_default(),
                     described,
-                    readable: false,
+                    readable,
                 });
-            } else if content.is::<ParElem>()
-                || content.is::<ListElem>()
-                || content.is::<EnumElem>()
-                || content.is::<RawElem>()
-                || content.is::<FootnoteElem>()
-            {
+            } else if reads(content) {
                 // The names along the axes of a chart do not say what it shows (#271).
                 if !drawn_by_quoin(content.span()) {
                     self.in_figure();

@@ -54,6 +54,24 @@ See #link("https://a.org")[the report] and https://b.org.
 }
 
 #[test]
+fn a_figure_that_floats_is_looked_at_as_any_other() {
+    for scope in ["column", "parent"] {
+        let set = format!("#set figure(placement: auto, scope: \"{scope}\")\n= One\n\n");
+        let fine = r#"
+#figure(image("dot.svg", alt: "A dot"), caption: [Dot])
+#figure(image("dot.svg"), alt: "A dot")
+#figure(table(columns: 2, table.header[Place][Count], [Hull], [2]), caption: [Places])
+#figure(rect(), alt: "A box", caption: [Box])
+"#;
+        assert_eq!(problems(&(set.clone() + fine)), (vec![], true));
+        let wrong = "#figure(image(\"dot.svg\"))\n\n#figure(rect())\n";
+        let (mut found, _) = problems(&(set + wrong));
+        found.sort_by_key(|p| format!("{p:?}"));
+        assert_eq!(found, [Problem::ChartAlt, Problem::PictureAlt]);
+    }
+}
+
+#[test]
 fn each_problem_is_found_in_reading_order() {
     let body = r#"
 == First

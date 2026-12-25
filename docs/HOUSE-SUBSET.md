@@ -171,6 +171,7 @@ every file in `tests/corpus`.
 | Delete a range | Removes it, if that leaves no new syntax errors. A link or a formatting call goes with the last of its words |
 | Edit an equation | Replaces the whole `$...$`, refused if the new maths does not parse. One described in words is `#math.equation(alt: "...", $...$)`, with `block: true` when it has its own line |
 | Change a setting | Sets or adds a named argument on an owned call, such as a figure's `placement`; the value must be in the house subset |
+| Run across the columns | Gives a figure `placement: auto` and `scope: "parent"`, and puts a figure round a picture or a table that has none; taking it back removes what it added |
 | Add or delete a table row | Writes or removes a row of `[]` cells, on its own line when rows are written one per line |
 | Add or delete a table column | Changes `columns` (a count, or an array of widths that gains `auto`) and every row with it |
 | Live data | `#data-value(...)` in the sentence, or a figure holding `data-table(...)` or `data-chart(...)` as a block of its own, with the import it needs at the top of the file; undo takes both back in one step |

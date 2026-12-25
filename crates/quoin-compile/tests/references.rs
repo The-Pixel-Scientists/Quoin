@@ -135,6 +135,15 @@ fn headings_and_captions_have_their_numbers() {
 }
 
 #[test]
+fn a_caption_that_floats_has_its_number_too() {
+    let text = "#set page(columns: 2)\n= One\n#figure(rect(), placement: auto, scope: \"parent\", caption: [Wide])\n\
+        #figure(table[1], placement: bottom, caption: [Low])\nWords.\n#figure(rect(), caption: [Here])\n";
+    let mut found: Vec<_> = before(text).into_iter().map(|(words, _)| words).collect();
+    found.sort();
+    assert_eq!(found, ["Figure 1:", "Figure 2:", "Table 1:"]);
+}
+
+#[test]
 fn they_are_as_the_template_draws_them() {
     let text = "#set text(lang: \"fr\")\n#set heading(numbering: \"1\")\n\
         #show heading: it => [Chapter #counter(heading).display() #linebreak() #it.body]\n\

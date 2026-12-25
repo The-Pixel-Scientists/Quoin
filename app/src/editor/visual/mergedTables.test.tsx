@@ -107,6 +107,11 @@ it('keeps the tools used most in sight and the rest under More', async () => {
   await user.click(within(bar).getByRole('button', { name: 'More' }));
   await user.click(screen.getByRole('button', { name: 'Delete table' }));
   expect(apply).toHaveBeenLastCalledWith({ op: 'removePiece', block: 0 });
+  // Only in columns is there anything to run across (#354).
+  expect(within(bar).queryByRole('button', { name: 'Across all columns' })).toBeNull();
+  rerender(<TableTools cell={{ ...cellOf('North').cell!, across: false }} apply={apply} />);
+  await user.click(within(bar).getByRole('button', { name: 'Across all columns' }));
+  expect(apply).toHaveBeenLastCalledWith({ op: 'setAcross', from, to, across: true });
   // A cell of its own that ends its row has nothing to split or to merge with.
   rerender(show('6'));
   expect(within(bar).queryByRole('button', { name: 'Split cell' })).toBeNull();

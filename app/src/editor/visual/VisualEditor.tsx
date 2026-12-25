@@ -48,7 +48,14 @@ function range(doc: PMNode, a: number, b: number): Selection {
 const PICTURES: readonly string[] = ['picture', 'data'];
 
 /** Somewhere in the source to come back to; `whole` when it is one thing chosen, such as a chapter or a picture. */
-type Spot = { from: number; to: number; whole?: boolean };
+/** Something chosen as one thing, such as a picture: which of its kind it is, and where. */
+interface Chosen {
+  type: string;
+  nth: number;
+  at: number;
+}
+
+type Spot = { from: number; to: number; whole?: boolean; chosen?: Chosen };
 
 /** The place of a selection, or undefined where the source has none for it. */
 function spotIn(built: Built, selection: Selection): Spot | undefined {
@@ -64,8 +71,22 @@ function spotIn(built: Built, selection: Selection): Spot | undefined {
 /** Where the block that begins at `at` stands when it is one thing, not text to write in. */
 const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editable && b.src.start === at)?.pmFrom;
 
+/** Those of the same kind as what is `chosen`. */
+function alike(doc: PMNode, type: string): number[] {
+  const all: number[] = [];
+  doc.descendants((n, pos) => void (n.type.name === type && all.push(pos)));
+  return all;
+}
+
+/** It again after an edit to it, or the nearest place to write when it is gone. */
+function sameAs(doc: PMNode, chosen: Chosen): Selection {
+  const again = alike(doc, chosen.type)[chosen.nth];
+  return again === undefined ? near(doc, chosen.at) : NodeSelection.create(doc, again);
+}
+
 /** The selection that a place in the source stands for. */
 function chosenAt(built: Built, spot: Spot): Selection {
+  if (spot.chosen) return sameAs(built.doc, spot.chosen);
   const whole = spot.whole ? wholeAt(built, spot.from) : undefined;
   const picture = spot.whole && whole === undefined ? pictureAt(built.doc, spot.from) : null;
   if (picture) return picture;
@@ -736,7 +757,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         }
         if (edits.length === 0) return null;
         const sel = v.state.selection;
-        const keep = { from: toSource(built.current, sel.from) ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        const from = toSource(built.current, sel.from);
+        const keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        // It has no words that the cursor could stay on.
+        const type = sel instanceof NodeSelection && from === undefined ? sel.node.type.name : null;
+        const chosen = type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
         // What is chosen as one thing still is after it has moved.
         const whole = edits.some((e) => ['moveBlocks', 'undo', 'redo'].includes(e.op));
         const before = shownSource.current;
@@ -765,7 +790,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           for (const aim of aims.current) Object.assign(aim, movedWith(before, answer.source, aim, true));
-          show(answer, { ...movedWith(before, answer.source, keep), whole });
+          show(answer, { ...movedWith(before, answer.source, keep), whole, ...chosen });
           if (v.hasFocus() && edits.some((e) => MAY_LEAVE_SIGHT.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
           // What a dialog puts in shows once the dialog gives the keyboard back.
           seek.current = !v.hasFocus() && edits.some((e) => e.op.startsWith('insert'));

@@ -44,7 +44,8 @@ These come across:
 These do not:
 
 - fonts
-- columns in only some of the document
+- columns in only some of the document, except that the title, or a picture or table
+  on its own, stays across all the columns
 - pictures in the header or footer, and any that are only for some pages
 - hidden text and old Windows drawings
 - macros, which Quoin never reads
@@ -60,7 +61,7 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, tables, figures, footnotes, lists, code, page size, margins,
-two columns, numbered lines, wide pages, text size, and headers and footers set with `fancyhdr` or
+two columns and what runs across them, numbered lines, wide pages, text size, and headers and footers set with `fancyhdr` or
 `scrlayer-scrpage`. So do words across the pages set with `draftwatermark`, and kinds of figure the document makes for itself, such as
 maps. Commands the document defines for itself are worked out as
 they are read.

@@ -1206,6 +1206,7 @@ impl Reader<'_> {
             }
             "twocolumn" => {
                 self.doc.page.columns = 2;
+                self.doc.page.title_across = true;
                 // What goes across both, such as the title and the abstract.
                 if let Some(across) = self.input.option() {
                     self.input.push(&format!("{across}\\par "));
@@ -1342,6 +1343,7 @@ impl Reader<'_> {
         self.language(key);
         if key == "twocolumn" {
             self.doc.page.columns = 2;
+            self.doc.page.title_across = true;
         }
     }
 
@@ -2211,6 +2213,7 @@ impl Reader<'_> {
             caption,
             label: Some(label),
             kind,
+            across: name.ends_with('*') && self.doc.page.columns > 1,
         });
         if self.body {
             self.out.extend(blocks);

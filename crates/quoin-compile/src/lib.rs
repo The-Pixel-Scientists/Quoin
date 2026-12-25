@@ -11,6 +11,7 @@
 //! where Typst keeps them on this computer; a package that is not there is
 //! reported as an error in the document, like any other.
 
+mod across;
 pub mod bibliography;
 mod caret;
 pub mod check;
@@ -950,6 +951,10 @@ impl Compiler {
                 rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
+                // In a single column there is nothing to go across.
+                if world.marked.is_some() && look::Look::of(&self.world).columns > 1 {
+                    across::settle(&mut document);
+                }
                 laid_out::settle(&mut document);
                 sizes::settle(&mut document);
                 gaps::settle(&mut document, &world);

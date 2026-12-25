@@ -1383,6 +1383,16 @@ mod tests {
 /// `typst.toml` whose `[tool.quoin]` names the template's slots and styles.
 pub const TEMPLATE_MANIFEST: &str = "template/typst.toml";
 
+/// The template's colours, type, margins and columns, beside it.
+const TEMPLATE_LOOK: &str = "template/look.toml";
+
+/// Whether the template's look has the pages in columns.
+fn in_columns(look: &str) -> bool {
+    let look: Option<toml::Table> = toml::from_str(look).ok();
+    let columns = look.and_then(|l| l.get("page")?.get("columns")?.as_integer());
+    columns.is_some_and(|n| n > 1)
+}
+
 /// What the visual editor may own, as the document's settings and then its
 /// template's manifest say, with the styles the document made for itself.
 pub(crate) fn editor_config(root: &Path) -> Config {
@@ -1399,6 +1409,7 @@ pub(crate) fn editor_config(root: &Path) -> Config {
     if let Some(styles) = read(STYLES_FILE) {
         config.add_own_styles(&styles);
     }
+    config.columns = read(TEMPLATE_LOOK).is_some_and(|look| in_columns(&look));
     config
 }
 
@@ -1414,7 +1425,15 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let config = open.config();
+    let mut config = open.config();
+    // A chapter has the columns of the main file.
+    let main = &open.location.main;
+    if path != *main
+        && let Some(text) = open.compiler.source(main)
+    {
+        let main = quoin_source::Document::open(text, config.clone());
+        config.columns = main.in_columns(&main.doc_settings());
+    }
     let counting = crate::chapters::counting(&open, &path);
     let doc = open
         .editors

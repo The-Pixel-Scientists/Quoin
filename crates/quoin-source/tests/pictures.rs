@@ -82,6 +82,7 @@ fn a_picture_goes_to_a_side_and_back() {
         alt: Some("A \"good\" dog".into()),
         width: Some("25%".into()),
         stands: Some(Stands::Right),
+        across: None,
     };
     assert_eq!(
         set(was, &all),
