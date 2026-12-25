@@ -249,7 +249,11 @@ pub fn blocks(all: &[Block]) -> String {
                 ..
             } => list(None, *loose, items),
             Block::Quote(body) if last_says_who(body).is_none() => {
+                // Lines with a dash each are a list, or people talking.
+                let mut after = all.clone().skip(1);
+                let alone = after.next().is_none_or(|b| spoken_by(b).is_none());
                 let who = all.peek().and_then(|next| spoken_by(next));
+                let who = who.filter(|_| alone);
                 if who.is_some() {
                     all.next();
                 }
@@ -295,7 +299,11 @@ fn quote(body: &[Block], who: Option<&[Inline]>) -> String {
 /// The words of a quotation and who it is from, when its last line says so.
 fn last_says_who(body: &[Block]) -> Option<(&[Block], Vec<Inline>)> {
     let (last, rest) = body.split_last()?;
-    let who = spoken_by(last).filter(|_| !rest.is_empty())?;
+    let who = spoken_by(last)?;
+    // Two lines with a dash are people talking.
+    if spoken_by(rest.last()?).is_some() {
+        return None;
+    }
     Some((rest, who))
 }
 
@@ -311,7 +319,7 @@ fn spoken_by(b: &Block) -> Option<Vec<Inline>> {
         _ => return None,
     };
     let words = plain(runs);
-    let more = words.ends_with(['?', '!', ':', ';', ',']);
+    let more = words.ends_with(['.', '?', '!', ':', ';', ',']);
     if more || words.split_whitespace().count() > 15 {
         return None;
     }
@@ -1221,8 +1229,14 @@ mod tests {
         assert_eq!(blocks(&[quote.clone(), aside]), from);
         let both = Block::Quote(vec![p("Read the bar."), p("— Ada")]);
         assert_eq!(blocks(&[both, p("— Bo")]), format!("{from}\n\n— Bo"));
+        // A list, or people talking.
+        let lines = [quote.clone(), p("– Bring boots"), p("– Bring rope")];
+        assert_eq!(
+            blocks(&lines),
+            "#quote(block: true)[Read the bar.]\n\n– Bring boots\n\n– Bring rope"
+        );
         // Words that someone says next, and a dash with nothing after it.
-        for next in ["— And you, Ada?", "—", "Ada"] {
+        for next in ["— And you, Ada?", "— I never said so.", "—", "Ada"] {
             let text = blocks(&[quote.clone(), p(next)]);
             assert_eq!(
                 text,

@@ -610,8 +610,19 @@ impl Word<'_> {
 /// Takes the names of figures away, for Typst to write.
 fn usual_names(blocks: &mut [Block]) {
     for block in blocks {
-        if let Block::Figure { kind, .. } = block {
-            *kind = None;
+        match block {
+            Block::Figure { kind, content, .. } => {
+                *kind = None;
+                usual_names(std::slice::from_mut(content));
+            }
+            Block::Table(t) => {
+                let cells = t.header.iter_mut().chain(&mut t.rows).flatten();
+                cells.for_each(|c| usual_names(&mut c.blocks));
+            }
+            Block::List { items, .. } => items.iter_mut().for_each(|i| usual_names(i)),
+            Block::Terms(terms) => terms.iter_mut().for_each(|(_, b)| usual_names(b)),
+            Block::Quote(inner) | Block::Aligned(_, inner) => usual_names(inner),
+            _ => {}
         }
     }
 }
@@ -806,7 +817,26 @@ mod tests {
     use super::package::resolve;
     use super::runs::{instruction, symbol};
     use super::styles::style_name;
-    use crate::model::Inline;
+    use super::usual_names;
+    use crate::model::{Block, Inline};
+
+    #[test]
+    fn typst_names_the_figures_in_a_table_too() {
+        let figure = || Block::Figure {
+            content: Box::new(Block::Paragraph(Vec::new())),
+            caption: None,
+            label: None,
+            kind: Some("abbildung".into()),
+        };
+        let mut blocks = [Block::List {
+            start: None,
+            loose: false,
+            form: Default::default(),
+            items: vec![vec![Block::Quote(vec![figure()])]],
+        }];
+        usual_names(&mut blocks);
+        assert!(!format!("{blocks:?}").contains("abbildung"));
+    }
 
     #[test]
     fn style_names_are_functions_of_their_own() {

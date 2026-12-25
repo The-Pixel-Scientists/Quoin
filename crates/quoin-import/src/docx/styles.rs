@@ -505,6 +505,12 @@ impl Numbering {
                 levels[at] = value;
             }
         };
+        // What stands in the number of a level, as "%1.%2".
+        let text = |l: Node| -> (String, char) {
+            let get = |name| child(l, name).and_then(|c| attr(c, "val"));
+            let words = get("lvlText").unwrap_or_default();
+            (words.into(), sign(get("numFmt")))
+        };
         let mut kinds: HashMap<&str, Vec<Level>> = HashMap::new();
         let mut kind_indents: HashMap<&str, Vec<f64>> = HashMap::new();
         let mut kind_texts: HashMap<&str, Vec<(String, char)>> = HashMap::new();
@@ -523,24 +529,21 @@ impl Numbering {
                             .map(|l| Look::read(None, child(l, "pPr")).indent.unwrap_or(0.0));
                         kind_indents.insert(id, indents.collect());
                         let texts = elements(n).filter(|l| l.tag_name().name() == "lvl");
-                        let texts = texts.map(|l| {
-                            let get = |name| child(l, name).and_then(|c| attr(c, "val"));
-                            (
-                                get("lvlText").unwrap_or_default().into(),
-                                sign(get("numFmt")),
-                            )
-                        });
-                        kind_texts.insert(id, texts.collect());
+                        kind_texts.insert(id, texts.map(text).collect());
                         kinds.insert(id, levels);
                     }
                 }
                 "num" => {
                     let kind = child(n, "abstractNumId").and_then(|a| attr(a, "val"));
                     let mut levels = kind.and_then(|a| kinds.get(a).cloned()).unwrap_or_default();
+                    let mut texts = kind.and_then(|a| kind_texts.get(a).cloned());
                     for o in elements(n).filter(|o| o.tag_name().name() == "lvlOverride") {
                         let at = attr(o, "ilvl").and_then(|l| l.parse().ok()).unwrap_or(0);
                         if let Some(l) = child(o, "lvl") {
                             set(&mut levels, at, level(l).1);
+                            if let Some(old) = texts.as_mut().and_then(|t| t.get_mut(at)) {
+                                *old = text(l);
+                            }
                         }
                         if let Some(start) = child(o, "startOverride")
                             .and_then(|s| attr(s, "val"))
@@ -555,8 +558,8 @@ impl Numbering {
                         if let Some(indents) = kind.and_then(|a| kind_indents.get(a)) {
                             out.indents.insert(id.to_string(), indents.clone());
                         }
-                        if let Some(texts) = kind.and_then(|a| kind_texts.get(a)) {
-                            out.texts.insert(id.to_string(), texts.clone());
+                        if let Some(texts) = texts {
+                            out.texts.insert(id.to_string(), texts);
                         }
                         out.lists.insert(id.to_string(), levels);
                     }
@@ -613,4 +616,19 @@ pub(super) fn typst_name(name: &str) -> bool {
         context continue else false for if import in include let none not or return set \
         show true while";
     NAMES.split(' ').any(|n| n == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_that_changes_a_level_numbers_headings_its_own_way() {
+        let read = Numbering::read(
+            r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="upperLetter"/><w:lvlText w:val="%1"/></w:lvl></w:lvlOverride></w:num></w:numbering>"#,
+        );
+        let shown = |id| read.pattern(id, 2).map(|p| p.typst());
+        assert_eq!(shown("1").as_deref(), Some("I.1"));
+        assert_eq!(shown("2").as_deref(), Some("A.1"));
+    }
 }

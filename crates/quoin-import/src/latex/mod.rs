@@ -815,10 +815,11 @@ impl Reader<'_> {
         });
     }
 
-    /// Puts the texts of footnotes where their marks are.
-    fn settle_notes(&mut self, doc: &mut Doc) {
+    /// Puts the texts of footnotes where their marks are. Answers those of
+    /// marks that are nowhere, as on an author, who is a name and no more.
+    fn settle_notes(&mut self, doc: &mut Doc) -> Vec<Block> {
         let mut texts = std::mem::take(&mut self.note_marks);
-        each_runs(&mut doc.blocks, &mut |runs| {
+        let mut settle = |runs: &mut Vec<Inline>| {
             all_runs(runs, &mut |runs| {
                 runs.retain_mut(|run| {
                     let Inline::Footnote { name, body } = run else {
@@ -833,7 +834,16 @@ impl Reader<'_> {
                     !body.is_empty()
                 });
             });
-        });
+        };
+        if let Some(title) = &mut doc.title {
+            settle(title);
+        }
+        each_runs(&mut doc.blocks, &mut settle);
+        texts
+            .into_iter()
+            .filter_map(|(_, text)| text)
+            .flatten()
+            .collect()
     }
 
     /// Definitions the document makes for itself.
@@ -2306,18 +2316,21 @@ impl Reader<'_> {
         for file in std::mem::take(&mut self.files.missing) {
             self.notes.add(Kind::FileMissing, file);
         }
-        let thanks: Vec<Block> = std::mem::take(&mut self.thanks)
-            .into_iter()
-            .map(Block::Paragraph)
-            .collect();
+        let thanks = std::mem::take(&mut self.thanks).into_iter();
+        let mut thanks: Vec<Block> = thanks.map(Block::Paragraph).collect();
+        // A note on an author reads as thanks do.
+        let notes = self.settle_notes(&mut doc);
         if self.made_title && doc.title.is_some() {
             doc.byline = true;
+            thanks.extend(notes);
             doc.blocks.splice(0..0, thanks);
         } else if let Some(title) = doc.title.take() {
             doc.name = Some(plain(&title));
+            doc.blocks.splice(0..0, notes);
+        } else {
+            doc.blocks.splice(0..0, notes);
         }
         self.level_headings(&mut doc);
-        self.settle_notes(&mut doc);
         self.works.settle(&mut doc, self.pictures, self.notes);
         self.settle(&mut doc);
         doc
@@ -2366,6 +2379,11 @@ impl Reader<'_> {
                         let text = std::mem::replace(&mut out.after, above.after);
                         above.parts.first_mut()?.0.insert_str(0, &text);
                         out.parts.append(&mut above.parts);
+                        // More than any pattern has, and each could ask for
+                        // as many again.
+                        if out.parts.len() > HEADINGS.len() {
+                            return None;
+                        }
                         continue;
                     }
                     let kind = match name.as_str() {

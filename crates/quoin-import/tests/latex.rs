@@ -429,3 +429,51 @@ fn lines_across_the_page_are_lines() {
     );
     assert_eq!(notes, Vec::<String>::new());
 }
+
+#[test]
+fn a_note_on_the_title_or_an_author_is_kept() {
+    let (text, notes) = body(
+        "",
+        "\\title{Tides\\footnotemark[2]}\\author{A. Smith\\footnotemark[1]}\\maketitle\\footnotetext[1]{University of Hull}\\footnotetext[2]{With thanks.}\n\nWords.",
+    );
+    assert_eq!(
+        text,
+        "#title[Tides#footnote[With thanks.]]\n\nA. Smith\n\nUniversity of Hull\n\nWords."
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
+#[test]
+fn what_goes_round_several_citations_is_kept() {
+    let folder = Folder::new();
+    folder.write(
+        "w.bib",
+        b"@book{a, title={A}, year=2001}\n@book{b, title={B}, year=2002}\n",
+    );
+    let cited = |cites: &str| {
+        let text = format!(
+            "\\documentclass{{article}}\\usepackage{{biblatex}}\\addbibresource{{w.bib}}\\begin{{document}}{cites}.\n\\printbibliography\\end{{document}}"
+        );
+        folder.write("paper.tex", text.as_bytes());
+        let imported = import(&folder.path("paper.tex")).unwrap();
+        check(&imported);
+        let line = imported.main.lines().find(|l| l.contains("#cite("));
+        line.unwrap().to_string()
+    };
+    assert_eq!(
+        cited("\\cites()(p. 5){a}{b}"),
+        "#cite(<a>)#cite(<b>, supplement: [p. 5])."
+    );
+    assert_eq!(
+        cited("\\cites(see)(for more)[3]{a}[5]{b}"),
+        "see #cite(<a>, supplement: [3])#cite(<b>, supplement: [5]) for more."
+    );
+}
+
+#[test]
+fn numbers_made_of_very_many_numbers_are_left_at_once() {
+    let many = |of: &str, by: &str| format!("\\renewcommand{{\\the{of}}}{{{}}}", by.repeat(20_000));
+    let setup = many("subsection", "\\thesection") + &many("subsubsection", "\\thesubsection");
+    let (text, _) = body(&setup, "\\section{A}\\subsection{B}\\subsubsection{C}");
+    assert_eq!(text, "= A\n\n== B\n\n=== C");
+}

@@ -77,9 +77,18 @@ impl Reader<'_> {
             };
             let keys = self.input.group();
             let last = !matches!(self.input.peek(), Some('[' | '{'));
-            let detail = detail.or_else(|| after.take().filter(|_| last));
+            // What goes after them all is the last one's, or stands behind it.
+            let own = detail.is_some();
+            let detail = detail.or_else(|| after.take_if(|_| last));
             if self.body {
                 self.cited(name, before, detail, &keys);
+            }
+            if let Some(after) = after.take_if(|a| last && own && !a.trim().is_empty())
+                && self.body
+            {
+                self.text(" ");
+                let runs = self.runs(&after);
+                runs.into_iter().for_each(|r| self.push(r));
             }
         }
     }
