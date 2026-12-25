@@ -143,7 +143,8 @@ the same file back twice: what the document has already is not offered again.
 
 ## PowerPoint slides
 
-- If the document has one main heading at the top, it becomes the title slide.
+- The title becomes the title slide, and so does a main heading at the top if there
+  is only one and no title.
 - Each heading below that starts a slide.
 - Text, lists, pictures, tables and equations go on the slide of the heading
   they come under. What does not fit carries on to another slide.
@@ -157,9 +158,9 @@ line of plain text.
 
 ## EPUB book
 
-Each top heading starts a chapter. If there is only one, at the top of the
-document, it is taken as the title and the headings below it start the
-chapters. Readers choose their own font and text size.
+Each top heading starts a chapter. If the document has no title and only one top
+heading, at its start, that is taken as the title and the headings below it start
+the chapters. Readers choose their own font and text size.
 
 An EPUB needs a title. Quoin uses the one in the document's settings, or the
 first heading if there is none.

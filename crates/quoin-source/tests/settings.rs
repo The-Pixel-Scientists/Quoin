@@ -155,7 +155,7 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     }
     assert_eq!(
         doc.source(),
-        "#set text(lang: \"en\", font: \"Georgia\")\n#show heading: set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
+        "#set text(lang: \"en\", font: \"Georgia\")\n#show selector(heading).or(title): set text(font: \"Source Sans 3\")\n#set par(leading: 1.1em, spacing: 1.65em, justify: true)\n\nWords.\n\n#set text(font: \"Mono\")\nCode.\n"
     );
     let s = doc.doc_settings();
     let all = [s.font, s.heading_font, s.leading, s.spacing, s.justify];
@@ -165,6 +165,33 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     doc.apply_locked(&p).unwrap();
     assert_eq!(doc.doc_settings().heading_font, None);
     assert_eq!(doc.error_count(), 0);
+
+    // Where `title` is a name of the document's own, the rule leaves it out.
+    for own in [
+        "#let title = \"Annual report\"\n#set document(title: title)\n",
+        "#import \"@preview/thing:1.0.0\": *\n",
+        "#import \"names.typ\": title\n",
+    ] {
+        let mut doc = open(&format!("{own}\n= A\n"));
+        let p = doc.set_doc_setting("heading text", "font", Some("\"Lato\""));
+        doc.apply_locked(&p.unwrap()).unwrap();
+        assert!(
+            doc.source()
+                .contains("#show heading: set text(font: \"Lato\")\n"),
+            "{}",
+            doc.source()
+        );
+    }
+
+    // One that leaves the title out is read and changed as it is.
+    let mut doc = open("#show heading: set text(font: \"Lato\")\n\n= A\n");
+    assert_eq!(doc.doc_settings().heading_font.as_deref(), Some("Lato"));
+    let p = doc.set_doc_setting("heading text", "font", Some("\"Inter\""));
+    doc.apply_locked(&p.unwrap()).unwrap();
+    assert!(
+        doc.source()
+            .starts_with("#show heading: set text(font: \"Inter\")\n")
+    );
 
     // A list gives its first, and other Typst is said to be there.
     let font = |src: &str| {

@@ -245,7 +245,7 @@ fn headings_go_under_the_title() {
     );
     assert_eq!(
         text,
-        "= Harbour review\n\n== Findings\n\n=== Bollards\n\n== Next steps"
+        "#title[Harbour review]\n\n= Findings\n\n== Bollards\n\n= Next steps"
     );
     let (text, _) = body(&p("H1", &t("Findings")));
     assert_eq!(text, "= Findings");

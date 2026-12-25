@@ -21,7 +21,7 @@ Quoin opens `.docx`, `.docm` and `.dotx` files. Save an older `.doc` file as
 
 These come across:
 
-- headings, lists, tables, captions, cross-references and links
+- the title, headings, lists, tables, captions, cross-references and links
 - pictures, with their alt text
 - footnotes and equations. Endnotes become footnotes
 - styles the document made for itself, as [styles of your own](styles.md) that

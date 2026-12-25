@@ -374,6 +374,9 @@ impl Document {
             });
         }
         let line = match func {
+            HEADING_TEXT if self.title_names_typsts() => {
+                format!("#show {HEADINGS}: set text({name}: {v})\n")
+            }
             HEADING_TEXT => format!("#show heading: set text({name}: {v})\n"),
             _ => format!("#set {func}({name}: {v})\n"),
         };
@@ -430,7 +433,11 @@ impl Document {
     }
 }
 
-/// The set rule in `#show heading: set text(..)`, for every heading alike.
+/// Every heading and the title, as a show rule names them.
+const HEADINGS: &str = "selector(heading).or(title)";
+
+/// The set rule in `#show heading: set text(..)`, for every heading alike,
+/// with or without the title.
 fn heading_text(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
     let mut at = start;
     let mut of_headings = false;
@@ -439,6 +446,7 @@ fn heading_text(node: &SyntaxNode, start: usize, hash: usize) -> Option<Rule> {
         at += child.len();
         match child.kind() {
             SyntaxKind::Ident => of_headings = child.leaf_text() == "heading",
+            SyntaxKind::FuncCall => of_headings = child.full_text() == HEADINGS,
             SyntaxKind::SetRule if of_headings => {
                 let rule = read_rule(child, here, hash)?;
                 return (rule.func == "text").then(|| Rule {

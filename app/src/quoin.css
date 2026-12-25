@@ -134,6 +134,12 @@
 .q-visual h1.q-heading {
   font-size: 1.6em;
 }
+.q-visual .q-title {
+  font-size: 1.95em;
+  font-weight: 650;
+  line-height: 1.2;
+  margin-block: 0.5em 0.6em;
+}
 .q-visual h2.q-heading {
   font-size: 1.3em;
 }

@@ -24,7 +24,7 @@ interface Props {
 
 export function StyleTools({ styles, place, selection, apply }: Props) {
   const [note, setNote] = useState('');
-  const paragraph = place?.role === 'block' && place.kind.type === 'paragraph' && place.index >= 0;
+  const paragraph = place?.role === 'block' && !place.title && place.kind.type === 'paragraph' && place.index >= 0;
   const control = 'rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60';
 
   return (

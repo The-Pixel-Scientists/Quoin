@@ -27,6 +27,8 @@ it('folds the tools used least first, and only as many as it must', () => {
   expect(kept(0)).toEqual(['strike']);
   expect(kept(256)).toEqual(['strike']);
   expect(kept(255)).toEqual(['strike', 'data']);
+  // A wide one leaves its room to those that went before it.
+  expect(folded(tools, (id) => (id === 'link' ? 150 : 50), 211, 40)).toEqual(['link']);
 });
 
 it('puts a long list under More in groups, and a short one in none (#299)', async () => {

@@ -3,21 +3,21 @@
 #set text(lang: "en", region: "gb", size: 11pt)
 #show link: it => if type(it.dest) == str { underline(it) } else { it }
 #show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }
-#show heading: set text(fill: rgb("#365f91"))
+#show selector(heading).or(title): set text(fill: rgb("#365f91"))
 
 #import "/quoin-styles.typ": term, key-message
 
-= Harbour safety review
+#title[Harbour safety review]
 
 _What we found in 2026_
 
-== Summary
+= Summary
 
 We walked the quay and *counted* every _loose bollard_. A #term[fender] costs £40 \* 2 = £80 \#budget \$x\$.
 
 #key-message[Fix the bollards first.]
 
-=== Findings
+== Findings
 
 - Bollards
 - Ladders
@@ -50,7 +50,7 @@ As #ref(<fig-the-quay-at-low-tide>) shows, it is blue.
 
 #pagebreak()
 
-== Merged
+= Merged
 
 #table(
   columns: (1fr, 1fr, 1fr),

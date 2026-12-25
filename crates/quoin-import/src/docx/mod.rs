@@ -24,8 +24,8 @@ use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::model::{
-    Block, Doc, Inline, Numbered, Page, PageSize, Reference, Style as DocStyle, each_label,
-    each_run, each_runs, plain,
+    Block, Doc, Inline, Page, PageSize, Reference, Style as DocStyle, each_label, each_run,
+    each_runs, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -453,25 +453,14 @@ impl Word<'_> {
 
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
-        // Under a title the sections go down a level, as in Quoin's own
-        // starters. Only the first title is one.
+        // Only the first title is one.
         let mut titled = false;
         for b in &mut doc.blocks {
             if let Block::Heading { level, .. } = b
                 && *level == 0
+                && std::mem::replace(&mut titled, true)
             {
-                *level = if titled { 2 } else { 1 };
-                titled = true;
-            } else if let Block::Heading { level, .. } = b {
-                // Marked for the pass below.
-                *level += 10;
-            }
-        }
-        for b in &mut doc.blocks {
-            if let Block::Heading { level, .. } = b
-                && *level > 10
-            {
-                *level = (*level - 10 + u8::from(titled)).min(6);
+                *level = 1;
             }
         }
         // Numbers that belong to the heading styles are Typst's to write.
@@ -487,12 +476,8 @@ impl Word<'_> {
                     })
             })
         });
-        let numbered = numbered || drop_typed_numbers(&mut doc.blocks, titled);
-        doc.numbered = numbered.then_some(if titled {
-            Numbered::BelowTitle
-        } else {
-            Numbered::All
-        });
+        let numbered = numbered || drop_typed_numbers(&mut doc.blocks);
+        doc.numbered = numbered;
 
         tidy_page_breaks(&mut doc.blocks);
 
@@ -542,7 +527,7 @@ impl Word<'_> {
 
 /// Takes numbers typed at the start of headings away, for Typst to write.
 /// Only when every heading has the number Typst would give it.
-fn drop_typed_numbers(blocks: &mut [Block], titled: bool) -> bool {
+fn drop_typed_numbers(blocks: &mut [Block]) -> bool {
     let mut counts = [0usize; 7];
     let mut starts = Vec::new();
     for b in blocks.iter() {
@@ -550,15 +535,12 @@ fn drop_typed_numbers(blocks: &mut [Block], titled: bool) -> bool {
             continue;
         };
         let level = usize::from(*level);
-        if titled && level == 1 {
+        if level == 0 {
             continue;
         }
         counts[level] += 1;
         counts[level + 1..].fill(0);
-        let number: Vec<String> = counts[1 + usize::from(titled)..=level]
-            .iter()
-            .map(usize::to_string)
-            .collect();
+        let number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
         let words = plain(body);
         let words = words.trim_start();
         match words.strip_prefix(&number.join(".")) {
@@ -576,7 +558,7 @@ fn drop_typed_numbers(blocks: &mut [Block], titled: bool) -> bool {
     let mut starts = starts.into_iter();
     for b in blocks {
         if let Block::Heading { level, body, .. } = b
-            && !(titled && *level == 1)
+            && *level > 0
             && let Some(mut length) = starts.next()
         {
             drop_start(body, &mut length);

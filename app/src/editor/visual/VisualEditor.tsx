@@ -154,7 +154,7 @@ export interface ChipToChange {
 const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link', 'entry'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style'> & {
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style' | 'title'> & {
   /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
@@ -319,7 +319,7 @@ const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before)
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style, title: block.title } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -1375,7 +1375,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // A heading with no words prints its number over nothing. With no
             // paragraph before it to join, it becomes an empty paragraph.
-            if (block.kind.type === 'heading' && block.pmFrom === block.pmTo && (key === 'Delete' || !bb.blocks[bb.blocks.indexOf(block) - 1]?.editable)) {
+            if ((block.kind.type === 'heading' || block.title) && block.pmFrom === block.pmTo && (key === 'Delete' || !bb.blocks[bb.blocks.indexOf(block) - 1]?.editable)) {
               return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
             }
             // A page break goes in one press, as it came. A table of contents

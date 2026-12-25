@@ -9,6 +9,7 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
+use crate::title::TITLE;
 use crate::{BlockKind, Document, EditError, OwnStyle, Patch, STYLES_FILE, StyleLook};
 
 /// One style the template offers.
@@ -154,7 +155,8 @@ impl Document {
         (s.call.start == b.range.start
             && s.call.end == end
             && !s.breaks
-            && self.config.paragraph_styles.contains(&s.name))
+            && (self.config.paragraph_styles.contains(&s.name)
+                || s.name == TITLE && self.title_is_typsts()))
         .then_some(s)
     }
 

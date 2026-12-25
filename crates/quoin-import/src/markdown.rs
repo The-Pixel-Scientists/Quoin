@@ -742,31 +742,41 @@ impl FrontMatter {
     }
 }
 
-/// One title, at level 1, with the sections below it. A title in the front
-/// matter that is also the first heading is one title.
+/// A document that starts with the only heading of level 1 has that for its
+/// title, unless the front matter gives it another. The sections under it
+/// start at level 1.
 fn settle_title(doc: &mut Doc) {
     let top = doc
         .blocks
         .iter()
         .filter(|b| matches!(b, Block::Heading { level: 1, .. }))
         .count();
-    let has_front = doc.title.is_some() || !doc.authors.is_empty() || doc.date.is_some();
     if let Some(Block::Heading { level: 1, body, .. }) = doc.blocks.first()
         && top == 1
-        && has_front
         && doc
             .title
             .as_ref()
             .is_none_or(|t| plain(t).trim().eq_ignore_ascii_case(plain(body).trim()))
     {
-        doc.title = Some(body.clone());
-        doc.blocks.remove(0);
-    } else if doc.title.is_some() && top > 0 {
-        for b in &mut doc.blocks {
-            if let Block::Heading { level, .. } = b {
-                *level = (*level + 1).min(6);
-            }
+        // It stays among the blocks, for the notes in it and links to it.
+        doc.title = None;
+        if let Some(Block::Heading { level, .. }) = doc.blocks.first_mut() {
+            *level = 0;
         }
+    } else if doc.title.is_none() {
+        return;
+    }
+    let mut levels: Vec<&mut u8> = doc
+        .blocks
+        .iter_mut()
+        .filter_map(|b| match b {
+            Block::Heading { level, .. } if *level > 0 => Some(level),
+            _ => None,
+        })
+        .collect();
+    let above = levels.iter().map(|l| **l).min().unwrap_or(1) - 1;
+    for level in &mut levels {
+        **level -= above;
     }
 }
 

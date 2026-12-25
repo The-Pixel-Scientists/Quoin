@@ -49,7 +49,7 @@ const NONE: readonly string[] = [];
 
 /** `pinned` names commands shown first, before anything is typed (the workspace preset's, issue #42). */
 export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NONE }: { /** What can be done to the writing, as it is when this opens. */ tools?: RefObject<Command[]>; open: boolean; onOpenChange: (open: boolean) => void; actions: Command[]; pinned?: readonly string[] }) {
-  const { doc, chapters, openFile, prefs } = useStore();
+  const { doc, chapters, visit, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -92,9 +92,9 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
     const nameOf = doc && !expert ? fileNames(doc, chapters) : (f: string) => f;
     const files: Command[] = (!doc ? [] : expert ? doc.files : basicFiles(doc, chapters))
       .filter((f) => TEXT_FILE.test(f))
-      .map((f) => ({ id: `f-${f}`, group: 'Files', title: nameOf(f), words: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => void openFile(f) }));
+      .map((f) => ({ id: `f-${f}`, group: 'Files', title: nameOf(f), words: f, icon: f.endsWith('.typ') ? 'text' : 'file', run: () => visit(f) }));
     return [...actions, ...(open ? (tools?.current ?? []) : []), ...looks, ...files];
-  }, [open, tools, actions, doc, chapters, openFile, expert]);
+  }, [open, tools, actions, doc, chapters, visit, expert]);
 
   const shown = useMemo(() => {
     if (!query.trim()) {

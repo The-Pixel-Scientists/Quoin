@@ -104,24 +104,45 @@
       "index": 6,
       "inlines": [
         {
-          "exact": true,
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 108,
+                    "start": 100
+                  },
+                  "text": "Untitled",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 109,
+                "start": 99
+              },
+              "type": "content"
+            }
+          ],
           "marks": [],
+          "name": "title",
           "range": {
-            "end": 103,
-            "start": 95
+            "end": 109,
+            "start": 93
           },
-          "text": "Untitled",
-          "type": "text"
+          "type": "call"
         }
       ],
       "kind": {
-        "level": 1,
-        "type": "heading"
+        "type": "paragraph"
       },
       "range": {
-        "end": 103,
+        "end": 109,
         "start": 93
-      }
+      },
+      "style": "title"
     },
     {
       "depth": 0,
@@ -131,16 +152,14 @@
         "type": "break"
       },
       "range": {
-        "end": 106,
-        "start": 103
+        "end": 112,
+        "start": 109
       }
     }
   ],
   "counted": {
     "figures": [],
-    "headings": [
-      93
-    ]
+    "headings": []
   },
   "counts": {
     "blocks": 1,
@@ -162,7 +181,7 @@
     "region": "gb",
     "title": "Untitled"
   },
-  "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n\n\n",
+  "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n#title[Untitled]\n\n\n",
   "styles": {
     "character": [],
     "paragraph": []

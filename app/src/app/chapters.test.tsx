@@ -337,3 +337,22 @@ describe('from inside a chapter (issue #212)', () => {
     expect(within(await screen.findByRole('list', { name: 'Open comments' })).getByText('Which words?')).toBeTruthy();
   });
 });
+
+it('opens a chapter from the list ready to go on in, where it was left', async () => {
+  const { backend } = shell({ 'main.typ': 'Start.\n\n#include "chapters/one.typ"\n\n#include "chapters/two.typ"\n', 'chapters/one.typ': '= The old harbour\n\nWords here.\n', 'chapters/two.typ': '= Tides\n' });
+  render(<App backend={backend} />);
+  const user = userEvent.setup();
+  await editor('main.typ');
+  const choose = async (name: string, file: string) => {
+    await user.click(await within(screen.getByRole('list', { name: 'Files' })).findByRole('button', { name }));
+    const box = await editor(file);
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    return box;
+  };
+  const words = (await choose('The old harbour', 'chapters/one.typ')).querySelector('p')!.firstChild!;
+  document.getSelection()!.collapse(words, 5);
+  document.dispatchEvent(new Event('selectionchange'));
+  await choose('Tides', 'chapters/two.typ');
+  await choose('The old harbour', 'chapters/one.typ');
+  await waitFor(() => expect([document.getSelection()!.anchorNode?.textContent, document.getSelection()!.anchorOffset]).toEqual(['Words here.', 5]));
+});

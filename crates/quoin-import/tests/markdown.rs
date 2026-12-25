@@ -37,7 +37,7 @@ fn converts(markdown: &str, typst: &str) {
 fn headings_and_runs() {
     converts(
         "# A *title*\n\nSome **bold**, _soft_ and `code`,\nand un**frigg**ing.\nHard  \nbreak\\\nhere ~~gone~~.",
-        "= A _title_\n\nSome *bold*, _soft_ and `code`, and un#strong[frigg]ing. Hard \\ break \\ here #strike[gone].",
+        "#title[A _title_]\n\nSome *bold*, _soft_ and `code`, and un#strong[frigg]ing. Hard \\ break \\ here #strike[gone].",
     );
 }
 
@@ -102,11 +102,20 @@ fn tables() {
 fn links_and_footnotes() {
     converts(
         "# Top\n\n## Next step\n\nSee [this](#next-step), [that](https://a.org \"t\"), <https://b.org>, https://c.org. and <d@e.org>.",
-        "= Top\n\n== Next step <next-step>\n\nSee #link(<next-step>)[this], #link(\"https://a.org\")[that], #link(\"https://b.org\"), #link(\"https://c.org\"). and #link(\"mailto:d@e.org\")[d\\@e.org].",
+        "#title[Top]\n\n= Next step <next-step>\n\nSee #link(<next-step>)[this], #link(\"https://a.org\")[that], #link(\"https://b.org\"), #link(\"https://c.org\"). and #link(\"mailto:d@e.org\")[d\\@e.org].",
     );
     converts(
         "One[^a] two[^b] three[^a]\\(x).\n\n[^a]: First *note*.\n[^b]: Second.",
         "One#footnote[First _note_.]<note-1> two#footnote[Second.]<note-2> three#footnote(<note-1>);(x).",
+    );
+    // The title may have a note, and be the place a link goes to.
+    converts(
+        "# Report[^1]\n\n## One\n\n[^1]: A *draft*.",
+        "#title[Report#footnote[A _draft_.]<note-1>]\n\n= One",
+    );
+    converts(
+        "# Report\n\n## One\n\n[Top](#report)",
+        "#title[Report] <report>\n\n= One\n\n#link(<report>)[Top]",
     );
 }
 
@@ -144,16 +153,17 @@ fn front_matter_gives_one_title() {
     let got = quoin_import::import(&folder.path("a.md")).unwrap();
     assert_eq!(
         got.main.replace(LOOKS, ""),
-        "#set document(title: \"My report\", author: (\"Ann\", \"Bo\"))\n#set page(paper: \"a4\", numbering: \"1\")\n#set text(lang: \"en\", region: \"us\")\n\n= My report\n\nAnn, Bo, May 2027\n\n== One\n\n=== Two\n"
+        "#set document(title: \"My report\", author: (\"Ann\", \"Bo\"))\n#set page(paper: \"a4\", numbering: \"1\")\n#set text(lang: \"en\", region: \"us\")\n\n#title[My report]\n\nAnn, Bo, May 2027\n\n= One\n\n== Two\n"
     );
     check(&got);
     folder.write(
         "b.md",
-        b"---\ntitle: My report\n---\n# My report\n\n## Two\n",
+        b"---\ntitle: My report\nauthor: Ann\n---\n# My report\n\n## Two\n",
     );
     let got = quoin_import::import(&folder.path("b.md")).unwrap();
     assert!(
-        got.main.ends_with("\n\n= My report\n\n== Two\n"),
+        got.main
+            .ends_with("\n\n#title[My report]\n\nAnn\n\n= Two\n"),
         "{}",
         got.main
     );
@@ -177,7 +187,7 @@ fn odd_files_are_read_or_refused_plainly() {
         quoin_import::import(&folder.path("b.md"))
             .unwrap()
             .main
-            .contains("= hi")
+            .contains("#title[hi]")
     );
     folder.write("c.md", b"\x93quoted\x94");
     assert!(

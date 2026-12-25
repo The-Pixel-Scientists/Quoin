@@ -26,7 +26,7 @@ pub struct Doc {
     pub text_size: Option<f64>,
     pub justified: bool,
     /// Numbers the headings: all of them, or those below the title.
-    pub numbered: Option<Numbered>,
+    pub numbered: bool,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     pub equations: Equations,
@@ -35,12 +35,6 @@ pub struct Doc {
     /// Words are marked for the index.
     pub index: bool,
     pub blocks: Vec<Block>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Numbered {
-    All,
-    BelowTitle,
 }
 
 /// Which equations on their own lines have a number.

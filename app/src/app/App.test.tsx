@@ -732,6 +732,27 @@ describe('the visual editor (issue #12)', () => {
     }
   });
 
+  it('names the title in the menu of kinds, and only the document has one (issue #329)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const view = fresh as EditorView;
+    const { backend } = fakeBackend({ 'main.typ': view.source, 'chapters/one.typ': sample.source });
+    const edits: Edit[] = [];
+    backend.visual = true;
+    backend.editorView = async (file, text) => ({ ...(file === 'main.typ' ? view : (sample as EditorView)), source: text });
+    backend.editorEdit = async (_file, edit) => (edits.push(edit), view);
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const kind = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Kind of block' });
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await waitFor(() => expect(kind().value).toBe('title'));
+    await user.selectOptions(kind(), 'Heading 1');
+    const block = view.blocks.find((b) => b.style === 'title')!.index;
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block, kind: { type: 'heading', level: 1 } }]));
+    await user.click(screen.getByRole('button', { name: /one/ }));
+    await screen.findByRole('textbox', { name: 'Visual editor for chapters/one.typ' });
+    expect([...kind().options].map((o) => o.text)).not.toContain('Title');
+  });
+
   it('says when Tab leaves the writing, and takes typing back to it (issue #172)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={visualBackend().backend} />);
