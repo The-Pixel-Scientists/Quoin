@@ -39,13 +39,69 @@ export function score(text: string, query: string): number {
   const q = plain(query);
   if (!q) return query.trim() ? 0 : 1;
   const t = ` ${plain(text)}`;
-  // The whole phrase, as typed, counts for most.
-  let total = t.startsWith(` ${q}`) ? 12 : t.includes(` ${q}`) ? 8 : 0;
+  const whole = (words: string) => (t.startsWith(` ${words}`) ? 12 : t.includes(` ${words}`) ? 8 : 0);
+  // The whole phrase, as typed, counts for most. "Tables" is after what is
+  // done to a table too, though less so than what has that very word.
+  let total = whole(q) || (q.length > 3 && q.endsWith('s') ? whole(q.slice(0, -1)) / 2 : 0);
   for (const part of q.split(' ')) {
-    if (!t.includes(part)) return 0;
-    total += t.startsWith(` ${part}`) ? 3 : t.includes(` ${part}`) ? 2 : 1;
+    if (t.includes(part)) total += t.startsWith(` ${part}`) ? 3 : t.includes(` ${part}`) ? 2 : 1;
+    else if (part.length > 3 && part.endsWith('s') && t.includes(` ${part.slice(0, -1)}`)) total += 1.5;
+    else return 0;
   }
   return total;
+}
+
+/** Said round what is looked for: "how do I add a comment". */
+const AROUND = new Set('a an the my this that to of in on for with is it i me we you do does can could would how where what please want need add insert new make create put get set use change edit turn into start as from at so be if see go some all'.split(' '));
+
+/** `query` without the words that only go round it, unless there are no others. */
+function gist(query: string): string {
+  const words = plain(query).split(' ');
+  return words.filter((w) => !AROUND.has(w)).join(' ') || words.join(' ');
+}
+
+/** `score` for the gist of `query`. The words round it count where they are there: "a new page" is a page break. */
+function gistScore(text: string, query: string): number {
+  const words = new Set(plain(text).split(' '));
+  const met = score(text, gist(query));
+  return met && met + plain(query).split(' ').filter((w) => w.length > 2 && AROUND.has(w) && words.has(w)).length;
+}
+
+/** Whether two words differ by one letter that is wrong, missing, added or changed places with the next. */
+function nearly(one: string, other: string): boolean {
+  let from = 0;
+  while (from < one.length && one[from] === other[from]) from += 1;
+  const [a, b] = [one.slice(from), other.slice(from)];
+  return a.slice(1) === b.slice(1) || a === b.slice(1) || a.slice(1) === b || (a.slice(2) === b.slice(2) && a[0] === b[1] && a[1] === b[0]);
+}
+
+/** How well a slip of the finger, or "tables" for a table, fits the words of `text`. */
+function nearScore(text: string, query: string): number {
+  const words = plain(text).split(' ');
+  let total = 0;
+  for (const part of plain(gist(query)).split(' ')) {
+    const exact = words.some((w) => w.startsWith(part));
+    if (!exact && !(part.length > 3 && words.some((w) => nearly(part, w)))) return 0;
+    total += exact ? 2 : 1;
+  }
+  return total;
+}
+
+/** What `query` finds, the best first: as it is typed, else without the words round it, else nearly so. */
+export function found(commands: readonly Command[], query: string): Command[] {
+  const by = (fits: typeof score) =>
+    commands
+      .map((c) => ({ c, s: fits(c.title, query) * 3 + fits(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 30)
+      .map((x) => x.c);
+  if (!plain(query)) return [];
+  for (const fits of [score, gistScore, nearScore]) {
+    const some = by(fits);
+    if (some.length > 0) return some;
+  }
+  return [];
 }
 
 const NONE: readonly string[] = [];
@@ -108,12 +164,7 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
       const top = pinned.flatMap((id) => commands.filter((c) => c.id === id)).map((c) => ({ ...c, group: 'Pinned' }));
       return [...top, ...commands.filter((c) => !pinned.includes(c.id)).slice(0, 16)];
     }
-    return commands
-      .map((c) => ({ c, s: score(c.title, query) * 3 + score(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s)
-      .slice(0, 30)
-      .map((x) => x.c);
+    return found(commands, query);
   }, [commands, query, pinned]);
 
   const choose = (c: Command | undefined) => {

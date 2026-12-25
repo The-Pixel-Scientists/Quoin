@@ -411,6 +411,9 @@ export type Edit =
   | { op: 'setText'; from: number; to: number; name: string; text: string }
   | { op: 'setArg'; from: number; to: number; name: string; value: string }
   | { op: 'changeTable'; from: number; to: number; row: number; column: number; change: TableChange }
+  /** The same for all the cells in `block`, or with their words. */
+  | { op: 'changeCells'; from: number; to: number; block: CellBlock; change: CellsChange }
+  | { op: 'markCells'; from: number; to: number; block: CellBlock; look: CellsLook }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
@@ -541,6 +544,18 @@ export type TableChange =
   | 'alignRight'
   | 'sortUp'
   | 'sortDown';
+
+/** A block of a table's cells: its first and last row and its first and last column. */
+export interface CellBlock {
+  rows: [number, number];
+  columns: [number, number];
+}
+
+/** What can be done to a block of cells. */
+export type CellsChange = 'clear' | 'merge' | 'deleteRows' | 'deleteColumns' | 'alignLeft' | 'alignCentre' | 'alignRight';
+
+/** What the words in a block of cells are to look like. */
+export type CellsLook = { type: 'mark'; mark: Dressing } | { type: 'colour'; colour: [number, number, number] | null } | { type: 'plain' };
 
 /** Where a table cell sits, for the table controls. */
 export interface CellPlace {

@@ -86,7 +86,7 @@ pub use running::{Running, Side};
 pub use settings::{CHAPTERS, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
-pub use table::TableChange;
+pub use table::{CellBlock, CellsChange, TableChange};
 mod unnumbered;
 mod view;
 mod wide;
@@ -368,6 +368,8 @@ pub enum EditError {
     NoNeighbour,
     /// Merged cells of the table are in the way.
     Merged,
+    /// Cells of a table's header cannot be one with those under it.
+    AcrossHeader,
     /// More rows of cells than are left in a table's footer.
     PastFooter,
     /// A label name may hold letters, digits, `-`, `_`, `:` and `.`, and
@@ -1202,7 +1204,8 @@ impl Document {
     /// Patch to add a reference to `label` at `at`: `@label`, or
     /// `#ref(<label>)` where text runs straight on after it. `words` are
     /// what a citation says after the work, such as `p. 14`, or empty. One
-    /// put straight after a word gets the space the page would lack.
+    /// put straight after a word gets the space the page would lack, and so
+    /// does one put between a space and a word, after it.
     pub fn insert_reference(
         &self,
         at: usize,
@@ -1217,13 +1220,16 @@ impl Document {
                 c.is_alphanumeric()
                     || matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '”' | '’')
             };
-            Ok(
-                if before.ends_with(ends_words) && !after.starts_with(char::is_alphanumeric) {
-                    format!(" {}", notes::reference(label, words, " ", after))
-                } else {
-                    notes::reference(label, words, before, after)
-                },
-            )
+            let runs_on = after.starts_with(char::is_alphanumeric);
+            Ok(if before.ends_with(ends_words) && !runs_on {
+                format!(" {}", notes::reference(label, words, " ", after))
+            } else if before.ends_with(' ')
+                && (runs_on || after.starts_with(['*', '_', '@', '(', '“', '‘']))
+            {
+                format!("{} ", notes::reference(label, words, before, " "))
+            } else {
+                notes::reference(label, words, before, after)
+            })
         })
     }
 

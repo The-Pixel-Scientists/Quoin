@@ -13,6 +13,7 @@
 import { AllSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 
+import { CellsSelection } from './cells.ts';
 import { matches, moveOf } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
@@ -69,5 +70,6 @@ export function pressAgain(view: EditorView, e: KeyboardEvent): void {
   if (!anchorNode || !focusNode || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return;
   const { doc } = view.state;
   const at = (node: Node, offset: number) => doc.resolve(view.posAtDOM(node, offset));
-  view.dispatch(view.state.tr.setSelection(TextSelection.between(at(anchorNode, anchorOffset), at(focusNode, focusOffset))).scrollIntoView());
+  const [from, to] = [at(anchorNode, anchorOffset), at(focusNode, focusOffset)];
+  view.dispatch(view.state.tr.setSelection(CellsSelection.between(from, to) ?? TextSelection.between(from, to)).scrollIntoView());
 }

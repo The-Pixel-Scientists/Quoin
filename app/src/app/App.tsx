@@ -575,19 +575,19 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare diff redline tracked changes', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare diff redline tracked changes changed different', run: toggleVersions },
         );
       }
       if (desktop) {
         all.push(
-          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
+          { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate rename another name', run: saveCopy },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
-          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible', run: exportAsPdf },
-          ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague', run: send }] : []),
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'save as pdf convert turn into word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible', run: exportAsPdf },
+          ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague someone', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
-          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
+          { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides', run: () => void print() },
         );
       }
       const comments = workspace.layout.comments !== 'hidden' && !leavePages;

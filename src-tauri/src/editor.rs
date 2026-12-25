@@ -11,10 +11,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Case, Colour, Config, Counted, Counting, Counts,
-    DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry,
-    Layer, Listed, Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place,
-    RowChange, Running, Section, Side, Slot, Stands, Styles, TableChange, Take, Target,
+    Across, BlockKind, BlockView, Border, Case, CellBlock, CellsChange, Colour, Config, Counted,
+    Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse,
+    FramePicture, Geometry, Layer, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
+    PhraseError, PictureLook, Place, RowChange, Running, Section, Side, Slot, Stands, Styles,
+    TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -334,6 +335,21 @@ pub enum Edit {
         row: usize,
         column: usize,
         change: TableChange,
+    },
+    /// Does `change` to the cells in `block` of the table at `from..to`.
+    ChangeCells {
+        from: usize,
+        to: usize,
+        block: CellBlock,
+        change: CellsChange,
+    },
+    /// Puts a mark on the words in `block`, or takes it off where all of
+    /// them have it.
+    MarkCells {
+        from: usize,
+        to: usize,
+        block: CellBlock,
+        look: CellsLook,
     },
     /// Replaces the locked piece at exactly `from..to` with `text`: the
     /// locked-block drawer's edit.
@@ -939,6 +955,15 @@ impl From<MarkKind> for Dressing {
             MarkKind::Strike => Dressing::Strike,
         }
     }
+}
+
+/// What the words in a block of cells are to look like.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum CellsLook {
+    Mark { mark: MarkKind },
+    Colour { colour: Option<[u8; 3]> },
+    Plain,
 }
 
 /// A [`Across`], as the interface names it.
@@ -1824,6 +1849,28 @@ impl EditorDoc {
                 d.change_table(range(*from, *to), *row, *column, *change),
                 &mut set_caret,
             ),
+            Edit::ChangeCells {
+                from,
+                to,
+                block,
+                change,
+            } => d.change_cells(range(*from, *to), *block, *change).map(|(patch, caret)| {
+                set_caret = caret;
+                patch
+            }),
+            Edit::MarkCells {
+                from,
+                to,
+                block,
+                look,
+            } => {
+                let mark = match look {
+                    CellsLook::Mark { mark } => Some((*mark).into()),
+                    CellsLook::Colour { colour } => Some(Dressing::Colour(*colour)),
+                    CellsLook::Plain => None,
+                };
+                d.mark_cells(range(*from, *to), *block, mark)
+            }
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
             Edit::InsertPicture {
                 at,
@@ -2054,9 +2101,12 @@ impl EditorDoc {
             Edit::InsertFootnote { .. }
             | Edit::InsertEntry { .. }
             | Edit::InsertLink { .. }
-            | Edit::InsertMath { .. }
-            | Edit::InsertReference { .. } => {
+            | Edit::InsertMath { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
+            }
+            // Nor is the space before the next word typed after.
+            Edit::InsertReference { .. } => {
+                Some(patch.range.start + patch.text.trim_end_matches(['\n', ' ']).len())
             }
             // At the end of the file, on the empty line before its line end.
             Edit::SplitBlock { .. } if patch.text.ends_with("\n\n\n") => {
@@ -2097,7 +2147,9 @@ impl EditorDoc {
             Edit::SetContents { .. } | Edit::SetPageBreak { .. } => {
                 Some(patch.range.start + patch.text.len())
             }
-            Edit::OpenSlot { .. } | Edit::ChangeTable { .. } => set_caret,
+            Edit::OpenSlot { .. } | Edit::ChangeTable { .. } | Edit::ChangeCells { .. } => {
+                set_caret
+            }
             _ => None,
         });
         // Bold, italic and the like keep the same words selected, wherever
@@ -2498,6 +2550,9 @@ pub(crate) fn describe(e: EditError) -> String {
         }
         EditError::Merged => {
             "Merged cells are in the way of that. Split them first, then merge them again.".into()
+        }
+        EditError::AcrossHeader => {
+            "A cell of the header row cannot be merged with those under it. Take the header row off first, then merge them.".into()
         }
         EditError::PastFooter => {
             "Those rows do not fit in the last one, which is a footer. Paste them in a row above it.".into()
@@ -3486,6 +3541,30 @@ mod tests {
         let v = edit(&mut two, serde_json::from_str(centre).unwrap());
         assert_eq!(v.source, "#align(center)[One.\n\nTwo.]\n\nThree.\n");
         assert_eq!((v.caret, v.selection), (None, Some([15, 25])));
+        // A block of cells is marked in one go, and coming back is one Undo.
+        let mut table = EditorDoc::open("#table(columns: 2, [a], [b], [c], [d])\n", None);
+        let cells = r#"{"op": "markCells", "from": 1, "to": 37, "block": {"rows": [0, 1], "columns": [1, 1]}, "look": LOOK}"#;
+        for (look, made) in [
+            (
+                r#"{"type": "mark", "mark": "strong"}"#,
+                "[a], [*b*], [c], [*d*]",
+            ),
+            (r#"{"type": "plain"}"#, "[a], [b], [c], [d]"),
+        ] {
+            let look = cells.replace("LOOK", look);
+            let v = edit(&mut table, serde_json::from_str(&look).unwrap());
+            assert!(v.source.contains(made), "{}", v.source);
+            assert_eq!((v.caret, v.selection), (None, None));
+        }
+        edit(&mut table, Edit::Undo);
+        let merge = r#"{"op": "changeCells", "from": 1, "to": 37, "block": {"rows": [0, 1], "columns": [1, 1]}, "change": "merge"}"#;
+        let v = edit(&mut table, serde_json::from_str(merge).unwrap());
+        assert!(
+            v.source.contains("table.cell(rowspan: 2)[*b* *d*]"),
+            "{}",
+            v.source
+        );
+        assert!(v.caret.is_some());
         // The word the cursor is in is made plain round it.
         for (source, now) in [
             ("One t#strong[w#underline[o]] three.\n", "One two three.\n"),
@@ -3698,6 +3777,22 @@ mod tests {
         assert_eq!(v.caret, Some(8 + " @ada".len()));
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
 
+        // Before a word, the cursor stays on its side of the new space.
+        let v = edit(
+            &mut doc,
+            Edit::InsertReference {
+                at: 3,
+                label: "ada".into(),
+                words: String::new(),
+                file: None,
+                ready: None,
+                names: None,
+                names_at: None,
+            },
+        );
+        assert!(v.source.starts_with("As @ada shown."), "{}", v.source);
+        assert_eq!(v.caret, Some("As @ada".len()));
+
         // One it cannot follow: it says so, and leaves the text alone.
         let source = "#let files = (\"refs.bib\",)\n\nAs shown.\n\n#bibliography(files)\n";
         let mut doc = EditorDoc::open(source, None);
@@ -3881,12 +3976,8 @@ mod tests {
                 names_at: None,
             },
         );
-        assert!(
-            v.source.contains("See #ref(<method>)here."),
-            "{:?}",
-            v.source
-        );
-        assert_eq!(v.caret, Some(at + "#ref(<method>)".len()));
+        assert!(v.source.contains("See @method here."), "{:?}", v.source);
+        assert_eq!(v.caret, Some(at + "@method".len()));
 
         let end = v.source.find("here.").unwrap() + 4;
         let v = edit(

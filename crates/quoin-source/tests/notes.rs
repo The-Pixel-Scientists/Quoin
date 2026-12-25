@@ -179,6 +179,10 @@ fn a_citation_goes_in_with_its_page_wherever_the_cursor_is() {
     for (source, before, words, now) in [
         ("As says.\n", " says", "p. 14", "As @key[p. 14] says.\n"),
         ("(As )\n", ")", "p. 14", "(As @key[p. 14])\n"),
+        // At the start of a word, as End puts it on a line that carries on.
+        ("As shown.\n", "shown", "", "As @key shown.\n"),
+        ("As shown.\n", "shown", "p. 1", "As @key[p. 1] shown.\n"),
+        ("As *shown*.\n", "*shown", "", "As @key *shown*.\n"),
         ("As [so] said.\n", "[so", "", "As #ref(<key>);[so] said.\n"),
         (
             "As [so] said.\n",

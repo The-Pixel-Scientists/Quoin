@@ -587,9 +587,13 @@ describe('the visual editor (issue #12)', () => {
     await user.click(panel.getByRole('button', { name: 'Show 1 resolved comment' }));
     expect(within(panel.getByRole('list', { name: 'Resolved comments' })).getByText('Agreed')).toBeTruthy();
 
-    // With nothing selected, asking for a comment says what to do.
+    // With nothing selected, a comment is on the word the cursor is in.
     fireEvent.keyDown(box, { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
-    expect(await screen.findByText('Select the words to comment on first.', undefined, { timeout: TYPING_PAUSE_MS + 1000 })).toBeTruthy();
+    const asked = within(await screen.findByRole('dialog', undefined, { timeout: TYPING_PAUSE_MS + 1000 }));
+    expect(asked.getByText('Café', { exact: false })).toBeTruthy();
+    await user.type(asked.getByRole('textbox', { name: /comment/i }), 'Which one?');
+    await user.click(asked.getByRole('button', { name: /^(Add c|C)omment$/ }));
+    await waitFor(() => expect(written().threads.at(-1)).toMatchObject({ quote: 'Café' }));
 
     const result = await axe.run(screen.getByRole('region', { name: 'Comments' }), { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);

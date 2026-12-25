@@ -99,6 +99,10 @@ they will in the finished document.
   merge a cell with the next one, and have a column stand on the left, in the middle
   or on the right. **More** has the rest: move, sort and delete rows and columns, the
   widths of the columns, and merging with the cell below.
+- To change several cells at once, drag from one to another, or hold Shift and use the
+  arrows. The block between them is chosen, and the tools above the page are for all of
+  it: merge or empty the cells, set their words left, centre or right, or delete their
+  rows or columns. **Bold**, colours, copy and Delete work on the block too.
 - Cells copied from a spreadsheet and pasted in a table go into its cells, from the one
   the cursor is in, over what is there. The table grows to fit them. Pasted anywhere
   else they are a new table.
@@ -134,7 +138,8 @@ they will in the finished document.
   square, `1/2` for a fraction, `sqrt` for a root. On an empty line it gets a line
   of its own. Expert shows the Typst beside it;
   in Basic, choose **Show the Typst**.
-- Comments are beside the writing, or under it in a small window. **Close** puts them
+- **Comment** is about the words you selected, or the word the cursor is in.
+  Comments are beside the writing, or under it in a small window. **Close** puts them
   away. **View > Comments**, or the number of comments at the foot of the window,
   brings them back.
 - A web or mail address becomes a link when you type a space or press Enter after
@@ -352,5 +357,6 @@ Press Ctrl+K and type a few letters of what you want: a file, an action
 such as "export" or "zoom", or something to do to the writing, such as "footnote",
 "landscape" or "tally". It knows the words other programs use, so "insert row",
 "word count" and "clear formatting" find what you mean, with the keys for it
-beside it. Some things are only in Expert mode, and it says so. Press Ctrl+/ for a
+beside it. You can ask in your own words too, such as "how do I add page numbers",
+and a small slip in the typing does no harm. Some things are only in Expert mode, and it says so. Press Ctrl+/ for a
 list of every keyboard shortcut.
