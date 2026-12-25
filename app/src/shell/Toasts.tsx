@@ -81,12 +81,17 @@ function useDialogOpen(): boolean {
 /** How long after the last keystroke a new message may appear. */
 export const TYPING_PAUSE_MS = 2000;
 
-/** Whether the person has typed into any field within the last two seconds. */
+/**
+ * Whether the person has typed within the last two seconds. What is typed in a
+ * dialog does not count: messages wait for that to close, and what comes then
+ * is mostly the answer to it.
+ */
 function useTyping(): boolean {
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const onInput = () => {
+    const onInput = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       setTyping(true);
       clearTimeout(timer);
       timer = setTimeout(() => setTyping(false), TYPING_PAUSE_MS);

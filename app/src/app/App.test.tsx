@@ -14,6 +14,7 @@ import { ExportFailed, sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
 import { reloadHints } from './hints.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
+import fresh from '../editor/visual/new-view.json';
 import sample from '../editor/visual/sample-view.json';
 import { SHORTCUTS, chordKeys } from '../shell/shortcuts.ts';
 import { Toasts, TYPING_PAUSE_MS } from '../shell/Toasts.tsx';
@@ -530,6 +531,20 @@ describe('the visual editor (issue #12)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('says so when a table has nowhere to go, and does not just sit there (#318)', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend } = visualBackend();
+    // Only settings, so the cursor has to be on one of them.
+    const view = fresh as EditorView;
+    backend.editorView = async () => ({ ...view, blocks: view.blocks.filter((b) => b.kind.type === 'locked') });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.keyboard('{Control>}k{/Control}add a table{Enter}');
+    expect(await screen.findByText('Click in the writing first, where it should go.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('finds the writing tools by what they are for (#299)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     render(<App backend={visualBackend().backend} />);
@@ -539,6 +554,8 @@ describe('the visual editor (issue #12)', () => {
     // Orca is silent about a box that points at a choice as it opens (#318).
     const find = () => screen.getByRole('combobox', { name: 'Find a file or an action' });
     expect(find().getAttribute('aria-activedescendant')).toBeNull();
+    // A moment later it says what Enter would choose.
+    await waitFor(() => expect(document.getElementById(find().getAttribute('aria-activedescendant')!)).toBe(screen.getAllByRole('option')[0]));
     await user.keyboard('landscape');
     expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Add a page break');
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Document settings…']);

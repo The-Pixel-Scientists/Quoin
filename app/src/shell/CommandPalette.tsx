@@ -53,8 +53,16 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  /** The arrow keys have been used since it opened. */
-  const [moved, setMoved] = useState(false);
+  /** The box says which choice Enter takes. Not as it opens: on Linux, Orca is silent about a box that already points at something. */
+  const [pointing, setPointing] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const soon = setTimeout(() => setPointing(true), 600);
+    return () => {
+      clearTimeout(soon);
+      setPointing(false);
+    };
+  }, [open]);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
   // Where focus was, such as the text being written, to go back to on
@@ -106,13 +114,12 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
     // Closing from here bypasses the dialog's own handler, so start afresh too.
     setQuery('');
     setActive(0);
-    setMoved(false);
     onOpenChange(false);
     c.run();
   };
 
   const moveTo = (i: number) => {
-    setMoved(true);
+    setPointing(true);
     setActive(i);
     list.current?.querySelector(`[data-index="${i}"]`)?.scrollIntoView({ block: 'nearest' });
   };
@@ -127,7 +134,6 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
         if (!next) {
           setQuery('');
           setActive(0);
-          setMoved(false);
         }
       }}
     >
@@ -155,9 +161,7 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
               role="combobox"
               aria-expanded="true"
               aria-controls={listId}
-              // Not until someone types or moves: on Linux, Orca says nothing of
-              // a box that already points at a choice when it opens.
-              aria-activedescendant={(moved || query) && shown[active] ? `${listId}-${shown[active].id}` : undefined}
+              aria-activedescendant={(pointing || query) && shown[active] ? `${listId}-${shown[active].id}` : undefined}
               aria-label="Find a file or an action"
               placeholder="Find a file or an action"
               value={query}

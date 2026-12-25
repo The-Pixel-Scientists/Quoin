@@ -946,15 +946,18 @@
    itself. */
 @layer base {
   @media (forced-colors: active) {
-    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)) {
+    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)):not(.q-frame-box) {
       forced-color-adjust: none;
       border-color: Highlight !important;
       background: Highlight !important;
       color: HighlightText !important;
     }
-    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)) * {
+    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)):not(.q-frame-box) * {
       border-color: currentColor !important;
       color: inherit !important;
+    }
+    [aria-selected='true'] kbd {
+      background: transparent !important;
     }
     [aria-checked='true'] > * > [aria-hidden] > * {
       background: currentColor !important;

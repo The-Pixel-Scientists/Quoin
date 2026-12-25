@@ -179,6 +179,8 @@ export class PictureView implements NodeView {
     } else this.alt.textContent = 'No alt text. Readers who cannot see the picture get nothing.';
     this.alt.className = alt ? 'q-picture-alt' : 'q-picture-alt q-picture-missing';
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
+    // Someone going from button to button hears which picture each is for.
+    for (const button of [this.action, this.size]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
   }
 
   ignoreMutation() {
