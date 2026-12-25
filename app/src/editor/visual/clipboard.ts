@@ -221,9 +221,18 @@ class Reader {
       const items: Rich[][] = [];
       for (const child of el.children) {
         const reader = new Reader();
+        // An item to tick off, as Google Docs and GitHub write one.
+        const box = child.matches('[role=checkbox]') ? child.getAttribute('aria-checked') === 'true' : child.querySelector<HTMLInputElement>(':scope > input[type=checkbox], :scope > p:first-child > input[type=checkbox], :scope > label:first-child > input[type=checkbox]')?.hasAttribute('checked');
         reader.read(child, { ...inner, small: true, side: undefined });
         reader.flush();
         const blocks = reader.done();
+        const words = blocks[0];
+        if (box !== undefined && words?.type === 'paragraph') {
+          const sign = box ? '☑ ' : '☐ ';
+          const first = words.runs[0];
+          if (first && 'text' in first && !first.marks && !first.link && !first.colour) first.text = sign + first.text;
+          else words.runs.unshift({ text: sign });
+        }
         // A list straight inside a list belongs to the item before it.
         if (/^[UO]L$/.test(child.tagName) && items.length > 0) items.at(-1)!.push(...blocks);
         else if (blocks.length > 0) items.push(blocks);
@@ -249,8 +258,9 @@ class Reader {
     const word = wordItem(el, style);
     if (word || el.classList.contains('q-item')) {
       this.flush();
+      if (el.matches('.q-tick, .q-done')) this.text(el.matches('.q-done') ? '☑ ' : '☐ ', { marks: new Set() });
       this.within(el, inner);
-      const { level, numbered } = word ?? { level: Number(el.dataset['depth'] ?? 0), numbered: !el.classList.contains('q-bullet') };
+      const { level, numbered } = word ?? { level: Number(el.dataset['depth'] ?? 0), numbered: el.classList.contains('q-enum') || el.classList.contains('q-term') };
       return this.flush((runs) => ({ type: 'item', level, numbered, runs: word?.left ? without(runs, word.left) : runs }));
     }
     const block = BLOCKS.has(tag);

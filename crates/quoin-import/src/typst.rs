@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use quoin_source::{
     APPENDIX, CHAPTERS, Config, Document, INDEX_FILE, LONG_TABLES, STYLES_FILE, TITLE_ACROSS,
-    UNNUMBERED, unnumbered_rule,
+    UNNUMBERED, unnumbered_rule, with_ticks,
 };
 
 use crate::model::{
@@ -158,7 +158,7 @@ pub fn write(doc: &Doc) -> String {
         out.push_str(&body);
         out.push('\n');
     }
-    out
+    with_ticks(out)
 }
 
 /// The rule for the pages, as Quoin's own settings write it.

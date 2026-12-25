@@ -35,7 +35,9 @@ impl Document {
             if doc.blocks[i].kind == BlockKind::Break {
                 continue;
             }
-            let was = doc.blocks[i].kind == *kind;
+            // One that is ticked stays so.
+            let ticks = |k: &BlockKind| matches!(k, BlockKind::TickItem(_));
+            let was = doc.blocks[i].kind == *kind || (ticks(&doc.blocks[i].kind) && ticks(kind));
             if !was && !doc.is_prose(i) {
                 below = None;
                 continue;
@@ -165,7 +167,12 @@ impl Document {
         };
         let blocks = self.blocks.iter().filter(|b| b.kind != BlockKind::Break);
         blocks
-            .map(|b| self.text_in(&b.range).into_iter().flat_map(of).collect())
+            .map(|b| {
+                let words = self.words_from(b)..b.range.end;
+                // The box of an item to tick off is not one of its letters.
+                let all = self.text_in(&words).into_iter().flat_map(of);
+                all.filter(|r| r.start >= words.start).collect()
+            })
             .collect()
     }
 

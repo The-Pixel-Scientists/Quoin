@@ -27,8 +27,8 @@ use crate::letters;
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
-    Picture, Reference, Table, Width, all_runs, each_label, each_run, each_runs, index_mark,
-    own_name, plain,
+    Picture, Reference, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
+    index_mark, own_name, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -2135,6 +2135,7 @@ impl Reader<'_> {
         }
         let mut start = next;
         let mut out = Vec::new();
+        let boxes = has("label").and_then(|(_, label)| box_label(label));
         for (own, text) in items {
             if numbered {
                 let bare = form.count(next);
@@ -2153,7 +2154,11 @@ impl Reader<'_> {
             next = next.saturating_add(1);
             let mut blocks = self.blocks(&text);
             self.numbers.truncate(level);
-            if let Some(own) = own.filter(|o| !o.trim().is_empty()) {
+            let own = own.filter(|o| !o.trim().is_empty());
+            let boxed = own.as_deref().map_or(boxes, box_label);
+            if let Some(sign) = boxed.filter(|_| !numbered) {
+                boxed_item(sign, &mut blocks);
+            } else if let Some(own) = own {
                 let mut mark = self.runs(&own);
                 mark.push(Inline::Text(" ".into()));
                 match blocks.first_mut() {
@@ -2998,6 +3003,14 @@ fn items(text: &str) -> Vec<(Option<String>, String)> {
         last.push(c);
     }
     out
+}
+
+/// Whether the label of an item is a box to tick, and one that is ticked.
+fn box_label(label: &str) -> Option<bool> {
+    let has = |names: &[&str]| names.iter().any(|n| label.contains(n));
+    let ticked = has(&["\\checkmark", "\\boxtimes", "\\CheckedBox", "\\XBox"]);
+    let open = has(&["\\square", "\\Square", "\\Box"]);
+    (open || ticked && !label.trim().starts_with("$\\checkmark")).then_some(ticked)
 }
 
 /// A float's captions, and what is in it besides them.

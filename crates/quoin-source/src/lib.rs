@@ -74,6 +74,7 @@ pub use reviewed::{
 mod running;
 mod settings;
 mod styles;
+mod ticks;
 mod title;
 pub use across::Across;
 pub use cases::Case;
@@ -90,6 +91,7 @@ pub use table::{CellBlock, CellsChange, TableChange};
 mod unnumbered;
 mod view;
 mod wide;
+pub use ticks::with_ticks;
 pub use unnumbered::{UNNUMBERED, unnumbered_rule};
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
 pub use wide::{ROWS_ACROSS, TITLE_ACROSS};
@@ -303,6 +305,8 @@ pub enum BlockKind {
     Heading(u8),
     /// A bullet list item.
     ListItem,
+    /// An item of a list to tick off, `- ☐ Words`, and whether it is ticked.
+    TickItem(bool),
     /// A numbered list item.
     EnumItem,
     /// A term list item.
@@ -690,6 +694,10 @@ impl Document {
                 text: format!("{dash}{text}"),
             });
         }
+        // A box to tick, at the start of a paragraph or an item.
+        if let Some(patch) = self.tick_typed(block, at) {
+            return Some(patch);
+        }
         // Only its first line would go in the list or the heading.
         let line = block.kind == BlockKind::Paragraph
             && !self.src.text()[at..block.range.end.max(at)]
@@ -750,6 +758,8 @@ impl Document {
         if matches!(block.kind, BlockKind::Heading(_)) || is_item(&block.kind) {
             let signs = &self.src.text()[block.range.start..at.max(block.range.start)];
             let bare = !signs.is_empty() && signs.chars().all(|c| "=-+.0123456789".contains(c));
+            let tick = matches!(block.kind, BlockKind::TickItem(_));
+            let bare = bare || tick && signs.ends_with(ticks::BOXES);
             if bare && !text.starts_with(' ') {
                 text.insert(0, ' ');
             }
@@ -1009,6 +1019,13 @@ impl Document {
             // A new item cannot start inside brackets.
             _ if self.in_brackets(at) > 0 => " ".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
+            BlockKind::TickItem(_) => {
+                format!(
+                    "\n{}{}",
+                    self.indent_of(block.range.start),
+                    ticks::sign(false)
+                )
+            }
             BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
             _ => return Err(EditError::WrongKind),
         };
@@ -1390,7 +1407,7 @@ impl Document {
         if is_item(&block.kind) {
             let s = self.src.text();
             let text = &s[block.range.clone()];
-            let body = text.split_once(' ').map_or("", |(_, b)| b);
+            let body = &text[sign_len(text)..];
             if body.trim().is_empty() && !text.trim_end().contains('\n') {
                 let line_start = s[..block.range.start].rfind('\n').map_or(0, |i| i + 1);
                 let mut end = block.range.start + text.trim_end().len();
@@ -1417,6 +1434,13 @@ impl Document {
         let mut text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
+            BlockKind::TickItem(_) => {
+                format!(
+                    "\n{}{}",
+                    self.indent_of(block.range.start),
+                    ticks::sign(false)
+                )
+            }
             BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
             // A paragraph comes after a heading.
             BlockKind::Heading(_) => "\n\n".to_string(),
@@ -1673,7 +1697,10 @@ impl Document {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         let one_line = match b.kind {
             BlockKind::Paragraph => false,
-            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => true,
+            BlockKind::Heading(_)
+            | BlockKind::ListItem
+            | BlockKind::TickItem(_)
+            | BlockKind::EnumItem => true,
             _ => return Err(EditError::WrongKind),
         };
         let mut i = block + 1;
@@ -1691,9 +1718,10 @@ impl Document {
         // What is left of a heading or an item is its words.
         let sign = match next.kind {
             BlockKind::Paragraph => 0,
-            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
-                sign_len(self.src.text()[next.range.clone()].trim_end())
-            }
+            BlockKind::Heading(_)
+            | BlockKind::ListItem
+            | BlockKind::TickItem(_)
+            | BlockKind::EnumItem => sign_len(self.src.text()[next.range.clone()].trim_end()),
             _ => return Err(EditError::NoNeighbour),
         };
         let s = self.src.text();
@@ -1800,7 +1828,10 @@ impl Document {
         let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
             BlockKind::Paragraph => 0,
-            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => sign_len(text),
+            BlockKind::Heading(_)
+            | BlockKind::ListItem
+            | BlockKind::TickItem(_)
+            | BlockKind::EnumItem => sign_len(text),
             _ => return Err(EditError::WrongKind),
         };
         if text.trim_end().contains('\n') {
@@ -1830,6 +1861,7 @@ impl Document {
             }
             BlockKind::Heading(_) => return Err(EditError::BadLevel),
             BlockKind::ListItem => "- ".to_string(),
+            BlockKind::TickItem(done) => ticks::sign(done),
             BlockKind::EnumItem => "+ ".to_string(),
             _ => return Err(EditError::WrongKind),
         };
@@ -1991,6 +2023,7 @@ impl Document {
             }
             BlockKind::Heading(_) => return Err(EditError::BadLevel),
             BlockKind::ListItem => "- ".to_string(),
+            BlockKind::TickItem(done) => ticks::sign(done),
             BlockKind::EnumItem => "+ ".to_string(),
             _ => return Err(EditError::WrongKind),
         };
@@ -2461,12 +2494,17 @@ impl Pasted {
     }
 }
 
-/// The words of a line that starts with a bullet.
+/// The words of a line that starts with a bullet, or with a box to tick.
 fn bulleted(line: &str) -> Option<String> {
     let t = line.trim_start();
-    t.strip_prefix(['-', '*', '•', '–'])
-        .filter(|r| r.starts_with([' ', '\t']))
-        .map(|r| r.trim().replace('\t', " "))
+    let words = match ticks::boxed(t) {
+        Some((_, len)) if t.len() > len => t,
+        _ => t
+            .strip_prefix(['-', '*', '•', '–'])
+            .filter(|r| r.starts_with([' ', '\t']))?,
+    };
+    let words = words.trim().replace('\t', " ");
+    Some(ticks::from_markdown(&words).unwrap_or(words))
 }
 
 /// The number and the words of a line that starts as in a numbered list.
@@ -2866,6 +2904,7 @@ fn give_trailing_spaces(blocks: &mut Vec<Block>, text: &str) {
             BlockKind::Paragraph
                 | BlockKind::Heading(_)
                 | BlockKind::ListItem
+                | BlockKind::TickItem(_)
                 | BlockKind::EnumItem
                 | BlockKind::TermItem
         );
@@ -2912,15 +2951,19 @@ fn give_leading_spaces(blocks: &mut Vec<Block>, text: &str) {
 }
 
 /// How long the sign that a heading or an item starts with is, with the
-/// space or tab after it.
+/// space or tab after it. The box to tick is part of an item's.
 fn sign_len(text: &str) -> usize {
-    text.find(char::is_whitespace).map_or(text.len(), |i| i + 1)
+    let sign = text.find(char::is_whitespace).map_or(text.len(), |i| i + 1);
+    match text.starts_with('-') {
+        true => sign + ticks::boxed(&text[sign..]).map_or(0, |(_, len)| len),
+        false => sign,
+    }
 }
 
 fn is_item(kind: &BlockKind) -> bool {
     matches!(
         kind,
-        BlockKind::ListItem | BlockKind::EnumItem | BlockKind::TermItem
+        BlockKind::ListItem | BlockKind::TickItem(_) | BlockKind::EnumItem | BlockKind::TermItem
     )
 }
 
@@ -2947,7 +2990,10 @@ fn push_item(
     depth: usize,
     locked: Vec<Range<usize>>,
 ) {
-    let kind = item_kind(node).unwrap_or(BlockKind::Locked);
+    let kind = match item_kind(node).unwrap_or(BlockKind::Locked) {
+        BlockKind::ListItem => ticks::kind_of(node),
+        kind => kind,
+    };
     let whole = Block {
         kind: kind.clone(),
         range: start..start + node.len(),

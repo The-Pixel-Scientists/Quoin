@@ -10,11 +10,11 @@ use super::cite::Works;
 use super::remarks::without_signs;
 use super::styles::Look;
 use super::{MAX_DEPTH, Word, remarks};
-use crate::model::{Inline, Mark, Picture, Width, index_mark, plain};
+use crate::model::{BOXES, Inline, Mark, Picture, Width, index_mark, plain};
 use crate::notes::Kind;
 use crate::omml;
 use crate::pictures::MAX_PICTURE_BYTES;
-use crate::xml::{attr, child, elements};
+use crate::xml::{attr, child, elements, is_on};
 
 /// A field, or anything else that holds runs, being read.
 pub(super) struct Field {
@@ -256,6 +256,10 @@ impl Word<'_> {
                     let Some(inside) = child(n, "sdtContent") else {
                         continue;
                     };
+                    if let Some(done) = ticked(n) {
+                        line.push(Inline::Text(BOXES[usize::from(done)].into()));
+                        continue;
+                    }
                     let tag = tag(n).filter(|t| Works::is_tag(t));
                     let count = line.open.len();
                     if tag.is_some() {
@@ -363,6 +367,9 @@ impl Word<'_> {
                 runs.push(text(&c.to_string()));
             }
             "fldChar" => {
+                if let Some(done) = ticked_field(n) {
+                    runs.push(text(&BOXES[usize::from(done)].to_string()));
+                }
                 flush(line, runs, look, own);
                 match attr(n, "fldCharType") {
                     Some("begin") => self.fields.push(Field {
@@ -726,6 +733,21 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
 /// The tag of a content control, which only its maker reads.
 pub(super) fn tag<'a>(control: Node<'a, '_>) -> Option<&'a str> {
     attr(child(child(control, "sdtPr")?, "tag")?, "val")
+}
+
+/// Whether the content control `n` is a box to tick, and one that is ticked.
+fn ticked(n: Node) -> Option<bool> {
+    let is = child(child(n, "sdtPr")?, "checkbox")?;
+    let checked = child(is, "checked").and_then(|c| attr(c, "val"));
+    Some(matches!(checked, Some("1" | "true" | "on")))
+}
+
+/// Whether the field that starts at `n` is a box to tick in one of Word's
+/// older forms, and one that is ticked.
+fn ticked_field(n: Node) -> Option<bool> {
+    let is = child(child(n, "ffData")?, "checkBox")?;
+    let set = child(is, "checked").or_else(|| child(is, "default"));
+    Some(set.is_some_and(is_on))
 }
 
 /// What a field keeps beside its instruction, if it is text.

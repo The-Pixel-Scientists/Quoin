@@ -12,7 +12,8 @@ use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::letters;
 use crate::model::{
-    Align, Block, Captioned, Form, Inline, Mark, PageSize, own_name, plain, without_mark,
+    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, boxed_item, own_name, plain,
+    take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -372,7 +373,7 @@ impl Word<'_> {
         out: &mut Vec<Piece>,
     ) {
         let Line {
-            done: runs,
+            done: mut runs,
             mut bookmarks,
             caption,
             numbered,
@@ -465,19 +466,46 @@ impl Word<'_> {
             _ => {}
         }
 
-        if let Some((id, level)) = self.list_of(style, settings) {
-            let number = self.count(&id, level);
+        // One in a cell or a form is more often an answer than a thing to do.
+        let boxed = self.depth <= 3 && plain(&runs).matches(BOXES).count() == 1;
+        let list = self.list_of(style, settings);
+        let list = list.map(|(id, level)| (self.count(&id, level), id, level));
+        let numbered = matches!(list, Some((Some(_), ..)));
+        let ticked = (boxed && !numbered).then(|| take_box(&mut runs)).flatten();
+        if let Some((number, id, level)) = list {
+            let of_list = self.numbering.box_at(&id, level);
+            let ticked = ticked.or(of_list).filter(|_| !numbered);
             let indent = settings
                 .and_then(|s| Look::read(None, Some(s)).indent)
                 .or_else(|| self.numbering.indents.get(&id)?.get(level).copied())
                 .or_else(|| self.styles.look(style?).indent)
                 .unwrap_or(0.0);
+            let mut blocks = vec![Block::Paragraph(runs)];
+            if let Some(done) = ticked {
+                boxed_item(done, &mut blocks);
+            }
             out.push(Piece::Item {
                 list: id,
                 level,
                 indent,
                 number,
-                blocks: vec![Block::Paragraph(runs)],
+                blocks,
+            });
+            return;
+        }
+        if let Some(done) = ticked {
+            let look = Look::read(None, settings).indent;
+            let indent = look.or_else(|| self.styles.look(style?).indent);
+            let indent = indent.unwrap_or(0.0);
+            let mut blocks = vec![Block::Paragraph(runs)];
+            boxed_item(done, &mut blocks);
+            out.push(Piece::Item {
+                // Which is under which, only where they stand can say.
+                list: format!("boxes {indent:.1}"),
+                level: 0,
+                indent,
+                number: None,
+                blocks,
             });
             return;
         }

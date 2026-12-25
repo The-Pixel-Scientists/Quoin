@@ -142,6 +142,12 @@ pub enum Edit {
     SignHeading {
         at: usize,
     },
+    /// Ticks an item of a list to tick off, or takes the tick off it (issue
+    /// #404).
+    SetTick {
+        block: usize,
+        done: bool,
+    },
     /// Takes the number off a heading, or gives it back (issue #387).
     SetNumbered {
         block: usize,
@@ -855,6 +861,7 @@ pub enum Kind {
     Paragraph,
     Heading { level: u8 },
     ListItem,
+    TickItem,
     EnumItem,
 }
 
@@ -866,6 +873,7 @@ impl Kind {
             Kind::Paragraph => BlockKind::Paragraph,
             Kind::Heading { level } => BlockKind::Heading(level),
             Kind::ListItem => BlockKind::ListItem,
+            Kind::TickItem => BlockKind::TickItem(false),
             Kind::EnumItem => BlockKind::EnumItem,
         })
     }
@@ -1534,6 +1542,7 @@ impl EditorDoc {
                 moved = Some((*at, end));
                 patch
             }),
+            Edit::SetTick { block, done } => d.set_tick(*block, *done),
             Edit::SetNumbered { block, on } => d.set_numbered(*block, *on).inspect(|patch| {
                 // Undo goes back to the heading, not to the rule at the top.
                 moved = heading_after(d, patch, *block);
@@ -2214,6 +2223,7 @@ impl EditorDoc {
             _ => None,
         };
         let titled = self.doc.title_in_both();
+        let ticks = self.doc.ticks();
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         back.moved = moved;
@@ -2246,6 +2256,10 @@ impl EditorDoc {
                 style: Some(name), ..
             }
             | Edit::SetCharacterStyle { style: name, .. } => self.doc.import_style(name),
+            // The first box to tick, or one the pages show beside a bullet.
+            _ if self.doc.ticks() > ticks || matches!(edit, Edit::SetTick { .. }) => {
+                self.doc.ready_ticks()
+            }
             _ => None,
         };
         let mut needed: Vec<Change> = self
@@ -2291,6 +2305,7 @@ impl EditorDoc {
                 locked: false,
             };
             let titled = self.doc.title_in_both();
+            let ticks = self.doc.ticks();
             if let Ok(mut back) = apply_all(&mut self.doc, &[change]) {
                 caret = Some(after);
                 // Where the template counts in a way of its own, so does it.
@@ -2308,7 +2323,9 @@ impl EditorDoc {
                         caret = after.checked_add_signed(moved);
                     }
                 }
-                if let Some(patch) = titled.and_then(|t| self.doc.title_again(&t)) {
+                let title = titled.and_then(|t| self.doc.title_again(&t));
+                let first_box = || (self.doc.ticks() > ticks).then(|| self.doc.ready_ticks());
+                if let Some(patch) = title.or_else(|| first_box().flatten()) {
                     let again = [Change {
                         patch,
                         locked: true,
@@ -3209,6 +3226,38 @@ mod tests {
             type_out(&mut doc, signs.len() - 1, "b", &mut Instant::now(), quick);
             assert_eq!(doc.source(), signs.replace(" \n", " b\n"));
         }
+    }
+
+    #[test]
+    fn brackets_and_a_space_start_a_list_to_tick_off() {
+        // Issue #404.
+        let quick = Duration::from_millis(150);
+        let mut doc = EditorDoc::open("One.\n\n\n", None);
+        type_out(&mut doc, 6, "[] Tea", &mut Instant::now(), quick);
+        let rule = quoin_source::Document::open("", Config::default());
+        let rule = rule.ready_ticks().unwrap().text;
+        assert_eq!(doc.source(), format!("{rule}One.\n\n- ☐ Tea\n"));
+        let block = doc.view(None).blocks.len() - 2;
+        let v = edit(&mut doc, Edit::SetTick { block, done: true });
+        assert!(v.source.ends_with("- ☑ Tea\n"), "{}", v.source);
+        assert_eq!(v.source.matches("#show list").count(), 1);
+        edit(&mut doc, Edit::Undo);
+        edit(&mut doc, Edit::Undo);
+        // The rule goes with the box.
+        let v = edit(&mut doc, Edit::Undo);
+        assert_eq!(v.source, "One.\n\n\\[\\] \n");
+        assert_eq!(v.caret, Some(11));
+        // Plain items in a document that has such a list already do not ask for it.
+        let mut doc = EditorDoc::open("- ☐ Tea\n", None);
+        let at = doc.source().trim_end().len();
+        let v = edit(
+            &mut doc,
+            Edit::InsertText {
+                at,
+                text: "s".into(),
+            },
+        );
+        assert_eq!(v.source, "- ☐ Teas\n");
     }
 
     /// Types `text` a letter at a time from `at`, `gap` apart.

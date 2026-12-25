@@ -51,6 +51,10 @@ they will in the finished document.
   nothing selected it does the word the cursor is in. Links and footnotes stay.
 - Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
   `- ` a list and `1. `, `1) ` or `(a) ` a numbered one. Typst's `= ` makes a heading too. To keep what you typed, undo once.
+- For a list to tick off, type `[] ` at the start of a paragraph, or choose **Item to
+  tick off** in the menu beside **Pages**. Click a box to tick it, and again to take the
+  tick off. **Tick the item off** in Find anything does the same from the keyboard. The
+  pages, PDFs and web pages show the boxes in place of bullets.
 - Two hyphens between words become a long dash, and with a space on each side, or
   between figures as in 1990--1995, a short one. Three dots and a space become an
   ellipsis. Undo once gives back what you typed.

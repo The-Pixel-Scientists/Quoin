@@ -86,6 +86,7 @@ pub fn check(imported: &Imported) {
                 && *t != quoin_source::CHAPTERS.trim_end()
                 && !(t.starts_with("#show <") && t.ends_with(">: set heading(numbering: none)"))
                 && !t.starts_with("#show link: ")
+                && !t.starts_with("#show list: it => if it.body-indent ")
                 && !t.starts_with("#show table: ")
                 && !t.starts_with("#line(")
                 // What the contents dialog and an added appendix write too.

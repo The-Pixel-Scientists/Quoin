@@ -656,6 +656,7 @@ pub fn block(b: &BlockView) -> Value {
         BlockKindView::Paragraph => "paragraph",
         BlockKindView::Heading { .. } => "heading",
         BlockKindView::ListItem => "bullet",
+        BlockKindView::TickItem { .. } => "tick",
         BlockKindView::EnumItem => "numbered",
         BlockKindView::TermItem => "term",
         BlockKindView::Locked => "locked",
@@ -664,6 +665,9 @@ pub fn block(b: &BlockView) -> Value {
     let mut out = json!({"block": b.index, "kind": kind, "text": b.reading()});
     if let BlockKindView::Heading { level } = b.kind {
         out["level"] = json!(level);
+    }
+    if let BlockKindView::TickItem { done } = b.kind {
+        out["done"] = json!(done);
     }
     if b.depth > 0 {
         out["depth"] = json!(b.depth);

@@ -50,6 +50,7 @@ pub enum BlockKindView {
     Paragraph,
     Heading { level: u8 },
     ListItem,
+    TickItem { done: bool },
     EnumItem,
     TermItem,
     Break,
@@ -63,6 +64,7 @@ impl From<&BlockKind> for BlockKindView {
             BlockKind::Paragraph => Self::Paragraph,
             BlockKind::Heading(level) => Self::Heading { level: *level },
             BlockKind::ListItem => Self::ListItem,
+            BlockKind::TickItem(done) => Self::TickItem { done: *done },
             BlockKind::EnumItem => Self::EnumItem,
             BlockKind::TermItem => Self::TermItem,
             BlockKind::Break => Self::Break,
@@ -173,7 +175,7 @@ pub enum Arg {
 
 impl Inline {
     /// Where this piece ends in the source.
-    fn end(&self) -> usize {
+    pub(crate) fn end(&self) -> usize {
         match self {
             Inline::Text { range, .. }
             | Inline::Chip { range, .. }
@@ -286,6 +288,9 @@ impl Document {
                 }
             };
             let mut inlines = inlines;
+            if matches!(b.kind, BlockKind::TickItem(_)) {
+                self.without_box(b, &mut inlines);
+            }
             let numberless = self.takes_none(index, &unnumbered);
             if let Some((UNNUMBERED, label)) = &numberless {
                 let words = |i: &Inline| i.end() <= label.start;

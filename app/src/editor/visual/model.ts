@@ -54,6 +54,8 @@ export type BlockKind =
   | { type: 'paragraph' }
   | { type: 'heading'; level: number }
   | { type: 'list_item' }
+  /** An item of a list to tick off (issue #404). */
+  | { type: 'tick_item'; done: boolean }
   | { type: 'enum_item' }
   | { type: 'term_item' }
   | { type: 'break' }
@@ -349,7 +351,7 @@ export interface EditorView {
 }
 
 /** Block kinds the person can choose for a one-line block. */
-export type ChosenKind = { type: 'title' } | { type: 'paragraph' } | { type: 'heading'; level: number } | { type: 'listItem' } | { type: 'enumItem' };
+export type ChosenKind = { type: 'title' } | { type: 'paragraph' } | { type: 'heading'; level: number } | { type: 'listItem' } | { type: 'tickItem' } | { type: 'enumItem' };
 
 /** How letters are to be. `next` goes round small letters, a capital for each word or sentence, and capitals. */
 export type Case = 'next' | 'upper' | 'lower' | 'words' | 'sentences';
@@ -385,6 +387,8 @@ export type Edit =
   /** The same for all the blocks from `first` to `last`, with `from` to `to` selected in them. */
   | { op: 'setBlockKinds'; first: number; last: number; kind: ChosenKind; from: number; to: number }
   | { op: 'setNumbered'; block: number; on: boolean }
+  /** Ticks an item off, or takes the tick off it. */
+  | { op: 'setTick'; block: number; done: boolean }
   | { op: 'signHeading'; at: number }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
@@ -1547,6 +1551,12 @@ export interface Counted {
   form: string;
 }
 
+/** Whether a block is in a list, which Tab nests. */
+export const isItem = (kind: BlockKind): boolean => ['list_item', 'tick_item', 'enum_item', 'term_item'].includes(kind.type);
+
+/** What stands in front of an item, by which it is drawn. */
+const markerOf = (kind: BlockKind) => (kind.type === 'enum_item' ? 'enum' : kind.type === 'term_item' ? 'term' : kind.type === 'tick_item' ? (kind.done ? 'done' : 'tick') : 'bullet');
+
 /** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257). */
 function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted> {
   const out = new Map<number, Counted>();
@@ -1556,7 +1566,7 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted>
   for (const { index, kind, depth, range } of view.blocks) {
     // Empty lines and comments do not end a list.
     if (kind.type === 'break' || kind.type === 'comment') continue;
-    if (kind.type !== 'enum_item' && kind.type !== 'list_item' && kind.type !== 'term_item') {
+    if (!isItem(kind)) {
       open = [];
       if (kind.type === 'locked') pattern = patternSet(new TextDecoder().decode(source.subarray(range.start, range.end))) ?? pattern;
       continue;
@@ -1888,7 +1898,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: markerOf(b.kind), number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,
@@ -2094,6 +2104,7 @@ export function describeLocked(source: string): string | undefined {
     const args = set[2]!.replace(/\s+/g, ' ').trim();
     return args ? `${name}: ${args.length > 60 ? `${args.slice(0, 59)}…` : args}` : name;
   }
+  if (text.startsWith('#show list: it =>') && text.includes('[☐☑☒]')) return 'Boxes to tick in place of bullets';
   const show = /^#show\b/.test(text);
   const layout = /^#show:\s*([\w-]+)\s*$/.exec(text);
   if (layout) return `Page layout: ${layout[1]!.replaceAll('-', ' ')}`;

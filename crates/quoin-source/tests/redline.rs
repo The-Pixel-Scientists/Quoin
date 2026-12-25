@@ -175,3 +175,11 @@ fn a_change_can_be_left_off_the_pages() {
         out.source
     );
 }
+
+#[test]
+fn a_tick_is_a_change() {
+    assert_eq!(
+        marked("- ☐ Buy milk\n- ☐ b\n", "- ☑ Buy oat milk\n- ☐ b\n"),
+        "- {-☐-}{+☑+} Buy {+oat+} milk\n- ☐ b\n"
+    );
+}
