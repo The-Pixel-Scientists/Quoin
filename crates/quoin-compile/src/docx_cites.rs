@@ -14,8 +14,8 @@ use hayagriva::{Entry, Library as Works};
 use serde_json::{Map, Value, json};
 use typst::comemo::Track;
 use typst::foundations::{
-    CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Recipe,
-    Scope, Selector, Smart, StyleChain, TargetElem, Transformation,
+    CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Packed,
+    Recipe, Scope, Selector, Smart, StyleChain, TargetElem, Transformation,
 };
 use typst::introspection::Introspector;
 use typst::loading::{Load, LoadSource, Loaded};
@@ -112,25 +112,11 @@ impl Cites {
     /// notes, the note is Typst's own.
     pub(crate) fn of(document: &HtmlDocument, world: &dyn World) -> Self {
         let plain = StyleChain::default();
-        let found = document
-            .introspector()
-            .query(&BibliographyElem::ELEM.select());
-        let [list] = &found[..] else {
-            return Self::default();
-        };
-        let Some(list) = list.to_packed::<BibliographyElem>() else {
+        let Some(list) = only_list(document).filter(|list| !list.full.get(plain)) else {
             return Self::default();
         };
         let style = list.style.get_ref(plain).derived.get();
-        if list.full.get(plain) || style.settings.class == StyleClass::Note {
-            return Self::default();
-        }
-        let all = document.introspector().query(&CiteElem::ELEM.select());
-        if all.iter().any(|c| cited(std::slice::from_ref(c)).is_none()) {
-            return Self::default();
-        }
-        let from = Spanned::new(list.sources.source.clone(), list.span());
-        let loaded = from.load(world.track()).unwrap_or_default();
+        let loaded = files(&list, world);
         let works = loaded.iter().filter_map(read);
         Self {
             works: works
@@ -144,7 +130,7 @@ impl Cites {
 
     /// The start of the field for the citation `el`.
     pub(crate) fn field(&mut self, el: &HtmlElement) -> Option<String> {
-        let of: Vec<Value> = serde_json::from_str(attr(el, CITES)?).ok()?;
+        let of = said(el)?;
         let part = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
         let mut items = Vec::new();
         for cite in &of {
@@ -221,6 +207,37 @@ impl Cites {
     }
 }
 
+/// The document's list of works, when it has one that another program could
+/// make from what the citations hold.
+pub(crate) fn only_list(document: &HtmlDocument) -> Option<Packed<BibliographyElem>> {
+    let plain = StyleChain::default();
+    let found = document
+        .introspector()
+        .query(&BibliographyElem::ELEM.select());
+    let [list] = &found[..] else {
+        return None;
+    };
+    let list = list.to_packed::<BibliographyElem>()?;
+    if list.style.get_ref(plain).derived.get().settings.class == StyleClass::Note {
+        return None;
+    }
+    let all = document.introspector().query(&CiteElem::ELEM.select());
+    let every = all.iter().all(|c| cited(std::slice::from_ref(c)).is_some());
+    every.then(|| list.clone())
+}
+
+/// The files that `list` reads its works from.
+pub(crate) fn files(list: &Packed<BibliographyElem>, world: &dyn World) -> Vec<Loaded> {
+    let from = Spanned::new(list.sources.source.clone(), list.span());
+    from.load(world.track()).unwrap_or_default()
+}
+
+/// What the citations in `el` are of: for each, its `key`, `at` for where in
+/// the work, and `form` where that is not the usual one.
+pub(crate) fn said(el: &HtmlElement) -> Option<Vec<Value>> {
+    serde_json::from_str(attr(el, CITES)?).ok()
+}
+
 /// Eight letters for `of`, the same each time, as Zotero names things.
 fn letters(of: &impl Hash) -> String {
     const LETTERS: &[u8] = b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
@@ -287,15 +304,20 @@ fn place(at: &str) -> Vec<(String, Value)> {
     }
 }
 
-fn read(loaded: &Loaded) -> Option<Works> {
-    let text = std::str::from_utf8(&loaded.data).ok()?;
-    let bib = match loaded.source.v {
-        LoadSource::Path(file) => file.vpath().extension()?.eq_ignore_ascii_case("bib"),
+pub(crate) fn is_biblatex(loaded: &Loaded) -> bool {
+    match loaded.source.v {
+        LoadSource::Path(file) => {
+            (file.vpath().extension()).is_some_and(|e| e.eq_ignore_ascii_case("bib"))
+        }
         _ => false,
-    };
+    }
+}
+
+pub(crate) fn read(loaded: &Loaded) -> Option<Works> {
+    let text = std::str::from_utf8(&loaded.data).ok()?;
     let yaml = || hayagriva::io::from_yaml_str(text).ok();
     let biblatex = || hayagriva::io::from_biblatex_str(text).ok();
-    if bib {
+    if is_biblatex(loaded) {
         biblatex()
     } else {
         yaml().or_else(biblatex)
@@ -303,7 +325,7 @@ fn read(loaded: &Loaded) -> Option<Works> {
 }
 
 /// `entry` as CSL JSON.
-fn csl(entry: &Entry) -> Value {
+pub(crate) fn csl(entry: &Entry) -> Value {
     let mut out = Map::new();
     let mut put = |key: &str, value: Option<Value>| {
         if let Some(value) = value.filter(|v| v.as_str() != Some("")) {

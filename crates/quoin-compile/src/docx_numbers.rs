@@ -3,7 +3,8 @@
 //! Word's own, so they keep up when someone adds a section or a figure there.
 //! So do the places that point to them. Word cannot count in every way that
 //! Typst can. Where it would come to other numbers than the pages have, they
-//! are written out as words.
+//! are written out as words. A LaTeX file starts from the same reading (see
+//! `latex_numbers`).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -17,7 +18,7 @@ use crate::docx_contents::{FIELD_END, field_start, level};
 use crate::dom::{attr, escape, tag, text_of};
 
 /// Word has a style for each of these levels.
-const LEVELS: usize = 5;
+pub(crate) const LEVELS: usize = 5;
 
 /// A number that Word is to count.
 #[derive(Clone)]
@@ -35,6 +36,8 @@ pub(crate) enum Counted {
         /// "Figure" or "Table", and the space after it.
         name: String,
         number: String,
+        /// How many figures with no caption were counted just before it.
+        passed: usize,
     },
 }
 
@@ -55,19 +58,36 @@ pub(crate) struct Numbers {
     /// file is written.
     counted: HashMap<*const HtmlElement, Counted>,
     targets: HashMap<String, Target>,
+    /// Figures with no caption, which have a line in Typst's lists all the
+    /// same.
+    bare: HashSet<String>,
     ways: Vec<NumberingPattern>,
 }
 
 impl Numbers {
     pub(crate) fn of(document: &HtmlDocument) -> Self {
-        let mut found = Found::default();
-        found.look(document.root(), None);
+        Self::read(document, &Found::in_all(document))
+    }
+
+    pub(crate) fn read(document: &HtmlDocument, found: &Found) -> Self {
         let mut out = Self::default();
         if out.headings(document, &found.headings).is_none() {
             out = Self::default();
         }
-        out.captions(document, &found.captions);
+        out.captions(found);
         out
+    }
+
+    /// Takes the headings' numbers for words after all.
+    pub(crate) fn without_headings(&mut self, found: &Found) {
+        *self = Self::default();
+        self.captions(found);
+    }
+
+    /// Something else that is counted, with its number as text that names it
+    /// says.
+    pub(crate) fn add(&mut self, id: &str, number: String) {
+        self.targets.insert(id.to_owned(), Target::Heading(number));
     }
 
     /// Reads the headings, or answers `None` when Word would number one of
@@ -132,20 +152,32 @@ impl Numbers {
     }
 
     /// Reads the captions. Those with a name such as "Figure" are counted
-    /// when all of them go one, two, three.
-    fn captions(&mut self, document: &HtmlDocument, found: &[(Option<&str>, &HtmlElement)]) {
-        let plain = without_numbers(document);
-        let read: Vec<_> = found.iter().map(|(_, el)| label(el, &plain)).collect();
-        let mut counts: HashMap<&str, usize> = HashMap::new();
+    /// when they go one, two, three, past figures with no caption.
+    fn captions(&mut self, found: &Found) {
+        self.bare = found.bare.iter().map(|id| (*id).to_owned()).collect();
+        let plain = &found.plain;
+        let found = &found.captions;
+        let read: Vec<_> = (found.iter()).map(|(_, el, _)| label(el, plain)).collect();
+        // The last number of each, and how many had no caption by then.
+        let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
         let mut odd = HashSet::new();
-        for (name, number) in read.iter().flatten() {
-            let count = counts.entry(name).or_default();
-            *count += 1;
-            if count.to_string() != *number {
+        let mut passed = Vec::new();
+        for (read, (.., bare)) in read.iter().zip(found) {
+            let Some((name, number)) = read else {
+                passed.push(0);
+                continue;
+            };
+            let (count, before) = counts.entry(name).or_default();
+            let number = number.parse::<usize>().ok();
+            let over = number.and_then(|n| n.checked_sub(*count + 1));
+            if over.is_none_or(|over| over > bare - *before) {
                 odd.insert(name.clone());
             }
+            (*count, *before) = (number.unwrap_or_default(), *bare);
+            passed.push(over.unwrap_or_default());
         }
-        for (place, ((id, el), read)) in found.iter().zip(&read).enumerate() {
+        let all = found.iter().zip(&read).zip(passed);
+        for (place, (((id, el, _), read), passed)) in all.enumerate() {
             let Some((name, number)) = read.clone().filter(|(name, _)| !odd.contains(name)) else {
                 continue;
             };
@@ -161,6 +193,7 @@ impl Numbers {
                 place,
                 name,
                 number,
+                passed,
             };
             self.counted.insert(std::ptr::from_ref(*el), counted);
         }
@@ -170,15 +203,51 @@ impl Numbers {
         self.counted.get(&std::ptr::from_ref(el)).cloned()
     }
 
+    /// The way the heading `el` is counted, and how many letters of its
+    /// words are the number.
+    pub(crate) fn heading(&self, el: &HtmlElement) -> Option<(usize, usize)> {
+        match self.counted(el)? {
+            Counted::Heading { way, letters, .. } => Some((way, letters)),
+            Counted::Caption { .. } => None,
+        }
+    }
+
+    /// The name and number that the caption `el` starts with.
+    /// How many figures before it have no caption but count.
+    pub(crate) fn caption(&self, el: &HtmlElement) -> Option<(String, String, usize)> {
+        match self.counted(el)? {
+            Counted::Caption {
+                name,
+                number,
+                passed,
+                ..
+            } => Some((name, number, passed)),
+            Counted::Heading { .. } => None,
+        }
+    }
+
     /// How many ways of counting there are. Each has one of Word's numbered
     /// lists to itself, before those of the document.
     pub(crate) fn ways(&self) -> usize {
         self.ways.len()
     }
 
-    /// The field that lists the captions the ids in `listed` are of, when
-    /// they are all of those with one name.
+    pub(crate) fn patterns(&self) -> &[NumberingPattern] {
+        &self.ways
+    }
+
+    /// The field that lists the captions the ids in `listed` are of.
     pub(crate) fn lists(&self, listed: &[(usize, Option<&str>)]) -> Option<String> {
+        let name = self.all_with_one_name(listed)?;
+        Some(format!("TOC \\h \\z \\c &quot;{}&quot;", sequence(name)))
+    }
+
+    /// The name of the captions the ids in `listed` are of, when they are all
+    /// of those with that name.
+    pub(crate) fn all_with_one_name(&self, listed: &[(usize, Option<&str>)]) -> Option<&str> {
+        let listed: Vec<_> = (listed.iter())
+            .filter(|(_, id)| !id.is_some_and(|id| self.bare.contains(id)))
+            .collect();
         let mut names = listed
             .iter()
             .map(|(_, id)| match self.targets.get((*id)?)? {
@@ -191,7 +260,30 @@ impl Numbers {
         }
         let every = |c: &&Counted| matches!(c, Counted::Caption { name: n, .. } if n == name);
         let all = self.counted.values().filter(every).count();
-        (all == listed.len()).then(|| format!("TOC \\h \\z \\c &quot;{}&quot;", sequence(name)))
+        (all == listed.len()).then_some(name)
+    }
+
+    /// The name in the caption that `id` leads to, if it leads to one.
+    pub(crate) fn name_of(&self, id: &str) -> Option<&str> {
+        match self.targets.get(id)? {
+            Target::Caption { name, .. } => Some(name),
+            Target::Heading(_) => None,
+        }
+    }
+
+    /// Where the number starts in `words`, which a link to `id` says, when
+    /// the number is at their end.
+    pub(crate) fn number_in(&self, id: &str, words: &str) -> Option<usize> {
+        let (name, number) = match self.targets.get(id)? {
+            Target::Heading(number) => (None, number),
+            Target::Caption { name, number, .. } => (Some(name), number),
+        };
+        let before = words.strip_suffix(number.as_str())?;
+        let fits = match name {
+            Some(name) => before.is_empty() || before == name,
+            None => !before.ends_with(char::is_alphanumeric) && !before.ends_with('.'),
+        };
+        fits.then_some(before.len())
     }
 
     /// A link that says `words` and leads to `id`, as the words before the
@@ -202,24 +294,17 @@ impl Numbers {
         words: &'a str,
         bookmark: Option<&String>,
     ) -> Option<(&'a str, String, &'a str)> {
+        let at = self.number_in(id, words)?;
         let (before, shown, what) = match self.targets.get(id)? {
-            Target::Heading(number) => {
-                let before = words.strip_suffix(number.as_str())?;
-                if before.ends_with(char::is_alphanumeric) || before.ends_with('.') {
-                    return None;
-                }
-                let shown = &words[before.len()..];
-                (before, shown, format!("REF {} \\r \\h", bookmark?))
+            Target::Heading(_) => (
+                &words[..at],
+                &words[at..],
+                format!("REF {} \\r \\h", bookmark?),
+            ),
+            Target::Caption { place, .. } => {
+                let what = if at == 0 { only(*place) } else { whole(*place) };
+                ("", words, format!("REF {what} \\h"))
             }
-            Target::Caption {
-                place,
-                name,
-                number,
-            } => match words.strip_prefix(name.as_str()) {
-                Some(rest) if rest == number => ("", words, format!("REF {} \\h", whole(*place))),
-                _ if words == number => ("", words, format!("REF {} \\h", only(*place))),
-                _ => return None,
-            },
         };
         Some((before, field_start(&what), shown))
     }
@@ -278,7 +363,7 @@ impl Numbers {
 
 /// The start of a caption: its name and number, and the bookmarks that the
 /// places pointing to it use.
-pub(crate) fn caption(place: usize, name: &str, number: &str) -> String {
+pub(crate) fn caption(place: usize, name: &str, number: &str, passed: usize) -> String {
     let run = |words: &str| {
         format!(
             "<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>",
@@ -287,8 +372,11 @@ pub(crate) fn caption(place: usize, name: &str, number: &str) -> String {
     };
     // Far from the ids of the other bookmarks, which count up from one.
     let id = 1_000_000 + 2 * place;
+    // Word counts those with no caption and shows nothing.
+    let hidden = field_start(&format!("SEQ {} \\h", sequence(name))) + FIELD_END;
+    let hidden = hidden.repeat(passed);
     format!(
-        "<w:bookmarkStart w:id=\"{id}\" w:name=\"{}\"/>{}<w:bookmarkStart w:id=\"{}\" w:name=\"{}\"/>{}{}{FIELD_END}<w:bookmarkEnd w:id=\"{}\"/><w:bookmarkEnd w:id=\"{id}\"/>",
+        "{hidden}<w:bookmarkStart w:id=\"{id}\" w:name=\"{}\"/>{}<w:bookmarkStart w:id=\"{}\" w:name=\"{}\"/>{}{}{FIELD_END}<w:bookmarkEnd w:id=\"{}\"/><w:bookmarkEnd w:id=\"{id}\"/>",
         whole(place),
         run(name),
         id + 1,
@@ -366,7 +454,10 @@ fn label(caption: &HtmlElement, plain: &[String]) -> Option<(String, String)> {
 
 /// How Word writes the first `levels` levels of `pattern`: the kind of each
 /// number, and what stands around them all.
-fn in_word(pattern: &NumberingPattern, levels: usize) -> Option<Vec<(&'static str, String)>> {
+pub(crate) fn in_word(
+    pattern: &NumberingPattern,
+    levels: usize,
+) -> Option<Vec<(&'static str, String)>> {
     let last = pattern.pieces.last()?;
     let mut text = String::new();
     let mut out = Vec::new();
@@ -395,13 +486,28 @@ fn in_word(pattern: &NumberingPattern, levels: usize) -> Option<Vec<(&'static st
 }
 
 #[derive(Default)]
-struct Found<'a> {
-    headings: Vec<&'a HtmlElement>,
-    /// Each caption, with the id of its figure.
-    captions: Vec<(Option<&'a str>, &'a HtmlElement)>,
+pub(crate) struct Found<'a> {
+    pub(crate) headings: Vec<&'a HtmlElement>,
+    /// Each caption, with the id of its figure and how many figures with no
+    /// caption come before it.
+    captions: Vec<(Option<&'a str>, &'a HtmlElement, usize)>,
+    /// Figures with no caption: how many, and their ids.
+    passed: usize,
+    bare: Vec<&'a str>,
+    /// The captions of figures that have no number.
+    plain: Vec<String>,
 }
 
 impl<'a> Found<'a> {
+    pub(crate) fn in_all(document: &'a HtmlDocument) -> Self {
+        let mut out = Self {
+            plain: without_numbers(document),
+            ..Self::default()
+        };
+        out.look(document.root(), None);
+        out
+    }
+
     fn look(&mut self, el: &'a HtmlElement, figure: Option<&'a str>) {
         for child in &el.children {
             let HtmlNode::Element(e) = child else {
@@ -411,12 +517,21 @@ impl<'a> Found<'a> {
                 self.headings.push(e);
             }
             let name = tag(e);
+            let captioned = || {
+                e.children
+                    .iter()
+                    .any(|c| matches!(c, HtmlNode::Element(c) if tag(c) == "figcaption"))
+            };
+            if name == "figure" && !captioned() {
+                self.passed += 1;
+                self.bare.extend(attr(e, "id"));
+            }
             let figure = match name.as_str() {
                 "figure" => attr(e, "id"),
                 _ => figure,
             };
             if name == "figcaption" {
-                self.captions.push((figure, e));
+                self.captions.push((figure, e, self.passed));
             }
             self.look(e, figure);
         }

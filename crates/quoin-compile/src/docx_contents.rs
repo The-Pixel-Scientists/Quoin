@@ -124,8 +124,19 @@ fn words(nodes: &mut dyn Iterator<Item = &HtmlNode>, out: &mut String) {
     }
 }
 
-/// The ids the entries lead to, each with how deep it is.
-fn entries<'a>(list: &'a HtmlElement, depth: usize, out: &mut Vec<(usize, Option<&'a str>)>) {
+/// The ids the entries of the contents list `el` lead to, each with how deep
+/// it is, or none when it is not laid out as Typst lays them out.
+pub(crate) fn entries(el: &HtmlElement) -> Vec<(usize, Option<&str>)> {
+    let mut out = Vec::new();
+    if elements(el).all(|e| is_list(e) || is_heading(e)) {
+        for list in elements(el).filter(|e| is_list(e)) {
+            entries_in(list, 1, &mut out);
+        }
+    }
+    out
+}
+
+fn entries_in<'a>(list: &'a HtmlElement, depth: usize, out: &mut Vec<(usize, Option<&'a str>)>) {
     for item in elements(list) {
         let link = own(item).find_map(|n| match n {
             HtmlNode::Element(e) => crate::docx::leads_to(e),
@@ -133,7 +144,7 @@ fn entries<'a>(list: &'a HtmlElement, depth: usize, out: &mut Vec<(usize, Option
         });
         out.push((depth, link));
         for under in elements(item).filter(|e| is_list(e)) {
-            entries(under, depth + 1, out);
+            entries_in(under, depth + 1, out);
         }
     }
 }
@@ -161,11 +172,8 @@ impl Writer<'_> {
     /// Writes a contents list. Answers false for one that is not laid out as
     /// Typst lays them out, which is left to be written as it comes.
     pub(crate) fn contents(&mut self, el: &HtmlElement) -> bool {
-        let mut listed = Vec::new();
-        for list in elements(el).filter(|e| is_list(e)) {
-            entries(list, 1, &mut listed);
-        }
-        if listed.is_empty() || !elements(el).all(|e| is_list(e) || is_heading(e)) {
+        let listed = entries(el);
+        if listed.is_empty() {
             return false;
         }
         self.finish_paragraph();

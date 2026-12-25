@@ -152,6 +152,19 @@ fn captions_and_their_lists_are_fields() {
     }
 }
 
+#[test]
+fn a_figure_with_no_caption_counts() {
+    let text = "#outline(title: none, target: figure.where(kind: image))\n\n#figure([x], kind: image, supplement: [Figure], caption: [One])\n\n#figure([y], kind: image, supplement: [Figure])\n\n#figure([z], kind: image, supplement: [Figure], caption: [Three])\n";
+    let [document, ..] = word(text);
+    let seen = seen(&document);
+    assert!(
+        seen[0].starts_with("{TOC \\h \\z \\c \"Figure\"|"),
+        "{seen:#?}"
+    );
+    let caption = "{SEQ Figure \\h|}Figure {SEQ Figure \\* ARABIC|3}: Three";
+    assert!(seen.iter().any(|p| p == caption), "{seen:#?}");
+}
+
 /// Figures that start again, or count within a chapter.
 #[test]
 fn captions_that_word_would_count_otherwise_are_written_out() {

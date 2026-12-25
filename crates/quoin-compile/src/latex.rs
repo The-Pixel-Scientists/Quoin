@@ -1,35 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 //! LaTeX (#25), written from Typst's HTML document like the Word writer,
-//! so computed text (numbers, footnote marks, the outline) arrives as the
-//! reader sees it. Maths comes from Typst's MathML and becomes LaTeX
-//! maths, not a picture. Footnotes are LaTeX's own (#241), so it numbers
-//! them and puts each at the foot of its page.
+//! so computed text arrives as the reader sees it. Maths comes from Typst's
+//! MathML and becomes LaTeX maths, not a picture. What LaTeX can do itself is
+//! left to it: footnotes (#241), the numbers of headings, figures and
+//! equations with the lists of them (`latex_numbers`), and citations
+//! (`latex_cites`).
 //!
 //! The result is a .zip with `main.tex` and a `pictures` folder, which
 //! Overleaf takes as it is ("Upload project") and any TeX setup can
-//! build. It is written for LuaLaTeX or XeLaTeX, since documents are
-//! Unicode throughout and fontspec takes that in its stride.
+//! build. That can be pdfLaTeX, which Overleaf and most journals start with:
+//! signs it has no letter for are written by name. Only a document in another
+//! script, such as Greek or Chinese, needs LuaLaTeX or XeLaTeX.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use typst::World;
+use typst::model::{Document as _, DocumentInfo};
+use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::colours;
 use crate::docx::leads_to;
+use crate::docx_contents;
 use crate::dom::{
-    Counter, attr, collapse, collect_rows, data_uri, figure_alt, find_title, is_block, lay_cells,
-    pixel_size, tag,
+    Counter, attr, collapse, collect_rows, contains, data_uri, figure_alt, find_title, is_block,
+    lay_cells, pixel_size, tag, text_of, words_of,
 };
 use crate::drawn;
 use crate::equation_numbers;
 use crate::index;
+use crate::latex_cites::{self, Works};
+use crate::latex_maths::{self, math};
+use crate::latex_numbers::{Counts, HEADINGS, List};
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::sizes::{self, Wide};
+
+/// Typst's library for a LaTeX file.
+pub(crate) fn library(row: Option<usize>) -> Library {
+    let mut library = crate::html_library(row);
+    crate::docx_cites::keep(&mut library);
+    library
+}
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
 pub(crate) fn latex(
@@ -38,7 +52,12 @@ pub(crate) fn latex(
     world: &dyn World,
 ) -> Result<Vec<u8>, String> {
     let root = document.root();
+    let works = Works::of(document, world);
+    let lang = attr(root, "lang");
     let mut w = Writer {
+        counts: Counts::of(document, works.is_some()),
+        works,
+        english: lang.is_none_or(|l| l.starts_with("en")),
         title: root
             .children
             .iter()
@@ -52,12 +71,28 @@ pub(crate) fn latex(
     };
     w.look_for_notes(root, false);
     w.children(root);
-    w.package(attr(root, "lang"), look)
+    w.package(lang, look, document.info())
 }
 
 #[derive(Default)]
 struct Writer<'a> {
     out: String,
+    /// What LaTeX counts for itself.
+    counts: Counts<'a>,
+    /// The works it cites, when LaTeX is to list them.
+    works: Option<Works>,
+    /// LaTeX's own words, such as "Figure", are in English.
+    english: bool,
+    /// How many letters of the words that come next are a number that LaTeX
+    /// writes.
+    swallow: usize,
+    /// The last heading: where it starts and ends in `out`, its words and its
+    /// id.
+    heading: Option<(usize, usize, String, Option<String>)>,
+    /// What stands between the number of a caption and its words.
+    after_number: Option<char>,
+    /// Inside a figure.
+    in_figure: bool,
     /// Where the fonts are, for drawing pictures LaTeX can't take.
     world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
@@ -99,7 +134,7 @@ struct Writer<'a> {
     writing: Vec<&'a str>,
 }
 
-/// Text with LaTeX's special characters made ordinary.
+/// How a column of a table stands.
 fn standing(side: Option<&str>) -> &'static str {
     match side {
         Some("right") => ">{\\raggedleft\\arraybackslash}",
@@ -108,9 +143,16 @@ fn standing(side: Option<&str>) -> &'static str {
     }
 }
 
-fn escape(text: &str) -> String {
+/// Text with LaTeX's special characters made ordinary.
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
+    let greek = |c: Option<char>| c.is_some_and(|c| ('\u{370}'..'\u{400}').contains(&c));
+    let mut last = None;
+    let mut left = text.chars().peekable();
+    while let Some(c) = left.next() {
+        // A letter for an amount, and not one of a word in Greek.
+        let alone = !greek(last) && !greek(left.peek().copied());
+        last = Some(c);
         match c {
             '\\' => out.push_str("\\textbackslash{}"),
             '{' | '}' | '$' | '&' | '#' | '%' | '_' => {
@@ -121,10 +163,46 @@ fn escape(text: &str) -> String {
             '~' => out.push_str("\\textasciitilde{}"),
             '\u{a0}' => out.push('~'),
             c if (c as u32) < 0x20 && c != '\n' && c != '\t' => {}
-            c => out.push(c),
+            // Hyphens and spaces that few fonts have.
+            '\u{ad}' => out.push_str("\\-"),
+            '\u{2010}' => out.push('-'),
+            '\u{2011}' => out.push_str("\\mbox{-}"),
+            '\u{2012}' => out.push('\u{2013}'),
+            '\u{2015}' => out.push('\u{2014}'),
+            '\u{2002}' => out.push_str("\\enspace{}"),
+            '\u{2003}' => out.push_str("\\quad{}"),
+            '\u{2006}' | '\u{2009}' | '\u{200a}' | '\u{202f}' => out.push_str("\\,"),
+            '\u{200b}' => out.push_str("\\hspace{0pt}"),
+            '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}' => {}
+            '\u{2212}' => out.push_str("\\textminus{}"),
+            'μ' if alone => out.push_str("\\textmu{}"),
+            'Ω' if alone => out.push_str("\\textohm{}"),
+            '′' => out.push_str("\\ensuremath{'}"),
+            '″' => out.push_str("\\ensuremath{''}"),
+            '₀'..='₉' => {
+                let digit = c as u32 - '₀' as u32;
+                let _ = write!(out, "\\textsubscript{{{digit}}}");
+            }
+            '⁰' | '⁴'..='⁹' => {
+                let digit = c as u32 - '⁰' as u32;
+                let _ = write!(out, "\\textsuperscript{{{digit}}}");
+            }
+            c if in_every_font(c) || greek(Some(c)) && !alone => out.push(c),
+            c => match latex_maths::sign(c) {
+                Some(name) => {
+                    let _ = write!(out, "\\ensuremath{{\\{name}}}");
+                }
+                None => out.push(c),
+            },
         }
     }
     out
+}
+
+/// Whether pdfLaTeX has a letter for `c`: those of European languages in Latin
+/// script, and the usual marks.
+fn in_every_font(c: char) -> bool {
+    c < '\u{180}' || "ȘșȚț–—‘’‚“”„…•†‡‰‹›€™".contains(c)
 }
 
 /// A URL as `\href` takes it: only `%`, `#` and `\` need care.
@@ -159,7 +237,7 @@ fn note_of(el: &HtmlElement) -> Option<&str> {
 }
 
 /// A name usable in `\label` and `\hyperref`.
-fn label(id: &str) -> String {
+pub(crate) fn label(id: &str) -> String {
     id.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '.' | '_'))
         .collect()
@@ -169,16 +247,242 @@ impl<'a> Writer<'a> {
     fn paragraph_break(&mut self) {
         if self.in_cell {
             // Table cells are paragraph boxes, where \par is allowed anywhere.
-            if !self.out.ends_with("\\par ") {
+            // It does nothing at the start of one.
+            let before = self.out.trim_end();
+            let starts = [" &", "\\\\", "\\hline", "{"];
+            if !self.out.ends_with("\\par ") && !starts.iter().any(|s| before.ends_with(s)) {
                 self.out.push_str("\\par ");
             }
             return;
         }
         let trimmed = self.out.trim_end_matches([' ', '\n']).len();
         self.out.truncate(trimmed);
-        if !self.out.is_empty() {
+        if self.out.ends_with("\\item") {
+            // The first paragraph of a list's item.
+            self.out.push(' ');
+        } else if self.out.ends_with("\\centering") {
+            self.out.push('\n');
+        } else if !self.out.is_empty() {
             self.out.push_str("\n\n");
         }
+    }
+
+    /// What `write` writes, on its own.
+    fn apart(&mut self, write: impl FnOnce(&mut Self)) -> String {
+        let out = std::mem::take(&mut self.out);
+        write(self);
+        std::mem::replace(&mut self.out, out)
+    }
+
+    /// The words of a heading or a caption as a list of them has them:
+    /// without footnotes, and without the first `letters`, its number.
+    fn short(&mut self, el: &HtmlElement, letters: usize) -> String {
+        let outside = std::mem::replace(&mut self.in_contents, true);
+        self.swallow = letters;
+        let words = self.apart(|w| w.line(el));
+        self.swallow = 0;
+        self.in_contents = outside;
+        words.trim().to_owned()
+    }
+
+    fn heading(&mut self, el: &HtmlElement, level: usize) {
+        self.paragraph_break();
+        let command = HEADINGS[level - 1];
+        let id = attr(el, "id");
+        let counted = self.counts.numbers.heading(el);
+        if let Some((way, _)) = counted {
+            let turn = self.counts.turn_to(way);
+            self.out.push_str(&turn);
+        }
+        let letters = counted.map_or(0, |(_, letters)| letters);
+        let listed = self.counts.is_listed(id);
+        // LaTeX would give it a number, or a line in the contents.
+        let bare = counted.is_none()
+            && (self.counts.numbers.ways() > 0 || self.counts.has_contents() && !listed);
+        let short = self.short(el, letters);
+        let start = self.out.len();
+        let _ = write!(self.out, "\\{command}");
+        if bare {
+            self.out.push('*');
+        } else if words_of(el) != text_of(el) {
+            let _ = write!(self.out, "[{{{short}}}]");
+        }
+        self.out.push('{');
+        self.in_heading = true;
+        self.swallow = letters;
+        self.line(el);
+        self.swallow = 0;
+        self.in_heading = false;
+        self.out.push('}');
+        if let Some(label) = id.and_then(|id| self.counts.label(id)) {
+            let _ = write!(self.out, "\\label{{{label}}}");
+        }
+        self.out.push_str(&std::mem::take(&mut self.for_index));
+        self.land(self.floating, "\n");
+        if bare && listed {
+            let _ = write!(
+                self.out,
+                "\n\\addcontentsline{{toc}}{{{command}}}{{{short}}}"
+            );
+        }
+        self.heading = Some((start, self.out.len(), short, id.map(str::to_owned)));
+        self.out.push_str("\n\n");
+    }
+
+    /// A list of contents, figures or tables that LaTeX makes.
+    fn made_list(&mut self, el: &HtmlElement, list: List) {
+        self.paragraph_break();
+        let title = el.children.iter().find_map(|c| match c {
+            HtmlNode::Element(e) if docx_contents::level(e).is_some() => Some(e),
+            _ => None,
+        });
+        let title = title.map(|e| self.short(e, 0));
+        let (command, name, own, file) = match &list {
+            List::Contents => {
+                let own = ("tableofcontents", "contentsname", "Contents", "toc");
+                (own.0.into(), own.1.into(), own.2, own.3.into())
+            }
+            List::Of(float) => {
+                let (own, file) = match float.as_str() {
+                    "table" => ("List of Tables", "lot".into()),
+                    "figure" => ("List of Figures", "lof".into()),
+                    float => ("", format!("lo{float}")),
+                };
+                (
+                    format!("listof{float}s"),
+                    format!("list{float}name"),
+                    own,
+                    file,
+                )
+            }
+        };
+        if let Some(depth) = self.counts.depth.filter(|_| list == List::Contents) {
+            let _ = writeln!(self.out, "\\setcounter{{tocdepth}}{{{depth}}}");
+        }
+        match title {
+            Some(title) => {
+                if title != own || !self.english {
+                    let _ = writeln!(self.out, "\\renewcommand{{\\{name}}}{{{title}}}");
+                }
+                let _ = write!(self.out, "\\{command}");
+            }
+            // The list alone, with no heading over it.
+            None => {
+                let _ = write!(self.out, "\\makeatletter\\@starttoc{{{file}}}\\makeatother");
+            }
+        }
+        self.paragraph_break();
+    }
+
+    fn figure(&mut self, el: &HtmlElement) {
+        self.paragraph_break();
+        let id = attr(el, "id");
+        let caption = el.children.iter().find_map(|c| match c {
+            HtmlNode::Element(e) if tag(e) == "figcaption" => self.counts.numbers.caption(e),
+            _ => None,
+        });
+        let counted = caption
+            .as_ref()
+            .and_then(|(name, ..)| self.counts.float(name));
+        let counted = counted.map(str::to_owned);
+        let float = counted.as_deref().unwrap_or(match contains(el, "table") {
+            true => "table",
+            false => "figure",
+        });
+        // LaTeX puts none inside another, or in a table.
+        let inside = self.in_figure || self.in_cell;
+        let floating = std::mem::replace(&mut self.floating, true);
+        let outside = std::mem::replace(&mut self.in_figure, true);
+        if !inside {
+            let _ = writeln!(self.out, "\\begin{{{float}}}[htbp]\n\\centering");
+        }
+        if counted.is_none() {
+            self.anchor(id);
+        }
+        // Figures with no caption count in Typst, and not in LaTeX.
+        if let Some((.., passed @ 1..)) = caption.as_ref().filter(|_| counted.is_some()) {
+            let _ = writeln!(self.out, "\\addtocounter{{{float}}}{{{passed}}}");
+        }
+        for child in &el.children {
+            match child {
+                HtmlNode::Element(c) if tag(c) == "figcaption" => {
+                    let trimmed = self.out.trim_end().len();
+                    self.out.truncate(trimmed);
+                    let letters = caption
+                        .as_ref()
+                        .filter(|_| counted.is_some())
+                        .map_or(0, |(name, number, _)| {
+                            (name.to_owned() + number).chars().count()
+                        });
+                    let _ = write!(
+                        self.out,
+                        "\n\\caption{}{}",
+                        if inside { "of" } else { "" },
+                        if counted.is_none() { "*" } else { "" }
+                    );
+                    if inside {
+                        let _ = write!(self.out, "{{{float}}}");
+                    }
+                    if counted.is_some() && words_of(c) != text_of(c) {
+                        let short = self.short(c, letters);
+                        let short = self.without_mark(&short);
+                        let _ = write!(self.out, "[{{{short}}}]");
+                    }
+                    self.swallow = letters;
+                    let mut words = self.apart(|w| w.inlines(c));
+                    self.swallow = 0;
+                    if counted.is_some() {
+                        words = self.without_mark(&words);
+                    }
+                    let _ = write!(self.out, "{{{words}}}");
+                    if counted.is_some()
+                        && let Some(label) = id.and_then(|id| self.counts.label(id))
+                    {
+                        let _ = write!(self.out, "\\label{{{label}}}");
+                    }
+                    self.out.push('\n');
+                }
+                HtmlNode::Element(c) if is_block(c) => self.block(c),
+                other => self.inline(other),
+            }
+        }
+        let trimmed = self.out.trim_end().len();
+        self.out.truncate(trimmed);
+        if !inside {
+            let _ = write!(self.out, "\n\\end{{{float}}}");
+        }
+        self.in_figure = outside;
+        self.land(floating, "\n");
+        self.paragraph_break();
+        self.figure_alt = None;
+    }
+
+    /// The words of a caption without the mark after its number, which LaTeX
+    /// puts there.
+    fn without_mark(&mut self, words: &str) -> String {
+        let space = [' ', '~', '\n'];
+        let words = words.trim_start_matches(space);
+        match words.chars().next() {
+            Some(mark @ (':' | '.' | '\u{2013}' | '\u{2014}' | '-')) => {
+                self.after_number.get_or_insert(mark);
+                words[mark.len_utf8()..].trim_start_matches(space).into()
+            }
+            _ => words.into(),
+        }
+    }
+
+    /// The list of works, under its heading.
+    fn works(&mut self, el: &HtmlElement, list: &str) {
+        for child in &el.children {
+            if let HtmlNode::Element(e) = child
+                && docx_contents::level(e).is_some()
+            {
+                self.block(e);
+            }
+        }
+        self.paragraph_break();
+        self.out.push_str(list);
+        self.paragraph_break();
     }
 
     fn children(&mut self, el: &HtmlElement) {
@@ -195,14 +499,21 @@ impl<'a> Writer<'a> {
         if attr(el, "role") == Some("doc-endnotes") {
             return;
         }
+        let list = self.works.as_ref().map(Works::list);
+        if let Some(list) = list.filter(|_| latex_cites::is_list(el)) {
+            return self.works(el, list);
+        }
         if attr(el, "role") == Some("doc-toc") && !self.in_contents {
+            if let Some(list) = self.counts.list(el) {
+                return self.made_list(el, list);
+            }
             self.in_contents = true;
             self.block(el);
             self.in_contents = false;
             return;
         }
         let name = tag(el);
-        let id = attr(el, "id").map(label).filter(|l| !l.is_empty());
+        let id = attr(el, "id");
         match name.as_str() {
             "head" => {}
             "h1" => {
@@ -216,25 +527,7 @@ impl<'a> Writer<'a> {
                 self.out.push_str("\\maketitle\n\n");
             }
             "h2" | "h3" | "h4" | "h5" | "h6" => {
-                let command = match name.as_str() {
-                    "h2" => "section",
-                    "h3" => "subsection",
-                    "h4" => "subsubsection",
-                    "h5" => "paragraph",
-                    _ => "subparagraph",
-                };
-                self.paragraph_break();
-                let _ = write!(self.out, "\\{command}{{");
-                self.in_heading = true;
-                self.line(el);
-                self.in_heading = false;
-                self.out.push('}');
-                if let Some(id) = id {
-                    let _ = write!(self.out, "\\label{{{id}}}");
-                }
-                self.out.push_str(&std::mem::take(&mut self.for_index));
-                self.land(self.floating, "\n");
-                self.out.push_str("\n\n");
+                self.heading(el, docx_contents::level(el).unwrap_or(1));
             }
             "p" => {
                 self.paragraph_break();
@@ -272,19 +565,29 @@ impl<'a> Writer<'a> {
             }
             // LaTeX puts the heading above it, and starts a page.
             "div" if index::is_index(el) => {
-                let start = self.out.rfind("\\section{").unwrap_or(self.out.len());
-                let title = self.out[start..].trim_end().to_owned();
-                let (words, id) = match title.strip_prefix("\\section{") {
-                    Some(rest) if !rest.contains('\n') => {
-                        self.out.truncate(start);
-                        let rest = rest.strip_suffix('}').unwrap_or(rest);
-                        rest.rsplit_once("}\\label{").unwrap_or((rest, ""))
+                let ends = self.out.trim_end().len();
+                let over = self.heading.take().filter(|(_, end, ..)| *end == ends);
+                let mut words = String::new();
+                if let Some((start, _, title, id)) = over {
+                    self.out.truncate(start);
+                    self.paragraph_break();
+                    let id = id.as_deref();
+                    let listed = self.counts.is_listed(id);
+                    if listed {
+                        // It is for the page that the index starts on.
+                        self.out.push_str("\\clearpage\n");
                     }
-                    _ => ("", ""),
-                };
-                self.paragraph_break();
-                let id = (!id.is_empty()).then(|| id.to_owned());
-                self.anchor(id);
+                    self.anchor(id);
+                    if listed {
+                        let _ = writeln!(
+                            self.out,
+                            "\\phantomsection\\addcontentsline{{toc}}{{section}}{{{title}}}"
+                        );
+                    }
+                    words = title;
+                } else {
+                    self.paragraph_break();
+                }
                 let _ = write!(
                     self.out,
                     "\\renewcommand{{\\indexname}}{{{words}}}\n\\printindex"
@@ -351,7 +654,7 @@ impl<'a> Writer<'a> {
                         } else {
                             self.out.push_str("\\item ");
                         }
-                        self.anchor(attr(li, "id").map(label));
+                        self.anchor(attr(li, "id"));
                         self.children(li);
                         let trimmed = self.out.trim_end().len();
                         self.out.truncate(trimmed);
@@ -369,29 +672,7 @@ impl<'a> Writer<'a> {
                 self.land(outer, "\n");
                 self.paragraph_break();
             }
-            "figure" => {
-                self.paragraph_break();
-                let outer = std::mem::replace(&mut self.floating, true);
-                self.out.push_str("\\begin{figure}[htbp]\n\\centering\n");
-                self.anchor(id);
-                for child in &el.children {
-                    match child {
-                        HtmlNode::Element(c) if tag(c) == "figcaption" => {
-                            self.out.push_str("\n\\caption*{");
-                            self.inlines(c);
-                            self.out.push_str("}\n");
-                        }
-                        HtmlNode::Element(c) if is_block(c) => self.block(c),
-                        other => self.inline(other),
-                    }
-                }
-                let trimmed = self.out.trim_end().len();
-                self.out.truncate(trimmed);
-                self.out.push_str("\n\\end{figure}");
-                self.land(outer, "\n");
-                self.paragraph_break();
-                self.figure_alt = None;
-            }
+            "figure" => self.figure(el),
             "blockquote" => {
                 self.paragraph_break();
                 self.out.push_str("\\begin{quote}\n");
@@ -465,8 +746,8 @@ impl<'a> Writer<'a> {
     }
 
     /// A target that links in the document can point to.
-    fn anchor(&mut self, id: Option<String>) {
-        if let Some(id) = id.filter(|i| !i.is_empty()) {
+    fn anchor(&mut self, id: Option<&str>) {
+        if let Some(id) = id.and_then(|id| self.counts.label(id)) {
             let _ = write!(self.out, "\\phantomsection\\label{{{id}}}");
         }
     }
@@ -505,10 +786,21 @@ impl<'a> Writer<'a> {
                 }
             }
             HtmlNode::Text(text, _) => {
+                let end = text.char_indices().nth(self.swallow);
+                let (number, text) = text.split_at(end.map_or(text.len(), |(at, _)| at));
+                self.swallow -= number.chars().count();
                 let at_start =
                     self.out.is_empty() || self.out.ends_with('\n') || self.out.ends_with('{');
-                let text = collapse(text, at_start);
-                self.out.push_str(&escape(&text));
+                let text = escape(&collapse(text, at_start));
+                // After these, LaTeX reads a bracket or a star as its own.
+                let first = text.chars().next().filter(|c| matches!(c, '[' | '*'));
+                let before = self.out.trim_end();
+                match first.filter(|_| before.ends_with("\\\\") || before.ends_with("\\item")) {
+                    Some(first) => {
+                        let _ = write!(self.out, "{{{first}}}{}", &text[1..]);
+                    }
+                    None => self.out.push_str(&text),
+                }
             }
             HtmlNode::Frame(frame) => {
                 if let Some(picture) = drawn::drawing(&frame.inner) {
@@ -530,8 +822,17 @@ impl<'a> Writer<'a> {
                 if self.in_note && note_role(el) == Some("doc-backlink") {
                     return;
                 }
-                if let Some(id) = attr(el, "id").map(label) {
-                    self.anchor(Some(id));
+                if let Some(works) = &self.works
+                    && let Some(cite) = works.cite(el)
+                {
+                    self.out.push_str(&cite);
+                    return;
+                }
+                let number = (name == "math").then(|| equation_numbers::of(el));
+                let number = number.flatten();
+                let counted = number.is_some() && self.counts.equations;
+                if !counted {
+                    self.anchor(attr(el, "id"));
                 }
                 match name.as_str() {
                     "strong" | "b" => self.wrap("textbf", el),
@@ -548,20 +849,37 @@ impl<'a> Writer<'a> {
                     "img" => self.picture(el),
                     "math" => {
                         let tex = math(el);
-                        if attr(el, "display") == Some("block") {
+                        let start = if self.out.ends_with('\n') { "" } else { "\n" };
+                        if counted {
+                            let id = attr(el, "id").and_then(|id| self.counts.label(id));
+                            let label = id.map(|id| format!("\\label{{{id}}}"));
+                            let _ = write!(
+                                self.out,
+                                "{start}\\begin{{equation}}{}\n{tex}\n\\end{{equation}}\n",
+                                label.unwrap_or_default()
+                            );
+                        } else if attr(el, "display") == Some("block") {
                             // Its own number, as text that names it says.
-                            let tag = equation_numbers::of(el)
+                            let tag = number
                                 .map(|n| format!(" \\tag*{{{}}}", escape(n)))
                                 .unwrap_or_default();
-                            let _ = write!(self.out, "\n\\[ {tex}{tag} \\]\n");
+                            let _ = writeln!(self.out, "{start}\\[ {tex}{tag} \\]");
                         } else {
                             let _ = write!(self.out, "${tex}$");
                         }
                     }
                     "a" => {
                         let href = attr(el, "href").unwrap_or("");
-                        if let Some(target) = href.strip_prefix('#') {
-                            let _ = write!(self.out, "\\hyperref[{}]{{", label(target));
+                        let only_words =
+                            (el.children.iter()).all(|c| !matches!(c, HtmlNode::Element(_)));
+                        if let Some(target) = href.strip_prefix('#')
+                            && only_words
+                            && !self.in_contents
+                            && let Some(words) = self.counts.reference(target, &text_of(el))
+                        {
+                            self.out.push_str(&words);
+                        } else if let Some(target) = href.strip_prefix('#') {
+                            let _ = write!(self.out, "\\hyperref[{}]{{", self.counts.name(target));
                             self.line(el);
                             self.out.push('}');
                         } else if href.contains("://") || href.starts_with("mailto:") {
@@ -595,6 +913,7 @@ impl<'a> Writer<'a> {
                             ("font-weight: bold", "\\textbf{"),
                             ("font-weight: 700", "\\textbf{"),
                             ("font-style: italic", "\\textit{"),
+                            ("small-caps", "\\textsc{"),
                         ] {
                             if css.contains(needle) {
                                 self.out.push_str(command);
@@ -795,6 +1114,8 @@ impl<'a> Writer<'a> {
                     self.wrap("textbf", c.cell);
                 } else {
                     self.children(c.cell);
+                    let end = self.out.trim_end_matches("\\par ").len();
+                    self.out.truncate(end);
                 }
                 if c.across > 1 {
                     self.out.push('}');
@@ -813,14 +1134,78 @@ impl<'a> Writer<'a> {
         self.out.push_str("\\hline\n\\end{tabularx}");
     }
 
-    fn package(self, lang: Option<&str>, look: &Look) -> Result<Vec<u8>, String> {
+    fn package(
+        self,
+        lang: Option<&str>,
+        look: &Look,
+        info: &DocumentInfo,
+    ) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
+        let works = self.works.iter().map(|w| &w.entries);
+        let about = info.title.iter().chain(&info.author).chain(&info.keywords);
+        let about = about.map(|w| w.as_str());
+        let words = self.title.iter().chain([&self.out]).chain(works);
+        let mut words = words.map(String::as_str).chain(about);
+        let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
         let mut tex = look.in_latex(PREAMBLE);
+        if foreign {
+            tex = tex.replacen(ANY_LATEX, UNICODE_LATEX, 1);
+        }
         if let Some(lang) = lang.and_then(babel_language) {
             let _ = writeln!(tex, "\\usepackage[{lang}]{{babel}}");
+            if self.works.is_some() {
+                // BibLaTeX asks for it with babel.
+                tex.push_str("\\usepackage{csquotes}\n");
+            }
         }
+        if let Some(works) = &self.works {
+            tex.push_str(&works.style);
+            let _ = writeln!(tex, "\\addbibresource{{{}}}", latex_cites::FILE);
+        }
+        for (float, name) in self.counts.made() {
+            let _ = writeln!(
+                tex,
+                "\\DeclareCaptionType[fileext=lo{float}]{{{float}}}[{}]",
+                escape(name)
+            );
+        }
+        if self.counts.numbers.ways() == 0 {
+            tex.push_str(PLAIN_HEADINGS);
+        } else if ["\\paragraph{", "\\paragraph["]
+            .iter()
+            .any(|p| self.out.contains(p))
+        {
+            tex.push_str("\\setcounter{secnumdepth}{5}\n");
+        }
+        let between = match self.after_number {
+            Some('.') => "period",
+            Some('\u{2013}' | '\u{2014}' | '-') if self.english => "endash",
+            _ => "",
+        };
+        if !between.is_empty() {
+            let _ = writeln!(tex, "\\captionsetup{{labelsep={between}}}");
+        }
+        let authors: Vec<String> = info.author.iter().map(|a| escape(a)).collect();
         if let Some(title) = &self.title {
-            let _ = writeln!(tex, "\\title{{{}}}\n\\author{{}}\n\\date{{}}", title);
+            // A title page that names them would say it twice.
+            let start = self.out.split("\\section").next().unwrap_or_default();
+            let said = authors.iter().any(|a| start.contains(a.as_str()));
+            let authors = match said {
+                true => String::new(),
+                false => authors.join(" \\and "),
+            };
+            let _ = writeln!(tex, "\\title{{{title}}}\n\\author{{{authors}}}\n\\date{{}}");
+        }
+        let keywords: Vec<String> = info.keywords.iter().map(|k| escape(k)).collect();
+        let about = [
+            ("pdftitle", info.title.as_ref().map(|t| escape(t))),
+            ("pdfauthor", Some(authors.join(", "))),
+            ("pdfkeywords", Some(keywords.join(", "))),
+        ];
+        for (key, value) in about {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                let _ = writeln!(tex, "\\hypersetup{{{key}={{{value}}}}}");
+            }
         }
         // LaTeX stops with an error past the last letter or symbol, so a
         // document with more footnotes than that has numbers.
@@ -846,6 +1231,9 @@ impl<'a> Writer<'a> {
             tex.push_str(HIGHLIGHT);
         }
         tex.push_str("\n\\begin{document}\n\n");
+        for (float, name) in self.counts.names() {
+            let _ = writeln!(tex, "\\renewcommand{{\\{float}name}}{{{}}}", escape(name));
+        }
         tex.push_str(self.out.trim());
         tex.push_str("\n\n\\end{document}\n");
 
@@ -857,6 +1245,9 @@ impl<'a> Writer<'a> {
             zip.write_all(bytes).map_err(|e| e.to_string())
         };
         put("main.tex", tex.as_bytes())?;
+        if let Some(works) = &self.works {
+            put(latex_cites::FILE, works.entries.as_bytes())?;
+        }
         for (name, bytes) in &self.pictures {
             put(&format!("pictures/{name}"), bytes)?;
         }
@@ -885,18 +1276,30 @@ fn babel_language(lang: &str) -> Option<&'static str> {
     })
 }
 
-const PREAMBLE: &str = r"% Written by Quoin. Build with LuaLaTeX or XeLaTeX (Overleaf: Menu > Compiler).
+const ANY_LATEX: &str = "Any LaTeX can build it.";
+const UNICODE_LATEX: &str =
+    "It has letters that need LuaLaTeX or XeLaTeX (Overleaf: Menu > Compiler).";
+
+const PREAMBLE: &str = r"% Written by Quoin. Any LaTeX can build it.
 \documentclass[11pt]{article}
 \usepackage{amsmath}
-\usepackage{fontspec}
-\usepackage{unicode-math}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \usepackage{amssymb}
+\else
+  \usepackage{unicode-math}
+\fi
 \usepackage{graphicx}
 \usepackage{tabularx}
 \usepackage{caption}
 \usepackage[normalem]{ulem}
 \usepackage{xcolor}
-\usepackage[hidelinks]{hyperref}
-% Heading numbers come across as text, so LaTeX does not add its own.
+\usepackage[hidelinks,psdextra]{hyperref}
+";
+
+const PLAIN_HEADINGS: &str = r"% The headings have no numbers, or have them as words.
 \setcounter{secnumdepth}{0}
 ";
 
@@ -905,133 +1308,3 @@ const HIGHLIGHT: &str = r"\makeatletter
 \newcommand{\hl}{\bgroup\markoverwith{\textcolor{yellow}{\rule[-.5ex]{2pt}{2.5ex}}}\ULon}
 \makeatother
 ";
-
-/// MathML, as Typst writes it, as LaTeX maths.
-fn math(el: &HtmlElement) -> String {
-    let parts: Vec<String> = el
-        .children
-        .iter()
-        .filter_map(|c| match c {
-            HtmlNode::Element(e) => Some(math(e)),
-            HtmlNode::Text(t, _) if !t.trim().is_empty() => Some(math_text(t)),
-            _ => None,
-        })
-        .collect();
-    let arg = |i: usize| parts.get(i).cloned().unwrap_or_default();
-    match tag(el).as_str() {
-        "mi" => {
-            let text = math_text(&inner_text(el));
-            if text.chars().count() > 1 && text.chars().all(char::is_alphabetic) {
-                format!("\\mathrm{{{text}}}")
-            } else {
-                text
-            }
-        }
-        "mn" => math_text(&inner_text(el)),
-        "mo" => {
-            let text = inner_text(el);
-            match text.as_str() {
-                "min" | "max" | "sup" | "inf" | "lim" | "sin" | "cos" | "tan" | "log" | "ln"
-                | "exp" | "det" | "gcd" | "arg" => format!("\\{text} "),
-                t if t.chars().count() > 1 && t.chars().all(char::is_alphabetic) => {
-                    format!("\\operatorname{{{t}}}")
-                }
-                t => math_text(t),
-            }
-        }
-        "mtext" | "ms" => format!("\\text{{{}}}", escape(&inner_text(el))),
-        "mspace" => {
-            let wide = attr(el, "width")
-                .and_then(|w| w.trim_end_matches("em").parse::<f64>().ok())
-                .unwrap_or(0.0);
-            if wide >= 0.9 {
-                "\\quad ".into()
-            } else {
-                "\\, ".into()
-            }
-        }
-        "mfrac" => format!("\\frac{{{}}}{{{}}}", arg(0), arg(1)),
-        "msqrt" => format!("\\sqrt{{{}}}", parts.join(" ")),
-        "mroot" => format!("\\sqrt[{}]{{{}}}", arg(1), arg(0)),
-        "msup" => format!("{{{}}}^{{{}}}", arg(0), arg(1)),
-        "msub" => format!("{{{}}}_{{{}}}", arg(0), arg(1)),
-        "msubsup" => format!("{{{}}}_{{{}}}^{{{}}}", arg(0), arg(1), arg(2)),
-        "munder" => {
-            if base_is_operator(el) {
-                format!("{}_{{{}}}", arg(0), arg(1))
-            } else {
-                format!("\\underset{{{}}}{{{}}}", arg(1), arg(0))
-            }
-        }
-        "mover" => {
-            if base_is_operator(el) {
-                format!("{}^{{{}}}", arg(0), arg(1))
-            } else {
-                format!("\\overset{{{}}}{{{}}}", arg(1), arg(0))
-            }
-        }
-        "munderover" => {
-            if base_is_operator(el) {
-                format!("{}_{{{}}}^{{{}}}", arg(0), arg(1), arg(2))
-            } else {
-                format!(
-                    "\\underset{{{}}}{{\\overset{{{}}}{{{}}}}}",
-                    arg(1),
-                    arg(2),
-                    arg(0)
-                )
-            }
-        }
-        "mtable" => format!("\\begin{{matrix}} {} \\end{{matrix}}", parts.join(" \\\\ ")),
-        "mtr" | "mlabeledtr" => parts.join(" & "),
-        "annotation" | "annotation-xml" => String::new(),
-        "semantics" => arg(0),
-        "mrow" if parts.len() > 1 => format!("{{{}}}", parts.join(" ")),
-        _ => parts.join(" "),
-    }
-}
-
-fn base_is_operator(el: &HtmlElement) -> bool {
-    el.children
-        .iter()
-        .find_map(|c| match c {
-            HtmlNode::Element(e) => Some(tag(e) == "mo"),
-            _ => None,
-        })
-        .unwrap_or(false)
-}
-
-fn inner_text(el: &HtmlElement) -> String {
-    crate::dom::text_of(el).trim().to_owned()
-}
-
-/// Text inside maths: Unicode's mathematical italic letters back to plain
-/// ones (LaTeX sets them italic itself) and specials escaped.
-fn math_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.trim().chars() {
-        let u = c as u32;
-        let plain = match u {
-            0x1D434..=0x1D44D => char::from_u32(u - 0x1D434 + 'A' as u32),
-            0x1D44E..=0x1D467 => char::from_u32(u - 0x1D44E + 'a' as u32),
-            0x210E => Some('h'),
-            0x1D6E2..=0x1D6FA => char::from_u32(u - 0x1D6E2 + 0x391),
-            0x1D6FC..=0x1D714 => char::from_u32(u - 0x1D6FC + 0x3B1),
-            _ => None,
-        };
-        match plain.unwrap_or(c) {
-            '{' => out.push_str("\\{"),
-            '}' => out.push_str("\\}"),
-            '#' | '$' | '%' | '&' | '_' => {
-                out.push('\\');
-                out.push(c);
-            }
-            '\\' => out.push_str("\\backslash "),
-            '~' => out.push_str("\\sim "),
-            '^' => out.push_str("\\hat{}"),
-            '\u{2061}' | '\u{2062}' | '\u{2063}' => {}
-            c => out.push(c),
-        }
-    }
-    out
-}

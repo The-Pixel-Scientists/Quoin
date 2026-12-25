@@ -32,8 +32,12 @@ mod gaps;
 mod index;
 mod laid_out;
 mod latex;
+mod latex_cites;
+mod latex_maths;
+mod latex_numbers;
 mod links;
 mod look;
+mod math_lines;
 mod maths;
 mod numbers;
 mod own_styles;
@@ -926,6 +930,7 @@ impl Compiler {
             document: &self.world,
             library: match format {
                 ExportFormat::Docx => &self.world.libraries.word,
+                ExportFormat::Latex => &self.world.libraries.latex,
                 _ => &self.world.libraries.html,
             },
             marked: matches!(format, ExportFormat::Docx).then(turns::Marked::default),
@@ -1313,6 +1318,8 @@ struct Libraries {
     html: LazyHash<Library>,
     /// That one for Word documents, which keep page breaks.
     word: LazyHash<Library>,
+    /// That one for LaTeX, which has citations of its own.
+    latex: LazyHash<Library>,
 }
 
 impl Libraries {
@@ -1328,6 +1335,7 @@ impl Libraries {
             pages: pages(false),
             html: LazyHash::new(html_library(row)),
             word: LazyHash::new(docx::library(row)),
+            latex: LazyHash::new(latex::library(row)),
         }
     }
 }
@@ -1340,6 +1348,7 @@ fn html_library(row: Option<usize>) -> Library {
     laid_out::keep_words(&mut library);
     numbers::keep_patterns(&mut library);
     equation_numbers::keep(&mut library);
+    math_lines::keep(&mut library);
     rules::keep(&mut library);
     library
 }

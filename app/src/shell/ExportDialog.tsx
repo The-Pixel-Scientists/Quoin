@@ -64,7 +64,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'latex',
     label: 'LaTeX',
-    about: 'A .zip with main.tex and its pictures, for a journal or Overleaf. Build it with LuaLaTeX or XeLaTeX. Maths comes across as LaTeX maths; page layout does not.',
+    about: 'A .zip with main.tex, its pictures and the works you cite, for a journal or Overleaf. Numbers, citations and maths are LaTeX’s own; page layout does not come across.',
     format: { kind: 'latex' },
     ext: 'zip',
   },
