@@ -328,7 +328,7 @@ describe('the visual editor (issue #12)', () => {
       const { unmount } = render(<App backend={backend} />);
       const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
       await waitFor(() => expect(box.querySelector('[data-before="1"]')).toBeTruthy());
-      await user.click(box);
+      box.focus();
       await user.keyboard('{Control>}k{/Control}');
       await user.type(await screen.findByRole('combobox'), 'number heading');
       await user.click(await screen.findByRole('option', { name: new RegExp(name) }));
