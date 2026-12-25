@@ -79,6 +79,17 @@ fn headings_are_numbered_by_their_styles() {
 }
 
 #[test]
+fn a_caption_alone_is_words() {
+    let text = "#set figure(numbering: none)\n#figure([a], caption: [Phase 1 of the “*work*”])\n#figure([b], numbering: \"1\", kind: image, supplement: [Phase], caption: [Sea])\n";
+    let [document, ..] = word(text);
+    let captions = [
+        "Phase 1 of the “work”",
+        "Phase {SEQ Phase \\* ARABIC|1}: Sea",
+    ];
+    assert_eq!(seen(&document), ["a", captions[0], "b", captions[1]]);
+}
+
+#[test]
 fn an_appendix_counts_in_letters() {
     let text = "#set heading(numbering: \"1.1\")\n= One\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n= More <more>\n== Still\n\nSee @more.\n";
     let [document, _, numbering] = word(text);

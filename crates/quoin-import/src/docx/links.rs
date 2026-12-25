@@ -161,7 +161,7 @@ fn join_names(runs: &mut Vec<Inline>, numbers: &HashMap<String, String>) {
         if let (Some(Inline::Text(words)), Inline::Reference(to, how @ Reference::Number)) =
             (before.last_mut(), &mut rest[0])
             && let Some(number) = numbers.get(to)
-            && let Some(left) = words.replace('\u{a0}', " ").strip_suffix(called(number))
+            && let Some(left) = without_end(words, called(number))
             && !left.ends_with(char::is_alphanumeric)
         {
             words.truncate(left.len());
@@ -169,6 +169,17 @@ fn join_names(runs: &mut Vec<Inline>, numbers: &HashMap<String, String>) {
         }
     }
     runs.retain(|r| !matches!(r, Inline::Text(t) if t.is_empty()));
+}
+
+/// `words` without `end`, which may have spaces that do not break.
+fn without_end<'a>(words: &'a str, end: &str) -> Option<&'a str> {
+    let mut left = words.chars();
+    let mut each = end.chars().rev();
+    each.all(|c| {
+        left.next_back()
+            .is_some_and(|l| l == c || (l, c) == ('\u{a0}', ' '))
+    })
+    .then_some(left.as_str())
 }
 
 /// The reference a link with these words is, and what stands on either side
@@ -220,6 +231,18 @@ fn reads<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_goes_from_words_with_hard_spaces() {
+        let mut runs = vec![
+            Inline::Text("Café, 10\u{a0}km long (see\u{a0}Section\u{a0}".into()),
+            Inline::Reference("a".into(), Reference::Number),
+        ];
+        join_names(&mut runs, &HashMap::from([("a".into(), "2.1".into())]));
+        let words = "Café, 10\u{a0}km long (see\u{a0}".into();
+        let whole = Inline::Reference("a".into(), Reference::Full);
+        assert_eq!(runs, [Inline::Text(words), whole]);
+    }
 
     #[test]
     fn words_that_are_a_number_become_references() {

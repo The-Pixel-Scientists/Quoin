@@ -2129,6 +2129,8 @@ impl Reader<'_> {
             }
         }
         doc.numbered = numbered;
+        // The letters are for headings that have numbers.
+        doc.blocks.retain(|b| numbered || *b != Block::Appendix);
         let deepest = self.contents.unwrap_or(if self.chapters { 2 } else { 3 });
         // Chapters are 0 to LaTeX, and 1 in `heading`.
         let levels = deepest + 2 - i32::from(least);

@@ -284,6 +284,12 @@ fn appendices_and_lists_of_figures_come_along() {
 }
 
 #[test]
+fn an_appendix_with_no_numbers_has_no_letters() {
+    let (text, _) = body("", "\\section*{One}\\appendix\\section*{Extra}");
+    assert_eq!(text, "= One\n\n= Extra");
+}
+
+#[test]
 fn headings_numbered_by_hand_are_not_numbered_twice() {
     let (text, notes) = body(
         "\\setcounter{secnumdepth}{0}",

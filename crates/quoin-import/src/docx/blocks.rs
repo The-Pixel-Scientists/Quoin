@@ -145,7 +145,7 @@ impl Word<'_> {
         };
         out.push(Piece::Block(Block::Captions {
             tables,
-            title: None,
+            title: self.over_captions.take().filter(|t| !t.trim().is_empty()),
         }));
         true
     }
@@ -155,10 +155,6 @@ impl Word<'_> {
         if !std::mem::replace(&mut self.outline, true) {
             out.push(Piece::Block(Block::Outline(None)));
         }
-    }
-
-    pub(super) fn in_contents(&self) -> bool {
-        self.in_field("TOC")
     }
 
     /// The field of the contents list that the words here are in.
@@ -199,7 +195,7 @@ impl Word<'_> {
             role = Role::Heading(level);
         }
 
-        let was_contents = self.in_contents();
+        let was_contents = self.contents_field();
         let was_works = self.in_works();
         let was_index = self.index.is_some() && self.in_field("INDEX");
         let mut line = Line {
@@ -217,13 +213,18 @@ impl Word<'_> {
             f.wraps = 0;
         }
         let boxes = std::mem::take(&mut self.boxes);
-        if was_contents || line.contents.is_some() || role == Role::Contents {
-            let field = line.contents.or_else(|| self.contents_field());
+        let begins = was_contents.is_none();
+        let field = was_contents.or(line.contents.take());
+        if field.is_some() || role == Role::Contents {
             // One of captions was put in where it began.
-            let of_captions = field.is_some_and(|f| {
-                let begins = !was_contents;
-                f.contains("\\c") && (!begins || self.captions(&f, out))
-            });
+            let of_captions = match &field {
+                Some(f) => f.contains("\\c") && (!begins || self.captions(f, out)),
+                None => {
+                    let next = lists_captions(node);
+                    self.over_captions = next.then_some(plain(&line.done));
+                    next
+                }
+            };
             if !of_captions {
                 self.contents(out);
             }
@@ -664,6 +665,17 @@ impl Word<'_> {
 fn all<'a, 'b: 'a>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
     node.descendants()
         .filter(move |n| n.tag_name().name() == name)
+}
+
+/// Whether a list of figures or tables begins in the paragraph after `node`,
+/// which is then its title.
+fn lists_captions(node: Node) -> bool {
+    let after = node.next_siblings().skip(1).find(Node::is_element);
+    let field = after.filter(|n| n.tag_name().name() == "p").map(|n| {
+        let words = all(n, "instrText").filter_map(|i| i.text());
+        words.collect::<String>()
+    });
+    field.is_some_and(|f| f.trim_start().starts_with("TOC") && f.contains("\\c"))
 }
 
 /// The names of the bookmarks that start in `node`.

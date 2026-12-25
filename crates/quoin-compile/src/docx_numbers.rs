@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use typst::foundations::{NativeElement, StyleChain};
 use typst::introspection::Introspector;
-use typst::model::{HeadingElem, Numbering, NumberingPattern};
+use typst::model::{FigureElem, HeadingElem, Numbering, NumberingPattern};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::docx_contents::{FIELD_END, field_start, level};
@@ -66,7 +66,7 @@ impl Numbers {
         if out.headings(document, &found.headings).is_none() {
             out = Self::default();
         }
-        out.captions(&found.captions);
+        out.captions(document, &found.captions);
         out
     }
 
@@ -133,8 +133,9 @@ impl Numbers {
 
     /// Reads the captions. Those with a name such as "Figure" are counted
     /// when all of them go one, two, three.
-    fn captions(&mut self, found: &[(Option<&str>, &HtmlElement)]) {
-        let read: Vec<_> = found.iter().map(|(_, el)| label(el)).collect();
+    fn captions(&mut self, document: &HtmlDocument, found: &[(Option<&str>, &HtmlElement)]) {
+        let plain = without_numbers(document);
+        let read: Vec<_> = found.iter().map(|(_, el)| label(el, &plain)).collect();
         let mut counts: HashMap<&str, usize> = HashMap::new();
         let mut odd = HashSet::new();
         for (name, number) in read.iter().flatten() {
@@ -315,9 +316,29 @@ fn sequence(name: &str) -> String {
     escape(&words.join("_"))
 }
 
+/// The captions of figures that have no number, for a figure can be called
+/// "Phase 1" by its caption alone.
+fn without_numbers(document: &HtmlDocument) -> Vec<String> {
+    let styles = StyleChain::default();
+    let all = document.introspector().query(&FigureElem::ELEM.select());
+    all.iter()
+        .filter_map(|f| f.to_packed::<FigureElem>())
+        .filter(|f| f.numbering.get_ref(styles).is_none())
+        .filter_map(|f| f.caption.get_cloned(styles))
+        .map(|c| letters_of(&c.body.plain_text()))
+        .collect()
+}
+
+/// The letters and digits in `words`. Quotation marks and spaces are not the
+/// same in a document and on the page.
+fn letters_of(words: &str) -> String {
+    words.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
 /// The name and number at the start of a caption, such as "Figure " and "1".
-/// They have to be plain words, as only those can be a field.
-fn label(caption: &HtmlElement) -> Option<(String, String)> {
+/// They have to be plain words, as only those can be a field, and not those
+/// of a caption in `plain`, which has no number.
+fn label(caption: &HtmlElement, plain: &[String]) -> Option<(String, String)> {
     let mut words = String::new();
     for node in &caption.children {
         match node {
@@ -325,6 +346,10 @@ fn label(caption: &HtmlElement) -> Option<(String, String)> {
             HtmlNode::Element(_) => break,
             _ => {}
         }
+    }
+    let start = letters_of(&words);
+    if plain.iter().any(|p| p.starts_with(&start)) {
+        return None;
     }
     let at = words.find(|c: char| c.is_ascii_digit())?;
     let (name, rest) = words.split_at(at);

@@ -104,6 +104,7 @@ fn read_with(
         depth: 0,
         outline: false,
         heads: None,
+        over_captions: None,
         index: None,
         boxes: Vec::new(),
         waiting: Vec::new(),
@@ -278,6 +279,8 @@ struct Word<'a> {
     outline: bool,
     /// How the last numbered heading of the first level counts.
     heads: Option<char>,
+    /// The title over a list of figures or tables that comes next.
+    over_captions: Option<String>,
     /// The columns of the index, when the document marks words for one.
     index: Option<u8>,
     /// Text boxes found in the paragraph being read.
