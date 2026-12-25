@@ -255,10 +255,13 @@ struct Word<'a> {
 }
 
 /// What a label is on. Typst can name all but a place in a reference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Target {
     Place,
     Figure,
+    /// The picture or the table of a figure, or something in it, with the
+    /// name its caption has, such as "Table".
+    Shown(String),
     Equation,
 }
 
@@ -312,9 +315,9 @@ impl Word<'_> {
         if base.is_empty() {
             base = "part".into();
         }
-        match target {
+        match &target {
             Target::Place => {}
-            Target::Figure => base = format!("fig-{base}"),
+            Target::Figure | Target::Shown(_) => base = format!("fig-{base}"),
             Target::Equation => base = "equation".into(),
         }
         let taken: HashSet<&String> = self.labels.values().map(|(label, _)| label).collect();
@@ -324,10 +327,16 @@ impl Word<'_> {
             label = format!("{base}-{n}");
             n += 1;
         }
-        for b in bookmarks {
-            self.labels.insert(b.clone(), (label.clone(), target));
-        }
+        self.point(bookmarks, &label, &target);
         label
+    }
+
+    /// Has what points to `bookmarks` point to `label`.
+    fn point(&mut self, bookmarks: &[String], label: &str, target: &Target) {
+        for b in bookmarks {
+            let to = (label.to_string(), target.clone());
+            self.labels.insert(b.clone(), to);
+        }
     }
 
     /// The name of the function for one of the document's own styles, or

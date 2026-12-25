@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{Target, Word};
-use crate::model::{Block, Doc, Inline, Reference, each_label, each_runs, plain};
+use crate::model::{Block, Doc, Equations, Inline, Reference, each_label, each_runs, plain};
 use crate::notes::Kind;
 
 impl Word<'_> {
@@ -15,6 +15,9 @@ impl Word<'_> {
         let english = doc.language.as_ref().is_none_or(|l| l.starts_with("en"));
         let mut used = HashSet::new();
         let mut equation = false;
+        let mut by_number = HashSet::new();
+        // Equations with no number that some words point to.
+        let mut in_words = HashSet::new();
         let labels = &self.labels;
         let notes = &mut *self.notes;
         let mut settle = |run| match run {
@@ -32,9 +35,12 @@ impl Word<'_> {
                 };
                 used.insert(to.clone());
                 let number = numbers.get(to).map(String::as_str);
-                match reads(words.trim(), *target, number, english) {
+                match reads(words.trim(), target, number, english) {
                     Some((before, how, after)) => {
-                        equation |= *target == Target::Equation;
+                        if *target == Target::Equation {
+                            equation = true;
+                            by_number.insert(to.clone());
+                        }
                         let text = |t: &str| (!t.is_empty()).then(|| Inline::Text(t.into()));
                         let reference = Inline::Reference(to.clone(), how);
                         [text(before), Some(reference), text(after)]
@@ -42,10 +48,15 @@ impl Word<'_> {
                             .flatten()
                             .collect()
                     }
-                    None => vec![Inline::Jump {
-                        label: to.clone(),
-                        body,
-                    }],
+                    None => {
+                        if *target == Target::Equation {
+                            in_words.insert(to.clone());
+                        }
+                        vec![Inline::Jump {
+                            label: to.clone(),
+                            body,
+                        }]
+                    }
                 }
             }
             other => vec![other],
@@ -53,6 +64,22 @@ impl Word<'_> {
         each_runs(&mut doc.blocks, &mut |runs| swap(runs, &mut settle));
 
         self.number_equations(doc, equation);
+        if doc.equations == Equations::Labelled {
+            // The label it would take to link to one would number it.
+            in_words.retain(|l| !by_number.contains(l) && !self.has_number(l));
+            let notes = &mut *self.notes;
+            each_runs(&mut doc.blocks, &mut |runs| {
+                swap(runs, &mut |run| match run {
+                    Inline::Jump { label, body } if in_words.contains(&label) => {
+                        let words = plain(&body);
+                        notes.add(Kind::LinkBroken, words.trim());
+                        vec![Inline::Text(words)]
+                    }
+                    other => vec![other],
+                });
+            });
+            used.retain(|l| !in_words.contains(l));
+        }
         each_label(&mut doc.blocks, &mut |label| {
             if label
                 .as_ref()
@@ -111,14 +138,14 @@ fn numbers(doc: &Doc) -> HashMap<String, String> {
 /// of it, or `None` for one that is only words.
 fn reads<'a>(
     words: &'a str,
-    target: Target,
+    target: &Target,
     number: Option<&str>,
     english: bool,
 ) -> Option<(&'a str, Reference, &'a str)> {
     let is_number = |w: &str| {
         !w.is_empty() && w.chars().all(|c| c.is_ascii_digit() || c == '.') && !w.ends_with('.')
     };
-    if target == Target::Place {
+    if *target == Target::Place {
         let number = number?;
         return if words == number {
             Some(("", Reference::Number, ""))
@@ -128,10 +155,16 @@ fn reads<'a>(
             None
         };
     }
+    if let Target::Shown(name) = target {
+        // It may be on some words in there, so these have to say the name.
+        let (said, number) = words.rsplit_once([' ', '\u{a0}'])?;
+        let same = !name.is_empty() && said.trim().to_lowercase() == name.to_lowercase();
+        return (same && is_number(number)).then_some(("", Reference::Full, ""));
+    }
     if is_number(words) {
         return Some(("", Reference::Number, ""));
     }
-    if target == Target::Equation
+    if *target == Target::Equation
         && let Some(open) = words.rfind('(')
         && let Some(inside) = words[open + 1..].strip_suffix(')')
         && is_number(inside)
@@ -154,11 +187,15 @@ mod tests {
     #[test]
     fn words_that_are_a_number_become_references() {
         use Reference::{Full, Number};
-        use Target::{Equation, Figure, Place};
+        use Target::{Equation, Figure, Place, Shown};
+        let table = || Shown("Table".into());
         let cases = [
             ("Figure 3", Figure, None, Some(("", Full, ""))),
             ("3", Figure, None, Some(("", Number, ""))),
             ("the chart", Figure, None, None),
+            ("Table 1", table(), None, Some(("", Full, ""))),
+            ("Q3 2024", table(), None, None),
+            ("2024", table(), None, None),
             ("(2)", Equation, None, Some(("(", Number, ")"))),
             ("eq. (2)", Equation, None, Some(("eq. (", Number, ")"))),
             ("Equation 2", Equation, None, Some(("", Full, ""))),
@@ -170,8 +207,8 @@ mod tests {
             ("Section 2.1", Place, None, None),
         ];
         for (words, target, number, wanted) in cases {
-            assert_eq!(reads(words, target, number, true), wanted, "{words}");
+            assert_eq!(reads(words, &target, number, true), wanted, "{words}");
         }
-        assert_eq!(reads("Section 2", Place, Some("2"), false), None);
+        assert_eq!(reads("Section 2", &Place, Some("2"), false), None);
     }
 }

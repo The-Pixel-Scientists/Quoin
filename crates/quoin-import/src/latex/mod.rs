@@ -2022,11 +2022,9 @@ impl Reader<'_> {
                     None if !top && side == Side::Center => "\\thepage",
                     None => "",
                 };
-                if tex.contains("\\includegraphics") {
-                    edge.pictures = true;
-                } else {
-                    parts.push((side, self.edge(tex)));
-                }
+                let (tex, pictures) = without_pictures(tex);
+                edge.pictures |= pictures;
+                parts.push((side, self.edge(&tex)));
             }
             Edge {
                 pictures: edge.pictures,
@@ -2040,8 +2038,14 @@ impl Reader<'_> {
         let others: Vec<Edge> = told
             .left
             .iter()
-            .filter(|tex| !there.contains(tex) && !tex.contains("\\includegraphics"))
-            .map(|tex| Edge::of(vec![(Side::Left, self.edge(tex))]))
+            .filter(|tex| !there.contains(tex))
+            .map(|tex| {
+                let (tex, pictures) = without_pictures(tex);
+                Edge {
+                    pictures,
+                    ..Edge::of(vec![(Side::Left, self.edge(&tex))])
+                }
+            })
             .collect();
         settle(
             header,
@@ -2268,6 +2272,36 @@ fn without_word(text: &str, page: bool) -> Option<String> {
             })
         })?;
     Some(trimmed[..trimmed.len() - word.len()].to_string())
+}
+
+/// `tex` with its pictures taken out, and whether there were any.
+fn without_pictures(tex: &str) -> (String, bool) {
+    const NAME: &str = "\\includegraphics";
+    let mut out = String::new();
+    let mut rest = tex;
+    let mut any = false;
+    while let Some((before, after)) = rest.split_once(NAME) {
+        any = true;
+        out.push_str(before);
+        rest = after.strip_prefix('*').unwrap_or(after).trim_start();
+        for (open, close) in [('[', ']'), ('[', ']'), ('{', '}')] {
+            if !rest.starts_with(open) {
+                continue;
+            }
+            let mut deep = 0usize;
+            let end = rest.find(|c| {
+                if c == open {
+                    deep += 1;
+                } else if c == close {
+                    deep -= 1;
+                }
+                deep == 0
+            });
+            rest = end.map_or("", |end| &rest[end + 1..]).trim_start();
+        }
+    }
+    out.push_str(rest);
+    (out, any)
 }
 
 /// A label Typst can read, from one LaTeX can.

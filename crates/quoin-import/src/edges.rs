@@ -18,9 +18,7 @@ const PAGE_WORDS: &[&str] = &[
 ];
 
 /// What sets words apart from a number, or from other words.
-const BETWEEN: &[char] = &[
-    ' ', '\u{a0}', '|', '·', '•', '-', '–', '—', '/', ',', ':', '(', ')', '[', ']',
-];
+const BETWEEN: &[char] = &[' ', '\u{a0}', '|', '·', '•', '-', '–', '—', '/', ',', ':'];
 
 /// A header or a footer.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -63,28 +61,45 @@ fn apart(words: &str) -> (String, Option<bool>) {
     let Some((before, after)) = words.split_once(PAGE) else {
         return (words.replace(signs, ""), None);
     };
-    let trimmed = before.trim_end_matches(BETWEEN);
-    let last = trimmed.rsplit(' ').next().unwrap_or_default();
-    let before = if PAGE_WORDS.contains(&last.to_lowercase().as_str()) {
-        &trimmed[..trimmed.len() - last.len()]
-    } else {
-        trimmed
-    };
     // "of" and the like go with the count.
     let (after, count) = match after.split_once(PAGES) {
         Some((of, rest)) if of.chars().count() < 12 => (rest, true),
         _ => (after, false),
     };
-    let halves = [
-        before.trim_end_matches(BETWEEN),
-        after.trim_start_matches(BETWEEN),
-    ];
+    let [before, after] = trimmed_apart(before, after);
+    let last = before.rsplit([' ', '(', '[']).next().unwrap_or_default();
+    let before = if PAGE_WORDS.contains(&last.to_lowercase().as_str()) {
+        &before[..before.len() - last.len()]
+    } else {
+        before
+    };
+    let halves = trimmed_apart(before, after);
     let halves: Vec<String> = halves
         .iter()
         .map(|h| h.replace(signs, "").trim().to_string())
         .filter(|h| !h.is_empty())
         .collect();
     (halves.join(" · "), Some(count))
+}
+
+/// What is on either side of a number, without what sets it apart: a "|",
+/// or a bracket that is on both sides.
+fn trimmed_apart<'a>(before: &'a str, after: &'a str) -> [&'a str; 2] {
+    let mut halves = [before, after];
+    loop {
+        halves = [
+            halves[0].trim_end_matches(BETWEEN),
+            halves[1].trim_start_matches(BETWEEN),
+        ];
+        let inside = [('(', ')'), ('[', ']')].iter().find_map(|(open, close)| {
+            let before = halves[0].strip_suffix(*open)?;
+            Some([before, halves[1].strip_prefix(*close)?])
+        });
+        match inside {
+            Some(less) => halves = less,
+            None => return halves,
+        }
+    }
 }
 
 /// The settings with this header and footer, which every page gets, with
@@ -128,4 +143,29 @@ pub fn settle(
         (out.top, out.side) = (top, side);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_leaves_the_words_whole() {
+        let page = |words: &str| {
+            words
+                .replace('#', &PAGE.to_string())
+                .replace('N', &PAGES.to_string())
+        };
+        for (words, left, count) in [
+            ("Report (draft) – Page #", "Report (draft)", false),
+            ("# (draft)", "(draft)", false),
+            ("Report (page # of N)", "Report", true),
+            ("Report | Page (#)", "Report", false),
+            ("- # -", "", false),
+            ("[#] Harbours", "Harbours", false),
+            ("Harbours # Trust", "Harbours · Trust", false),
+        ] {
+            assert_eq!(apart(&page(words)), (left.into(), Some(count)), "{words}");
+        }
+    }
 }

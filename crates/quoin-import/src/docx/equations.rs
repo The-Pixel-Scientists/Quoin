@@ -5,7 +5,7 @@
 
 use super::remarks::without_signs;
 use super::{Target, Word};
-use crate::model::{Block, Cell, Doc, Equations, Inline, Table, plain};
+use crate::model::{Block, Cell, Doc, Equations, Inline, Table};
 
 /// The equations on lines of their own, as they are read.
 #[derive(Debug, Default, Clone)]
@@ -31,6 +31,19 @@ fn is_number(words: &str) -> bool {
     })
 }
 
+/// The words of `runs`, or `None` where there is more, such as a footnote.
+fn only_words(runs: &[Inline]) -> Option<String> {
+    let words = runs.iter().map(|run| match run {
+        Inline::Text(t) => Some(t.clone()),
+        Inline::LineBreak => Some(" ".into()),
+        Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Jump { body, .. } => {
+            only_words(body)
+        }
+        _ => None,
+    });
+    words.collect()
+}
+
 /// The equation in a line with nothing else but its number.
 pub(super) fn with_number(runs: &[Inline]) -> Option<String> {
     let mut equation = None;
@@ -43,8 +56,7 @@ pub(super) fn with_number(runs: &[Inline]) -> Option<String> {
                 }
                 equation = Some(m.clone());
             }
-            Inline::Math(_) | Inline::DisplayMath(_) | Inline::Picture(_) => return None,
-            other => words.push_str(&plain(std::slice::from_ref(other))),
+            other => words.push_str(&only_words(std::slice::from_ref(other))?),
         }
     }
     equation.filter(|_| is_number(&words))
@@ -73,7 +85,7 @@ fn in_row(cells: &[Cell]) -> Option<(String, bool)> {
             Block::Paragraph(runs) => match runs.as_slice() {
                 [Inline::Math(m)] => Some(m),
                 runs => {
-                    let words = plain(runs);
+                    let words = only_words(runs)?;
                     if is_number(&words) && !numbered {
                         numbered = true;
                     } else if !words.trim().is_empty() {
@@ -107,6 +119,13 @@ impl Word<'_> {
             self.equations.numbered.extend(label.clone());
         }
         Block::Math { typst, label }
+    }
+
+    /// Counts equations on lines of their own among the words of `runs`,
+    /// which cannot have a label.
+    pub(super) fn count_among_words(&mut self, runs: &[Inline]) {
+        let shown = runs.iter().filter(|r| matches!(r, Inline::DisplayMath(_)));
+        self.equations.all += shown.count();
     }
 
     /// Whether an equation needs `label` to have its number.

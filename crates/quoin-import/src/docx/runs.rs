@@ -761,7 +761,7 @@ pub(super) fn symbol(font: Option<&str>, code: Option<&str>) -> char {
 }
 
 /// Shows `take` everything in `node`, going no deeper into what it takes.
-fn outermost<'a, 'i>(node: Node<'a, 'i>, take: &mut impl FnMut(Node<'a, 'i>) -> bool) {
+pub(super) fn outermost<'a, 'i>(node: Node<'a, 'i>, take: &mut impl FnMut(Node<'a, 'i>) -> bool) {
     let mut next: Vec<Node> = elements(node).collect();
     next.reverse();
     while let Some(n) = next.pop() {

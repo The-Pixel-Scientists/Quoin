@@ -277,6 +277,7 @@ impl Word<'_> {
             out.push(Piece::Block(equation));
             return;
         }
+        self.count_among_words(&runs);
 
         match role {
             Role::Title | Role::Heading(_) => {
@@ -451,7 +452,7 @@ impl Word<'_> {
                     name,
                     rest,
                     whole,
-                    mut bookmarks,
+                    bookmarks,
                 } => {
                     let takes = |b: &Block| {
                         matches!(b, Block::Picture(_) | Block::Table(_))
@@ -464,24 +465,34 @@ impl Word<'_> {
                     // unless only the other side has something.
                     let above =
                         after && (!before || (name.eq_ignore_ascii_case("table") && table_after));
+                    // The bookmarks on what the caption is of.
+                    let mut shown = Vec::new();
                     let content = if above {
                         let (content, on_it) = match pieces.next() {
                             Some(Piece::Table(table, on_it)) => (Some(table), on_it),
                             Some(Piece::Pictures(runs, on_it)) => (Some(pictures(runs)), on_it),
                             _ => (None, Vec::new()),
                         };
-                        bookmarks.extend(on_it);
+                        shown = on_it;
                         content
                     } else if before {
-                        bookmarks.extend(on_before);
+                        shown = on_before;
                         out.pop()
                     } else {
                         None
                     };
                     match content {
                         Some(content) => {
-                            let label = (!bookmarks.is_empty())
-                                .then(|| self.label(&plain(&rest), Target::Figure, &bookmarks));
+                            let words = plain(&rest);
+                            let mut label = (!bookmarks.is_empty())
+                                .then(|| self.label(&words, Target::Figure, &bookmarks));
+                            if !shown.is_empty() {
+                                let target = Target::Shown(name);
+                                match &label {
+                                    Some(label) => self.point(&shown, label, &target),
+                                    None => label = Some(self.label(&words, target, &shown)),
+                                }
+                            }
                             out.push(Block::Figure {
                                 content: Box::new(content),
                                 caption: Some(rest),

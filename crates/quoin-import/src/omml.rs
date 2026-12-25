@@ -24,13 +24,17 @@ pub fn convert(node: Node) -> Option<String> {
 }
 
 fn children(node: Node, depth: usize) -> Vec<Item> {
+    items(elements(node), depth)
+}
+
+fn items<'a, 'i: 'a>(nodes: impl Iterator<Item = Node<'a, 'i>>, depth: usize) -> Vec<Item> {
     if depth > MAX_DEPTH {
         return Vec::new();
     }
     let mut out = Vec::new();
     // Some write an upright word a letter at a time.
     let mut word = String::new();
-    for n in elements(node) {
+    for n in nodes {
         if let Some(letters) = upright_letters(n) {
             word.push_str(&letters);
             continue;
@@ -325,33 +329,57 @@ fn lines(node: Node, depth: usize) -> Vec<Item> {
 /// number, written after a "#", away from its equation.
 fn spread(node: Node) -> bool {
     let wide = child(node, "eqArrPr").and_then(|p| child(p, "maxDist"));
-    wide.is_some_and(is_on) && node.descendants().any(is_number_sign)
+    let mut lines = elements(node).filter(|n| n.tag_name().name() == "e");
+    wide.is_some_and(is_on) && lines.any(|line| number_at(line).is_some())
 }
 
-fn is_number_sign(node: Node) -> bool {
-    node.tag_name().name() == "r" && run_text(node).contains('#')
+/// How many parts of a line come before the one with the "#" of its number.
+/// The equation may have one of its own.
+fn number_at(line: Node) -> Option<usize> {
+    let mut last = None;
+    let mut after = String::new();
+    for (i, n) in elements(line).enumerate() {
+        let run = (n.tag_name().name() == "r").then(|| run_text(n));
+        if let Some((_, rest)) = run.as_deref().and_then(|t| t.rsplit_once('#')) {
+            last = Some(i);
+            after = rest.into();
+        } else if last.is_some() && after.len() < 20 {
+            after.extend(n.descendants().filter_map(|n| n.text()));
+        }
+    }
+    let number = after.trim();
+    let is_number = number.len() < 20
+        && number.contains(|c: char| c.is_ascii_digit())
+        && number
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "()[].-–".contains(c));
+    last.filter(|_| is_number)
 }
 
 /// Whether an equation has a number at its side.
 pub fn has_number(node: Node) -> bool {
-    node.descendants()
-        .any(|n| n.tag_name().name() == "eqArr" && spread(n))
+    elements(node).any(|n| n.tag_name().name() == "eqArr" && spread(n))
 }
 
 /// The lines of an equation without their numbers.
 fn before_number(node: Node, depth: usize) -> Vec<Item> {
     let mut out = Vec::new();
+    if depth > MAX_DEPTH {
+        return out;
+    }
     for line in elements(node).filter(|n| n.tag_name().name() == "e") {
         if !out.is_empty() {
             out.push(Item::Row);
         }
-        for n in elements(line) {
-            if is_number_sign(n) {
-                let text = run_text(n);
-                out.extend(characters(text.split('#').next().unwrap_or_default()));
-                break;
-            }
-            out.extend(one(n, depth + 1));
+        let Some(at) = number_at(line) else {
+            out.extend(children(line, depth + 1));
+            continue;
+        };
+        out.extend(items(elements(line).take(at), depth + 1));
+        if let Some(run) = elements(line).nth(at).map(run_text)
+            && let Some((before, _)) = run.rsplit_once('#')
+        {
+            out.extend(characters(before));
         }
     }
     out

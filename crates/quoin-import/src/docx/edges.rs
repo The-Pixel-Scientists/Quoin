@@ -5,7 +5,7 @@
 use quoin_source::Side;
 use roxmltree::{Document, Node};
 
-use super::runs::instruction;
+use super::runs::{instruction, outermost};
 use super::styles::Styles;
 use crate::edges::{Edge, PAGE, PAGES};
 use crate::model::Align;
@@ -221,11 +221,16 @@ impl Reader<'_> {
 
     /// The words of a text box, or that there is a picture.
     fn drawing(&mut self, node: Node, depth: usize) {
-        let mut boxes = node
-            .descendants()
-            .filter(|n| n.tag_name().name() == "txbxContent")
-            .peekable();
-        if boxes.peek().is_none() {
+        // Those inside another are read with it.
+        let mut boxes = Vec::new();
+        outermost(node, &mut |n| {
+            let is_box = n.tag_name().name() == "txbxContent";
+            if is_box {
+                boxes.push(n);
+            }
+            is_box
+        });
+        if boxes.is_empty() {
             let art = node
                 .descendants()
                 .find(|n| n.tag_name().name() == "textpath");
@@ -386,6 +391,22 @@ mod tests {
             "<w:r><w:rPr><w:vanish/></w:rPr><w:t>no</w:t></w:r>".into(),
         ];
         assert_eq!(of(&format!("<w:p>{}</w:p>", line.concat())).0, "7");
+    }
+
+    #[test]
+    fn a_box_in_a_box_is_read_once() {
+        let boxes = (0..30).fold(t("Trust"), |inside, _| {
+            format!("<w:r><w:drawing><w:txbxContent><w:p>{inside}</w:p></w:txbxContent></w:drawing></w:r>")
+        });
+        assert!(
+            of(&format!("<w:p>{boxes}</w:p>"))
+                .0
+                .matches("Trust")
+                .count()
+                < 2
+        );
+        let two = "<w:r><w:drawing><w:txbxContent><w:p><w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Trust</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p></w:txbxContent></w:drawing></w:r>";
+        assert_eq!(of(&format!("<w:p>{two}</w:p>")).0, "Trust");
     }
 
     #[test]

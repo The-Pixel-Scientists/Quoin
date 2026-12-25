@@ -249,6 +249,14 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
             ]
         )
     );
+    // A logo is left out, and the words beside it are not.
+    assert_eq!(
+        page("\\pagestyle{fancy}\\fancyhead[L]{\\includegraphics*[height=1cm]{logo} Trust}\\fancyhead[LE]{\\includegraphics{old} Ann}\\fancyfoot{}"),
+        (
+            ", header: [Trust])".into(),
+            vec!["The header and footer in Quoin are words, the same on every page. Left out: “Ann” and a picture.".into()]
+        )
+    );
 }
 
 #[test]

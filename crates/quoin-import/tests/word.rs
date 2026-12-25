@@ -696,6 +696,126 @@ fn numbers_beside_equations_are_typsts_to_write() {
 }
 
 #[test]
+fn numbered_equations_lose_nothing() {
+    let run =
+        |settings: &str, t: &str| format!("<m:r><m:rPr>{settings}</m:rPr><m:t>{t}</m:t></m:r>");
+    let array = |inside: &str| {
+        format!(
+            "<m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>{inside}</m:e></m:eqArr>"
+        )
+    };
+    let shown = |inside: &str| format!("<m:oMathPara><m:oMath>{inside}</m:oMath></m:oMathPara>");
+    let (sharp, number) = (run("", "#"), run("", "(1)"));
+    let upright = r#"<m:sty m:val="p"/>"#;
+    let speed: String = "speed"
+        .chars()
+        .map(|c| run(upright, &c.to_string()))
+        .collect();
+    let mark = r#"<w:bookmarkStart w:id="1" w:name="odd"/>"#;
+    let note = r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#;
+    let inline = |m: &str| format!("<m:oMath>{}</m:oMath>", run("", m));
+
+    let (text, _) = body(
+        &[
+            p(
+                "Normal",
+                &shown(&array(&[&*speed, &run("", "=v"), &sharp, &number].concat())),
+            ),
+            p(
+                "Normal",
+                &shown(&array(
+                    &[&*sharp, &run("", "S=3"), &sharp, &number].concat(),
+                )),
+            ),
+            // Its own "#", and no number.
+            p(
+                "Normal",
+                &shown(&array(&[&*sharp, &run("", "S=4")].concat())),
+            ),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "$ op(\"speed\") = v $ <equation>\n\n$ \\# S = 3 $ <equation-2>\n\n$ \\# S = 4 $"
+    );
+
+    // A footnote beside the number stays, and so the line does.
+    let (text, _) = body(&p("Normal", &format!("{}{}{note}", inline("x"), t(" (1)"))));
+    assert_eq!(text, "$x$ (1)#footnote[A footnote.]");
+
+    // One among words has no number, and one that words point to gets none.
+    let (text, notes) = body(
+        &[
+            p("Normal", &format!("{}{}", t("So "), shown(&run("", "a")))),
+            p("Normal", &format!("{mark}{}", shown(&run("", "b")))),
+            p("Normal", &format!("{}{}", inline("c"), t(" (1)"))),
+            p(
+                "Normal",
+                &format!(
+                    r#"See <w:hyperlink w:anchor="odd">{}</w:hyperlink>"#,
+                    t("the one above")
+                ),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.contains("$ b $\n\n$ c $ <equation-2>\n\nthe one above"),
+        "{text}"
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+
+    // Arrays without end are cut off, not followed.
+    let deep = (0..5000).fold(run("", "x#(1)"), |inside, _| {
+        format!("<m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>{inside}<m:r><m:t>#1</m:t></m:r></m:e></m:eqArr>")
+    });
+    let _ = read(&document(&p("Normal", &shown(&deep))));
+}
+
+#[test]
+fn words_in_a_table_are_not_the_table() {
+    let cell = format!(
+        r#"<w:p><w:bookmarkStart w:id="1" w:name="year"/>{}</w:p>"#,
+        t("2024")
+    );
+    let table = |caption: &str| {
+        format!(
+            "{}<w:tbl>{}</w:tbl>",
+            p(
+                "Caption",
+                &format!(
+                    "{}{}{}",
+                    t("Table "),
+                    field("SEQ Table", &t("1")),
+                    t(caption)
+                )
+            ),
+            row(&[&cell, "b"])
+        )
+    };
+    let (text, _) = body(
+        &[
+            table(": Berths"),
+            p(
+                "Normal",
+                &[
+                    field("REF year", &t("2024")),
+                    t(", "),
+                    field("REF year", &t("Table 1")),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.ends_with(") <fig-berths>\n\n#link(<fig-berths>)[2024], #ref(<fig-berths>)"),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_title_is_found_by_its_words() {
     let start = |title: &str, body: &str| {
         let imported = read(&titled(title, body)).unwrap();
