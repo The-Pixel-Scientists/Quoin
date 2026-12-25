@@ -56,6 +56,9 @@ fn word_and_powerpoint_keep_them_their_own_way() {
             xml.contains(">(2)</m:t></m:r></m:e></m:eqArr></m:oMath>"),
             "{xml}"
         );
+        // Keynote and the like show the text instead.
+        let as_text = xml.matches(" (1)</a:t>").count();
+        assert_eq!(as_text, usize::from(part.contains("slide")), "{xml}");
     }
 }
 

@@ -427,8 +427,8 @@ const MOST_FIGURES: usize = 3;
 
 /// What a space typed after `typed` makes of the signs at its end, as in most
 /// word processors: how many bytes of them go, and what comes instead. At the
-/// start of a paragraph `-`, `+`, `*` or `1.` starts a list (#122) and `#`,
-/// `##` and so on a heading (#269). Two hyphens with a space on each side
+/// start of a paragraph `-`, `+`, `*`, `1.` or `1)` starts a list (#122) and
+/// `#`, `##` and so on a heading (#269). Two hyphens with a space on each side
 /// are a dash, and three dots an ellipsis, unless they are in code or maths,
 /// which never come here.
 fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
@@ -439,11 +439,12 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
         let sign = match plain.as_str() {
             "-" | "*" => Some("- ".to_string()),
             "+" => Some("+ ".to_string()),
-            _ if (1..=MOST_FIGURES).contains(&number.len())
-                && number.bytes().all(|c| c.is_ascii_digit()) =>
-            {
-                Some("+ ".to_string())
-            }
+            // One that starts at another number says so.
+            _ if is_number(number) => Some(match number.parse() {
+                Ok(1_usize) | Err(_) => "+ ".to_string(),
+                Ok(n) => format!("{n}. "),
+            }),
+            _ if counted(&plain).is_some() => Some("+ ".to_string()),
             // Markdown's sign, and Typst's own.
             _ if plain.len() <= 6 && (all(b'#') || all(b'=')) => {
                 Some("=".repeat(plain.len()) + " ")
@@ -463,6 +464,18 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
     before
         .ends_with(' ')
         .then(|| (hyphens, "\u{2013} ".to_string()))
+}
+
+fn is_number(typed: &str) -> bool {
+    (1..=MOST_FIGURES).contains(&typed.len()) && typed.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// How a list counts whose first item is typed as `typed`, in another way
+/// than `1.`: its sign, and what is around it. `a.` could be somebody's name.
+fn counted(typed: &str) -> Option<(char, &'static str, &'static str)> {
+    let before = if typed.starts_with('(') { "(" } else { "" };
+    let sign = typed.strip_prefix(before)?.strip_suffix(')')?;
+    matches!(sign, "1" | "a" | "A" | "i" | "I").then_some((sign.chars().next()?, before, ")"))
 }
 
 /// Two hyphens as they are written when they are typed.
@@ -873,6 +886,16 @@ impl Document {
             range: at..at,
             text: written,
         })
+    }
+
+    /// How the list counts that a space typed at `at` starts, where the signs
+    /// before it say so: its sign, and what is around it (#376).
+    pub fn signs_count(&self, at: usize) -> Option<(char, &'static str, &'static str)> {
+        let block = self.owned_block_for(&(at..at)).ok()?;
+        let typed = self.src.text().get(block.range.start..at)?;
+        (block.kind == BlockKind::Paragraph)
+            .then(|| counted(&typed.replace('\\', "")))
+            .flatten()
     }
 
     /// Patch to replace the plain text in `range` with `text`, escaped like
@@ -1355,9 +1378,16 @@ impl Document {
                 while s[end..].starts_with([' ', '\t']) {
                     end += 1;
                 }
+                // An empty line under it, or the end, is there already. One
+                // more would show as an empty paragraph after the words.
+                let rest = &s[end..];
+                let lines = match rest.starts_with("\n\n") || rest == "\n" {
+                    true => "\n",
+                    false => "\n\n",
+                };
                 return Ok(Patch {
                     range: line_start..end,
-                    text: "\n\n".into(),
+                    text: lines.into(),
                 });
             }
         }

@@ -2012,6 +2012,10 @@ impl EditorDoc {
             Edit::InsertText { at, text } => self.doc.signs(*at, text),
             _ => None,
         };
+        let counting = match edit {
+            Edit::InsertText { at, text } if text == " " => self.doc.signs_count(*at),
+            _ => None,
+        };
         let naming = match edit {
             Edit::InsertReference {
                 label,
@@ -2111,6 +2115,21 @@ impl EditorDoc {
             let titled = self.doc.title_in_both();
             if let Ok(mut back) = apply_all(&mut self.doc, &[change]) {
                 caret = Some(after);
+                // Where the template counts in a way of its own, so does it.
+                let counted = counting.and_then(|(sign, before, end)| {
+                    let block = (self.doc.blocks().iter()).rposition(|b| b.range.start < after)?;
+                    self.doc.set_counting(block, sign, before, end).ok()
+                });
+                if let Some((patch, moved)) = counted {
+                    let set = [Change {
+                        patch,
+                        locked: true,
+                    }];
+                    if let Ok(first) = apply_all(&mut self.doc, &set) {
+                        back.changes.splice(0..0, first.changes);
+                        caret = after.checked_add_signed(moved);
+                    }
+                }
                 if let Some(patch) = titled.and_then(|t| self.doc.title_again(&t)) {
                     let again = [Change {
                         patch,
@@ -2909,6 +2928,16 @@ mod tests {
         let quick = Duration::from_millis(150);
         for (typed, made, signs) in [
             ("- Tea", "One.\n\n- Tea\n", "One.\n\n\\- \n"),
+            (
+                "1) Tea",
+                "One.\n\n#set enum(numbering: \"1)\")\n\n+ Tea\n",
+                "One.\n\n1) \n",
+            ),
+            (
+                "(a) Tea",
+                "One.\n\n#set enum(numbering: \"(a)\")\n\n+ Tea\n",
+                "One.\n\n(a) \n",
+            ),
             ("## Tea", "One.\n\n== Tea\n", "One.\n\n\\#\\# \n"),
             ("= Tea", "One.\n\n= Tea\n", "One.\n\n\\= \n"),
             ("A -- b", "One.\n\nA \u{2013} b\n", "One.\n\nA \\-\\- \n"),

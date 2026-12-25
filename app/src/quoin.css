@@ -427,6 +427,13 @@
 .q-visual .q-chip-label::before {
   content: '#';
 }
+/* Outside Expert the name itself is nothing to read. Pointing at it says it. */
+.q-plain .q-visual .q-chip-label {
+  font-size: 0;
+}
+.q-plain .q-visual .q-chip-label::before {
+  font-size: 0.6rem;
+}
 .q-visual .q-fixed {
   display: block;
 }

@@ -45,7 +45,7 @@ they will in the finished document.
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph.
 - Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
-  `- ` a list and `1. ` a numbered one. Typst's `= ` makes a heading too. To keep what you typed, undo once.
+  `- ` a list and `1. `, `1) ` or `(a) ` a numbered one. Typst's `= ` makes a heading too. To keep what you typed, undo once.
 - Two hyphens between words become a long dash, and with a space on each side, or
   between figures as in 1990--1995, a short one. Three dots and a space become an
   ellipsis. Undo once gives back what you typed.
@@ -110,8 +110,9 @@ they will in the finished document.
   it to change it. One that needs
   something Quoin cannot give it there, such as a value the pages work out, shows
   its Typst between dollar signs instead.
-- For a new one, choose **Equation** and type it in: `x^2` for a
-  square, `1/2` for a fraction, `sqrt` for a root. Expert shows the Typst beside it;
+- For a new one, choose **Equation**, type it in and press Enter: `x^2` for a
+  square, `1/2` for a fraction, `sqrt` for a root. On an empty line it gets a line
+  of its own. Expert shows the Typst beside it;
   in Basic, choose **Show the Typst**.
 - Comments are beside the writing, or under it in a small window. **Close** puts them
   away. **View > Comments**, or the number of comments at the foot of the window,
@@ -254,7 +255,8 @@ works out alone.
 
 Press Ctrl+F while you write, or Ctrl+H on Windows and Linux. Enter goes to the next
 match and Shift+Enter to the one before. **Replace** changes the one you are on, and
-**Replace all** changes them all.
+**Replace all** changes them all. A match may be bold in part: what goes in its place looks as its first
+letter did.
 
 In a document with more than one file, tick **Every file** to look in all of them.
 The matches are listed file by file; click one to go to it. **Replace all** then

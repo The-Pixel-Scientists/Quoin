@@ -41,7 +41,7 @@ pub struct Nameless {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nth: Option<usize>,
     /// Which one of the block it is, by where it starts, for a figure that
-    /// is beside others.
+    /// is beside others or an equation with words around it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<usize>,
 }
@@ -336,7 +336,10 @@ impl Document {
             let Some(&(block, b)) = blocks.peek() else {
                 break;
             };
-            if self.name_place(b, &node).is_err() {
+            let start = node.range().start;
+            let alone = self.name_place(b, &node).is_ok();
+            // An equation on a line of its own often has words after it.
+            if !alone && !(self.is_display(&node) && !labelled(&node)) {
                 continue;
             }
             let (kind, text) = self.said_of(&node);
@@ -347,12 +350,23 @@ impl Document {
                 block,
                 kind,
                 text: short(&text),
-                start: b.range.start,
-                nth: counted.nth(kind, node.range().start),
-                at: None,
+                start: if alone { b.range.start } else { start },
+                nth: counted.nth(kind, start),
+                at: (!alone).then_some(start),
             });
         }
         out
+    }
+
+    /// Whether `node` is an equation that Typst gives a line of its own.
+    fn is_display(&self, node: &LinkedNode) -> bool {
+        match node.kind() {
+            SyntaxKind::Equation => crate::stands_alone(&self.src.text()[node.range()]),
+            SyntaxKind::FuncCall => {
+                callee(node).as_deref() == Some("math.equation") && display_maths(node).is_some()
+            }
+            _ => false,
+        }
     }
 
     /// Where the name of block `b`, which ends with `node`, goes.
@@ -419,7 +433,8 @@ impl Document {
     /// Patch to name block `block` `name`, so that `@name` refers to it.
     /// Only a heading, or a block that is one figure, table or display
     /// equation, can take a name, and only one it does not have yet. One of
-    /// the figures side by side in a block is the one that starts at `at`.
+    /// the figures side by side in a block, or an equation with words around
+    /// it, is the one that starts at `at`.
     pub fn add_label(
         &self,
         block: usize,
@@ -435,16 +450,19 @@ impl Document {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         if let Some(at) = at {
             let root = LinkedNode::new(self.src.root());
-            let figure = root
+            let named = root
                 .children()
                 .filter(|n| b.range.contains(&n.range().start))
-                .flat_map(|n| self.figures_beside(&n))
+                .flat_map(|n| match self.is_display(&n) {
+                    true => vec![n],
+                    false => self.figures_beside(&n),
+                })
                 .find(|f| f.range().start == at)
                 .ok_or(EditError::WrongKind)?;
-            if labelled(&figure) {
+            if labelled(&named) {
                 return Err(EditError::NameTaken);
             }
-            let end = figure.range().end;
+            let end = named.range().end;
             return Ok(Patch {
                 range: end..end,
                 text: format!(" <{name}>"),

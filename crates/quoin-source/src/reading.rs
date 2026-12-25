@@ -137,16 +137,20 @@ fn call(name: &str, args: &[Arg], range: &Range<usize>, out: &mut Vec<Cell>) {
     stand_in("]", range, out);
 }
 
-/// Whether two characters read the same: any space for any space, and
-/// straight quotes for curly ones, which Typst draws alike.
-fn alike(a: char, b: char) -> bool {
-    let fold = |c: char| match c {
+/// `c` as it is on a keyboard: any space for any space, and straight quotes
+/// for curly ones, which Typst draws alike.
+pub(crate) fn plain_letter(c: char) -> char {
+    match c {
         '\u{a0}' | '\u{202f}' | '\t' => ' ',
         '‘' | '’' => '\'',
         '“' | '”' => '"',
         c => c,
-    };
-    fold(a) == fold(b)
+    }
+}
+
+/// Whether two characters read the same.
+fn alike(a: char, b: char) -> bool {
+    plain_letter(a) == plain_letter(b)
 }
 
 pub(crate) fn same_reading(a: &str, b: &str) -> bool {

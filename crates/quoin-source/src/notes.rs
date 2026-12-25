@@ -528,6 +528,12 @@ impl Document {
         })
     }
 
+    /// Whether the call to `name` with `args` only dresses the words it
+    /// holds, or gives them a colour.
+    pub(crate) fn only_dresses(&self, name: &str, args: &[Arg]) -> bool {
+        self.dresses(name) || (name == "text" && colours(args))
+    }
+
     /// Whether the call to `name` only dresses the words it holds.
     fn dresses(&self, name: &str) -> bool {
         DRESS.contains(&name) || self.config.character_styles.iter().any(|c| c == name)
@@ -574,7 +580,8 @@ impl Document {
     }
 
     /// Patch to correct a word that is dressed only in part, such as
-    /// `un#strong[braek]able`. Only the letters that differ change.
+    /// `un#strong[braek]able`. Only the letters that differ change. Where
+    /// they are not all dressed alike, the new ones look as the first does.
     pub(crate) fn replace_dressed(
         &self,
         range: Range<usize>,
@@ -595,9 +602,9 @@ impl Document {
             .count();
         let changed = head..was.len() - tail;
         let middle: String = now[head..now.len() - tail].iter().collect();
-        let gone = self
-            .source_of(&row, changed, middle.is_empty())
-            .map_err(|_| EditError::PartlyFormatted)?;
+        let Ok(gone) = self.source_of(&row, changed.clone(), middle.is_empty()) else {
+            return Ok(self.combine(self.put_over(&row[changed], &middle)?));
+        };
         let gone = if middle.is_empty() {
             self.with_empty_dress(gone)
         } else {
@@ -632,9 +639,7 @@ impl Document {
                             .filter(|c| range.start <= c.range.start && c.range.end <= range.end),
                     );
                 }
-                Inline::Call { name, args, .. }
-                    if self.dresses(name) || (name == "text" && colours(args)) =>
-                {
+                Inline::Call { name, args, .. } if self.only_dresses(name, args) => {
                     for a in args {
                         if let Arg::Content { inlines, .. } = a {
                             self.letters(inlines, range, out)?;
@@ -688,7 +693,15 @@ impl Document {
     /// nothing, and nobody could find it to take it out.
     pub(crate) fn with_empty_dress(&self, mut gone: Range<usize>) -> Range<usize> {
         let s = self.source();
-        while !gone.is_empty() && s[..gone.start].ends_with('[') && s[gone.end..].starts_with(']') {
+        while !gone.is_empty() {
+            // Bold or italic with nothing in it prints as nothing.
+            if let Some(whole) = self.signs_round(&gone) {
+                gone = whole;
+                continue;
+            }
+            if !s[..gone.start].ends_with('[') || !s[gone.end..].starts_with(']') {
+                break;
+            }
             let Some(leaf) = LinkedNode::new(self.src.root()).leaf_at(gone.end, Side::After) else {
                 break;
             };
@@ -706,6 +719,18 @@ impl Document {
             gone = start - 1..end + usize::from(s[end..].starts_with(';'));
         }
         gone
+    }
+
+    /// `*bold*` or `_italic_` whose words are `all`, with its signs.
+    fn signs_round(&self, all: &Range<usize>) -> Option<Range<usize>> {
+        let whole = all.start.checked_sub(1)?..all.end + 1;
+        let inside = LinkedNode::new(self.src.root()).leaf_at(all.start, Side::After)?;
+        std::iter::successors(Some(inside), |n| n.parent().cloned())
+            .take_while(|n| n.range().start >= whole.start)
+            .find(|n| {
+                matches!(n.kind(), SyntaxKind::Strong | SyntaxKind::Emph) && n.range() == whole
+            })
+            .map(|_| whole)
     }
 
     /// `patch`, which puts text in at one place, with a `;` first where the

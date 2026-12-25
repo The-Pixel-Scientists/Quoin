@@ -53,6 +53,21 @@ describe('names', () => {
 });
 
 describe('the insert dialogs (issue #19)', () => {
+  it('shows an equation as the pages do', () => {
+    const drawn = { svg: '<svg><path d="M0 0"/></svg>', width: 3, height: 1, below: 0.2 };
+    const all: RefTarget[] = [
+      { name: 'eq:d', kind: 'equation', text: '$ d = h $', range: { start: 1, end: 5 } },
+      { name: 'eq:s', kind: 'equation', text: '$ s $', range: { start: 9, end: 12 } },
+    ];
+    const equations = new Map([
+      ['$ d\n  = h $', drawn],
+      ['$ s $', null],
+    ]);
+    render(<InsertDialogs asking="reference" at={{ from: 0, to: 0, block: null }} targets={all} equations={equations} apply={async () => null} onClose={() => {}} />);
+    expect(screen.getByRole('img', { name: '$ d = h $' }).querySelector('svg')!.getAttribute('width')).toBe('3em');
+    expect(screen.getByText('$ s $')).toBeTruthy();
+  });
+
   it('adds a footnote where the cursor was', async () => {
     const { edits, onClose, user } = setup('footnote', { from: 30, to: 30, block: 2 });
     await user.type(screen.getByRole('textbox', { name: 'Footnote' }), 'See the appendix.{Enter}');

@@ -14,7 +14,7 @@ import { drawable, toTex, toTypst, unwrapMath, wrapMath } from './mathConvert.ts
 import type { Edit, SourceRange } from './model.ts';
 
 /** The maths being edited: an equation's whole `$...$`, or a place to add one. */
-export type MathTarget = { range: SourceRange; source: string; alt?: string; /** Start in the words, which is what was asked for. */ describe?: boolean } | { at: number };
+export type MathTarget = { range: SourceRange; source: string; alt?: string; /** Start in the words, which is what was asked for. */ describe?: boolean } | { at: number; /** The line is empty, so it starts as one of its own. */ alone?: boolean };
 
 /** What the dialog needs of MathLive: the custom element defined, and its settings. */
 type Loader = () => Promise<unknown>;
@@ -61,7 +61,7 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
   const describing = target !== null && 'range' in target && target.describe === true;
   useEffect(() => {
     if (!target) return;
-    const { body, block: b } = 'range' in target ? unwrapMath(target.source) : { body: '', block: false };
+    const { body, block: b } = 'range' in target ? unwrapMath(target.source) : { body: '', block: target.alone === true };
     setTypst(body);
     setBlock(b);
     setAlt('range' in target ? (target.alt ?? '') : '');
@@ -91,6 +91,16 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
           if (t === null) return;
           fromField.current = true;
           setTypst(t);
+        });
+        // Enter adds the equation, except in a matrix, where it makes a row.
+        // The field says `change` for both, and also when it is left.
+        let entered = false;
+        el.addEventListener('keydown', (e) => (entered = e.key === 'Enter'), true);
+        el.addEventListener('change', () => {
+          if (!entered) return;
+          entered = false;
+          const now = el.value;
+          setTimeout(() => live && el.value === now && saving.current());
         });
         host.current.replaceChildren(el);
         mf.current = el;
@@ -124,6 +134,9 @@ export function MathDialog({ target, apply, onClose, expert = true, load = loadM
     if (why) setRefused(why === 'That would not fit with what is around it, so nothing changed.' ? 'Typst cannot read that maths. Check the Typst box.' : why);
     else onClose();
   };
+
+  const saving = useRef(() => {});
+  saving.current = () => void save();
 
   return (
     <Dialog

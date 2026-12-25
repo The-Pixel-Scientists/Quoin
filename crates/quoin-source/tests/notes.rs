@@ -357,7 +357,11 @@ fn a_word_bold_only_in_part_can_be_corrected() {
             Some("un#strong[break]able"),
         ),
         ("un#strong[a]ble", "unble", Some("unble")),
-        ("un#strong[braek]abel", "unbreakable", None),
+        (
+            "un#strong[braek]abel",
+            "unbreakable",
+            Some("un#strong[breakable]"),
+        ),
     ] {
         let mut doc = open(&format!("An {source} thing.\n"));
         match (doc.replace_text(3..3 + source.len(), word), now) {

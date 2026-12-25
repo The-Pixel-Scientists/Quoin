@@ -87,6 +87,29 @@ describe('the maths dialog', () => {
     expect(await screen.findByRole('textbox', { name: 'Typst' })).toBeTruthy();
   });
 
+  it('takes Enter for the button, but not where it makes a row, and starts on a line of its own on an empty one', async () => {
+    const props = { apply: vi.fn(async () => null), onClose: vi.fn(), load, expert: false };
+    render(<MathDialog {...props} target={{ at: 12, alone: true }} />);
+    const field = await drawn();
+    const enter = (then: string) => {
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent(field, new Event('change'));
+      field.value = then;
+      fireEvent(field, new Event('input'));
+    };
+    const settled = () => act(() => new Promise((done) => setTimeout(done, 5)));
+    field.value = 'x';
+    fireEvent(field, new Event('input'));
+    // Left with the mouse, it says the same as with Enter.
+    fireEvent(field, new Event('change'));
+    enter('x+1');
+    await settled();
+    expect(props.apply).not.toHaveBeenCalled();
+    enter('x+1');
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+    expect(props.apply).toHaveBeenCalledWith({ op: 'insertMath', at: 12, math: '$ x + 1 $', alt: '' });
+  });
+
   it('never saves what is not drawn, and leaves the Typst where it is being written', async () => {
     const props = { apply: vi.fn(async () => null), onClose: () => {}, load, expert: false };
     const { rerender } = render(<MathDialog {...props} target={{ at: 12 }} />);
