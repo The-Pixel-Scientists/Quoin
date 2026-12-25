@@ -395,17 +395,19 @@ export type Edit =
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
-  | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
+  | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'startQuotation'; at: number }
   | { op: 'setNumber'; block: number; number: number; /** Where the cursor is. */ at: number }
   | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
-  | { op: 'setSide'; first: number; last: number; side: Side | null; /** Where the cursor is. */ at: number }
+  | { op: 'setSide'; first: number; last: number; side: Side | null; /** Where the cursor is. */ at: number; /** What is selected, which stays so. */ selected?: [number, number] }
   | { op: 'startSide'; at: number; side: Side }
   | { op: 'setQuotationSource'; block: number; words: string }
   | { op: 'makeStrong'; from: number; to: number }
   | { op: 'makeEmph'; from: number; to: number }
   | { op: 'indentItem'; block: number }
   | { op: 'outdentItem'; block: number }
+  /** The same for the items from `first` to `last`, with `from` to `to` selected in them. */
+  | { op: 'shiftItems'; first: number; last: number; inwards: boolean; from: number; to: number }
   | { op: 'setText'; from: number; to: number; name: string; text: string }
   | { op: 'setArg'; from: number; to: number; name: string; value: string }
   | { op: 'changeTable'; from: number; to: number; row: number; column: number; change: TableChange }

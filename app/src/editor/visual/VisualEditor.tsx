@@ -532,6 +532,45 @@ export function pastLine(state: EditorState, bb: Built): Edit[] | null {
 }
 
 /**
+ * The end of what is selected for what goes in its place. A selection of
+ * whole paragraphs often ends at the start of the next, which what is typed
+ * over them does not join.
+ */
+function lastOf(sel: Selection): number {
+  if (!(sel instanceof TextSelection) || sel.empty || sel.$to.parentOffset > 0 || sel.$from.sameParent(sel.$to)) return sel.to;
+  const last = Selection.findFrom(sel.$to.doc.resolve(sel.$to.before()), -1, true);
+  return last && last.to > sel.from ? last.to : sel.to;
+}
+
+/** Where the cursor is and what is selected, for an edit that leaves the words as they are. */
+function keeping(b: Built, sel: Selection, otherwise: number): { at: number; selected?: [number, number] } {
+  const to = lastOf(sel);
+  const at = toSource(b, Math.min(sel.head, to)) ?? otherwise;
+  const r = sel.from < to ? toSourceRange(b, sel.from, to) : null;
+  return r ? { at, selected: [r.from, r.to] } : { at };
+}
+
+/**
+ * Where Ctrl and Up or Down lead, or Option on a Mac: the start of the
+ * paragraph the cursor is in or of the one before, or the start of the next,
+ * and the end of the last. The web views do not agree about it, and some do
+ * nothing.
+ */
+function byParagraph({ doc, selection: sel }: EditorState, back: boolean, extend: boolean): Selection | null {
+  const { head } = sel;
+  let to: number | null = null;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return to === null || back;
+    const start = pos + 1;
+    if (back ? start < head : start > head && to === null) to = start;
+    return false;
+  });
+  if (to === null && !back) to = Selection.atEnd(doc).head;
+  if (to === null) return null;
+  return extend ? TextSelection.between(sel.$anchor, doc.resolve(to), back ? -1 : 1) : Selection.near(doc.resolve(to), back ? -1 : 1);
+}
+
+/**
  * Where an arrow key leads from the edge of a table's cell: the cell above
  * or below, or the one beside. The web view takes each cell for a line of
  * its own, so Down went along the row, and Right could miss one out (#265).
@@ -1032,7 +1071,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const card = paste ? cardOf(state.selection) : null;
         // One in a row has the whole row above what is pasted.
         const above = card && inRow(card) ? state.doc.resolve(state.selection.from).node(1) : card;
-        const r = above ? { from: above.attrs['to'] as number, to: above.attrs['to'] as number } : toSourceRange(b, state.selection.from, state.selection.to);
+        const r = above ? { from: above.attrs['to'] as number, to: above.attrs['to'] as number } : toSourceRange(b, state.selection.from, text || paste ? lastOf(state.selection) : state.selection.to);
         if (!r) return [];
         const { from: start, to: end } = r;
         const edits: Edit[] = [];
@@ -1125,18 +1164,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const toggleQuotation = useCallback(
     () =>
       void run((bb, state) => {
-        const { from, to, head } = state.selection;
+        const { from } = state.selection;
+        const to = lastOf(state.selection);
         const first = blockAt(bb, from);
         const last = blockAt(bb, to);
         if (!first || !last) return [];
-        const at = toSource(bb, head) ?? first.src.start;
-        if (first.frame?.callee === 'quote') return [{ op: 'setQuotation', first: first.index, last: first.index, on: false, at }];
+        const kept = keeping(bb, state.selection, first.src.start);
+        if (first.frame?.callee === 'quote') return [{ op: 'setQuotation', first: first.index, last: first.index, on: false, ...kept }];
         if (first.blank && first === last) return [{ op: 'startQuotation', at: first.empty }];
         if ([first, last].some((b) => b.index < 0 || b.role !== 'block')) {
           latest.current.onRefused(first.index < 0 ? 'Write something first, then choose Quotation.' : 'Only paragraphs can become a quotation.');
           return [];
         }
-        return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, at }];
+        return [{ op: 'setQuotation', first: first.index, last: last.index, on: true, ...kept }];
       }),
     [run],
   );
@@ -1157,16 +1197,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const toggleSide = useCallback(
     (side: Side) =>
       void run((bb, state) => {
-        const { from, to, head } = state.selection;
+        const { from } = state.selection;
         const first = blockAt(bb, from);
-        const last = blockAt(bb, to);
+        const last = blockAt(bb, lastOf(state.selection));
         if (!first || !last) return [];
         if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
         if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
           latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to one side.');
           return [];
         }
-        return [{ op: 'setSide', first: first.index, last: last.index, side: first.frame?.side === side ? null : side, at: toSource(bb, head) ?? first.src.start }];
+        return [{ op: 'setSide', first: first.index, last: last.index, side: first.frame?.side === side ? null : side, ...keeping(bb, state.selection, first.src.start) }];
       }),
     [run],
   );
@@ -1692,6 +1732,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
         }
+        if ((key === 'ArrowUp' || key === 'ArrowDown') && (isMac ? e.altKey && !isMod(e) : e.ctrlKey && !e.altKey && !e.metaKey)) {
+          const to = byParagraph(view.state, key === 'ArrowUp', e.shiftKey);
+          if (to) view.dispatch(view.state.tr.setSelection(to).scrollIntoView());
+          return true;
+        }
         // Down from a figure with nothing under it starts a paragraph there.
         if (key === 'ArrowDown' && !e.shiftKey && !e.altKey && !isMod(e)) {
           const sel = view.state.selection;
@@ -1831,6 +1876,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               go();
               return [];
             }).then((refused) => n === cells.length && !refused && go());
+            return true;
+          }
+          const { from, to } = v.state.selection;
+          const items = from === to ? [] : built.current.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && ITEMS.includes(b.kind.type));
+          if (items.length > 1) {
+            run((bb, state) => {
+              const r = toSourceRange(bb, state.selection.from, lastOf(state.selection));
+              return r ? [{ op: 'shiftItems', first: items[0]!.index, last: items.at(-1)!.index, inwards: !e.shiftKey, ...r }] : [];
+            });
             return true;
           }
           if (block && ITEMS.includes(block.kind.type)) {
