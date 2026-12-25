@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use typst_html::{HtmlElement, HtmlNode};
 
 use crate::dom::{attr, escape, tag, text_of};
+use crate::equation_numbers;
 
 /// Which program the equation is for: each says "Cambria Math" its own way.
 #[derive(Clone, Copy, PartialEq)]
@@ -225,7 +226,20 @@ fn script(text: &str, mark: char, from: &str, to: &str) -> String {
 /// document names.
 pub(crate) fn omml(el: &HtmlElement, office: Office) -> String {
     let mut out = String::from("<m:oMath>");
-    out.push_str(&row(&parts(el), office));
+    let inside = row(&parts(el), office);
+    match equation_numbers::of(el) {
+        // How Office keeps a number at the side of an equation: a "#" that
+        // it does not show, in an array as wide as the line.
+        Some(number) => {
+            let _ = write!(
+                out,
+                "<m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>{inside}{}{}</m:e></m:eqArr>",
+                run("#", false, office),
+                run(number, true, office)
+            );
+        }
+        None => out.push_str(&inside),
+    }
     out.push_str("</m:oMath>");
     out
 }

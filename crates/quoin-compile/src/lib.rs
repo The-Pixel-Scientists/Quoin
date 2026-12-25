@@ -23,6 +23,7 @@ mod docx_edges;
 mod dom;
 mod drawn;
 mod epub;
+mod equation_numbers;
 pub mod equations;
 pub mod frames;
 mod gaps;
@@ -937,6 +938,8 @@ impl Compiler {
             .and_then(|mut document| {
                 links::sound(&mut document);
                 numbers::settle(&mut document);
+                let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
+                equation_numbers::settle(&mut document, written);
                 laid_out::settle(&mut document);
                 sizes::settle(&mut document);
                 gaps::settle(&mut document, &world);
@@ -1332,6 +1335,7 @@ fn html_library(row: Option<usize>) -> Library {
         .build();
     laid_out::keep_words(&mut library);
     numbers::keep_patterns(&mut library);
+    equation_numbers::keep(&mut library);
     library
 }
 

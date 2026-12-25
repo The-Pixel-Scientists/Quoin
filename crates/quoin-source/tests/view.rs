@@ -311,3 +311,18 @@ fn a_heading_or_item_with_no_words_shows_none() {
     // A second space was typed after the first.
     assert_eq!(shown, ["", "", "", " "]);
 }
+
+#[test]
+fn maths_with_no_code_but_none_is_owned() {
+    let locked = |src: &str| {
+        Document::open(src, Config::default())
+            .blocks()
+            .iter()
+            .any(|b| b.kind == BlockKind::Locked || !b.locked.is_empty())
+    };
+    assert!(!locked("$ mat(delim: #none, a, b; c, d) $\n"));
+    assert!(!locked("In $mat(delim: #none, a; b)$ words.\n"));
+    for code in ["$ #calc.pi $\n", "$ #none + #x $\n", "$ vec(#1) $\n"] {
+        assert!(locked(code), "{code}");
+    }
+}

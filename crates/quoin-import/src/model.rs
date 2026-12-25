@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::{Entry, StyleLook};
+use quoin_source::{Entry, Running, StyleLook};
 
 pub use crate::numbers::Form;
 
@@ -11,7 +11,9 @@ pub use crate::numbers::Form;
 pub struct Doc {
     /// The document's title, when it is kept apart from the headings.
     pub title: Option<Vec<Inline>>,
-    /// What to call a document that has neither a title nor a heading.
+    /// The title among the file's own details, which its pages may not show.
+    pub detail: Option<String>,
+    /// What to call a document that has no title and no heading.
     pub name: Option<String>,
     pub authors: Vec<String>,
     /// Shows the authors and date under the title, for a format that sets
@@ -52,7 +54,8 @@ pub struct Page {
     pub size: PageSize,
     /// Top, right, bottom and left, in centimetres.
     pub margins: Option<[f64; 4]>,
-    pub numbered: bool,
+    /// The header, the footer and the page number.
+    pub running: Running,
 }
 
 impl Default for Page {
@@ -60,7 +63,10 @@ impl Default for Page {
         Self {
             size: PageSize::Named("a4", false),
             margins: None,
-            numbered: true,
+            running: Running {
+                numbers: Some("\"1\"".into()),
+                ..Running::default()
+            },
         }
     }
 }

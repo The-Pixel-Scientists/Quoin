@@ -121,6 +121,24 @@ fn read(bytes: &[u8]) -> Result<Imported, String> {
     import(&folder.path("report.docx"))
 }
 
+/// `file` with a title among its own details, as Word's Info page shows.
+fn titled(title: &str, body: &str) -> Vec<u8> {
+    let main = format!("<w:document {NAMES}><w:body>{body}</w:body></w:document>");
+    let styles = format!("<w:styles {NAMES}>{STYLES}</w:styles>");
+    let core = format!(
+        "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:title>{title}</dc:title></cp:coreProperties>"
+    );
+    package(&[
+        ("word/document.xml", main.as_bytes()),
+        (
+            "word/_rels/document.xml.rels",
+            br#"<Relationships><Relationship Id="s" Type="x/styles" Target="styles.xml"/></Relationships>"#,
+        ),
+        ("word/styles.xml", styles.as_bytes()),
+        ("docProps/core.xml", core.as_bytes()),
+    ])
+}
+
 /// Imports `body`, checks it, and gives what comes after the settings.
 #[track_caller]
 fn body(body: &str) -> (String, Vec<String>) {
@@ -198,10 +216,7 @@ fn a_report_keeps_its_styles_tables_and_pictures() {
     );
     let files: Vec<&str> = imported.files.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(files, ["assets/image1.png", "quoin-styles.typ"]);
-    assert_eq!(
-        imported.notes,
-        ["Headers and footers were left out: “Draft for the board”."]
-    );
+    assert_eq!(imported.notes, Vec::<String>::new());
 }
 
 #[test]
@@ -610,6 +625,290 @@ fn equations() {
 }
 
 #[test]
+fn numbers_beside_equations_are_typsts_to_write() {
+    let maths = |m: &str| format!("<m:oMath><m:r><m:t>{m}</m:t></m:r></m:oMath>");
+    let shown = |m: &str| {
+        p(
+            "Normal",
+            &format!("<m:oMathPara>{}</m:oMathPara>", maths(m)),
+        )
+    };
+    let mark = |name: &str| format!(r#"<w:bookmarkStart w:id="1" w:name="{name}"/>"#);
+    // As Word writes "a=b#(1)".
+    let words_own = p(
+        "Normal",
+        "<m:oMathPara><m:oMath><m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e><m:r><m:t>a=b#</m:t></m:r><m:d><m:e><m:r><m:t>1</m:t></m:r></m:e></m:d></m:e></m:eqArr></m:oMath></m:oMathPara>",
+    );
+    let after_a_tab = p(
+        "Normal",
+        &format!(
+            "{}<w:r><w:tab/></w:r>{}<w:r><w:tab/><w:t>(</w:t></w:r>{}{}",
+            mark("two"),
+            maths("c"),
+            field("SEQ Equation", &t("2")),
+            t(")")
+        ),
+    );
+    let beside = |m: &str, number: &str| {
+        let (left, right) = (
+            shown(m),
+            p("Normal", &format!("{}{}", mark("three"), t(number))),
+        );
+        row(&["", &left, &right])
+    };
+    let links = p(
+        "Normal",
+        &[
+            field("REF two \\h", &t("(2)")),
+            t(", "),
+            field("REF three \\h", &t("Equation 3")),
+            t(", "),
+            field("REF three \\h", &t("that one")),
+        ]
+        .concat(),
+    );
+    let table = format!("<w:tbl>{}</w:tbl>", beside("d", "(3)"));
+    let numbered = [words_own, after_a_tab, table, links].concat();
+    let (text, notes) = body(&numbered);
+    assert_eq!(
+        text,
+        "$ a = b $\n\n$ c $ <equation-2>\n\n$ d $ <equation-3>\n\n\
+         (#ref(<equation-2>, supplement: none)), #ref(<equation-3>), #link(<equation-3>)[that one]"
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+
+    // One with no number among them has none here.
+    let (text, _) = body(&format!("{}{numbered}", shown("z")));
+    assert!(
+        text.starts_with("$ z $\n\n$ a = b $ <equation>\n\n$ c $ <equation-2>"),
+        "{text}"
+    );
+
+    // Words and equations that are not one with its number stay as they are.
+    let (text, _) = body(
+        &[
+            p("Normal", &format!("{}{}", maths("x"), t(" is large (2)"))),
+            format!("<w:tbl>{}</w:tbl>", beside("d", "3")),
+        ]
+        .concat(),
+    );
+    assert!(text.starts_with("$x$ is large (2)\n\n#table("), "{text}");
+}
+
+#[test]
+fn numbered_equations_lose_nothing() {
+    let run =
+        |settings: &str, t: &str| format!("<m:r><m:rPr>{settings}</m:rPr><m:t>{t}</m:t></m:r>");
+    let array = |inside: &str| {
+        format!(
+            "<m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>{inside}</m:e></m:eqArr>"
+        )
+    };
+    let shown = |inside: &str| format!("<m:oMathPara><m:oMath>{inside}</m:oMath></m:oMathPara>");
+    let (sharp, number) = (run("", "#"), run("", "(1)"));
+    let upright = r#"<m:sty m:val="p"/>"#;
+    let speed: String = "speed"
+        .chars()
+        .map(|c| run(upright, &c.to_string()))
+        .collect();
+    let mark = r#"<w:bookmarkStart w:id="1" w:name="odd"/>"#;
+    let note = r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#;
+    let inline = |m: &str| format!("<m:oMath>{}</m:oMath>", run("", m));
+
+    let (text, _) = body(
+        &[
+            p(
+                "Normal",
+                &shown(&array(&[&*speed, &run("", "=v"), &sharp, &number].concat())),
+            ),
+            p(
+                "Normal",
+                &shown(&array(
+                    &[&*sharp, &run("", "S=3"), &sharp, &number].concat(),
+                )),
+            ),
+            // Its own "#", and no number.
+            p(
+                "Normal",
+                &shown(&array(&[&*sharp, &run("", "S=4")].concat())),
+            ),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "$ op(\"speed\") = v $ <equation>\n\n$ \\# S = 3 $ <equation-2>\n\n$ \\# S = 4 $"
+    );
+
+    // A footnote beside the number stays, and so the line does.
+    let (text, _) = body(&p("Normal", &format!("{}{}{note}", inline("x"), t(" (1)"))));
+    assert_eq!(text, "$x$ (1)#footnote[A footnote.]");
+
+    // One among words has no number, and one that words point to gets none.
+    let (text, notes) = body(
+        &[
+            p("Normal", &format!("{}{}", t("So "), shown(&run("", "a")))),
+            p("Normal", &format!("{mark}{}", shown(&run("", "b")))),
+            p("Normal", &format!("{}{}", inline("c"), t(" (1)"))),
+            p(
+                "Normal",
+                &format!(
+                    r#"See <w:hyperlink w:anchor="odd">{}</w:hyperlink>"#,
+                    t("the one above")
+                ),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.contains("$ b $\n\n$ c $ <equation-2>\n\nthe one above"),
+        "{text}"
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+
+    // Arrays without end are cut off, not followed.
+    let deep = (0..5000).fold(run("", "x#(1)"), |inside, _| {
+        format!("<m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>{inside}<m:r><m:t>#1</m:t></m:r></m:e></m:eqArr>")
+    });
+    let _ = read(&document(&p("Normal", &shown(&deep))));
+}
+
+#[test]
+fn words_in_a_table_are_not_the_table() {
+    let cell = format!(
+        r#"<w:p><w:bookmarkStart w:id="1" w:name="year"/>{}</w:p>"#,
+        t("2024")
+    );
+    let table = |caption: &str| {
+        format!(
+            "{}<w:tbl>{}</w:tbl>",
+            p(
+                "Caption",
+                &format!(
+                    "{}{}{}",
+                    t("Table "),
+                    field("SEQ Table", &t("1")),
+                    t(caption)
+                )
+            ),
+            row(&[&cell, "b"])
+        )
+    };
+    let (text, _) = body(
+        &[
+            table(": Berths"),
+            p(
+                "Normal",
+                &[
+                    field("REF year", &t("2024")),
+                    t(", "),
+                    field("REF year", &t("Table 1")),
+                ]
+                .concat(),
+            ),
+        ]
+        .concat(),
+    );
+    assert!(
+        text.ends_with(") <fig-berths>\n\n#link(<fig-berths>)[2024], #ref(<fig-berths>)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_title_is_found_by_its_words() {
+    let start = |title: &str, body: &str| {
+        let imported = read(&titled(title, body)).unwrap();
+        check(&imported);
+        imported.main
+    };
+    let centred = |words: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{}</w:p>"#,
+            r("<w:b/>", words)
+        )
+    };
+    let body = [centred("Harbours in  winter"), p("H1", &t("What we found"))].concat();
+    let text = start("Harbours in Winter", &body);
+    assert!(
+        text.contains("document(title: \"Harbours in winter\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n#title[Harbours in winter]\n\n= What we found"),
+        "{text}"
+    );
+    // With none there, the first heading is the best guess.
+    let text = start("", &body);
+    assert!(text.contains("document(title: \"What we found\""), "{text}");
+    // Words that are not the title stay words, and the settings have the
+    // file's own.
+    let text = start("Winter report", &body);
+    assert!(text.contains("document(title: \"Winter report\""), "{text}");
+    assert!(!text.contains("#title["), "{text}");
+}
+
+#[test]
+fn numbers_typed_before_headings_are_typsts_to_write() {
+    let with = |body: &str| read(&document(body)).unwrap().main;
+    let link = |to: &str, words: &str| {
+        format!(r#"<w:hyperlink w:anchor="{to}">{}</w:hyperlink>"#, t(words))
+    };
+    let mark = |name: &str| format!(r#"<w:bookmarkStart w:id="1" w:name="{name}"/>"#);
+    let most = [
+        p("H1", &t("Summary")),
+        p("H1", &t("1 What we found")),
+        p(
+            "H2",
+            &format!(
+                "{}{}{}",
+                mark("walls"),
+                t("1.1"),
+                r("<w:i/>", "\u{a0}Walls")
+            ),
+        ),
+        p("H1", &t("2. What to do")),
+        p("H1", &t("A The questions")),
+        p(
+            "Normal",
+            &[
+                link("walls", "Section 1.1"),
+                t(", "),
+                link("walls", "1.1"),
+                t(" and "),
+                link("walls", "the walls"),
+            ]
+            .concat(),
+        ),
+    ]
+    .concat();
+    let text = with(&most);
+    assert!(text.contains("#set heading(numbering: \"1.1\")"), "{text}");
+    for wanted in [
+        "#heading(level: 1, numbering: none)[Summary]",
+        "\n= What we found\n",
+        "\n== _Walls_ <walls>\n",
+        "\n= What to do\n",
+        "#heading(level: 1, numbering: none)[A The questions]",
+        "#ref(<walls>), #ref(<walls>, supplement: none)",
+        "#link(<walls>)[the walls]",
+    ] {
+        assert!(text.contains(wanted), "{wanted} in {text}");
+    }
+    // Few with one, or one that is wrong, and they are words.
+    for few in [
+        ["1 One", "2 Two", "Three", "Four", "Five"],
+        ["1 One", "2 Two", "4 Three", "4 Four", "5 Five"],
+    ] {
+        let text = with(&few.map(|h| p("H1", &t(h))).concat());
+        assert!(
+            text.contains("\n= 1 One\n") && !text.contains("numbering: \"1.1\""),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn what_is_left_out_is_said() {
     let text_box = format!(
         r#"<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:docPr name="Box"/><wps:txbx><w:txbxContent>{}</w:txbxContent></wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r>"#,
@@ -643,13 +942,7 @@ fn what_is_left_out_is_said() {
         "Kept added#footnote[A footnote.]#footnote[A endnote.]✓\n\nIn a box\n\nAn old drawing\n\n#pagebreak()\n\n```\nlet a = 1\n  a + 1\n```"
     );
     let all = notes.join("\n");
-    for has in [
-        "tracked changes",
-        "Endnotes",
-        "box",
-        "old.emf",
-        "For the board",
-    ] {
+    for has in ["tracked changes", "Endnotes", "box", "old.emf"] {
         assert!(all.contains(has), "{has} is not in\n{all}");
     }
     let imported = read(&document("<w:sectPr><w:footerReference r:id=\"foot\"/><w:pgSz w:w=\"16838\" w:h=\"11906\"/></w:sectPr>")).unwrap();
@@ -658,6 +951,106 @@ fn what_is_left_out_is_said() {
         "{}",
         imported.main
     );
+}
+
+#[test]
+fn headers_and_footers_become_the_ones_for_all_pages() {
+    let part = |root: &str, inside: &str| format!("<w:{root} {NAMES}>{inside}</w:{root}>");
+    let with = |body: &str, edges: &[(&str, &str)], settings: &str| {
+        let kind = |id: &str| {
+            if id.starts_with('h') {
+                "header"
+            } else {
+                "footer"
+            }
+        };
+        let links: Vec<String> = edges
+            .iter()
+            .map(|(id, _)| {
+                let kind = kind(id);
+                format!(r#"<Relationship Id="{id}" Type="x/{kind}" Target="{id}.xml"/>"#)
+            })
+            .collect();
+        let links = format!(
+            r#"<Relationships><Relationship Id="set" Type="x/settings" Target="settings.xml"/>{}</Relationships>"#,
+            links.concat()
+        );
+        let main = part("document", &format!("<w:body>{body}</w:body>"));
+        let settings = part("settings", settings);
+        let edges: Vec<(String, String)> = edges
+            .iter()
+            .map(|(id, inside)| (format!("word/{id}.xml"), part("hdr", inside)))
+            .collect();
+        let mut parts: Vec<(&str, &[u8])> = vec![
+            (
+                "_rels/.rels",
+                br#"<Relationships><Relationship Id="d" Type="x/officeDocument" Target="word/document.xml"/></Relationships>"#,
+            ),
+            ("word/document.xml", main.as_bytes()),
+            ("word/_rels/document.xml.rels", links.as_bytes()),
+            ("word/settings.xml", settings.as_bytes()),
+        ];
+        parts.extend(edges.iter().map(|(n, t)| (n.as_str(), t.as_bytes())));
+        let imported = read(&package(&parts)).unwrap();
+        check(&imported);
+        let page = imported.main.lines().find(|l| l.starts_with("#set page("));
+        (page.unwrap().to_string(), imported.notes)
+    };
+    let page = r#"<w:fldSimple w:instr="PAGE"/>"#;
+    let all = r#"<w:fldSimple w:instr="NUMPAGES"/>"#;
+    let tab = "<w:r><w:tab/></w:r>";
+    let words = p("", &t("Words."));
+
+    // Words with signs in them, and a number with the count beside others.
+    let edges = [
+        ("h1", p("", &t("Harbour #1 *draft*"))),
+        (
+            "f1",
+            p(
+                "",
+                &[&t("Trust"), tab, tab, &t("Page "), page, &t(" of "), all].concat(),
+            ),
+        ),
+    ];
+    let edges: Vec<(&str, &str)> = edges.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    let section = r#"<w:sectPr><w:headerReference w:type="default" r:id="h1"/><w:footerReference w:type="default" r:id="f1"/></w:sectPr>"#;
+    let (set, notes) = with(&format!("{words}{section}"), &edges, "");
+    assert_eq!(
+        set,
+        "#set page(paper: \"a4\", numbering: \"1 of 1\", number-align: right, header: [Harbour \\#1 \\*draft\\*], footer: [Trust #h(1fr) #context counter(page).display(both: true)])"
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+
+    // A first page and a first part of their own. Those for facing pages
+    // are not used.
+    let edges = [
+        ("h1", p("", &t("Contents"))),
+        ("h2", p("", &t("The report"))),
+        (
+            "h3",
+            p("", &[&t("Minister"), "<w:r><w:drawing/></w:r>"].concat()),
+        ),
+        ("h4", p("", &t("Left"))),
+        ("f1", p("", page)),
+    ];
+    let edges: Vec<(&str, &str)> = edges.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    let body = format!(
+        r#"<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="h1"/><w:footerReference w:type="default" r:id="f1"/></w:sectPr></w:pPr></w:p>{words}<w:sectPr><w:headerReference w:type="default" r:id="h2"/><w:headerReference w:type="first" r:id="h3"/><w:headerReference w:type="even" r:id="h4"/><w:pgNumType w:fmt="lowerRoman"/><w:titlePg/></w:sectPr>"#
+    );
+    let (set, notes) = with(&body, &edges, "");
+    assert_eq!(
+        set,
+        "#set page(paper: \"a4\", numbering: \"i\", number-align: left, header: [The report])"
+    );
+    assert_eq!(
+        notes,
+        [
+            "The header and footer in Quoin are words, the same on every page. Left out: “Contents”, “Minister” and a picture.",
+            "The header and footer are now on the first page too."
+        ]
+    );
+    let (_, notes) = with(&body, &edges, "<w:evenAndOddHeaders/>");
+    assert!(notes[0].contains("“Left”"), "{notes:?}");
 }
 
 /// Comment `id`, whose one paragraph has the number `id` too.

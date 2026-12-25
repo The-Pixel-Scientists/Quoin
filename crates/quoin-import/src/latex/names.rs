@@ -68,7 +68,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \
         globalcolor nobreak hrulefill dotfill startcolumn";
-    const ONE: &str = "vspace hspace pagestyle thispagestyle pagenumbering hypersetup linespread \
+    const ONE: &str = "vspace hspace thispagestyle hypersetup linespread \
         selectlanguage enlargethispage hyphenation markright glossary stepcounter \
         refstepcounter usetikzlibrary captionsetup sisetup lstset setstretch pgfplotsset \
         RequirePackage ProvidesPackage \
@@ -77,12 +77,11 @@ pub fn ignored(name: &str) -> Option<usize> {
         phantom hphantom vphantom inputencoding setdefaultlanguage setmainlanguage \
         setotherlanguage tikzset tikzstyle \
         urlstyle fontfamily fontseries fontshape cline cmidrule \
-        journal correspondingauthor facilities software shorttitle shortauthors ihead ohead chead ifoot ofoot \
-        cfoot lhead rhead lfoot rfoot fancyhf fancyhead fancyfoot setheadsepline \
+        journal correspondingauthor facilities software shorttitle shortauthors setheadsepline \
         newdimen newskip sethlcolor";
     const TWO: &str = "setlength addtolength addtocounter fontsize rule markboth \
         numberwithin settowidth settoheight newunicodechar DeclareSIUnit titlespacing \
-        PassOptionsToPackage pdfbookmark setkomafont addtokomafont definecolorset \
+        PassOptionsToPackage fancypagestyle pdfbookmark setkomafont addtokomafont definecolorset \
         counterwithin counterwithout crefname Crefname";
     const THREE: &str = "addcontentsline DeclareFontFamily";
     for (names, takes) in [(NONE, 0), (ONE, 1), (TWO, 2), (THREE, 3)] {

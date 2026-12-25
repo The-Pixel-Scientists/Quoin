@@ -4,10 +4,22 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { SettingsDialog, settingEdits, typstString } from './SettingsDialog.tsx';
+import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
   const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '' };
+
+  it('says a value that is none of the choices without its Typst signs', () => {
+    expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
+    expect(inWords('(top: 3cm, right: 2cm, bottom: 1in, left: 2cm)')).toBe('3 cm above, 2 cm on the right, 1 in below, 2 cm on the left');
+    expect(inWords('"a"')).toBe('a');
+    expect(inWords('10.5pt')).toBe('10.5 pt');
+    expect(inWords('ar')).toBe('Arabic');
+    expect(inWords('iso-b5')).toBe('iso-b5');
+    // What works something out is shown as it is.
+    expect(inWords('(x: 2cm + 1pt, y: 3cm)')).toBe('(x: 2cm + 1pt, y: 3cm)');
+    expect(inWords('auto')).toBe('auto');
+  });
 
   it('changes only what changed, one argument each', () => {
     expect(settingEdits(was, { ...was, title: 'Annual "report"', paper: 'us-letter', size: '12pt' })).toEqual([

@@ -46,6 +46,14 @@ fn signed(c: char) -> Option<(usize, bool)> {
     (n < 2 * MOST).then_some((n / 2, n % 2 == 1))
 }
 
+pub(super) fn is_sign(c: char) -> bool {
+    signed(c).is_some()
+}
+
+pub(super) fn without_signs(words: &str) -> String {
+    words.chars().filter(|c| !is_sign(*c)).collect()
+}
+
 /// The comments of a file, and which of them each of Word's ids belongs to:
 /// an answer is on the words its comment is on.
 #[derive(Debug, Default)]

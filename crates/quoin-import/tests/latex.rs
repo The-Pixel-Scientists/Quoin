@@ -205,6 +205,61 @@ fn citations_keep_their_shape() {
 }
 
 #[test]
+fn headers_and_footers_come_from_what_the_packages_are_told() {
+    let page = |setup: &str| {
+        let imported = with(setup, "Words.");
+        let page = imported.main.lines().find(|l| l.starts_with("#set page("));
+        let page = page.unwrap().trim_start_matches("#set page(paper: \"a4\"");
+        (page.to_string(), imported.notes)
+    };
+    let none: [String; 0] = [];
+    let is = |setup: &str, page_set: &str| {
+        assert_eq!(
+            page(setup),
+            (page_set.to_string(), none.to_vec()),
+            "{setup}"
+        );
+    };
+    is("", ", numbering: \"1\")");
+    is("\\pagestyle{empty}", ")");
+    is("\\pagenumbering{gobble}", ")");
+    is("\\pagenumbering{roman}", ", numbering: \"i\")");
+    // Set, but never asked for.
+    is("\\lhead{Draft}", ", numbering: \"1\")");
+    is(
+        "\\pagestyle{fancy}\\lhead{Harbour \\& \\textbf{quay}}",
+        ", numbering: \"1\", header: [Harbour & quay])",
+    );
+    is(
+        "\\pagestyle{fancy}\\fancyhf{}\\fancyhead[RO]{Tides}\\fancyfoot[LE,RO]{Page \\thepage\\ of \\pageref{LastPage}}",
+        ", numbering: \"1 of 1\", number-align: right, header: [Tides])",
+    );
+    is(
+        "\\fancyhf{}\\fancyhead[C]{\\nouppercase{\\leftmark}}\\fancyhead[R]{\\thepage}\\pagestyle{fancy}",
+        ", numbering: \"1\", number-align: top + right)",
+    );
+    is("\\ihead{Trust}\\ohead{}\\cfoot{}", ", header: [Trust])");
+    assert_eq!(
+        page("\\pagestyle{fancy}\\fancyhead[L]{\\includegraphics{logo}}\\fancyhead[LE]{Ann}\\fancyfoot[L]{One}\\fancyfoot[R]{Two}"),
+        (
+            ", numbering: \"1\", footer: grid(columns: (1fr, auto, 1fr), [One · Two], context counter(page).display()))".into(),
+            vec![
+                "The header and footer in Quoin are words, the same on every page. Left out: “Ann” and a picture.".into(),
+                "The words of the header or footer are now one after another: “One · Two”. You can change them in Settings.".into(),
+            ]
+        )
+    );
+    // A logo is left out, and the words beside it are not.
+    assert_eq!(
+        page("\\pagestyle{fancy}\\fancyhead[L]{\\includegraphics*[height=1cm]{logo} Trust}\\fancyhead[LE]{\\includegraphics{old} Ann}\\fancyfoot{}"),
+        (
+            ", header: [Trust])".into(),
+            vec!["The header and footer in Quoin are words, the same on every page. Left out: “Ann” and a picture.".into()]
+        )
+    );
+}
+
+#[test]
 fn headings_numbered_by_hand_are_not_numbered_twice() {
     let (text, notes) = body(
         "\\setcounter{secnumdepth}{0}",

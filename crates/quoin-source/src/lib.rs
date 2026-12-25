@@ -2907,7 +2907,7 @@ fn inline_owned(
         | Star | Underscore | HeadingMarker | ListMarker | EnumMarker | TermMarker | Colon
         | LineComment | BlockComment | LeftBracket | RightBracket => true,
         Raw => true,
-        Equation => !contains_kind(node, Hash) && !contains_kind(node, Error),
+        Equation => !holds_code(node) && !contains_kind(node, Error),
         Ref | Strong | Emph | Heading | ListItem | EnumItem | TermItem | ContentBlock => {
             children_owned(node, offset, config, chips)
         }
@@ -2969,6 +2969,20 @@ fn markup_owned(
         i += 1;
     }
     true
+}
+
+/// Whether maths holds code that works something out. `#none`, which is how
+/// a matrix is given no brackets, does not.
+pub(crate) fn holds_code(node: &SyntaxNode) -> bool {
+    let mut kids = node.children().peekable();
+    while let Some(kid) = kids.next() {
+        let code = kid.kind() == SyntaxKind::Hash
+            && kids.peek().is_none_or(|n| n.kind() != SyntaxKind::None);
+        if code || holds_code(kid) {
+            return true;
+        }
+    }
+    false
 }
 
 fn contains_kind(node: &SyntaxNode, kind: SyntaxKind) -> bool {
@@ -3149,9 +3163,7 @@ pub(crate) fn described_math(node: &SyntaxNode, offset: usize) -> Option<Describ
                 }
             }
             SyntaxKind::Equation
-                if math.is_none()
-                    && !contains_kind(a, SyntaxKind::Hash)
-                    && !contains_kind(a, SyntaxKind::Error) =>
+                if math.is_none() && !holds_code(a) && !contains_kind(a, SyntaxKind::Error) =>
             {
                 math = Some((o..o + a.len(), stands_alone(&a.full_text())));
             }

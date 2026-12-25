@@ -1,5 +1,5 @@
 #set document(title: "Harbour safety review", author: "A. Writer")
-#set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1")
+#set page(paper: "a4", margin: (x: 3.17cm, y: 2.54cm), numbering: "1", number-align: left, header: [Draft for the board])
 #set text(lang: "en", region: "gb", size: 11pt)
 #show link: it => if type(it.dest) == str { underline(it) } else { it }
 #show table: it => if it.children.any(c => c.func() == table.header) { show table.cell.where(y: 0): strong; it } else { it }
@@ -34,7 +34,7 @@ We walked the quay and *counted* every _loose bollard_. A #term[fender] costs £
   caption: [The quay at low tide],
 ) <fig-the-quay-at-low-tide>
 
-As #ref(<fig-the-quay-at-low-tide>) shows, it is blue.
+As #ref(<fig-the-quay-at-low-tide>, supplement: none) shows, it is blue.
 
 #figure(
   table(
