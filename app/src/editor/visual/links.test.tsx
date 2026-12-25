@@ -18,6 +18,7 @@ import type { Edit, EditorView, Printed, RefTarget } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import stored from './links-view.json';
+import sample from './sample-view.json';
 
 const view = stored as unknown as EditorView;
 const at = (piece: string) => view.source.indexOf(piece);
@@ -105,6 +106,20 @@ describe('what a cross-reference says (issue #325)', () => {
     rerender(<VisualEditor {...props} printed={pages('Section 2')} />);
     expect(shown()[0]).toContain('Section 2');
     expect(ref.current!.selection()).toMatchObject({ from: at('today') });
+  });
+
+  it('leaves a chosen picture chosen', () => {
+    const picture = sample as unknown as EditorView;
+    const ref = createRef<VisualEditorHandle>();
+    const props = { ref, file: 'main.typ', view: picture, onView: () => {}, onRefused: () => {}, send: async () => picture };
+    const numbered = (n: string): Printed => ({ references: new Map([['intro', n]]) });
+    const { rerender } = render(<VisualEditor {...props} printed={numbered('Section 1')} />);
+    const image = picture.source.indexOf('image("a.png")');
+    act(() => ref.current!.reveal(new TextEncoder().encode(picture.source.slice(0, image)).length));
+    expect(document.querySelectorAll('.ProseMirror-selectednode')).toHaveLength(1);
+    rerender(<VisualEditor {...props} printed={numbered('Section 2')} />);
+    expect(shown()[0]).toContain('Section 2');
+    expect(document.querySelectorAll('.ProseMirror-selectednode')).toHaveLength(1);
   });
 
   it('leaves alone a word that an input method is composing', () => {

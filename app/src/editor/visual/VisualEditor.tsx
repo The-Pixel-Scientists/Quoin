@@ -42,11 +42,19 @@ function range(doc: PMNode, a: number, b: number): Selection {
   return from instanceof TextSelection && to instanceof TextSelection ? TextSelection.create(doc, from.head, to.head) : to;
 }
 
-/** Somewhere in the source to come back to; `whole` when it is a block chosen as one thing, such as a chapter. */
+/** What a picture and live data are in the document drawn. */
+const PICTURES: readonly string[] = ['picture', 'data'];
+
+/** Somewhere in the source to come back to; `whole` when it is one thing chosen, such as a chapter or a picture. */
 type Spot = { from: number; to: number; whole?: boolean };
 
 /** The place of a selection, or undefined where the source has none for it. */
-function spotIn(built: Built, { from, to }: Selection): Spot | undefined {
+function spotIn(built: Built, selection: Selection): Spot | undefined {
+  const { from, to } = selection;
+  if (selection instanceof NodeSelection && PICTURES.includes(selection.node.type.name)) {
+    const at = selection.node.attrs['from'] as number;
+    return { from: at, to: at, whole: true };
+  }
   const whole = built.blocks.find((b) => !b.editable && b.pmFrom === from && b.pmTo === to);
   return whole ? { from: whole.src.start, to: whole.src.start, whole: true } : toSourceRange(built, from, to);
 }
@@ -57,6 +65,8 @@ const wholeAt = (built: Built, at: number) => built.blocks.find((b) => !b.editab
 /** The selection that a place in the source stands for. */
 function chosenAt(built: Built, spot: Spot): Selection {
   const whole = spot.whole ? wholeAt(built, spot.from) : undefined;
+  const picture = spot.whole && whole === undefined ? pictureAt(built.doc, spot.from) : null;
+  if (picture) return picture;
   return whole === undefined ? range(built.doc, toPm(built, spot.from), toPm(built, spot.to)) : near(built.doc, whole);
 }
 
@@ -70,7 +80,7 @@ const POINTING_MS = 500;
 function pictureAt(doc: PMNode, at: number): NodeSelection | null {
   let found: number | null = null;
   doc.descendants((n, pos) => {
-    if ((n.type.name === 'picture' || n.type.name === 'data') && n.attrs['from'] === at) found = pos;
+    if (PICTURES.includes(n.type.name) && n.attrs['from'] === at) found = pos;
     return found === null;
   });
   return found === null ? null : NodeSelection.create(doc, found);
