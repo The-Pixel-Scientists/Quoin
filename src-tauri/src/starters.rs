@@ -186,6 +186,8 @@ pub struct StarterInfo {
     pub description: String,
     /// Made by the person, so it can be removed.
     pub own: bool,
+    /// Has slots, so a document that is written already can move to it.
+    pub slots: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -194,7 +196,7 @@ struct TemplateFile {
     description: Option<String>,
 }
 
-fn folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+pub(crate) fn folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
         .map(|d| d.join("templates"))
@@ -231,6 +233,7 @@ pub fn own_templates(dir: &Path) -> Vec<(StarterInfo, PathBuf)> {
                         .unwrap_or_else(|| slug.clone()),
                     description: meta.description.unwrap_or_default(),
                     own: true,
+                    slots: !document::editor_config(&path).slots.is_empty(),
                 },
                 path,
             ))
@@ -249,6 +252,7 @@ pub fn list(dir: &Path) -> Vec<StarterInfo> {
             name: s.name.into(),
             description: s.description.into(),
             own: false,
+            slots: s.template.is_some(),
         })
         .chain(own_templates(dir).into_iter().map(|(i, _)| i))
         .collect()
@@ -622,22 +626,10 @@ fn starting_from(settings: &str, main: &str) -> String {
 fn copy_named(root: &Path, to: &Path) -> Result<(), String> {
     let mut waiting = document::list_files(to);
     while let Some(file) = waiting.pop() {
-        let path = Path::new(&file);
-        let names = match path.extension().and_then(|e| e.to_str()) {
-            Some("typ") => quoin_source::strings_in(&read(&to.join(path))?),
-            Some("toml") => toml_strings(&read(&to.join(path))?),
-            _ => continue,
-        };
-        for name in names {
-            // Typst reads a path from the file it is in, or from the
-            // document's folder when it starts with a slash.
-            let place = match name.strip_prefix('/') {
-                Some(rest) => PathBuf::from(rest),
-                None => path.parent().unwrap_or(Path::new("")).join(&name),
-            };
-            let Some(named) = tidy(&place) else {
-                continue;
-            };
+        if !names_files(&file) {
+            continue;
+        }
+        for named in paths_in(&file, &read(&to.join(&file))?) {
             let (own, copy) = (root.join(&named), to.join(&named));
             if !own.is_file() || copy.exists() {
                 continue;
@@ -650,6 +642,54 @@ fn copy_named(root: &Path, to: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether other files can be named in one called `file`.
+fn names_files(file: &str) -> bool {
+    file.ends_with(".typ") || file.ends_with(".toml")
+}
+
+/// What may be a path in `text`, the words of `file`, each from the
+/// document's folder.
+fn paths_in(file: &str, text: &str) -> Vec<String> {
+    let names = if file.ends_with(".typ") {
+        quoin_source::strings_in(text)
+    } else {
+        toml_strings(text)
+    };
+    let folder = Path::new(file).parent().unwrap_or(Path::new(""));
+    // Typst reads a path from the file it is in, or from the document's
+    // folder when it starts with a slash.
+    let place = |name: &String| match name.strip_prefix('/') {
+        Some(rest) => tidy(Path::new(rest)),
+        None => tidy(&folder.join(name)),
+    };
+    names.iter().filter_map(place).collect()
+}
+
+/// The files in the template folder `own` that its `files` and the text of
+/// its main file name, and those that these name in turn.
+pub(crate) fn named_by(
+    own: &Path,
+    files: &[(String, Vec<u8>)],
+    main: &str,
+) -> Result<Vec<String>, String> {
+    let mut waiting = paths_in(MAIN_FILE, main);
+    for (file, bytes) in files.iter().filter(|(f, _)| names_files(f)) {
+        waiting.extend(paths_in(file, &String::from_utf8_lossy(bytes)));
+    }
+    let mut out: Vec<String> = Vec::new();
+    while let Some(file) = waiting.pop() {
+        let known = out.contains(&file) || files.iter().any(|(f, _)| *f == file);
+        if known || !own.join(&file).is_file() {
+            continue;
+        }
+        if names_files(&file) {
+            waiting.extend(paths_in(&file, &read(&own.join(&file))?));
+        }
+        out.push(file);
+    }
+    Ok(out)
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -697,7 +737,7 @@ fn toml_strings(text: &str) -> Vec<String> {
 }
 
 /// The main file's text with every slot empty.
-fn emptied(from: &Location) -> Result<String, String> {
+pub(crate) fn emptied(from: &Location) -> Result<String, String> {
     let text = read(&from.root.join(&from.main))?;
     quoin_source::Document::open(text, document::editor_config(&from.root))
         .with_empty_slots()
@@ -969,6 +1009,29 @@ mod tests {
                 s.id,
                 compiled.diagnostics
             );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_heading_of_every_template_is_number_one() {
+        let dir = temp("numbers");
+        let templates = dir.join("templates");
+        for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
+            let doc = dir.join(s.id);
+            let location = create(&doc, s.id, &templates).unwrap();
+            // Every slot has something in it, so each prints its label too.
+            let main = s
+                .example
+                .replacen("#show:", "#set heading(numbering: \"1.1\")\n#show:", 1);
+            assert!(main.contains("numbering"), "{}", s.id);
+            fs::write(doc.join(MAIN_FILE), main).unwrap();
+            let mut compiler = Compiler::open(&location).unwrap();
+            assert!(compiler.compile(&Default::default()).pages.is_some());
+            let printed = compiler.printed();
+            let one = |b: &quoin_compile::Beside| b.words.trim_end_matches('.') == "1";
+            let headings = s.example.contains("\n= ");
+            assert!(!headings || printed.beside.iter().any(one), "{}", s.id);
         }
         let _ = fs::remove_dir_all(&dir);
     }

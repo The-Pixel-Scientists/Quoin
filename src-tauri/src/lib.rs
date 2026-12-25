@@ -27,6 +27,7 @@ mod prompts;
 mod publish;
 #[cfg(test)]
 mod random_writer;
+mod retemplate;
 mod reviewed;
 pub mod samples;
 pub mod search;
@@ -82,6 +83,9 @@ pub fn run() {
                 window.state::<document::Documents>().close(window.label());
                 window.state::<compare::Comparisons>().close(window.label());
                 window.state::<drops::Drops>().forget(window.label());
+                window
+                    .state::<retemplate::LastSwaps>()
+                    .forget(window.label());
                 window.state::<unsaved::Unsaved>().forget(window.label());
             }
         })
@@ -99,6 +103,7 @@ pub fn run() {
             app.manage(compare::Comparisons::default());
             app.manage(tally::Tally::load(app.handle()));
             app.manage(drops::Drops::default());
+            app.manage(retemplate::LastSwaps::default());
             app.manage(guard::Guard::default());
             app.manage(unsaved::Unsaved::load(app.handle()));
             app.manage(update::Updates::load(app.handle()));
@@ -212,6 +217,8 @@ pub fn run() {
             starters::pick_word_template,
             starters::template_from_word,
             starters::remove_template_command,
+            retemplate::change_template,
+            retemplate::put_template_back,
             presets::save_presets,
             presets::export_preset,
             presets::import_preset,

@@ -20,21 +20,33 @@
 
 /// The document as a flat list of pieces with the markers at the top. A set
 /// or show rule in the document wraps all that follows it, markers too, so
-/// each stretch between two markers is wrapped in the rule on its own.
-#let _pieces(body) = {
-  if body.func() == _sequence { return body.children.map(_pieces).flatten() }
+/// each stretch between two markers is wrapped in the rule on its own. One
+/// that is in a slot (`inside`) ends with it: pages turned on their side in
+/// the main part say nothing of a panel that is laid out after it.
+#let _pieces(body, inside: false) = {
+  if body.func() == _sequence {
+    let out = ()
+    for child in body.children {
+      let pieces = _pieces(child, inside: inside)
+      inside = inside or pieces.any(_is-marker)
+      out += pieces
+    }
+    return out
+  }
   if body.func() != _styled { return (body,) }
   let out = ()
   let run = ()
-  for piece in _pieces(body.child) {
+  let ended = false
+  let wrapped(run, ended) = if run.len() == 0 { () } else if ended { run } else { (_styled(run.join(), body.styles),) }
+  for piece in _pieces(body.child, inside: inside) {
     if _is-marker(piece) {
-      if run.len() > 0 { out.push(_styled(run.join(), body.styles)) }
+      out += wrapped(run, ended)
       run = ()
+      ended = inside
       out.push(piece)
     } else { run.push(piece) }
   }
-  if run.len() > 0 { out.push(_styled(run.join(), body.styles)) }
-  out
+  out + wrapped(run, ended)
 }
 
 #let _trim(pieces) = {

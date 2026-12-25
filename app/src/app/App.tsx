@@ -53,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, nameOf, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, replaceOnDisk, say, nameOf, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -201,6 +201,35 @@ function Window() {
     },
     [backend, save, refreshStarters, say],
   );
+  const [changingTemplate, setChangingTemplate] = useState(false);
+  const changeTemplate = useCallback(() => {
+    if (!doc) return say('Open the document that should have another template first.', 'neutral');
+    refreshStarters();
+    setChangingTemplate(true);
+  }, [doc, say, refreshStarters]);
+  /** The document whose old template the shell still has. The message that offers it soon goes. */
+  const [templateOf, setTemplateOf] = useState<string | null>(null);
+  const putTemplateBack = useCallback(
+    () =>
+      void replaceOnDisk(() => {
+        setTemplateOf(null);
+        return backend.putTemplateBack!();
+      }).then((back) => {
+        if (back) say('The document is back in the template it had.', 'success');
+      }, failed),
+    [backend, replaceOnDisk, say, failed],
+  );
+  const canPutBack = !!doc && doc.root === templateOf;
+  const moveToTemplate = useCallback(
+    async (id: string) => {
+      const done = await replaceOnDisk(() => backend.changeTemplate!(id, prefs.author));
+      if (!done) throw new Error('The document could not be saved, so its template was not changed.');
+      setChangingTemplate(false);
+      setTemplateOf(doc!.root);
+      say(`This document is now in the template ${starters.find((s) => s.id === id)?.name ?? ''}.`, 'success', false, { label: 'Put it back', run: putTemplateBack });
+    },
+    [backend, doc, prefs.author, replaceOnDisk, say, starters, putTemplateBack],
+  );
   const removeStarter = useCallback(
     (s: { id: string; name: string }) =>
       void backend.removeTemplate?.(s.id).then(() => {
@@ -209,6 +238,20 @@ function Window() {
       }, failed),
     [backend, refreshStarters, say, failed],
   );
+  const templateFromWord = useMemo(
+    () =>
+      desktop && backend.templateFromWord
+        ? async () => {
+            const source = await pickWordTemplate();
+            if (!source) return null;
+            const made = await backend.templateFromWord!(source);
+            refreshStarters();
+            return made;
+          }
+        : undefined,
+    [desktop, backend, refreshStarters],
+  );
+  const withSlots = useMemo(() => starters.filter((s) => s.slots), [starters]);
   const [importNotes, setImportNotes] = useState<{ from: string; notes: string[] } | null>(null);
   const importFile = useCallback(async (given?: File | string) => {
     try {
@@ -249,6 +292,7 @@ function Window() {
   // The shell's menu listener is set up once, so it reads these through refs.
   const usualStarterRef = useRef(usualStarter);
   const chooseStarterRef = useRef(chooseStarter);
+  const changeTemplateRef = useRef(changeTemplate);
   const importRef = useRef(importFile);
   const bringBackRef = useRef(bringBack);
   const sendRef = useRef(send);
@@ -256,11 +300,12 @@ function Window() {
   useEffect(() => {
     usualStarterRef.current = usualStarter;
     chooseStarterRef.current = chooseStarter;
+    changeTemplateRef.current = changeTemplate;
     importRef.current = importFile;
     bringBackRef.current = bringBack;
     sendRef.current = send;
     openAtRef.current = openAt;
-  }, [usualStarter, chooseStarter, importFile, bringBack, send, openAt]);
+  }, [usualStarter, chooseStarter, changeTemplate, importFile, bringBack, send, openAt]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
   const [exporting, setExporting] = useState(false);
   /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
@@ -313,6 +358,7 @@ function Window() {
       menu: (action) => {
         if (action === 'undo' || action === 'redo' || action === 'select-all') runEditCommand(action);
         else if (action === 'new-from-template') chooseStarterRef.current();
+        else if (action === 'change-template') changeTemplateRef.current();
         else if (action === 'open-published') setOpeningPublished(true);
         else if (action === 'import') void importRef.current();
         else if (action === 'reviewed') bringBackRef.current();
@@ -536,6 +582,8 @@ function Window() {
         all.push(
           { id: 'save-as', group: 'Actions', title: 'Save a copy…', icon: 'save', words: 'save as duplicate', run: saveCopy },
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
+          { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
+          ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
           { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf png svg picture archive accessible', run: exportAsPdf },
           ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
@@ -593,14 +641,14 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
 
   return (
     <>
       <Shell workspace={doc ? workspace : undefined} focus={focus} onLeaveFocus={() => setFocus(false)} onPalette={() => setPalette(true)} onNew={desktop ? create : undefined} onOpen={desktop ? open : undefined} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {doc ? (
           <Paused on={changing}>
-            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
+            <DocumentView key={doc.root} tools={writingTools} onPages={setLeavePages} reviewed={reviewed} onReviewed={() => setReviewed(null)} onDropFiles={onDropFiles} drops={drops} onTogglePreview={() => toggle('preview')} onToggleSlots={() => toggle('slots')} onToggleTemplate={() => toggle('template')} onToggleCheck={() => toggle('check')} onCloseComments={() => toggle('comments')} onSaveTemplate={desktop ? () => setSavingTemplate(true) : undefined} onChangeTemplate={desktop ? changeTemplate : undefined} onPutTemplateBack={canPutBack ? putTemplateBack : undefined} layout={workspace.layout} shortcuts={workspace.shortcuts} toolbar={workspace.toolbar} snippets={workspace.snippets} showPanel={showPanel} zoom={zoom} onFit={onFit} onExport={exportAsPdf} canExport={desktop} versions={canVersion ? { state: versions, asked: versionAsked, shown: versionsShown, onToggle: toggleVersions } : undefined} />
           </Paused>
         ) : (
           <Start expert={expert} loading={loading} recent={recent} onNew={create} onTemplate={desktop ? chooseStarter : undefined} onOpen={open} onOpenFolder={openFolder} onOpenPublished={desktop && backend.publishing ? () => setOpeningPublished(true) : undefined} onImport={desktop ? () => void importFile() : undefined} onRecent={(p) => void openPath(p)} samples={samples} onSample={(id) => void openSample(id)} />
@@ -622,17 +670,17 @@ function Window() {
           createFrom(id);
         }}
         onRemove={removeStarter}
-        onFromWord={
-          desktop && backend.templateFromWord
-            ? async () => {
-                const source = await pickWordTemplate();
-                if (!source) return null;
-                const made = await backend.templateFromWord!(source);
-                refreshStarters();
-                return made;
-              }
-            : undefined
-        }
+        onFromWord={templateFromWord}
+      />
+      <StarterDialog
+        open={changingTemplate}
+        picture={backend.starterPicture}
+        starters={withSlots}
+        initial="report"
+        onClose={() => setChangingTemplate(false)}
+        onChoose={() => {}}
+        onChange={moveToTemplate}
+        onFromWord={templateFromWord}
       />
       <SaveTemplateDialog open={savingTemplate} starters={starters} slots={doc?.files.includes('template/typst.toml')} onClose={() => setSavingTemplate(false)} onSave={saveTemplate} />
       <OpenPublished open={openingPublished} onClose={() => setOpeningPublished(false)} pickFolder={(name) => pickNewFolder('Where to keep the document', name)} />

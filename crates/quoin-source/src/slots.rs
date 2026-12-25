@@ -127,7 +127,7 @@ fn marker_name(node: &SyntaxNode) -> Option<String> {
 impl Document {
     /// Every marker at the top of the document: its name and its range,
     /// `#` included.
-    fn markers(&self) -> Vec<(String, Range<usize>)> {
+    pub(crate) fn markers(&self) -> Vec<(String, Range<usize>)> {
         // A document without a template has no markers to look for.
         if !self.config.template_functions.iter().any(|f| f == "slot") {
             return Vec::new();
@@ -208,7 +208,7 @@ impl Document {
     /// Where writing starts: after the last of the set, show and import rules
     /// that open the document. Other code there, such as a chapter brought in
     /// with `#include`, is the person's.
-    fn after_settings(&self) -> usize {
+    pub(crate) fn after_settings(&self) -> usize {
         self.blocks
             .iter()
             .take_while(|b| {

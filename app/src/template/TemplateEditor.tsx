@@ -193,7 +193,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 const NO_FONTS: FontFamily[] = [];
 
-export function TemplateEditor({ expert, onSaveTemplate }: { expert: boolean; onSaveTemplate?: (() => void) | undefined }) {
+export function TemplateEditor({ expert, onSaveTemplate, onChangeTemplate, onPutBack }: { expert: boolean; onSaveTemplate?: (() => void) | undefined; onChangeTemplate?: (() => void) | undefined; onPutBack?: (() => void) | undefined }) {
   const { backend, doc, diskChanges } = useStore();
   const { look, problem, set, undo, redo, canUndo, canRedo } = useLook();
   const [fonts, setFonts] = useState<FontFamily[]>(NO_FONTS);
@@ -298,6 +298,13 @@ export function TemplateEditor({ expert, onSaveTemplate }: { expert: boolean; on
             <div className="flex flex-col items-start gap-2 border-t border-divider pt-3">
               <p className="text-sm text-muted">Keep this look for other documents:</p>
               <Button onClick={onSaveTemplate}>Save as template…</Button>
+            </div>
+          )}
+          {onChangeTemplate && (
+            <div className="flex flex-col items-start gap-2 border-t border-divider pt-3">
+              <p className="text-sm text-muted">Move this document to another look:</p>
+              <Button onClick={onChangeTemplate}>Change the template…</Button>
+              {onPutBack && <Button onClick={onPutBack}>Put the old template back</Button>}
             </div>
           )}
         </div>

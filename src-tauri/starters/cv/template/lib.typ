@@ -26,13 +26,12 @@
     },
     pages: {
       set page(..sheet(look), columns: look.page.columns, numbering: if look.page.numbers { "1" })
-      show heading.where(level: 1): it => block(
+      show heading.where(level: 1): set block(
         width: 100%,
         above: 1.6em,
         below: 0.9em,
         stroke: (bottom: 0.7pt + colour(look, "rule")),
         inset: (bottom: 0.35em),
-        it.body,
       )
       show heading.where(level: 2): set block(above: 1.3em, below: 0.6em)
       title(put(slots, "title"))

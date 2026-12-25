@@ -85,6 +85,10 @@ through the changes. They are written to `template/look.toml` when you save
 the document, and nothing else in that file is touched: comments and values
 of your own stay as they are. The editor offers only the values the file has.
 
+**Change Template** moves a document that is written already. It fills slots by
+name, so call yours what the shipped templates do where they mean the same:
+`title`, `summary` or `abstract`, `byline` or `authors`, `contact`, `body`.
+
 **Save as template** keeps the look for new documents. It leaves the writing
 and pictures out unless you ask to keep them.
 

@@ -80,6 +80,23 @@ describe('starting a document from a template (issue #42)', () => {
     expect(onChoose).toHaveBeenCalledWith('own-house');
   });
 
+  it('changes the template of the open document, and says why it cannot (issue #368)', async () => {
+    const user = userEvent.setup();
+    const answers = [Promise.reject(new Error('This document uses “aside”, which only its template now has.')), Promise.resolve()];
+    answers[0]!.catch(() => {});
+    const onChange = vi.fn(() => answers.shift()!);
+    render(<StarterDialog open starters={STARTERS.slice(1)} initial="report" onClose={() => {}} onChoose={() => {}} onChange={onChange} />);
+    expect(screen.getByRole('dialog', { name: 'Change the template' }).textContent).toContain('You can put it back afterwards.');
+    await user.click(screen.getByRole('button', { name: 'Use this template' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('uses “aside”');
+    await user.click(screen.getByRole('radio', { name: /^Thesis/ }));
+    await user.click(screen.getByRole('button', { name: 'Use this template' }));
+    expect(onChange.mock.calls).toEqual([['report'], ['own-thesis']]);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
   it('says how to make a template when there are none', () => {
     render(<StarterDialog open starters={STARTERS.slice(0, 2)} initial="plain" onClose={() => {}} onChoose={() => {}} />);
     expect(screen.getByRole('group', { name: 'Your templates' }).textContent).toContain('Save as template');

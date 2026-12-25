@@ -70,6 +70,7 @@ export function StarterDialog({
   onChoose,
   onRemove,
   onFromWord,
+  onChange,
 }: {
   open: boolean;
   starters: Starter[];
@@ -81,7 +82,19 @@ export function StarterDialog({
   onRemove?: (starter: Starter) => void;
   /** Asks for a Word file and makes a template of it; null when the person cancels. */
   onFromWord?: (() => Promise<MadeTemplate | null>) | undefined;
+  /** Given, the choice is for the open document, not a new one. Rejects with why it cannot be. */
+  onChange?: ((id: string) => Promise<void>) | undefined;
 }) {
+  const [changing, setChanging] = useState(false);
+  const change = () => {
+    if (changing) return;
+    setChanging(true);
+    setMade(null);
+    setFailed('');
+    onChange!(id)
+      .catch((e: unknown) => setFailed(e instanceof Error ? e.message : String(e)))
+      .finally(() => setChanging(false));
+  };
   const [id, setId] = useState(initial);
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<MadeTemplate | null>(null);
@@ -98,8 +111,10 @@ export function StarterDialog({
   }, [open]);
   // The list above may have grown and pushed what there is to say out of sight.
   const saying = useRef<HTMLDivElement>(null);
+  const sorry = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (made || failed) saying.current?.scrollIntoView?.({ block: 'nearest' });
+    if (made) saying.current?.scrollIntoView?.({ block: 'nearest' });
+    if (failed) sorry.current?.scrollIntoView?.({ block: 'nearest' });
   }, [made, failed, starters]);
   const fromWord = () => {
     if (making) return;
@@ -145,21 +160,27 @@ export function StarterDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="New document from a template"
-      description="Choose what it starts with. You pick where it goes next."
+      title={onChange ? 'Change the template' : 'New document from a template'}
+      description={onChange ? 'Your words and pictures stay, and move to where the template you choose has a place for them. You can put it back afterwards.' : 'Choose what it starts with. You pick where it goes next.'}
       wide
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => onChoose(id)} disabled={!starters.length}>
-            Choose where to make it
-          </Button>
+          {onChange ? (
+            <Button variant="primary" onClick={change} disabled={!starters.length} aria-disabled={changing || undefined}>
+              {changing ? 'Changing…' : 'Use this template'}
+            </Button>
+          ) : (
+            <Button variant="primary" onClick={() => onChoose(id)} disabled={!starters.length}>
+              Choose where to make it
+            </Button>
+          )}
         </>
       }
     >
       <DialogBody>
         <fieldset>
-          <legend className="mb-2 text-sm font-semibold text-muted">Starters</legend>
+          <legend className="mb-2 text-sm font-semibold text-muted">{onChange ? 'With Quoin' : 'Starters'}</legend>
           <div className={cards}>{shipped.map(card)}</div>
         </fieldset>
         <fieldset className="mt-4">
@@ -185,12 +206,12 @@ export function StarterDialog({
                   </>
                 )}
               </div>
-              {failed && (
-                <p role="alert" className="text-sm text-danger">
-                  {failed}
-                </p>
-              )}
             </div>
+          )}
+          {failed && (
+            <p ref={sorry} role="alert" className="mt-1.5 text-sm text-danger">
+              {failed}
+            </p>
           )}
         </fieldset>
       </DialogBody>
