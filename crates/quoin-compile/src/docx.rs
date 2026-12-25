@@ -81,6 +81,7 @@ pub(crate) fn docx(
         section: 0,
         across: false,
         runs_on: false,
+        closed: None,
         caption_below: false,
         keep: false,
         ended: None,
@@ -120,6 +121,7 @@ pub(crate) fn docx(
         side: None,
         pictures: 0,
         room: None,
+        on_top: false,
         flowed: None,
         figure_alt: None,
         cites: Cites::of(document, world),
@@ -355,6 +357,9 @@ pub(crate) struct Writer<'a> {
     /// on down the same page.
     across: bool,
     runs_on: bool,
+    /// Where the empty paragraph that ends the section before starts, if it
+    /// has one, and that section's settings.
+    closed: Option<(usize, String)>,
     /// Whether the caption of the figure being written is its last part.
     caption_below: bool,
     /// Whether paragraphs stay on the page of the one after them.
@@ -399,6 +404,9 @@ pub(crate) struct Writer<'a> {
     remarks_in_note: String,
     /// How wide the place is that a picture beside another has.
     room: Option<usize>,
+    /// Whether the next paragraph is the first in a panel, which has room
+    /// over it already.
+    on_top: bool,
     /// Where the last paragraph of the text itself ended.
     flowed: Option<usize>,
     /// The alt text of the figure being written, for what is drawn in it.
@@ -520,7 +528,9 @@ impl Writer<'_> {
         let own = p.own.map(|i| own_styles::word_id(&self.look.own[i].name));
         let named = p.style.map(str::to_owned).or(own);
         let keep = self.keep && !self.in_note;
-        if named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() || keep {
+        let on_top = std::mem::take(&mut self.on_top);
+        if on_top || named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() || keep
+        {
             self.body.push_str("<w:pPr>");
             if let Some(style) = named {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
@@ -538,6 +548,9 @@ impl Writer<'_> {
                     level.min(8),
                     num
                 );
+            }
+            if on_top {
+                self.body.push_str("<w:spacing w:before=\"0\"/>");
             }
             if p.flush {
                 self.body.push_str("<w:ind w:firstLine=\"0\"/>");
@@ -655,6 +668,7 @@ impl Writer<'_> {
         let any = self.body.len() > self.section;
         if any {
             let section = self.section();
+            self.closed = None;
             // The last paragraph of a section says so.
             match self.ended.filter(|(end, ..)| *end == self.body.len()) {
                 Some((_, _, Some(settings))) => self.body.insert_str(settings, &section),
@@ -667,7 +681,9 @@ impl Writer<'_> {
                     if self.body.ends_with("<w:p/>") {
                         self.body.truncate(self.body.len() - "<w:p/>".len());
                     }
+                    let at = self.body.len();
                     let _ = write!(self.body, "<w:p><w:pPr>{section}</w:pPr></w:p>");
+                    self.closed = Some((at, section));
                 }
             }
         }
@@ -1016,6 +1032,17 @@ impl Writer<'_> {
             "div" if let Some(columns) = laid_out::beside(el) => {
                 self.finish_paragraph();
                 self.beside(el, columns);
+            }
+            "div" if let Some(colour) = front::panel(el) => {
+                self.finish_paragraph();
+                let across = across::is(el) && !self.across && self.look.columns > 1;
+                if across {
+                    self.go_across(true);
+                }
+                self.panel(el, colour);
+                if across {
+                    self.go_across(false);
+                }
             }
             "div" if own_styles::of(el, &self.look.own).is_some() => {
                 self.finish_paragraph();
@@ -1603,6 +1630,50 @@ impl Writer<'_> {
         self.body.push_str("</w:tbl><w:p/>");
     }
 
+    /// What a template stands on a panel of `colour`: a table of one row,
+    /// which is the only box in Word that lists and headings can share.
+    fn panel(&mut self, el: &HtmlElement, colour: &str) {
+        let width = self.text_width();
+        let mut cells = front::cells(el);
+        if cells.is_empty() {
+            cells.push((1.0, el));
+        }
+        let cells = cells
+            .into_iter()
+            .map(|(share, e)| ((width as f64 * share) as usize, e));
+        let cells: Vec<_> = cells.collect();
+        let _ = write!(
+            self.body,
+            "<w:tbl><w:tblPr><w:tblW w:w=\"{width}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>"
+        );
+        for (width, _) in &cells {
+            let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
+        }
+        self.body.push_str("</w:tblGrid><w:tr>");
+        let [side, top, bottom] = PANEL_EDGES;
+        let outside = self.room;
+        for (width, inside) in cells {
+            let _ = write!(
+                self.body,
+                "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{colour}\"/><w:tcMar><w:top w:w=\"{top}\" w:type=\"dxa\"/><w:left w:w=\"{side}\" w:type=\"dxa\"/><w:bottom w:w=\"{bottom}\" w:type=\"dxa\"/><w:right w:w=\"{side}\" w:type=\"dxa\"/></w:tcMar></w:tcPr>"
+            );
+            self.room = Some(width.saturating_sub(2 * side));
+            let start = self.body.len();
+            self.on_top = true;
+            self.children(inside);
+            self.finish_paragraph();
+            self.on_top = false;
+            // A cell must end with a paragraph.
+            if self.body.len() == start {
+                self.body.push_str("<w:p/>");
+            }
+            self.body.push_str("</w:tc>");
+        }
+        self.room = outside;
+        self.body.push_str("</w:tr></w:tbl>");
+        self.body.push_str(UNDER_PANEL);
+    }
+
     /// What the file says of itself.
     fn core(&self) -> String {
         let mut out = String::from(CORE);
@@ -1813,16 +1884,24 @@ impl Writer<'_> {
         }
         put("word/settings.xml", settings.as_bytes())?;
 
-        // The last section has at least one paragraph.
+        let mut section = self.section();
+        // The last section has at least one paragraph. After a table across
+        // the columns that would be on a page of its own, so the table's
+        // section is the last.
         if self.runs_on && self.body.len() == self.section {
-            self.body.push_str("<w:p/>");
+            if let Some((at, before)) = self.closed.take() {
+                self.body.truncate(at);
+                section = before;
+            }
+            if !self.body.ends_with("</w:p>") {
+                self.body.push_str("<w:p/>");
+            }
         }
         // Places with nothing after them to belong to.
         let waiting: String = self.waiting.concat();
         let document = format!(
             "{XML_HEAD}<w:document {NAMESPACES}><w:body>{}{waiting}{}</w:body></w:document>",
-            self.body,
-            self.section()
+            self.body, section
         );
         put("word/document.xml", document.as_bytes())?;
         // The page numbers of a contents list stand at the edge of the words.
@@ -1965,6 +2044,12 @@ const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/w
 const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 /// The most rows a table has that is kept on one page.
 const ON_ONE_PAGE: usize = 30;
+/// The room beside, over and under the words in a panel, in twentieths of a
+/// point. A paragraph has some under it already.
+const PANEL_EDGES: [usize; 3] = [280, 220, 100];
+/// Word needs a paragraph between two tables. This one is the gap between
+/// two panels.
+const UNDER_PANEL: &str = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"exact\"/></w:pPr></w:p>";
 /// The room Word leaves at each side of a cell, as the styles say.
 const CELL_EDGE: usize = 108;
 /// The least room a table's column has, in letters.

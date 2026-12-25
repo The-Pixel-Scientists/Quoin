@@ -54,6 +54,7 @@ mod nowhere;
 mod numbers;
 mod own_styles;
 pub mod page_pictures;
+mod panels;
 mod pdf_comments;
 mod pdf_update;
 mod pptx;
@@ -946,11 +947,19 @@ impl Compiler {
         let drawn = drawn.or(self.last.as_ref());
         type Writer<'a> =
             &'a dyn Fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
+        let looks = drawn.filter(|_| matches!(format, ExportFormat::Docx | ExportFormat::Html));
+        let looks = looks.map(|drawn| {
+            let look = look::Look::of(&self.world, Some(drawn));
+            front::Looks::of(&self.world, drawn, &look)
+        });
+        let looks = looks.unwrap_or_default();
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, drawn);
             let pages = docx_contents::pages(drawn);
             let mut look = look::Look::of(world, drawn);
             look.own = self.own_styles();
+            let used = |s: &&quoin_source::OwnStyle| own_styles::uses(document.root(), s);
+            look.own.extend(looks.styles.iter().filter(used).cloned());
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
             let paper = turns::Paper::of(world, document.root(), drawn, &look);
@@ -1025,8 +1034,16 @@ impl Compiler {
                     _ => boxes::As::Own,
                 };
                 boxes::settle(&mut document, boxes);
+                let front = match format {
+                    ExportFormat::Docx => Some(front::As::Boxes),
+                    ExportFormat::Latex => Some(front::As::Marks),
+                    ExportFormat::Html => Some(front::As::Panels),
+                    _ => None,
+                };
+                if let Some(how) = front {
+                    front::settle(&mut document, &world, &looks, how);
+                }
                 if world.marked.is_some() {
-                    front::settle(&mut document, &world);
                     let look = look::Look::of(&self.world, None);
                     // In a single column there is nothing to go across.
                     if look.columns > 1 {

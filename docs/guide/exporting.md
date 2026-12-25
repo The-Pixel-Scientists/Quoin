@@ -115,8 +115,9 @@ alt text says what the picture shows.
 ## Word document
 
 A document made from a template looks like it in Word: the same fonts, sizes and
-colours, margins, columns, table lines and width of pictures. Panels and coloured
-grounds stay behind, and white words on one of those take the colour of the headings.
+colours, margins, columns, table lines and width of pictures. What stands on a coloured
+panel, such as a report's summary, is in a shaded box. Lines that a template draws round
+or between things stay behind, and so do panels in the main text.
 The styles in Word have the look, so whatever is written there gets it too. The two
 fonts that come with Quoin, Source Serif 4 and Source Sans 3, go along inside the
 file, which makes it a little under a megabyte larger. Any other font has to be on the
@@ -200,7 +201,7 @@ first heading if there is none.
 ## Web page
 
 You get one file with the pictures inside it. It has the fonts, colours and table
-lines of the document and its template, and fits a phone as well as a large screen.
+lines of the document and its template, with its coloured panels, and fits a phone as well as a large screen.
 A font that is not on the reader's computer gives way to one like it. A wide table
 scrolls by itself, and pictures side by side go one under the other where there is no
 room. If you write a `style` of your own in Typst, the page has that and

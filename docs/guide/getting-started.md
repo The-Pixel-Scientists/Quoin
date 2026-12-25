@@ -76,8 +76,8 @@ they will in the finished document.
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
 - To highlight words to come back to, press Ctrl+Shift+H, and to strike them through,
-  Ctrl+Shift+X. Both are under **More** too. In Expert, **Text colour** is there as
-  well, with your template's colours first. It says when a colour is hard to read.
+  Ctrl+Shift+X. Both are under **More** too. For **Text colour**, press Ctrl+K and type
+  `colour`: your template's colours come first, and it says when one is hard to read.
   All three go with the document to a PDF, Word, slides, the web and LaTeX.
 - To put words in capitals or back in small letters, select them and press Shift+F3.
   Press it again for the next: small letters, a capital for each word, then all in
@@ -370,5 +370,6 @@ such as "export" or "zoom", or something to do to the writing, such as "footnote
 "landscape" or "tally". It knows the words other programs use, so "insert row",
 "word count" and "clear formatting" find what you mean, with the keys for it
 beside it. You can ask in your own words too, such as "how do I add page numbers",
-and a small slip in the typing does no harm. Some things are only in Expert mode, and it says so. Press Ctrl+/ for a
-list of every keyboard shortcut.
+and a small slip in the typing does no harm. Some things have no button in Basic, to
+keep it uncluttered, but you can still find them here. Press Ctrl+/ for a list of
+every keyboard shortcut.

@@ -4,14 +4,11 @@ A style is a look with a name, such as **Key finding** or **Term**. Give the
 same style to every paragraph of one kind, and you can change how all of them
 look in one go.
 
-Making a style needs Expert, which you can turn on in **Preferences** (Ctrl+,).
-In Basic you can use the styles a document has already.
-
 ## Make one
 
 1. Put the cursor in a paragraph, or select some words.
-2. Choose **More**, then **Styles**. You can also press Ctrl+K and type
-   `styles`.
+2. Press Ctrl+K and type `styles`. In Expert there is a **Styles** button under
+   **More** too.
 3. Type a name, and choose whether it is for **A whole paragraph** or **Some
    words**.
 4. Choose how it looks: font, size, bold, colour and so on. A paragraph can also

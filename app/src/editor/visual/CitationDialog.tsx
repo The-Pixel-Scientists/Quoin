@@ -14,6 +14,7 @@ import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import type { Changing } from './InsertTools.tsx';
 import { emptySource, inForm, SourceForm } from './SourceForm.tsx';
 import { DialogBody } from '../../ui/DialogBody.tsx';
+import { onEnter } from '../../ui/onEnter.ts';
 import { citationLabel } from './model.ts';
 import type { Citation, Edit, SourceRange } from './model.ts';
 
@@ -364,7 +365,7 @@ export function CitationDialog({ expert = true, open, at, change = null, bibliog
             </div>
           )}
           {items.length > 0 && (
-            <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+            <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" onKeyDown={onEnter(() => void go())}>
               <legend className="sr-only">What to cite</legend>
               {items.map((i) => (
                 <label key={idOf(i)} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', item === i && 'bg-accent-soft')}>
@@ -384,7 +385,7 @@ export function CitationDialog({ expert = true, open, at, change = null, bibliog
       ) : (
         <>
           <Find value={filter} onChange={setFilter} onEnter={() => void go()} />
-          <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+          <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" onKeyDown={onEnter(() => void go())}>
             <legend className="sr-only">What to cite</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
             {shown.map((c) => (

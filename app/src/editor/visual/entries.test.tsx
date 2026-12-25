@@ -81,6 +81,13 @@ it('adds the lists with Contents, in Expert', async () => {
   expect(send).toHaveBeenLastCalledWith({ op: 'insertContents', at: 7, of: 'glossary', title: 'Glossary' });
 });
 
+it('starts at the index when that is what was asked for, in Basic too', async () => {
+  const send = vi.fn(async (_: Edit) => {});
+  render(<PieceDialog first="index" piece={null} at={7} refused={null} send={send} onClose={() => {}} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Add index' }));
+  expect(send).toHaveBeenCalledWith({ op: 'insertContents', at: 7, of: 'index', title: 'Index' });
+});
+
 it('changes the title of an index that is there, and nothing else', async () => {
   const args = [{ type: 'content', name: 'title', inlines: [{ type: 'text', text: 'Index', marks: [], range }], range }, { type: 'value', name: 'columns', source: '3', range }] as unknown as Arg[];
   const piece = pieceOf(block('index-list', args));

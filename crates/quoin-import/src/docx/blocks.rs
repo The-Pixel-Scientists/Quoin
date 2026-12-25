@@ -78,6 +78,15 @@ impl Word<'_> {
                             }
                             continue;
                         }
+                        let table = match unboxed(table, n) {
+                            Ok(blocks) => {
+                                self.notes.add(Kind::Boxes, "");
+                                self.waiting = bookmarks;
+                                out.extend(blocks.into_iter().map(Piece::Block));
+                                continue;
+                            }
+                            Err(table) => table,
+                        };
                         if let Block::Table(t) = &table
                             && let Some(found) = equations::in_table(t)
                         {
@@ -1007,6 +1016,35 @@ fn rows(block: &Block) -> usize {
         Block::Figure { content, .. } => rows(content),
         _ => 0,
     }
+}
+
+/// What is in `table`, drawn as `node`, when it is no table but a box: one
+/// cell with no lines round it, or with a heading in it, which belongs with
+/// the other headings.
+fn unboxed(table: Block, node: Node) -> Result<Vec<Block>, Block> {
+    let Block::Table(mut t) = table else {
+        return Err(table);
+    };
+    let one = t.header.is_empty() && matches!(&t.rows[..], [row] if row.len() == 1);
+    let headed = || {
+        let heads = |b: &Block| matches!(b, Block::Heading { .. });
+        t.rows[0][0].blocks.iter().any(heads)
+    };
+    if one && (!is_lined(node) || headed()) {
+        return Ok(std::mem::take(&mut t.rows[0][0].blocks));
+    }
+    Err(Block::Table(t))
+}
+
+/// Whether a table of one cell has lines round it, or may have them from its
+/// style.
+fn is_lined(table: Node) -> bool {
+    let settings = child(table, "tblPr");
+    let borders = settings.and_then(|p| child(p, "tblBorders"));
+    let cell = all(table, "tcBorders").next();
+    let lines = borders.into_iter().chain(cell).flat_map(elements);
+    let drawn = |n: Node| !matches!(attr(n, "val"), None | Some("nil" | "none"));
+    settings.is_some_and(|p| child(p, "tblStyle").is_some()) || lines.into_iter().any(drawn)
 }
 
 /// Whether a table has nothing in it.

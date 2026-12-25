@@ -45,6 +45,9 @@ li { margin: 0.25em 0; }
 li > ul, li > ol { margin: 0.25em 0; }
 dt { font-weight: bold; }
 dd { margin: 0 0 0.75em 1.5em; }
+.template-panel { margin: 1.6em 0; padding: 1.1em 1.4em; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.template-panel > :first-child { margin-top: 0; }
+.template-panel > :last-child { margin-bottom: 0; }
 nav ol { padding-inline-start: 0; }
 nav ol ol { padding-inline-start: 1.5em; }
 sup, sub { line-height: 0; }

@@ -4,14 +4,10 @@ An index at the back of a document lists words with the pages they are on. A
 glossary lists words with what they mean. In Quoin you mark the words where they
 stand, and the lists make themselves and keep up as the document changes.
 
-Marking words and adding the lists needs Expert, which you can turn on in
-**Preferences** (Ctrl+,). In Basic, marks and lists that are already there stay
-as they are.
-
 ## Mark a word
 
 1. Select the word, or put the cursor right after it.
-2. Choose **More**, then **Index**. You can also press Ctrl+K and type `index`.
+2. Press Ctrl+K and type `index`. In Expert there is an **Index** button under **More** too.
 3. Choose which list it is for:
    - **The index**: change what the index calls it, if you like. To put it below
      another word, such as “north wall” below “harbour”, type that word under
@@ -28,9 +24,10 @@ glossary, once is enough. If you explain a word twice, the glossary uses the fir
 
 ## Print the lists
 
-Put the cursor where the list goes, usually on an empty line at the end. Choose
-**More**, then **Contents**, and pick **Index** or **Glossary**. The list covers
-the whole document, with all its chapters.
+Put the cursor where the list goes, usually on an empty line at the end. Press
+Ctrl+K, type `add an index`, and pick **Index** or **Glossary**. In Expert they are
+under **More**, then **Contents**, too. The list covers the whole document, with all
+its chapters.
 
 The index is in two columns. Three pages or more in a row are written as 4–6.
 Words are sorted without regard to capitals or accents.

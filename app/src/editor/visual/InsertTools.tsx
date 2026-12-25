@@ -5,11 +5,12 @@
 // writes the Typst. Numbers are never written: Typst counts footnotes,
 // headings and figures when it draws the page, so they follow any change.
 
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { cx } from '../../fairfold/cx.ts';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
+import { onEnter } from '../../ui/onEnter.ts';
 import { NO_EQUATIONS, drawEquationIn } from './model.ts';
 import type { Edit, EquationDrawing, Equations, RefTarget, Unnamed } from './model.ts';
 
@@ -162,7 +163,7 @@ function FootnoteDialog({ open, at, refused, send, onClose }: DialogBits) {
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={change ? 'Change the footnote' : 'Add a footnote'}
-      description={change ? 'Bold and italic words stay as they are, unless you change those words.' : 'It goes where the cursor was. Typst numbers footnotes on the page, so the numbers follow any change.'}
+      description={change ? 'Bold and italic words stay as they are, unless you change those words.' : 'It goes where the cursor was, and its words at the foot of the page. The numbers follow any change.'}
       actions={<Actions change={change} add="Add footnote" save="Save footnote" remove="Remove footnote" ready={ready} go={go} onRemove={() => change && void send({ op: 'deleteRange', from: change.from, to: change.to })} onClose={onClose} />}
     >
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
@@ -281,7 +282,7 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
               className={field}
             />
           </label>
-          <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+          <fieldset className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" onKeyDown={onEnter(go)}>
             <legend className="sr-only">What to point at</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
             {shown.map((t) => (
@@ -319,11 +320,6 @@ function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
     if (url.trim() === change.now || full === change.now) onClose();
     else void send({ op: 'setLink', from: change.from, to: change.to, url: full });
   };
-  const onEnter = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    go();
-  };
   const remove = () => change && void send({ op: change.bare ? 'deleteRange' : 'removeLink', from: change.from, to: change.to });
   return (
     <Dialog
@@ -340,12 +336,12 @@ function LinkDialog({ open, at, refused, send, onClose }: DialogBits) {
           {!change && !selected && (
             <label className="flex flex-col gap-1.5 text-sm font-semibold">
               Words to show
-              <input data-autofocus value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={onEnter} placeholder="The address itself" className={field} />
+              <input data-autofocus value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={onEnter(go)} placeholder="The address itself" className={field} />
             </label>
           )}
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
             Web or email address
-            <input {...(change || selected ? { 'data-autofocus': true } : {})} type="url" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={onEnter} className={field} />
+            <input {...(change || selected ? { 'data-autofocus': true } : {})} type="url" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={onEnter(go)} className={field} />
           </label>
         </>
       )}
