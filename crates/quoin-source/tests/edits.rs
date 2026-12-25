@@ -809,6 +809,31 @@ fn enter_in_or_after_bold_text_splits_cleanly() {
 }
 
 #[test]
+fn enter_in_a_heading_leaves_its_words_a_heading() {
+    for (source, then) in [
+        (
+            "One.\n\n== |The harbour\n\nTwo.",
+            "One.\n\n\n\n== The harbour\n\nTwo.",
+        ),
+        ("== The |harbour\n\nTwo.", "== The\n\n== harbour\n\nTwo."),
+        (
+            "== The *old| port* <port>\n",
+            "== The *old*\n\n== *port* <port>\n",
+        ),
+        ("== *|The harbour*\n", "\n\n== *The harbour*\n"),
+        // At its end a paragraph comes next.
+        ("== *The harbour|*\n\nTwo.", "== *The harbour*\n\n\n\nTwo."),
+        ("== The harbour|\n\nTwo.", "== The harbour\n\n\n\nTwo."),
+        ("== The harbour <port>|\n", "== The harbour <port>\n\n\n"),
+    ] {
+        let at = source.find('|').unwrap();
+        let mut doc = open(&source.replace('|', ""));
+        doc.apply(&doc.split_block(at).unwrap()).unwrap();
+        assert_eq!(doc.source(), then);
+    }
+}
+
+#[test]
 fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     // #122: the empty line Return leaves becomes an item or heading.
     let mut doc = open("Intro.\n\n\n");
@@ -840,9 +865,15 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
         ("\\#\\#", Some("== ")),
         ("Tea \\-\\-", Some("Tea \u{2013} ")),
         ("- Tea --", Some("- Tea \u{2013} ")),
+        ("Tea.\\.\\.", Some("Tea\u{2026} ")),
+        ("Tea...|cups", Some("Tea\u{2026} cups")),
         // Elsewhere they stay as they are.
         ("Tea -", None),
         ("Tea--", None),
+        ("Tea -\\-\\-", None),
+        ("Tea.\\.\\.\\.", None),
+        ("Tea..", None),
+        ("1990\\.", None),
         ("Tea \\#", None),
         ("- \\#", None),
         ("\\#|Ports\nand ships", None),
@@ -850,11 +881,55 @@ fn lists_start_on_an_empty_line_and_end_on_an_empty_item() {
     ] {
         let at = source.find('|').unwrap_or(source.len());
         let mut doc = open(&source.replace('|', ""));
-        let made = doc.signs(at).map(|patch| {
+        let made = doc.signs(at, " ").map(|patch| {
             doc.apply(&patch).unwrap();
             doc.source().to_string()
         });
         assert_eq!(made.as_deref(), then, "{source}");
+    }
+}
+
+#[test]
+fn two_hyphens_between_words_are_a_dash_once_the_next_word_starts() {
+    for (source, typed, then) in [
+        ("One\\-\\-", "t", Some("One\u{2014}t")),
+        (
+            "One (two)\\-\\-",
+            "three is",
+            Some("One (two)\u{2014}three is"),
+        ),
+        ("1990\\-\\-", "5", Some("1990\u{2013}5")),
+        ("One \\-\\-", "help", None),
+        // One that was there before, and an address.
+        ("London--", "P", None),
+        ("One https:\\/\\/a.org\\/b\\-\\-", "c", None),
+        ("www.a\\-\\-", "c", None),
+        ("One\\-\\-\\-", "two", None),
+        ("One\\-", "two", None),
+        ("One\\-\\-", "*", None),
+    ] {
+        let mut doc = open(source);
+        let made = doc.signs(source.len(), typed).map(|patch| {
+            doc.apply(&patch).unwrap();
+            doc.source().to_string()
+        });
+        assert_eq!(made.as_deref(), then, "{source}");
+    }
+}
+
+#[test]
+fn a_year_at_the_start_of_a_line_is_not_a_list() {
+    for (source, then) in [
+        ("One.\n\n1990", "One.\n\n1990\\."),
+        ("- 1990", "- 1990\\."),
+        ("One.\n\n3", "One.\n\n3."),
+        ("In 1990", "In 1990."),
+        ("#quote(block: true)[1990]", "#quote(block: true)[1990\\.]"),
+    ] {
+        let mut doc = open(source);
+        let at = source.trim_end_matches(']').len();
+        doc.apply(&doc.insert_text(at, ".").unwrap()).unwrap();
+        assert_eq!(doc.source(), then);
     }
 }
 

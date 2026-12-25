@@ -384,11 +384,16 @@ pub struct Document {
     config: Config,
 }
 
+/// The most figures a number that starts a list item has. More are a year or
+/// an amount.
+const MOST_FIGURES: usize = 3;
+
 /// What a space typed after `typed` makes of the signs at its end, as in most
 /// word processors: how many bytes of them go, and what comes instead. At the
 /// start of a paragraph `-`, `+`, `*` or `1.` starts a list (#122) and `#`,
 /// `##` and so on a heading (#269). Two hyphens with a space on each side
-/// are a dash, unless they are in code or maths, which never come here.
+/// are a dash, and three dots an ellipsis, unless they are in code or maths,
+/// which never come here.
 fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
     let plain = typed.replace('\\', "");
     if paragraph && !plain.is_empty() {
@@ -396,7 +401,9 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
         let sign = match plain.as_str() {
             "-" | "*" => Some("- ".to_string()),
             "+" => Some("+ ".to_string()),
-            _ if !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()) => {
+            _ if (1..=MOST_FIGURES).contains(&number.len())
+                && number.bytes().all(|c| c.is_ascii_digit()) =>
+            {
                 Some("+ ".to_string())
             }
             _ if plain.len() <= 6 && plain.bytes().all(|c| c == b'#') => {
@@ -408,10 +415,48 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
             return Some((typed.len(), sign));
         }
     }
-    let hyphens = ["\\-\\-", "-\\-", "\\--", "--"]
+    let dots = typed.trim_end_matches(['.', '\\']);
+    let tail = &typed[dots.len()..];
+    if tail.replace('\\', "") == "..." && !tail.contains("\\\\") {
+        return Some((tail.len(), "\u{2026} ".to_string()));
+    }
+    let (before, hyphens) = two_hyphens(typed)?;
+    before
+        .ends_with(' ')
+        .then(|| (hyphens, "\u{2013} ".to_string()))
+}
+
+/// Two hyphens as they are written when they are typed.
+const TYPED: &str = "\\-\\-";
+
+/// What is before the two hyphens that `typed` ends with, and how long they
+/// are in the source.
+fn two_hyphens(typed: &str) -> Option<(&str, usize)> {
+    [TYPED, "-\\-", "\\--", "--"]
         .into_iter()
-        .find(|h| typed.strip_suffix(h).is_some_and(|t| t.ends_with(' ')))?;
-    Some((hyphens.len(), "\u{2013} ".to_string()))
+        .find_map(|h| Some((typed.strip_suffix(h)?, h.len())))
+        .filter(|(before, _)| !before.ends_with('-'))
+}
+
+/// The dash that two hyphens between words are once the next word starts:
+/// the long one, as in most word processors, or the short one between
+/// figures, as in 1990--1995.
+fn dash_between(typed: &str, next: char) -> Option<(usize, char)> {
+    // Typst reads two without a backslash as a dash already, and it is not
+    // one just typed.
+    let before = typed.strip_suffix(TYPED)?;
+    let word = before.rsplit(char::is_whitespace).next()?;
+    // An address is words until the space after it.
+    if word.contains([':', '/', '@']) || word.starts_with("www.") {
+        return None;
+    }
+    let last = before.chars().next_back()?;
+    let dash = match (last, next) {
+        (l, n) if l.is_ascii_digit() && n.is_ascii_digit() => '\u{2013}',
+        (l, n) if (l.is_alphanumeric() || l == ')') && n.is_alphanumeric() => '\u{2014}',
+        _ => return None,
+    };
+    Some((TYPED.len(), dash))
 }
 
 impl Document {
@@ -545,15 +590,27 @@ impl Document {
         Ok(self.apart_from_code(self.insert_plain(at, text)?))
     }
 
-    /// What a space typed at `at` makes of the signs before it, such as a
-    /// list of `-` at the start of a paragraph. The patch takes the signs up
-    /// to `at`, and puts in what comes in place of them and the space.
-    pub fn signs(&self, at: usize) -> Option<Patch> {
+    /// What `text`, typed at `at`, makes of the signs before it: a space
+    /// makes a list of `-` at the start of a paragraph, and a letter a dash
+    /// of two hyphens. The patch takes the signs up to `at`, and puts in what
+    /// comes in place of them and of `text`.
+    pub fn signs(&self, at: usize, text: &str) -> Option<Patch> {
         let block = self.owned_block_for(&(at..at)).ok()?;
         if matches!(block.kind, BlockKind::Break | BlockKind::Comment) || at < block.range.start {
             return None;
         }
         let typed = self.src.text().get(block.range.start..at)?;
+        if text != " " {
+            // Plain words need no signs of their own to stay as they are.
+            if !text.chars().all(|c| c.is_alphanumeric() || c == ' ') {
+                return None;
+            }
+            let (sign, dash) = dash_between(typed, text.chars().next()?)?;
+            return Some(Patch {
+                range: at - sign..at,
+                text: format!("{dash}{text}"),
+            });
+        }
         // Only its first line would go in the list or the heading.
         let line = block.kind == BlockKind::Paragraph
             && !self.src.text()[at..block.range.end.max(at)]
@@ -583,10 +640,25 @@ impl Document {
         }
         let before = self.src.text()[..at].chars().next_back();
         let after = self.src.text()[at..].chars().next();
+        let mut text = escape_text(text, before, after);
+        if text.starts_with('.') && self.after_a_year(at) {
+            text.insert(0, '\\');
+        }
         Ok(Patch {
             range: at..at,
-            text: escape_text(text, before, after),
+            text,
         })
+    }
+
+    /// Whether all that is before `at` on its line, or in its brackets, is a number too long to
+    /// start a list item: "1990." there is the start of a sentence.
+    fn after_a_year(&self, at: usize) -> bool {
+        let line = &self.src.text()[..at];
+        let line = &line[line.rfind('\n').map_or(0, |i| i + 1)..];
+        let before = line.trim_end_matches(|c: char| c.is_ascii_digit());
+        line.len() - before.len() > MOST_FIGURES
+            && (nothing_but_a_marker(before)
+                || before.strip_suffix('[').is_some_and(|b| !b.ends_with('\\')))
     }
 
     /// Typing into an empty paragraph: Enter at the end of a block leaves
@@ -1124,11 +1196,11 @@ impl Document {
                 });
             }
         }
-        let text = match block.kind {
+        let mut text = match block.kind {
             BlockKind::Paragraph => "\n\n".to_string(),
             BlockKind::ListItem => format!("\n{}- ", self.indent_of(block.range.start)),
             BlockKind::EnumItem => format!("\n{}+ ", self.indent_of(block.range.start)),
-            // A heading splits into the heading and a paragraph after it.
+            // A paragraph comes after a heading.
             BlockKind::Heading(_) => "\n\n".to_string(),
             _ => return Err(EditError::WrongKind),
         };
@@ -1136,6 +1208,24 @@ impl Document {
         // line and opens it again on the new one; at either end of it the
         // split moves outside (#120).
         let (at, closes, opens) = self.split_markup(at, None);
+        if matches!(block.kind, BlockKind::Heading(_)) {
+            let own = &self.src.text()[block.range.clone()];
+            let signs = own.len() - own.trim_start_matches('=').trim_start_matches(' ').len();
+            let words = block.range.start + signs;
+            let rest = self.src.text()[at.max(words)..block.range.end.max(at)].trim();
+            // The label a heading ends with is not of its words.
+            if !rest.is_empty() && !rest.starts_with('<') {
+                // At its start, the empty line goes above it.
+                if at <= words {
+                    return Ok(Patch {
+                        range: block.range.start..block.range.start,
+                        text,
+                    });
+                }
+                // Within it, both parts are headings.
+                text.push_str(&own[..signs]);
+            }
+        }
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
         let src = self.src.text().as_bytes();
@@ -2049,7 +2139,7 @@ fn numbered(line: &str) -> Option<Pasted> {
     let digits = t.chars().take_while(char::is_ascii_digit).count();
     t[digits..]
         .strip_prefix(['.', ')'])
-        .filter(|r| (1..=3).contains(&digits) && r.starts_with([' ', '\t']))
+        .filter(|r| (1..=MOST_FIGURES).contains(&digits) && r.starts_with([' ', '\t']))
         .map(|r| Pasted::Numbered(t[..=digits].to_string(), r.trim().replace('\t', " ")))
 }
 

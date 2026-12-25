@@ -41,8 +41,12 @@ they will in the finished document.
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph.
 - Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
-  `- ` a list and `1. ` a numbered one. Two hyphens with a space on each side become a
-  dash. To keep what you typed, undo once.
+  `- ` a list and `1. ` a numbered one. To keep what you typed, undo once.
+- Two hyphens between words become a long dash, and with a space on each side, or
+  between figures as in 1990--1995, a short one. Three dots and a space become an
+  ellipsis. Undo once gives back what you typed.
+- Enter at the end of a heading starts a plain paragraph. At its start it makes room
+  above, and in the middle it makes two headings.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
@@ -174,9 +178,9 @@ works out alone.
 
 ## Find and replace words
 
-Press Ctrl+F while you write. Enter goes to the next match and Shift+Enter to the
-one before. **Replace** changes the one you are on, and **Replace all** changes
-them all.
+Press Ctrl+F while you write, or Ctrl+H on Windows and Linux. Enter goes to the next
+match and Shift+Enter to the one before. **Replace** changes the one you are on, and
+**Replace all** changes them all.
 
 In a document with more than one file, tick **Every file** to look in all of them.
 The matches are listed file by file; click one to go to it. **Replace all** then

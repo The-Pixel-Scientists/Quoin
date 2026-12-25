@@ -620,6 +620,17 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(document.activeElement).toBe(writing));
   });
 
+  it('opens Find with the keys other word processors have for Replace', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    render(<App backend={visualBackend().backend} />);
+    const user = userEvent.setup();
+    const writing = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    act(() => writing.focus());
+    await user.keyboard('{Control>}h{/Control}');
+    expect(document.activeElement).toBe(await screen.findByRole('textbox', { name: 'Find' }));
+    expect(screen.getByRole('textbox', { name: 'Replace with' })).toBeTruthy();
+  });
+
   it('gives the keyboard to the pages, then back to the writing where the cursor was (issue #168)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, edits } = visualBackend();

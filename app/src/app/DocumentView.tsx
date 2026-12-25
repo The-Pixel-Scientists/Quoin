@@ -87,7 +87,7 @@ import type { Zoom } from '../preview/PagePreview.tsx';
 import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
-import { Icon } from '../ui/icons.tsx';
+import { Icon, isMac } from '../ui/icons.tsx';
 import { useGrammar } from './grammar.ts';
 import { fileNames, useStore } from './store.tsx';
 import type { Diagnostic, Finding, PagePoint, Rest, Target, FramePicture } from './backend.ts';
@@ -279,6 +279,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [settingsOpen, setSettingsOpen] = useState(false);
   const findKey = useRef('Mod+F');
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
+  // Replace has these keys in most word processors. On a Mac they hide the
+  // window, and a preset may give them to something else.
+  const replaceKey = useRef<string | null>(null);
+  replaceKey.current = isMac || Object.values(shortcuts ?? {}).includes('Mod+H') ? null : 'Mod+H';
   // A document just made: once its writing is on screen, the cursor goes in (#128).
   const { made, toasts, dismiss } = useStore();
   const readyNew = useRef(made !== null && made === doc?.root);
@@ -1096,7 +1100,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!matches(e, findKey.current) || !pane.current) return;
+      if (!(matches(e, findKey.current) || (replaceKey.current && matches(e, replaceKey.current))) || !pane.current) return;
       e.preventDefault();
       setFinding(true);
     };
