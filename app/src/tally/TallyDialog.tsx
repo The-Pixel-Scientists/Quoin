@@ -284,7 +284,7 @@ export function TallyDialog({ open, at, use, tally, apply, onNewer, onClose }: P
                     {result.sentences.map((s) => (
                       <div key={s.name} className="flex items-start gap-3">
                         <p className="flex-1">{s.text}</p>
-                        {has[0] === 'sentences' && has[1] === s.name ? <span className="py-1.5 text-muted">In use here</span> : <Button aria-label={`${verb} this sentence${instead}: ${s.text}`} onClick={() => void pick({ kind: 'sentence', name: s.name })}>{verb} sentence</Button>}
+                        {has[0] === 'sentences' && has[1] === s.name ? <span className="py-1.5 text-muted">In use here</span> : <Button aria-label={`${verb} sentence${instead}: ${s.text}`} onClick={() => void pick({ kind: 'sentence', name: s.name })}>{verb} sentence</Button>}
                       </div>
                     ))}
                   </section>
@@ -297,7 +297,7 @@ export function TallyDialog({ open, at, use, tally, apply, onNewer, onClose }: P
                           <h3 className="font-semibold">{t.name}</h3>
                           {inText && <p className="text-muted">{use ? 'Choose a number to use it here instead.' : 'Choose a number to put it in your text.'}</p>}
                         </div>
-                        {asTable && (has[0] === 'tables' && has[1] === t.name ? <span className="py-1.5 text-muted">In use here</span> : <Button aria-label={`${verb} the table ${t.name}${instead}`} onClick={() => void pick({ kind: 'table', table: t })}>{verb} table</Button>)}
+                        {asTable && (has[0] === 'tables' && has[1] === t.name ? <span className="py-1.5 text-muted">In use here</span> : <Button aria-label={`${verb} table${instead}: ${t.name}`} onClick={() => void pick({ kind: 'table', table: t })}>{verb} table</Button>)}
                       </div>
                       <Figures table={t} chosen={has[0] === 'tables' && has[1] === t.name && has[2] === 'cells' ? JSON.stringify(has.slice(3)) : null} onPick={inText ? (row, column) => void pick({ kind: 'number', table: t.name, row, column }) : null} />
                     </section>
@@ -307,7 +307,7 @@ export function TallyDialog({ open, at, use, tally, apply, onNewer, onClose }: P
                     <section key={c.name} aria-label={`Chart: ${c.name}`} className="flex flex-col gap-2 border-t border-divider pt-3">
                       <div className="flex items-start gap-3">
                         <h3 className="flex-1 font-semibold">{c.headline || c.title}</h3>
-                        {c.svg && <Button aria-label={`Add the chart ${c.title}`} onClick={() => void pick({ kind: 'chart', chart: c })}>Add chart</Button>}
+                        {c.svg && <Button aria-label={`Add chart: ${c.title}`} onClick={() => void pick({ kind: 'chart', chart: c })}>Add chart</Button>}
                       </div>
                       {c.svg ? (
                         // As a picture, so nothing in it can run or be fetched.

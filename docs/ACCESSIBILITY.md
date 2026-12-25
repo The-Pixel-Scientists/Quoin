@@ -33,6 +33,9 @@ for the app and PDF/UA-1 for the PDFs it makes.
 | What | With | When |
 | --- | --- | --- |
 | Most screens and dialogs, contrast aside | axe, in the tests | On each change |
+| The main window and 30 dialogs, contrast too, in light and dark | axe, in Chromium | December 2026 |
+| Windows' contrast themes, for what is chosen and what is not | Forced colours in Chromium, on Linux | December 2026 |
+| A small laptop's screen at 200% (683 by 330), and wider spacing between letters, words and lines | Chromium, on Linux | December 2026 |
 | The main window, the dialogs and the panels in the app itself | Keyboard only, on Linux | December 2026 |
 | The same | Orca 46, on Linux | December 2026 |
 | PDFs of the templates and samples | veraPDF, for PDF/UA-1 and PDF/A-2b | On each change |
@@ -42,6 +45,9 @@ one every day.
 
 ## Known to fall short
 
+- On Linux, Orca keeps single letters for going round a web page, such as T for the next
+  table, and takes this window for one, so some letters never reach the writing. Press
+  **Orca+Z** (Insert+Z on most keyboards) once to turn that off, then write as usual.
 - On Linux, Orca does not read out messages as they appear, such as "Saved". The app marks
   them to be read, and Orca does not act on that in this kind of window.
 - On Linux, and probably on a Mac, the web view does not tell a screen reader about

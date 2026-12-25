@@ -325,12 +325,12 @@ describe('the visual editor', () => {
     const onAlt = vi.fn();
     const ref = createRef<VisualEditorHandle>();
     render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onAlt={onAlt} />);
-    const button = screen.getByRole('button', { name: 'Add alt text' });
+    const button = screen.getByRole('button', { name: 'Add alt text: a.png' });
     expect(screen.getByText(/No alt text/)).toBeTruthy();
     fireEvent.click(button);
     const picture = { call: { start: at('image('), end: at(', caption') }, path: 'a.png', alt: null, look: { width: null, stands: 'middle', fixed: true } };
     expect(onAlt).toHaveBeenCalledWith(picture);
-    fireEvent.click(screen.getByRole('button', { name: 'Size' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Size: a.png' }));
     expect(onAlt).toHaveBeenLastCalledWith(picture, 'size');
   });
 

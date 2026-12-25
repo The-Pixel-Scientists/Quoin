@@ -42,6 +42,16 @@ describe('a new document', () => {
   });
 
   it.each([
+    ['settings', view],
+    ['a comment and settings', { ...view, blocks: view.blocks.map((b, i) => (i === 0 ? { ...b, kind: { type: 'comment' } } : b)) } as EditorView],
+  ])('starts with the cursor in the writing, not on %s above it', (_name, view) => {
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onCaret={() => {}} onPlace={() => {}} />);
+    const start = view.source.lastIndexOf('Untitled');
+    expect(ref.current!.selection()).toMatchObject({ from: start, to: start });
+  });
+
+  it.each([
     ['Enter', { key: 'Enter' }, { op: 'splitBlock', at: end }],
     ['Backspace', { key: 'Backspace' }, { op: 'deleteRange', from: end - 1, to: end }],
     ['Ctrl+Z', { key: 'z', ctrlKey: true }, { op: 'undo' }],

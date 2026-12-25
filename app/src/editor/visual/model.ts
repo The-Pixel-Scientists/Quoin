@@ -645,6 +645,7 @@ export const schema = new Schema({
           b.dataset['action'] = action;
           b.dataset['from'] = String(at);
           b.textContent = words;
+          b.setAttribute('aria-label', `${words}: ${file}`);
           foot.append(b);
         };
         button(chart ? 'Change chart' : 'Change table', 'data', n.attrs['from'] as number);

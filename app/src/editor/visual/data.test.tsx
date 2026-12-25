@@ -272,11 +272,11 @@ describe('live data in the text', () => {
     expect(box.querySelectorAll('.q-data svg')).toHaveLength(2);
     expect(screen.getByRole('img', { name: 'Chart from data/survey.csv. Wales leads.' })).toBeTruthy();
     expect(box.querySelector('figcaption')?.textContent).toBe('Trust by nation');
-    fireEvent.click(button('Change chart'));
+    fireEvent.click(button('Change chart: data/survey.csv'));
     expect(onData).toHaveBeenLastCalledWith(chart);
-    fireEvent.click(button('Change table'));
+    fireEvent.click(button(/^Change table: /));
     expect(onData).toHaveBeenLastCalledWith(table);
-    fireEvent.click(button('Change alt text'));
+    fireEvent.click(button('Change alt text: data/survey.csv'));
     expect(onAlt).toHaveBeenCalledWith(expect.objectContaining({ alt: 'Wales leads.' }));
   });
 

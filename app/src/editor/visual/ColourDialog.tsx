@@ -86,7 +86,7 @@ export function ColourDialog({ open, at, now, template, apply, onClose }: Props)
               onClick={() => setTyped(c.value)}
               className={cx('flex min-h-control items-center gap-2 rounded-md border px-2.5 text-sm', colour === c.value ? 'border-accent bg-accent-soft' : 'border-divider hover:bg-sunken')}
             >
-              <span aria-hidden className="size-4 rounded-sm border border-edge" style={{ background: c.value }} />
+              <span aria-hidden className="size-4 rounded-sm border border-edge forced-color-adjust-none" style={{ background: c.value }} />
               {c.name}
             </button>
           ))}

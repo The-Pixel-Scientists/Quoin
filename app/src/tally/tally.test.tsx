@@ -95,15 +95,15 @@ describe('taking figures from Tally', () => {
 
   it('adds a sentence, a table and a chart whose words follow it', async () => {
     const { edits, user } = open();
-    await user.click(await screen.findByRole('button', { name: /^Add this sentence/ }));
-    await user.click(screen.getByRole('button', { name: 'Add the table Q1. Sex' }));
-    await user.click(screen.getByRole('button', { name: 'Add the chart Sex' }));
+    await user.click(await screen.findByRole('button', { name: /^Add sentence/ }));
+    await user.click(screen.getByRole('button', { name: 'Add table: Q1. Sex' }));
+    await user.click(screen.getByRole('button', { name: 'Add chart: Sex' }));
     expect(edits).toEqual([
       { op: 'insertData', at: 12, item: { type: 'value', file, at: at('sentences', 'Finding') } },
       { op: 'insertData', at: 12, item: { type: 'table', file, at: at('tables', 'Q1. Sex', 'print') }, caption: 'Sex' },
       { op: 'insertPicture', at: 12, path: 'tally/clinic-a1-sex.svg', alt: '', altFrom: { type: 'value', file, at: at('charts', 'Sex', 'description') }, caption: 'Sex' },
     ]);
-    expect(screen.queryByRole('button', { name: 'Add the chart Age' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add chart: Age' })).toBeNull();
     expect(screen.getByText(/has no picture in the project/)).toBeTruthy();
   });
 
