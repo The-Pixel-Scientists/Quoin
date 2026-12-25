@@ -28,6 +28,9 @@ pub struct Doc {
     /// The size of body text, in points.
     pub text_size: Option<f64>,
     pub justified: bool,
+    /// How far in a paragraph that follows another starts, in ems. There is
+    /// no space between them then.
+    pub indent: Option<f64>,
     /// Numbers the headings: all of them, or those below the title.
     pub numbered: bool,
     /// How the numbers of headings show, when it is not `1.1`.

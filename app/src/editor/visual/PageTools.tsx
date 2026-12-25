@@ -37,6 +37,7 @@ interface Props<P extends Piece | null> {
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
 export function PieceDialog({ piece, at, expert = false, onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+  if (piece?.name === 'line') return null;
   return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} expert={expert} {...rest} />;
 }
 

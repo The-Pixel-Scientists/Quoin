@@ -66,6 +66,8 @@ they will in the finished document.
   you choose. **What to list** makes it a list of the figures or the tables that
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
+- Type `---` or `***` on a line of its own and press Enter for a line across the page. It
+  is in the command palette too. Backspace just after it takes it out.
 - For a wide table, put a page break before it, click the break and tick **Turn the
   pages after it on their side**. Do the same after the table to turn them upright
   again. To have the whole document on its side, choose that in **Settings**.
@@ -178,7 +180,8 @@ are written in Typst. Click one to see what it says and change it.
 
 **Settings** at the top changes the whole document: its title, paper, margins,
 language, fonts, text size and the space between lines, and whether both edges
-of the text line up. It also has columns, and numbers for the lines, which
+of the text line up. **Between paragraphs** is a space, or an indented first line
+as in a novel or a journal. It also has columns, and numbers for the lines, which
 journals often ask for so that reviewers can point to one. Word and LaTeX files
 take these with them. In columns, the title runs across all of them, and so can a
 picture or table: tick **Run across all the columns** in the size of the picture,

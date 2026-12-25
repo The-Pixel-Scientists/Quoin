@@ -54,7 +54,7 @@ const NODES: Record<string, (node: PMNode) => DOMOutputSpec> = {
     return ['figcaption', { class: 'q-caption' }, ...(before ? [['span', { class: 'q-before', contenteditable: 'false' }, before]] : []), ['span', 0]];
   },
   fixed: (node) => (node.attrs['setting'] || node.attrs['comment'] ? GONE : ['p', { class: 'q-block q-fixed', contenteditable: 'false' }, node.attrs['label'] as string]),
-  piece: (node) => (node.attrs['name'] === 'pagebreak' ? ['div', { class: 'q-block q-piece', contenteditable: 'false', style: 'page-break-after: always' }] : GONE),
+  piece: (node) => (node.attrs['name'] === 'pagebreak' ? ['div', { class: 'q-block q-piece', contenteditable: 'false', style: 'page-break-after: always' }] : node.attrs['name'] === 'line' ? ['hr'] : GONE),
   slot: () => GONE,
   data: (node) => ['p', { class: 'q-data', contenteditable: 'false' }, (node.attrs['alt'] ?? node.attrs['words']) as string],
   frame: (node) => {

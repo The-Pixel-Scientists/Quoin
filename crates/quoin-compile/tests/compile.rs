@@ -935,6 +935,71 @@ mod export {
     }
 
     #[test]
+    fn who_a_quotation_is_from_is_on_the_right() {
+        let text = "#quote(block: true, attribution: [Ada])[Read the bar.]\n\nShe said #quote(attribution: [Ada])[so].\n";
+        let folder = Folder::new("quotation-from", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
+        let from = "<div style=\"text-align: right\">— Ada</div>";
+        assert_eq!(web.matches(from).count(), 1, "{web}");
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        assert_eq!(word.matches("<w:jc w:val=\"right\"/>").count(), 1, "{word}");
+        let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        assert!(tex.contains("\\begin{flushright}\n— Ada"), "{tex}");
+    }
+
+    /// Only the first line of a paragraph that follows another starts
+    /// further in (#374).
+    #[test]
+    fn first_lines_start_further_in_everywhere() {
+        let text = "#set par(first-line-indent: 1.5em, spacing: 0.65em)\n\n= One\n\nAlpha.\n\nBeta.\n\n- Item\n\nGamma.\n\nDelta.\n\n#align(center)[Middle.]\n\n#line(length: 100%)\n\nEpsilon.\n\n#table(columns: 1, [Cell])\n";
+        let folder = Folder::new("first-lines", &[("main.typ", text)]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = file(ExportFormat::Docx);
+        let styles = docx_part(&word, "word/styles.xml");
+        let style = styles.lines().find(|l| l.contains("\"BodyText\"")).unwrap();
+        let settings = "<w:ind w:firstLine=\"330\"/><w:contextualSpacing/>";
+        assert!(style.contains(settings), "{style}");
+        let body = docx_part(&word, "word/document.xml");
+        let of = |words: &str| {
+            let at = body.find(&format!(">{words}<")).unwrap();
+            let start = body[..at].rfind("<w:p>").unwrap();
+            &body[start..at]
+        };
+        for (words, further) in [
+            ("Alpha.", false),
+            ("Beta.", true),
+            ("Gamma.", false),
+            ("Delta.", true),
+            ("Epsilon.", false),
+        ] {
+            let p = of(words);
+            assert!(p.contains("\"BodyText\""), "{p}");
+            let flush = p.contains("<w:ind w:firstLine=\"0\"/>");
+            assert_eq!(!flush, further, "{words}: {p}");
+        }
+        for words in ["Item", "Middle.", "Cell"] {
+            assert!(!of(words).contains("BodyText"), "{words}");
+        }
+        let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        assert!(tex.contains("\\setlength{\\parindent}{1.5em}"), "{tex}");
+        assert!(!tex.contains("parskip"), "{tex}");
+        let web = String::from_utf8(file(ExportFormat::Html)).unwrap();
+        assert!(web.contains("p + p { text-indent: 1.5em; }"), "{web}");
+
+        // One with a space between them says so.
+        let folder = Folder::new("spaced", &[("main.typ", "Alpha.\n\nBeta.\n")]);
+        let mut compiler = open(&folder);
+        let mut file = |format| compiler.export(&format).unwrap().remove(0);
+        let word = docx_part(&file(ExportFormat::Docx), "word/document.xml");
+        assert!(!word.contains("BodyText"), "{word}");
+        let tex = docx_part(&file(ExportFormat::Latex), "main.tex");
+        assert!(tex.contains("\\usepackage{parskip}"), "{tex}");
+    }
+
+    #[test]
     fn a_justified_word_document_does_not_pull_short_lines_apart() {
         let text = "#set par(justify: true)\n\n#outline()\n\n= One\n\nQuay House \\ Port Ellis\n";
         let folder = Folder::new("docx-justified", &[("main.typ", text)]);

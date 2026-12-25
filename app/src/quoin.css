@@ -119,6 +119,13 @@
 .q-visual .q-block {
   margin-block: 0 0.75em;
 }
+/* Only a paragraph that follows another starts further in, as on the pages (#374). */
+.q-indented .q-visual .q-paragraph:not(.q-title):has(+ p.q-paragraph) {
+  margin-block-end: 0;
+}
+.q-indented .q-visual .q-paragraph:not(.q-title) + p.q-paragraph {
+  text-indent: 1.5em;
+}
 .q-visual .q-heading {
   font-weight: 650;
   line-height: 1.25;
@@ -215,6 +222,16 @@
   border: 1px solid var(--color-divider);
   border-radius: 0.3em;
   background: var(--color-sunken);
+}
+/* The room above and below is part of it, so there is something to click. */
+.q-visual .q-piece-line {
+  align-items: center;
+  height: 1.2em;
+}
+.q-visual .q-piece-line::before {
+  content: '';
+  flex: 1;
+  border-top: 1px solid currentColor;
 }
 .q-visual .q-piece-pagebreak {
   align-items: center;

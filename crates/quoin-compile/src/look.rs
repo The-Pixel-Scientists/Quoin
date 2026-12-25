@@ -27,6 +27,9 @@ pub(crate) struct Look {
     /// From one line to the next, in ems.
     line: Option<f64>,
     justify: bool,
+    /// How far in a paragraph that follows another starts, in ems (#374),
+    /// and whether there is no more between the two than between lines.
+    indent: Option<(f64, bool)>,
     /// How many the text is in, from 1.
     pub(crate) columns: usize,
     /// Whether the title runs across them.
@@ -43,6 +46,18 @@ pub(crate) struct Look {
 fn number(value: Option<String>, unit: &str) -> Option<f64> {
     let n: f64 = value?.trim().strip_suffix(unit)?.trim().parse().ok()?;
     (n.is_finite() && n > 0.0 && n < 200.0).then_some(n)
+}
+
+/// How far in a first line starts, in ems: `1.5em`, or that as the `amount`
+/// of more.
+fn first_line(value: String) -> Option<f64> {
+    let amount = match value.split_once("amount:") {
+        Some((_, rest)) => rest.split([',', ')']).next()?.to_owned(),
+        None => value,
+    };
+    let points = number(Some(amount.clone()), "pt").map(|n| n / 11.0);
+    let points = points.map(|n| (n * 100.0).round() / 100.0);
+    number(Some(amount), "em").or(points)
 }
 
 /// A font seen on the pages, among `words` in another. Where they have
@@ -101,6 +116,11 @@ impl Look {
         self.dress.as_ref()?.sheet.as_ref()
     }
 
+    /// Whether a paragraph that follows another starts further in.
+    pub(crate) fn is_indented(&self) -> bool {
+        self.indent.is_some()
+    }
+
     /// The font of the text, where one was chosen.
     pub(crate) fn font(&self) -> Option<&str> {
         self.font.as_deref()
@@ -135,11 +155,19 @@ impl Look {
         let s = document.doc_settings();
         // One further down is for a part of the document.
         let size = document.argument("text", "size").map(str::to_owned);
+        let s_leading = number(s.leading, "em");
         Self {
             font: name(s.font),
             heading_font: name(s.heading_font),
             size: number(size, "pt"),
-            line: number(s.leading, "em").map(|l| l + LETTERS),
+            line: s_leading.map(|l| l + LETTERS),
+            indent: s.indent.and_then(first_line).map(|ems| {
+                let between = number(s.spacing, "em").unwrap_or(1.2);
+                (
+                    ems,
+                    between < 1.0 || s_leading.is_some_and(|l| between <= l),
+                )
+            }),
             justify: s.justify.as_deref() == Some("true"),
             columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
             title_across: document.title_across(),
@@ -188,6 +216,33 @@ impl Look {
             }
             out.push_str(&self.worn(line));
         }
+        if let Some((ems, close)) = self.indent {
+            // In twentieths of a point.
+            let first = (ems * self.points() * 20.0).round();
+            // Nothing between two of them, and the usual under the last.
+            let close = if close { "<w:contextualSpacing/>" } else { "" };
+            let style = format!(
+                "<w:style w:type=\"paragraph\" w:styleId=\"BodyText\"><w:name w:val=\"Body Text\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/><w:pPr><w:ind w:firstLine=\"{first}\"/>{close}</w:pPr></w:style>\n</w:styles>"
+            );
+            out = out.replacen("</w:styles>", &style, 1);
+        }
+        out
+    }
+
+    /// The same for a web page or a book.
+    pub(crate) fn in_css(&self) -> String {
+        let Some((ems, close)) = self.indent else {
+            return String::new();
+        };
+        let mut out = String::new();
+        if close {
+            // Takes back what the one before has under it.
+            out.push_str("p { margin: 1em 0; }\np + p { margin-top: -1em; }\ntd > p + p, th > p + p { margin-top: -0.5em; }\n");
+        }
+        let _ = writeln!(
+            out,
+            "p + p {{ text-indent: {ems}em; }}\n[style*=\"text-align: center\"] > p, [style*=\"text-align: right\"] > p {{ text-indent: 0; }}"
+        );
         out
     }
 
@@ -329,6 +384,16 @@ impl Look {
         }
         if let Some(ems) = self.line {
             let _ = writeln!(out, "\\linespread{{{:.2}}}", ems / 1.2);
+        }
+        match self.indent {
+            Some((ems, close)) => {
+                let _ = writeln!(out, "\\setlength{{\\parindent}}{{{ems}em}}");
+                if !close {
+                    out.push_str("\\setlength{\\parskip}{0.5\\baselineskip}\n");
+                }
+            }
+            // LaTeX's own way is an indented line and no space.
+            None => out.push_str("\\usepackage{parskip}\n"),
         }
         out
     }

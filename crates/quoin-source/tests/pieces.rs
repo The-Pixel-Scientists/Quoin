@@ -162,6 +162,10 @@ fn taking_one_out_leaves_the_words_as_they_were() {
     // Typst refuses a page break in a quotation.
     let across = open("One.\n\n#pagebreak()\n\nTwo.\n");
     assert!(across.set_quotation(0, 4, true).is_err());
+    assert_eq!(
+        gone("One.\n\n#line(length: 100%)\n\nTwo.\n", 2),
+        "One.\n\n|Two.\n"
+    );
     assert!(open("One.\n").remove_piece(0).is_err());
     assert!(open("#lorem(5)\n").remove_piece(0).is_err());
 }
@@ -321,4 +325,16 @@ fn a_page_break_turns_the_pages_after_it() {
     whole.apply_locked(&patch.unwrap()).unwrap();
     assert_eq!(whole.source(), format!("#set page(flipped: true)\n\n{on}"));
     assert_eq!(whole.doc_settings().flipped.as_deref(), Some("true"));
+}
+
+/// A line across the page (#374).
+#[test]
+fn a_line_goes_in_as_a_page_break_does() {
+    let line = |source: &str| {
+        let at = source.find('|').unwrap();
+        let source = source.replace('|', "");
+        done(&source, open(&source).insert_line(at))
+    };
+    assert_eq!(line("One |two.\n"), "One\n\n#line(length: 100%)\n\n|two.\n");
+    assert_eq!(line("One.|\n"), "One.\n\n#line(length: 100%)\n\n|\n");
 }

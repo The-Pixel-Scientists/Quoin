@@ -73,8 +73,17 @@ pub fn write(doc: &Doc) -> String {
     // new document of Quoin's own.
     out.push_str(LOOKS);
     out.push_str(LONG_TABLES);
+    let mut paragraphs = Vec::new();
+    if let Some(ems) = doc.indent.filter(|e| (0.1..10.0).contains(e)) {
+        // No more between them than between lines, which is Typst's own.
+        let ems = number((ems * 10.0).round() / 10.0);
+        paragraphs.push(format!("first-line-indent: {ems}em, spacing: 0.65em"));
+    }
     if doc.justified {
-        out.push_str("#set par(justify: true)\n");
+        paragraphs.push("justify: true".into());
+    }
+    if !paragraphs.is_empty() {
+        let _ = writeln!(out, "#set par({})", paragraphs.join(", "));
     }
     if doc.numbered {
         let pattern = doc.pattern.as_ref().map_or("1.1".into(), Pattern::typst);

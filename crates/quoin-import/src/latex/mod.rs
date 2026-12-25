@@ -1208,6 +1208,21 @@ impl Reader<'_> {
                 let empty = self.input.group().trim() == "empty";
                 self.running.bare_first |= empty && self.before + self.out.len() < 6;
             }
+            // One further down is for a part of the document.
+            "setlength" if !self.body => {
+                let what = self.input.group();
+                let length = self.input.group();
+                if what.trim() == "\\parindent" {
+                    let points = self.doc.text_size.unwrap_or(10.0);
+                    let ems = |cm: f64| cm / (points / 72.27 * 2.54);
+                    let em = length.trim().strip_suffix("em");
+                    self.doc.indent = match em {
+                        Some(n) => n.trim().parse().ok(),
+                        None => centimetres(&length).map(ems),
+                    }
+                    .filter(|n| *n > 0.0);
+                }
+            }
             "twocolumn" => {
                 self.doc.page.columns = 2;
                 self.doc.page.title_across = true;

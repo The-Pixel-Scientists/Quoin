@@ -51,6 +51,9 @@ pub struct DocSettings {
     pub leading: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spacing: Option<String>,
+    /// How far in the first line of a paragraph starts (#374), as Typst.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent: Option<String>,
     /// Whether both edges of the text line up, as Typst.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub justify: Option<String>,
@@ -87,6 +90,7 @@ const ALLOWED: &[(&str, &str)] = &[
     (HEADING_TEXT, "font"),
     ("par", "leading"),
     ("par", "spacing"),
+    ("par", "first-line-indent"),
     ("par", "justify"),
     ("page", "columns"),
     ("par.line", "numbering"),
@@ -255,6 +259,9 @@ impl Document {
                     }
                     ("par", "leading") if rule.leading => (&mut d.leading, Some(raw.to_string())),
                     ("par", "spacing") if rule.leading => (&mut d.spacing, Some(raw.to_string())),
+                    ("par", "first-line-indent") if rule.leading => {
+                        (&mut d.indent, Some(raw.to_string()))
+                    }
                     ("par", "justify") if rule.leading => (&mut d.justify, Some(raw.to_string())),
                     ("page", "columns") if rule.leading => (&mut d.columns, Some(raw.to_string())),
                     ("par.line", "numbering") if rule.leading && raw != "none" => {

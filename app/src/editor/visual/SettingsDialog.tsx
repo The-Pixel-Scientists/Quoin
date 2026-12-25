@@ -13,6 +13,7 @@ import { DialogBody } from '../../ui/DialogBody.tsx';
 import { onEnter } from '../../ui/onEnter.ts';
 import type { Design, FontFamily } from '../../app/backend.ts';
 import { FontRow } from '../../ui/FontRow.tsx';
+import { isIndented } from './model.ts';
 import type { DocSettings, Edit, Running } from './model.ts';
 
 const PAPERS = [
@@ -70,6 +71,10 @@ const LINES = [
   ['1.7em', 'Double'],
 ] as const;
 const PARAGRAPHS: Record<string, string> = { '1.1em': '1.65em', '1.7em': '2.25em' };
+/** How the start of a paragraph is shown (issue #374). */
+const STARTS = [['1.5em', 'An indented first line']] as const;
+/** The space between paragraphs that goes with the rest of the form: no more than between lines where the first of them is indented. */
+const between = (f: { leading: string; indent: string }) => (isIndented(f.indent) ? f.leading || '0.65em' : PARAGRAPHS[f.leading]);
 
 const PLACES = [
   ['bottom center', 'Bottom, in the middle'],
@@ -122,6 +127,7 @@ interface Form {
   font: string;
   headingFont: string;
   leading: string;
+  indent: string;
   justify: string;
   numbers: string;
   /** Where the number goes: an edge and a side, as in `bottom center`. */
@@ -137,7 +143,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -162,11 +168,12 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   if (was.headings !== now.headings) set('heading', 'numbering', now.headings || null);
   if (was.font !== now.font) set('text', 'font', str(now.font));
   if (was.headingFont !== now.headingFont) set('heading text', 'font', str(now.headingFont));
-  if (was.leading !== now.leading) {
-    set('par', 'leading', now.leading || null);
+  if (was.leading !== now.leading) set('par', 'leading', now.leading || null);
+  if (was.indent !== now.indent) set('par', 'first-line-indent', now.indent || null);
+  if (was.leading !== now.leading || was.indent !== now.indent) {
     // One that somebody chose stays as it is.
-    const own = spacing !== undefined && spacing !== PARAGRAPHS[was.leading];
-    const wanted = PARAGRAPHS[now.leading];
+    const own = spacing !== undefined && spacing !== between(was);
+    const wanted = between(now);
     if (!own && wanted !== spacing) set('par', 'spacing', wanted ?? null);
   }
   if (was.justify !== now.justify) set('par', 'justify', now.justify || null);
@@ -396,6 +403,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
             {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
             {!templated && <Choice label="Columns" value={form.columns} onChange={put('columns')} options={COLUMNS} none="One" />}
             {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
+            {!templated && <Choice label="Between paragraphs" value={form.indent} onChange={put('indent')} options={STARTS} none="A space" />}
             {!templated && (
               <div className="flex flex-col self-end">
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />

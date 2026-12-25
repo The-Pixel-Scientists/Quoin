@@ -115,6 +115,7 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "quote",
     "linebreak",
     "pagebreak",
+    "line",
     "colbreak",
     "h",
     "v",

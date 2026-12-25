@@ -119,6 +119,7 @@ pub(crate) fn docx(
         side: None,
         pictures: 0,
         room: None,
+        flowed: None,
         figure_alt: None,
         cites: Cites::of(document, world),
         numbers: Numbers::of(document),
@@ -332,6 +333,8 @@ pub(crate) struct Paragraph {
     new_page: bool,
     /// `center` or `right`, where the document says so.
     side: Option<&'static str>,
+    /// Its first line starts where the others do, whatever its style says.
+    flush: bool,
     /// Bookmarks at its start.
     marks: String,
     pub(crate) xml: String,
@@ -403,6 +406,8 @@ pub(crate) struct Writer<'a> {
     remarks_in_note: String,
     /// How wide the place is that a picture beside another has.
     room: Option<usize>,
+    /// Where the last paragraph of the text itself ended.
+    flowed: Option<usize>,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
     /// The bookmark for each id a link leads to.
@@ -477,7 +482,18 @@ impl Writer<'_> {
             marks: self.waiting.drain(..).collect(),
             xml: String::new(),
             last: None,
+            flush: false,
         });
+    }
+
+    /// Whether a paragraph here is one of the text itself, which starts
+    /// further in after another where the document has it so (#374).
+    fn flows(&self) -> bool {
+        self.look.is_indented()
+            && self.own.is_none()
+            && self.side.is_none()
+            && self.room.is_none()
+            && !self.in_note
     }
 
     pub(crate) fn finish_paragraph(&mut self) {
@@ -508,6 +524,9 @@ impl Writer<'_> {
                     level.min(8),
                     num
                 );
+            }
+            if p.flush {
+                self.body.push_str("<w:ind w:firstLine=\"0\"/>");
             }
             if let Some(side) = p.side {
                 let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
@@ -825,7 +844,13 @@ impl Writer<'_> {
                 } else {
                     Some("ListContinue")
                 };
-                self.start_paragraph(style);
+                let flows = name == "p" && style.is_none() && self.flows();
+                // A page break before it is in its own settings.
+                let follows = self.flowed == Some(self.body.len()) && !self.new_page;
+                self.start_paragraph(if flows { Some("BodyText") } else { style });
+                if let Some(p) = &mut self.paragraph {
+                    p.flush = flows && !follows;
+                }
                 let bold = name == "dt";
                 self.inlines(
                     el,
@@ -835,6 +860,7 @@ impl Writer<'_> {
                     },
                 );
                 self.finish_paragraph();
+                self.flowed = flows.then_some(self.body.len());
             }
             "ul" | "ol" => {
                 self.finish_paragraph();
@@ -1213,6 +1239,7 @@ impl Writer<'_> {
                 marks: String::new(),
                 xml: String::new(),
                 last: None,
+                flush: false,
             });
             self.inlines(el, style);
             let inner = self.paragraph.take().map(|p| p.marks + &p.xml);

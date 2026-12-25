@@ -33,7 +33,7 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
+import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
 import { SymbolDialog } from '../editor/visual/SymbolDialog.tsx';
@@ -584,6 +584,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const addPageBreak = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertPageBreak', at: sel.to });
+    pane.current?.focus();
+  }, [cursor]);
+  const addLine = useCallback(() => {
+    const sel = cursor();
+    if (sel) void pane.current?.apply({ op: 'insertLine', at: sel.to });
     pane.current?.focus();
   }, [cursor]);
   const [addRefused, setAddRefused] = useState<string | null>(null);
@@ -1592,6 +1597,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       expert && ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
       expert && ['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents],
       ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
+      ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Put the section inside the one above', 'heading level demote lower smaller indent subsection', () => void moveHeading(section, 'in')],
       section && section.level > 1 && ['Bring the section out a level', 'heading level promote higher larger outdent chapter', () => void moveHeading(section, 'out')],
@@ -2019,7 +2025,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>

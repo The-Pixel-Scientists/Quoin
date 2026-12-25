@@ -247,3 +247,18 @@ fn pictures_side_by_side_still_are() {
         assert!(!back.contains("width:"), "{main}");
     }
 }
+
+/// Indented first lines, and a line across the page (#374).
+#[test]
+fn indented_first_lines_are_still_indented() {
+    let words_of = "= One\n\nAlpha.\n\nBeta.\n\nGamma.\n\n#line(length: 100%)\n\nDelta.";
+    let text = format!("#set par(first-line-indent: 1.5em, spacing: 0.65em)\n\n{words_of}\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let says = "first-line-indent: 1.5em, spacing: 0.65em";
+        assert!(imported.main.contains(says), "{}", imported.main);
+        assert_eq!(words(&imported), words_of);
+        let imported = by_way_of(&format, words_of);
+        assert!(!imported.main.contains("indent"), "{}", imported.main);
+    }
+}

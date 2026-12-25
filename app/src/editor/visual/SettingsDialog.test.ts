@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', bareFirst: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', bareFirst: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -43,6 +43,16 @@ describe('document settings as a form (#124)', () => {
     expect(settingEdits({ ...was, flipped: 'true' }, was)).toEqual([{ op: 'setDocSetting', rule: 'page', name: 'flipped', value: null }]);
   });
 
+  it('has an indented first line in place of a space (#374)', () => {
+    const par = (name: string, value: string | null) => ({ op: 'setDocSetting', rule: 'par', name, value });
+    const indented = { ...was, indent: '1.5em' };
+    expect(settingEdits(was, indented)).toEqual([par('first-line-indent', '1.5em'), par('spacing', '0.65em')]);
+    expect(settingEdits(indented, was, '0.65em')).toEqual([par('first-line-indent', null), par('spacing', null)]);
+    expect(settingEdits(indented, { ...indented, leading: '1.1em' }, '0.65em')).toEqual([par('leading', '1.1em'), par('spacing', '1.1em')]);
+    expect(settingEdits({ ...was, leading: '1.1em' }, { ...indented, leading: '1.1em' }, '1.65em')).toEqual([par('first-line-indent', '1.5em'), par('spacing', '1.1em')]);
+    // One that somebody chose stays as it is.
+    expect(settingEdits(was, indented, '3em')).toEqual([par('first-line-indent', '1.5em')]);
+  });
   it('sets fonts, line spacing and lined-up edges (#275)', () => {
     expect(settingEdits(was, { ...was, font: 'Lato', headingFont: 'Georgia', leading: '1.7em', justify: 'true' })).toEqual([
       { op: 'setDocSetting', rule: 'text', name: 'font', value: '"Lato"' },
