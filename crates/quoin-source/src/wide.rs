@@ -19,8 +19,43 @@ pub const TITLE_ACROSS: &str =
 
 const WIDE: &str = "\"parent\"";
 
+/// The most rows a table that runs across the columns can have, which is
+/// about a page of them.
+pub const ROWS_ACROSS: usize = 30;
+
 /// What can run across the columns.
 const CALLS: [&str; 2] = ["image", "table"];
+
+/// What goes when `argument` does: its comma and the space after it. A
+/// comment beside it stays. The last one takes the comma before it.
+fn without(argument: &LinkedNode, is_last: bool) -> Vec<Range<usize>> {
+    let Some(parent) = argument.parent() else {
+        return vec![argument.range()];
+    };
+    let all: Vec<LinkedNode> = parent.children().collect();
+    let Some(at) = all.iter().position(|n| n.range() == argument.range()) else {
+        return vec![argument.range()];
+    };
+    let is = |n: usize, kind| all.get(n).is_some_and(|n| n.kind() == kind);
+    let comma = (at + 1..all.len())
+        .find(|&n| !all[n].kind().is_trivia())
+        .filter(|&n| is(n, SyntaxKind::Comma));
+    let mut out = vec![argument.range()];
+    if let Some(comma) = comma {
+        let end = comma + usize::from(is(comma + 1, SyntaxKind::Space));
+        out.push(all[comma].range().start..all[end].range().end);
+    } else if is_last
+        && let Some(comma) = all[..at]
+            .iter()
+            .rposition(|n| n.kind() == SyntaxKind::Comma)
+    {
+        out.push(all[comma].range());
+        if is(at.wrapping_sub(1), SyntaxKind::Space) {
+            out.push(all[at - 1].range());
+        }
+    }
+    out
+}
 
 impl Patch {
     /// What makes `new` of `old`, as small as one patch can be.
@@ -55,8 +90,9 @@ impl Document {
         let Some(figure) = call_of(&held, "figure") else {
             if on {
                 self.alone(&held)?;
+                self.fits_a_page(&inner)?;
                 let made = format!(
-                    "figure(placement: auto, scope: {WIDE}, {})",
+                    "figure({}, placement: auto, scope: {WIDE})",
                     &s[inner.range()]
                 );
                 text.replace_range(held.range(), &made);
@@ -73,16 +109,32 @@ impl Document {
                 .map_or(named.range(), |v| v.range());
             (value.clone(), &s[value])
         };
+        let (placement, scope) = (given("placement"), given("scope"));
+        let floats = placement.is_some_and(|i| value(i).1 == "auto");
+        let wide = scope.is_some_and(|i| value(i).1 == WIDE);
         let mut changes: Vec<(Range<usize>, String)> = Vec::new();
         if on {
+            self.fits_a_page(&inner)?;
+            // `placement: auto` goes right before the scope, which tells it
+            // from one that was there already.
             let mut added = Vec::new();
-            for (name, to) in [("placement", "auto"), ("scope", WIDE)] {
-                match given(name).map(value) {
-                    // At the top, say, is across the columns too.
-                    Some((_, now)) if now == to || name == "placement" && now != "none" => {}
-                    Some((at, _)) => changes.push((at, to.into())),
-                    None => added.push(format!("{name}: {to},")),
+            match (placement.map(value), scope) {
+                (Some((at, "none")), None) => {
+                    changes.push((at, format!("auto, scope: {WIDE}")));
                 }
+                (Some((at, "none")), _) => changes.push((at, "auto".into())),
+                (Some(_), Some(_)) => {}
+                (Some(_), None) => added.push(format!("scope: {WIDE},")),
+                (None, Some(i)) => {
+                    let start = args[i].1.range().start;
+                    changes.push((start..start, "placement: auto, ".into()));
+                }
+                (None, None) => {
+                    added.extend(["placement: auto,".into(), format!("scope: {WIDE},")]);
+                }
+            }
+            if let Some(i) = scope.filter(|_| !wide) {
+                changes.push((value(i).0, WIDE.into()));
             }
             let first = args.first().ok_or(EditError::WrongKind)?.1.range().start;
             let open = s[..first].rfind('(').map_or(first, |i| i + 1);
@@ -93,18 +145,17 @@ impl Document {
             };
             let added: String = added.iter().map(|a| format!("{a}{gap}")).collect();
             changes.push((first..first, added));
-        } else {
-            for name in ["placement", "scope"] {
-                let Some(i) = given(name) else { continue };
-                if name == "placement" && value(i).1 != "auto" {
-                    continue;
-                }
-                let start = args[i].1.range().start;
-                let end = match args.get(i + 1) {
-                    Some(next) => next.1.range().start,
-                    None => args[i].1.range().end,
-                };
-                changes.push((start..end, String::new()));
+        } else if wide {
+            let ours = floats && placement.map(|i| i + 1) == scope;
+            if ours && args.len() == 3 && args[0].1.range() == held.range() && scope == Some(2) {
+                // The figure is there for this alone.
+                text.replace_range(figure.range(), &s[held.range()]);
+                return Ok(Patch::between(s, &text));
+            }
+            for i in placement.filter(|_| ours).into_iter().chain(scope) {
+                let is_last = i + 1 == args.len();
+                let ranges = without(&args[i].1, is_last);
+                changes.extend(ranges.into_iter().map(|r| (r, String::new())));
             }
         }
         changes.sort_by_key(|(at, _)| at.start);
@@ -112,6 +163,16 @@ impl Document {
             text.replace_range(at, &with);
         }
         Ok(Patch::between(s, &text))
+    }
+
+    /// Refuses a table that may not fit on one page. Typst does not go on
+    /// with a figure that floats on the next, so its last rows would be
+    /// lost at the foot of the page.
+    fn fits_a_page(&self, call: &LinkedNode) -> Result<(), EditError> {
+        match self.rows_of(&call.range()) {
+            Some(rows) if rows > ROWS_ACROSS => Err(EditError::TooLong),
+            _ => Ok(()),
+        }
     }
 
     /// Whether the title runs across all the columns.
@@ -226,28 +287,90 @@ mod tests {
             assert_eq!(across(wide, false).unwrap(), narrow);
             assert_eq!(across(narrow, false).unwrap(), narrow);
         }
+        // One that floated in its column does so again.
+        for floats in [
+            "#figure(placement: auto, image(\"a.png\"))\n",
+            "#figure(image(\"a.png\"), placement: auto)\n",
+            "#figure(image(\"a.png\"))\n",
+        ] {
+            let wide = across(floats, true).unwrap();
+            assert!(wide.contains("scope: \"parent\""), "{wide}");
+            assert_eq!(across(&wide, false).unwrap(), floats);
+        }
         // Where the person said it goes, it stays.
         let top = "#figure(image(\"a.png\"), placement: top)\n";
         let wide = "#figure(scope: \"parent\", image(\"a.png\"), placement: top)\n";
         assert_eq!(across(top, true).unwrap(), wide);
         assert_eq!(across(wide, false).unwrap(), top);
-        let none = "#figure(placement: none, scope: \"column\", image(\"a.png\"))\n";
-        assert_eq!(
-            across(none, true).unwrap(),
-            "#figure(placement: auto, scope: \"parent\", image(\"a.png\"))\n"
-        );
+        for none in [
+            "#figure(placement: none, scope: \"column\", image(\"a.png\"))\n",
+            "#figure(placement: none, image(\"a.png\"))\n",
+            "#figure(scope: \"column\", image(\"a.png\"))\n",
+        ] {
+            let wide = across(none, true).unwrap();
+            assert_eq!(
+                wide,
+                "#figure(placement: auto, scope: \"parent\", image(\"a.png\"))\n"
+            );
+            assert_eq!(across(&wide, false).unwrap(), "#figure(image(\"a.png\"))\n");
+        }
+    }
+
+    #[test]
+    fn comments_beside_the_settings_stay() {
+        for (wide, narrow) in [
+            (
+                "#figure(placement: auto, scope: \"parent\", /* near two */ image(\"a.png\"), caption: [A])\n",
+                "#figure(/* near two */ image(\"a.png\"), caption: [A])\n",
+            ),
+            (
+                "#figure(\n  placement: auto, // near two\n  scope: \"parent\" /* all */,\n  image(\"a.png\"),\n)\n",
+                "#figure(\n  // near two\n   /* all */image(\"a.png\"),\n)\n",
+            ),
+            (
+                "#figure(image(\"a.png\"), caption: [A], scope: \"parent\", placement: top)\n",
+                "#figure(image(\"a.png\"), caption: [A], placement: top)\n",
+            ),
+            (
+                "#figure(image(\"a.png\"), placement: top, scope: \"parent\")\n",
+                "#figure(image(\"a.png\"), placement: top)\n",
+            ),
+        ] {
+            assert_eq!(across(wide, false).unwrap(), narrow);
+        }
+    }
+
+    #[test]
+    fn a_table_longer_than_a_page_does_not_go_across() {
+        let table = |rows: usize| {
+            let cells = "[a], [b], ".repeat(rows);
+            format!("#table(columns: 2, table.header([A], [B]), {cells})\n")
+        };
+        assert!(across(&table(29), true).is_ok());
+        let long = table(30);
+        assert_eq!(across(&long, true), Err(EditError::TooLong));
+        let figure = format!("#figure({})\n", long[1..].trim_end());
+        assert_eq!(across(&figure, true), Err(EditError::TooLong));
+        // One that is across already can always come back.
+        let wide = figure.replace("#figure(", "#figure(placement: auto, scope: \"parent\", ");
+        assert_eq!(across(&wide, false).unwrap(), figure);
     }
 
     #[test]
     fn one_without_a_figure_gets_one() {
+        let made = "#figure(image(\"a.png\"), placement: auto, scope: \"parent\")\n";
+        for plain in ["#align(right, image(\"a.png\"))\n", "#image(\"a.png\")\n"] {
+            assert_eq!(across(plain, true).unwrap(), made);
+        }
+        // And is without it again.
+        assert_eq!(across(made, false).unwrap(), "#image(\"a.png\")\n");
+        let table = "#table(columns: 2, [a], [b]) <t>\n";
+        let wide = across(table, true).unwrap();
         assert_eq!(
-            across("#align(right, image(\"a.png\"))\n", true).unwrap(),
-            "#figure(placement: auto, scope: \"parent\", image(\"a.png\"))\n"
+            wide,
+            "#figure(table(columns: 2, [a], [b]), placement: auto, scope: \"parent\") <t>\n"
         );
-        assert_eq!(
-            across("#table(columns: 2, [a], [b]) <t>\n", true).unwrap(),
-            "#figure(placement: auto, scope: \"parent\", table(columns: 2, [a], [b])) <t>\n"
-        );
+        assert_eq!(across(&wide, false).unwrap(), table);
         // One in a line of words would leave them.
         let inline = "A #image(\"a.png\") here.\n";
         assert_eq!(across(inline, true), Err(EditError::WrongKind));
@@ -295,7 +418,7 @@ mod tests {
             across: Some(true),
             ..PictureLook::default()
         };
-        let made = "#figure(placement: auto, scope: \"parent\", image(\"é.png\", width: 100%))\n";
+        let made = "#figure(image(\"é.png\", width: 100%), placement: auto, scope: \"parent\")\n";
         assert_eq!(set("#image(\"é.png\")\n", &wide).unwrap(), made);
         let back = PictureLook {
             width: Some(String::new()),

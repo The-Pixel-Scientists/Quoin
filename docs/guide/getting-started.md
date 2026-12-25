@@ -167,7 +167,7 @@ journals often ask for so that reviewers can point to one. Word and LaTeX files
 take these with them. In columns, the title runs across all of them, and so can a
 picture or table: tick **Run across all the columns** in the size of the picture,
 or choose **Across all columns** in the tools of the table. It then goes to the
-top or the foot of a page. A font that is only on your computer is marked, because
+top or the foot of a page, so a table has to fit on one. A font that is only on your computer is marked, because
 other people will see another in its place.
 
 **Settings** also sets the header, the footer and the page numbers, which print

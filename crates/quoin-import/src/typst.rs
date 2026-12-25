@@ -427,10 +427,17 @@ fn block(b: &Block) -> String {
                 _ => format!("[{}]", indent(&written)),
             };
             let mut out = String::from("#figure(\n");
-            if *across {
-                out.push_str("  placement: auto,\n  scope: \"parent\",\n");
+            const ACROSS: &str = "  placement: auto,\n  scope: \"parent\",\n";
+            // Last where the figure is there for them alone, which is how
+            // Quoin knows to take it away with them.
+            let alone = *across && caption.is_none() && named.is_none() && label.is_none();
+            if *across && !alone {
+                out.push_str(ACROSS);
             }
             let _ = writeln!(out, "  {inside},");
+            if alone {
+                out.push_str(ACROSS);
+            }
             if let Some(caption) = caption {
                 let caption = content(caption);
                 let _ = writeln!(out, "  caption: [{caption}],");

@@ -323,7 +323,10 @@ impl Word<'_> {
         let Some([here, next, ..]) = at.and_then(|n| self.sections.get(n..)) else {
             return;
         };
-        out.push(Piece::Ends(here.single));
+        // A list, say, goes on over any other.
+        if here.single || next.single {
+            out.push(Piece::Ends(here.single));
+        }
         if here.side != next.side {
             // A size of its own is turned from what it is.
             let own = matches!(self.size, PageSize::Custom(..)) && self.sections[0].side;
@@ -554,6 +557,10 @@ impl Word<'_> {
         };
         match (one, more) {
             (None, _) => {}
+            // One that floats has to fit on a page, or its last rows are lost.
+            (Some(block), None) if rows(block) > ROWS_ACROSS => {
+                self.notes.add(Kind::LongAcross, "");
+            }
             (Some(Block::Figure { across, .. }), None) => *across = true,
             (Some(block @ (Block::Picture(_) | Block::Table(_))), None) => {
                 *block = Block::Figure {
@@ -927,6 +934,19 @@ pub(super) fn list(items: &mut Items, depth: usize) -> Block {
         form: form.unwrap_or_default(),
         loose: false,
         items: out,
+    }
+}
+
+/// The most rows a table that runs across the columns can have, as in the
+/// editor.
+const ROWS_ACROSS: usize = 30;
+
+/// How many rows the table in `block` has, on its own or as a figure.
+fn rows(block: &Block) -> usize {
+    match block {
+        Block::Table(t) => t.header.len() + t.rows.len(),
+        Block::Figure { content, .. } => rows(content),
+        _ => 0,
     }
 }
 

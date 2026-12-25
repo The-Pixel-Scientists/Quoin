@@ -2194,6 +2194,10 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::Referred => {
             "This has a name that cross-references use, and a title cannot have one. It stays as it is.".into()
         }
+        EditError::TooLong => format!(
+            "A table across all the columns has to fit on one page, and this one has more than {} rows. It stays in its column, where it can go on over the pages.",
+            quoin_source::ROWS_ACROSS
+        ),
         EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
@@ -2937,7 +2941,7 @@ mod tests {
         let v = doc.edit(&e).unwrap();
         assert!(
             v.source.contains(
-                "#figure(placement: auto, scope: \"parent\", table(columns: 2, [a], [b]))"
+                "#figure(table(columns: 2, [a], [b]), placement: auto, scope: \"parent\")"
             ),
             "{}",
             v.source

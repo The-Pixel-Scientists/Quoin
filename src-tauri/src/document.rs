@@ -77,6 +77,20 @@ impl Open {
         editor_config(&self.location.root)
     }
 
+    /// The same for the file at `path`. A chapter has the columns of the
+    /// main file.
+    fn config_of(&self, path: &str) -> Config {
+        let mut config = self.config();
+        let main = &self.location.main;
+        if path != main
+            && let Some(text) = self.compiler.source(main)
+        {
+            let main = quoin_source::Document::open(text, config.clone());
+            config.columns = main.in_columns(&main.doc_settings());
+        }
+        config
+    }
+
     /// The document in `root`, with no window.
     #[cfg(test)]
     pub(crate) fn for_test(root: &Path) -> Self {
@@ -1341,6 +1355,35 @@ mod tests {
     }
 
     #[test]
+    fn chapters_and_templates_know_that_they_have_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |file: &str, text: &str| {
+            let at = dir.path().join(file);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, text).unwrap();
+        };
+        let has = |file: &str, text: &str| {
+            let config = Open::for_test(dir.path()).config_of(file);
+            EditorDoc::with(text, config).view(None).columns
+        };
+        let main = "#include \"one.typ\"\n";
+        write("main.typ", main);
+        write("one.typ", "Words.\n");
+        assert!(!has("main.typ", main) && !has("one.typ", "Words.\n"));
+        // The main file says.
+        let two = format!("#set page(columns: 2)\n\n{main}");
+        write("main.typ", &two);
+        assert!(has("main.typ", &two) && has("one.typ", "Words.\n"));
+        // The template says, and the main file may say otherwise.
+        write("main.typ", main);
+        write(TEMPLATE_LOOK, "[page]\ncolumns = 2\n");
+        assert!(has("main.typ", main) && has("one.typ", "Words.\n"));
+        let one = format!("#set page(columns: 1)\n\n{main}");
+        write("main.typ", &one);
+        assert!(!has("main.typ", &one) && !has("one.typ", "Words.\n"));
+    }
+
+    #[test]
     fn save_as_copies_the_folder_but_not_into_itself() {
         let dir = temp("copy");
         create(&dir).unwrap();
@@ -1425,15 +1468,7 @@ pub fn editor_view<R: Runtime>(
     let open = documents.get(window.label())?;
     let mut open = open.lock().map_err(|e| e.to_string())?;
     inside(&open.location.root, &path)?;
-    let mut config = open.config();
-    // A chapter has the columns of the main file.
-    let main = &open.location.main;
-    if path != *main
-        && let Some(text) = open.compiler.source(main)
-    {
-        let main = quoin_source::Document::open(text, config.clone());
-        config.columns = main.in_columns(&main.doc_settings());
-    }
+    let config = open.config_of(&path);
     let counting = crate::chapters::counting(&open, &path);
     let doc = open
         .editors

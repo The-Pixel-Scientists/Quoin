@@ -81,7 +81,7 @@ pub use table::TableChange;
 mod view;
 mod wide;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
-pub use wide::TITLE_ACROSS;
+pub use wide::{ROWS_ACROSS, TITLE_ACROSS};
 
 /// Functions the editor understands when called from markup, beyond any a
 /// template adds for its own slots and frames.
@@ -374,6 +374,8 @@ pub enum EditError {
     PageBreakInSlot,
     /// The block has a name that references use, which a title cannot have.
     Referred,
+    /// The table has more rows than fit on a page, and it has to.
+    TooLong,
 }
 
 /// Byte counts for owned and locked source.

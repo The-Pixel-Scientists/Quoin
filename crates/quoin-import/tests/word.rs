@@ -1282,6 +1282,70 @@ fn endless_nesting_ends() {
     }
 }
 
+/// A paragraph that ends a section, whose next one goes on under it.
+fn ends(words: &str, before: &str, columns: u8) -> String {
+    let words = if words.is_empty() {
+        String::new()
+    } else {
+        t(words)
+    };
+    format!(
+        "<w:p><w:pPr>{before}{}</w:pPr>{words}</w:p>",
+        section(columns)
+    )
+}
+
+fn section(columns: u8) -> String {
+    format!(r#"<w:sectPr><w:type w:val="continuous"/><w:cols w:num="{columns}"/></w:sectPr>"#)
+}
+
+#[test]
+fn a_section_that_runs_on_does_not_cut_a_list_in_two() {
+    let under = r#"<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>"#;
+    for columns in [1, 2] {
+        let made = read(&document(
+            &[
+                item(1, 0, "One"),
+                ends("Under one", under, columns),
+                item(1, 1, "Under it too"),
+                item(1, 0, "Two"),
+                section(columns),
+            ]
+            .concat(),
+        ))
+        .unwrap();
+        let main = made.main;
+        let whole = "- One\n  - Under one\n  - Under it too\n- Two\n";
+        assert!(main.replace('+', "-").ends_with(whole), "{main}");
+    }
+}
+
+#[test]
+fn a_table_longer_than_a_page_stays_in_its_column() {
+    let with = |rows: usize| {
+        let row = format!("<w:tr><w:tc>{}</w:tc></w:tr>", p("Normal", &t("Hull")));
+        let table = format!("<w:tbl>{}</w:tbl>", row.repeat(rows));
+        read(&document(
+            &[
+                ends("Before.", "", 2),
+                table,
+                ends("", "", 1),
+                p("Normal", &t("After.")),
+                section(2),
+            ]
+            .concat(),
+        ))
+        .unwrap()
+    };
+    let one = |made: &Imported| made.notes.iter().any(|n| n.contains("fit on one page"));
+    let short = with(30);
+    assert!(short.main.contains("scope: \"parent\""), "{}", short.main);
+    assert!(!one(&short));
+    let long = with(31);
+    assert!(!long.main.contains("#figure"), "{}", long.main);
+    assert!(long.main.contains("#table(") && one(&long));
+}
+
 #[test]
 fn sections_on_their_side_are_turned() {
     let section = |w: u32, h: u32, more: &str| {
