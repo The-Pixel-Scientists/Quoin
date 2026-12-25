@@ -385,6 +385,7 @@ impl Document {
     /// else the next words typed would join a heading or paragraph that has
     /// nothing to do with them (#217).
     fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
+        let at = self.past_label(at);
         let split = match self.before_heading(at, markup) {
             Some(before) => Some(before),
             None => self.split_around(at, markup)?,

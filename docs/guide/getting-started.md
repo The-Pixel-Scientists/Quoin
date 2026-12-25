@@ -147,6 +147,7 @@ they will in the finished document.
 - When you delete something that a cross-reference points at, the pages say `??` in
   its place, and the foot of the window says where. Click the reference to point it
   at something else. If the list of sources goes, **Put the list back** is there too.
+  The same goes for a heading that you turn into a paragraph, as it has no number.
 - To cite something new, choose **Citation**, then **New source**, and fill in the
   form. With a DOI, **Look it up** fills it in from [doi.org](https://doi.org);
   only the DOI is sent, and only when you press it. The document keeps its sources in

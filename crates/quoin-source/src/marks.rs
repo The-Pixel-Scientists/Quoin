@@ -166,12 +166,30 @@ pub(crate) fn split(around: &[Dress], mut at: usize) -> (usize, String, String) 
 }
 
 impl Document {
+    /// `range` with each end that lies in dressed words it takes no letter
+    /// of moved out of them.
+    fn off_edges(&self, range: Range<usize>) -> Range<usize> {
+        let Range { mut start, mut end } = range;
+        for (whole, _, close) in &self.dress_around(start) {
+            if start == whole.end - close.len() && whole.end < end {
+                start = whole.end;
+            }
+        }
+        for (whole, open, _) in &self.dress_around(end) {
+            if end == whole.start + open.len() && start < whole.start {
+                end = whole.start;
+            }
+        }
+        start..end
+    }
+
     /// [`Document::make_marked`] for words in one paragraph.
     pub(crate) fn mark_words(
         &self,
         range: Range<usize>,
         mark: Dressing,
     ) -> Result<(Patch, Range<usize>), EditError> {
+        let range = self.off_edges(range);
         if range.is_empty() {
             return Err(EditError::OutOfBounds);
         }

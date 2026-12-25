@@ -1937,8 +1937,8 @@ fn a_last_heading_is_found_after_the_words_before_it() {
     }
 }
 
-/// Issue #215: Typst stops at a reference to a heading or an equation that
-/// has no number, so the document gets a rule for them.
+/// Issue #215: a reference to a heading or an equation that has no number
+/// has none to say, so the document gets a rule for them.
 #[test]
 fn references_to_things_without_numbers_are_drawn() {
     let written = "= Tides _and_ winds <tides>\n\nSee @tides and @sum.\n\n$ 1 + 1 $ <sum>\n";
@@ -1949,7 +1949,9 @@ fn references_to_things_without_numbers_are_drawn() {
     }
     let folder = Folder::new("plain-references", &[("main.typ", written)]);
     let mut compiler = open(&folder);
-    assert!(compiler.compile(&HashSet::new()).pages.is_none());
+    let bare = compiler.compile(&HashSet::new()).diagnostics;
+    assert_eq!(bare.len(), 2, "{bare:?}");
+    assert!(bare.iter().all(|d| d.message.contains("has no number")));
     compiler.set_source("main.typ", doc.source()).unwrap();
     let out = compiler.compile(&HashSet::new());
     assert!(out.pages.is_some(), "{:?}", out.diagnostics);

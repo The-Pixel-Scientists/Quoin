@@ -1612,3 +1612,22 @@ fn a_whole_paragraph_goes_and_the_next_block_stays_as_it_is() {
         assert_eq!(cut(source), made, "{source:?}");
     }
 }
+
+#[test]
+fn what_is_deleted_after_a_call_leaves_no_more_of_it() {
+    let deleted = |source: &str, words: &str| {
+        let mut doc = Document::open(source, Config::default());
+        let at = source.find(words).unwrap();
+        let patch = doc.delete_range(at..at + words.len()).unwrap();
+        doc.apply(&patch).unwrap();
+        doc.source().to_string()
+    };
+    // `].b` would ask the call for its field b.
+    assert_eq!(deleted("#highlight[o]. b\n", " "), "#highlight[o];.b\n");
+    assert_eq!(deleted("A word. b\n", " b"), "A word.\n");
+    // The name of a picture goes with it.
+    let row = "#grid(\n  [a #figure(image(\"a.png\")) <low>],\n)\n";
+    let picture = "#figure(image(\"a.png\"))";
+    assert_eq!(deleted(row, picture), "#grid(\n  [a ],\n)\n");
+    assert_eq!(deleted(row, "a "), row.replace("[a ", "["));
+}

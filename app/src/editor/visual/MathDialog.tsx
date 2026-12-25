@@ -21,7 +21,9 @@ type Loader = () => Promise<unknown>;
 
 const loadMathLive: Loader = async () => {
   const ml = await import('mathlive');
-  ml.MathfieldElement.fontsDirectory = '/mathlive/fonts';
+  // In full: MathLive works out a short one from where its own file is, which
+  // it cannot tell in a desktop window.
+  ml.MathfieldElement.fontsDirectory = new URL('/mathlive/fonts', location.href).href;
   ml.MathfieldElement.soundsDirectory = null;
 };
 

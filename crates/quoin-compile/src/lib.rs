@@ -1547,10 +1547,14 @@ impl QuoinWorld {
     /// The pages, with what points at nothing left out of them. Typst says
     /// all of those there are at once, but one may bring others with it.
     fn settled(&mut self) -> Warned<SourceResult<PagedDocument>> {
-        for _ in 0..4 {
+        for _ in 0..6 {
             let made = typst::compile(&*self);
             let now = match &made.output {
-                Ok(document) => self.nowhere.without(document),
+                Ok(document) => {
+                    let main = self.written(self.main).ok();
+                    let main = main.as_ref().map_or("", Source::text);
+                    self.nowhere.without(document, main)
+                }
                 Err(errors) => self.nowhere.with(errors, self),
             };
             match now {

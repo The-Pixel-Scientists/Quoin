@@ -106,3 +106,39 @@ fn an_export_goes_on_too_and_another_mistake_still_stops_it() {
     let errors: Vec<_> = made.diagnostics.iter().map(|d| &d.message[..]).collect();
     assert_eq!(errors, ["unknown variable: missing"]);
 }
+
+#[test]
+fn what_has_no_number_to_say_is_pointed_at_in_vain_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let with = |head: &str| {
+        format!("#set heading(numbering: \"1.\")\n\n{head} <h>\n\nSee @h, #link(<h>)[there].\n")
+    };
+    let mut doc = open(folder.path(), &with("= Head"));
+    assert_eq!(pages(&mut doc).1, []);
+    // A heading that became a paragraph can still be gone to.
+    doc.set_source("main.typ", &with("Head")).unwrap();
+    for _ in 0..2 {
+        let (words, said) = pages(&mut doc);
+        assert!(words.contains("See ??,  there ."), "{words}");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].message.contains("“h”, which has no number"));
+    }
+    doc.set_source("main.typ", &with("= Head")).unwrap();
+    assert_eq!(pages(&mut doc).1, []);
+
+    // Two of one name.
+    let twice = with("= Head <h>\n\n= Again");
+    doc.set_source("main.typ", &twice).unwrap();
+    assert!(pages(&mut doc).1[0].message.contains("more than one thing"));
+
+    // One without a number, until a rule says what is said of it.
+    let bare = "= Head <h>\n\nSee @h.\n";
+    doc.set_source("main.typ", bare).unwrap();
+    assert_eq!(pages(&mut doc).1.len(), 1);
+    let rule = "#show ref: it => link(it.target, it.element.body)\n";
+    doc.set_source("main.typ", &format!("{rule}{bare}"))
+        .unwrap();
+    let (words, said) = pages(&mut doc);
+    assert!(words.contains("See  Head ."), "{words}");
+    assert_eq!(said, []);
+}

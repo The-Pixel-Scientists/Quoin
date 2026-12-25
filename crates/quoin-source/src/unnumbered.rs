@@ -44,10 +44,14 @@ impl Document {
 
     /// The label that ends heading `block`, with the space before it.
     pub(crate) fn label_of_heading(&self, block: usize) -> Option<(&str, Range<usize>)> {
+        let heading = matches!(self.blocks().get(block)?.kind, BlockKind::Heading(_));
+        heading.then(|| self.label_at_end(block))?
+    }
+
+    /// The label that ends `block`, whatever that is, with the space before
+    /// it.
+    pub(crate) fn label_at_end(&self, block: usize) -> Option<(&str, Range<usize>)> {
         let b = self.blocks().get(block)?;
-        if !matches!(b.kind, BlockKind::Heading(_)) {
-            return None;
-        }
         let s = self.source();
         let end = b.range.start + s[b.range.clone()].trim_end().len();
         let root = LinkedNode::new(self.src.root());
@@ -59,6 +63,20 @@ impl Document {
         let space = s[..label.start].ends_with(' ');
         let name = &s[label.start + 1..label.end - 1];
         Some((name, label.start - usize::from(space)..label.end))
+    }
+
+    /// `at`, or past the label of the heading it is at the end of: what goes
+    /// in there does not come between the two.
+    pub(crate) fn past_label(&self, at: usize) -> usize {
+        let s = self.source();
+        let label = self
+            .block_at(at)
+            .and_then(|(block, _)| self.label_of_heading(block))
+            .map(|(_, label)| label);
+        match label {
+            Some(l) if at < l.end && s[at..l.end].trim_start().starts_with('<') => l.end,
+            _ => at,
+        }
     }
 
     /// The label by which heading `block` takes no number, if it does, going
