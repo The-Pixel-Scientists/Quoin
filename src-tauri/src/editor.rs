@@ -1626,9 +1626,10 @@ impl EditorDoc {
                 | Edit::MoveBlocks { .. }
         );
         let run = Run::of(edit, self.doc.source(), caret, now);
-        // A list, a heading or a dash comes of the signs before a space.
+        // A list, a heading or a dash comes of the signs before a space, and
+        // a dash of those before a letter.
         let signs = match edit {
-            Edit::InsertText { at, text } if text == " " => self.doc.signs(*at),
+            Edit::InsertText { at, text } => self.doc.signs(*at, text),
             _ => None,
         };
         let naming = match edit {
@@ -2324,6 +2325,7 @@ mod tests {
             ("- Tea", "One.\n\n- Tea\n", "One.\n\n\\- \n"),
             ("## Tea", "One.\n\n== Tea\n", "One.\n\n\\#\\# \n"),
             ("A -- b", "One.\n\nA \u{2013} b\n", "One.\n\nA \\-\\- \n"),
+            ("A... b", "One.\n\nA\u{2026} b\n", "One.\n\nA.\\.\\. \n"),
         ] {
             let mut doc = EditorDoc::open("One.\n\n\n", None);
             type_out(&mut doc, 6, typed, &mut Instant::now(), quick);

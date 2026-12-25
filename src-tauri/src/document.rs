@@ -223,6 +223,28 @@ pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(root.join(path))
 }
 
+/// What a list of files is sorted by, as a file manager does: chapter 10
+/// after chapter 2, and capitals beside small letters.
+fn in_order(path: &str) -> (String, String) {
+    let mut key = String::with_capacity(path.len() + 4);
+    let mut rest = path;
+    while let Some(c) = rest.chars().next() {
+        if c.is_ascii_digit() {
+            let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            let number = rest[..rest.len() - after.len()].trim_start_matches('0');
+            // A longer number is a larger one.
+            key.push('0');
+            key.extend(char::from_u32(number.len() as u32));
+            key.push_str(number);
+            rest = after;
+        } else {
+            key.extend(c.to_lowercase());
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    (key, path.to_string())
+}
+
 /// Lists the files in a document folder, skipping hidden files and the
 /// folders in [`SKIPPED_FOLDERS`].
 pub fn list_files(root: &Path) -> Vec<String> {
@@ -259,7 +281,7 @@ pub fn list_files(root: &Path) -> Vec<String> {
     }
     let mut out = Vec::new();
     walk(root, root, 0, &mut out);
-    out.sort();
+    out.sort_by_cached_key(|path| in_order(path));
     out
 }
 
@@ -1093,6 +1115,32 @@ mod tests {
             "#include \"two.typ\"\n\n#bibliography(\"refs.bib\")\n",
         );
         assert_eq!(known(), HashSet::from(["two".into(), "smith".into()]));
+    }
+
+    #[test]
+    fn files_are_listed_with_their_numbers_in_order() {
+        let mut files = [
+            "main.typ",
+            "chapters/c10.typ",
+            "chapters/c2.typ",
+            "Appendix.typ",
+            "chapters/c02b.typ",
+            "chapters/c1.typ",
+            "about.typ",
+        ];
+        files.sort_by_cached_key(|f| in_order(f));
+        assert_eq!(
+            files,
+            [
+                "about.typ",
+                "Appendix.typ",
+                "chapters/c1.typ",
+                "chapters/c2.typ",
+                "chapters/c02b.typ",
+                "chapters/c10.typ",
+                "main.typ",
+            ]
+        );
     }
 
     #[test]
