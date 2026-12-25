@@ -16,7 +16,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Location, MAIN_FILE, MadeOf, SETTINGS_FILE, Settings};
+use quoin_compile::{Location, MAIN_FILE, MadeOf, SETTINGS_FILE, Settings, leads_away};
 use quoin_versions::Versions;
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
@@ -193,6 +193,8 @@ fn contents(open: &Open) -> (Vec<String>, Contents) {
         }
     }
     files.extend(with.into_iter().filter(|f| root.join(f).is_file()));
+    // What the pages may not show is not sent either.
+    files.retain(|f| !leads_away(root, &root.join(f)));
     let one_file = |f: &String| f.ends_with(&format!(".{EXTENSION}"));
     files.retain(|f| !one_file(f));
     let others = all
@@ -294,7 +296,10 @@ pub fn unpack(file: impl Read + Seek, folder: &Path) -> Result<Location, String>
 /// Whether `name`, from inside one that came in, is a file that may be made.
 fn allowed(name: &str) -> bool {
     let git = |part: &str| {
-        let part = part.to_ascii_lowercase();
+        // The older disks of a Mac take a name with signs in it that nobody
+        // sees for the name without them.
+        let unseen = |c: char| matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}');
+        let part = part.replace(unseen, "").to_ascii_lowercase();
         // Windows knows a folder by a short name too.
         part.trim_end_matches(['.', ' ']) == ".git" || part.starts_with("git~")
     };
@@ -664,6 +669,7 @@ mod tests {
             ("Doc/.git/hooks/post-checkout", "x"),
             ("Doc/sub/.GIT/config", "x"),
             ("Doc/git~1/config", "x"),
+            ("Doc/.g\u{200c}it/config", "x"),
         ]);
         unpack(git, &folder).unwrap();
         let there: Vec<_> = fs::read_dir(&folder).unwrap().flatten().collect();

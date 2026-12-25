@@ -66,6 +66,7 @@ pub fn run() {
             files::open_from_system(app, files::paths_from_args(args, Path::new(&cwd)));
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(guard::stay())
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .on_window_event(|window, event| {
             guard::on_window_event(window, event);

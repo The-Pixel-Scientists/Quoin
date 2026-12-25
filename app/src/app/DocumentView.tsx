@@ -180,7 +180,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -1981,7 +1981,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
           {visual && shown?.file === file && shown.view.counts && <span>{sayWords(shown.view.counts.words, rest, file === doc.main)}</span>}
-          {expert && millis !== null && <span>Drawn in {ms(millis)}</span>}
+          {/* There from the start, so that a screen reader says it as it comes. */}
+          <span role="status">{slow && (expert ? 'Still drawing the pages. If this goes on, look for a loop with no end' : 'Still drawing the pages')}</span>
+          {expert && !slow && millis !== null && <span>Drawn in {ms(millis)}</span>}
           {expert && latency !== null && <span title="From a keystroke to its page being ready. The budget is 100 ms.">Typing to page {ms(latency)}</span>}
           {findings !== null && findings.length > 0 && layout.check === 'hidden' && onToggleCheck && (
             <button type="button" onClick={onToggleCheck} className="rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">

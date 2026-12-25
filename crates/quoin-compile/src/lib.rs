@@ -726,8 +726,12 @@ impl Compiler {
     }
 
     /// Takes in the pages that [`Compiler::start`] began. Answers whether
-    /// they are of the document as it still is.
+    /// they are of the document as it still is. Pages that took so long that
+    /// newer ones came first are not kept.
     pub fn keep(&mut self, done: Finished) -> (Compiled, bool) {
+        if self.set.is_some_and(|set| set > done.changes) {
+            return (done.compiled, false);
+        }
         if done.document.is_some() {
             self.last = done.document;
         }
@@ -1533,6 +1537,31 @@ fn files_of(root: &Path) -> Arc<FileStore<FolderLoader>> {
     }))
 }
 
+/// Whether `path`, in the document's folder `root`, is a link that a document
+/// from somebody else could use to have this person's secrets on its pages,
+/// and with them in what is exported and sent back: one to a hidden file, or
+/// one in a hidden folder, elsewhere on the computer. Keys and passwords are
+/// kept in such places, and a bibliography or a picture that somebody shares
+/// between documents is not. A device is no file at all, and may never end.
+pub fn leads_away(root: &Path, path: &Path) -> bool {
+    let (Ok(root), Ok(to)) = (std::fs::canonicalize(root), std::fs::canonicalize(path)) else {
+        return false;
+    };
+    // Linux shows the secrets of running programs as plain files in /proc.
+    let device = std::fs::metadata(&to).is_ok_and(|m| !m.is_file() && !m.is_dir());
+    if device || to.starts_with("/proc") {
+        return true;
+    }
+    if to.starts_with(&root) {
+        return false;
+    }
+    // The document may be in a hidden folder itself.
+    let shared = to.iter().zip(root.iter()).take_while(|(a, b)| a == b);
+    to.iter()
+        .skip(shared.count())
+        .any(|part| part.to_string_lossy().starts_with('.'))
+}
+
 struct FolderLoader {
     root: FsRoot,
     packages: Vec<PathBuf>,
@@ -1541,7 +1570,15 @@ struct FolderLoader {
 impl FileLoader for FolderLoader {
     fn load(&self, id: FileId) -> FileResult<Bytes> {
         match id.root() {
-            VirtualRoot::Project => self.root.load(id.vpath()),
+            VirtualRoot::Project => {
+                let path = self.root.resolve(id.vpath())?;
+                match leads_away(self.root.path(), &path) {
+                    true => Err(FileError::Other(Some(
+                        "it is a link to something private outside the document's folder".into(),
+                    ))),
+                    false => self.root.load(id.vpath()),
+                }
+            }
             VirtualRoot::Package(spec) => {
                 let relative = Path::new(spec.namespace.as_str())
                     .join(spec.name.as_str())

@@ -17,6 +17,25 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, Window, WindowE
 /// whole app is quitting; pass it back to `close_window`.
 pub const CLOSE_EVENT: &str = "window://close-requested";
 
+/// Keeps every window on Quoin's own page. A document may hold links, and the
+/// pages show them. The interface leads nowhere when one is pressed, but the
+/// web view has ways of its own, such as Open Link in its menu, and a window
+/// that went would take unsaved writing with it.
+pub fn stay<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("stay")
+        .on_navigation(|_, url| is_own(url, tauri::is_dev()))
+        .build()
+}
+
+fn is_own(url: &tauri::Url, dev: bool) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost")) => true,
+        // While Quoin is being worked on, its page comes from a server here.
+        ("http", Some("localhost")) => dev,
+        _ => url.as_str() == "about:blank",
+    }
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CloseRequest {
     pub quitting: bool,
@@ -164,6 +183,30 @@ pub fn close_window<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_stays_on_quoins_own_page() {
+        let own = |url: &str, dev| is_own(&url.parse().unwrap(), dev);
+        for page in [
+            "tauri://localhost/",
+            "http://tauri.localhost/index.html",
+            "about:blank",
+        ] {
+            assert!(own(page, false), "{page}");
+        }
+        for away in [
+            "https://example.com/",
+            "http://localhost:5174/",
+            "http://tauri.localhost.example.com/",
+            "tauri://example.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,x",
+        ] {
+            assert!(!own(away, false), "{away}");
+        }
+        assert!(own("http://localhost:5174/", true));
+    }
 
     #[test]
     fn only_unsaved_windows_are_held_until_released() {
