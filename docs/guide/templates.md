@@ -49,7 +49,8 @@ the old picture for the new one.
 
 ## Write in place of the grey words
 
-A new letter or report also says what to write under its headings, in grey.
+A new letter or report also says what to write under its headings, in grey. A
+newsletter has grey headings as well, which become yours in the same way.
 Click the grey words, or press Enter at the end of the line above. All of them
 are selected, and the first thing you type takes their place.
 

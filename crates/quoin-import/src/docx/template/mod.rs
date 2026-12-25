@@ -379,7 +379,7 @@ fn main_file(language: &str, region: Option<&str>, own: &[Own]) -> String {
         "#set text(lang: {}{region})\n#show: house",
         string(language)
     );
-    out.push_str("\n#slot(\"title\")\n\n\n\n#slot(\"subtitle\")\n\n\n\n#slot(\"body\")\n\n= First heading\n\n#prompt[Write here.]\n\n== A smaller heading\n\n#prompt[And here.]\n");
+    out.push_str("\n#slot(\"title\")\n\n\n\n#slot(\"subtitle\")\n\n\n\n#slot(\"body\")\n\n#prompt(level: 1)[First heading]\n\n#prompt[Write here.]\n\n#prompt(level: 2)[A smaller heading]\n\n#prompt[And here.]\n");
     out
 }
 

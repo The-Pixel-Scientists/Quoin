@@ -96,7 +96,9 @@ the paragraph before or after it.
 
 **Prompts.** `prompts = ["prompt"]` in the same tables names the functions
 that say what to write (#363). A paragraph that is one call to one,
-`#prompt[Say why.]`, shows its words in grey. Typing there writes the new
+`#prompt[Say why.]`, shows its words in grey. `#prompt(level: 1)[First story]`
+is one for a heading of that level, and what is typed there is the heading
+(#365). Typing there writes the new
 words in place of the whole call, deleting any of it deletes the call, and
 making a heading of it keeps the words and drops the call.
 

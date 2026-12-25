@@ -70,6 +70,8 @@ export interface BlockView {
   style?: string;
   /** It says what to write here, in a document new from a template (issue #363). */
   prompt?: boolean;
+  /** The level of the heading that a prompt is for (issue #365). */
+  promptLevel?: number;
   /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
   slot?: string;
 }
@@ -598,10 +600,14 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: null }, title: { default: false }, prompt: { default: false } },
+      attrs: { ...blockAttrs, style: { default: null }, title: { default: false }, prompt: { default: false }, level: { default: null } },
       toDOM: (n) => {
         if (n.attrs['title']) return ['p', { class: 'q-block q-paragraph q-title', role: 'heading', 'aria-level': '1' }, 0];
-        if (n.attrs['prompt']) return ['p', { class: 'q-block q-paragraph q-prompt', 'aria-description': 'What to write here. What you type takes its place.' }, 0];
+        if (n.attrs['prompt']) {
+          const level = n.attrs['level'] as number | null;
+          const tag = level === null ? 'p' : `h${level}`;
+          return [tag, { class: `q-block ${level === null ? 'q-paragraph' : 'q-heading'} q-prompt`, 'aria-description': 'What to write here. What you type takes its place.' }, 0];
+        }
         const style = n.attrs['style'] as string | null;
         return ['p', style ? { class: 'q-block q-paragraph q-styled', 'data-style': style } : { class: 'q-block q-paragraph' }, 0];
       },
@@ -649,11 +655,11 @@ export const schema = new Schema({
       group: 'block',
       atom: true,
       selectable: false,
-      attrs: { ...blockAttrs, name: { default: '' }, label: { default: '' }, hint: { default: null } },
+      attrs: { ...blockAttrs, name: { default: '' }, label: { default: '' }, hint: { default: null }, /** It is for a picture and no words. */ picture: { default: false } },
       toDOM: (n) => {
         const hint = n.attrs['hint'] as string | null;
         const label = ['span', { class: 'q-slot-label' }, n.attrs['label'] as string];
-        return ['div', { class: 'q-block q-slot', contenteditable: 'false', 'data-slot': n.attrs['name'] as string }, label, ...(hint ? [['span', { class: 'q-slot-hint' }, hint]] : [])];
+        return ['div', { class: 'q-block q-slot', contenteditable: 'false', 'data-slot': n.attrs['name'] as string }, label, ...(hint ? [['span', { class: 'q-slot-hint' }, hint]] : []), ...(hint && n.attrs['picture'] ? [['button', { type: 'button', class: 'q-slot-action', 'data-action': 'fill', 'data-name': n.attrs['name'] as string }, 'Add a picture']] : [])];
       },
     },
     // A figure, or a picture or table standing alone: a card holding its
@@ -852,6 +858,8 @@ export interface BlockMap {
   title?: true;
   /** It says what to write here, until something is written (issue #363). */
   prompt?: true;
+  /** The level of the heading that it is for. */
+  promptLevel?: number;
   /**
    * An empty paragraph: the blank line Enter leaves at the end of a block,
    * which Typst reads as nothing until something is typed there. Deleting
@@ -1227,7 +1235,8 @@ function paragraphBody(b: BlockView): (Arg & { type: 'content' }) | null {
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [only, ...rest] = parts;
   if (!only || rest.length > 0 || only.type !== 'call' || (only.name !== b.style && !b.prompt)) return null;
-  return styledBody(only);
+  // One for a heading says of what level first (issue #365).
+  return styledBody(b.promptLevel ? { ...only, args: only.args?.slice(1) } : only);
 }
 
 /** What the document calls Quoin's frames on the page (issue #34), or null when it has none. */
@@ -1504,7 +1513,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const slot = b.slot === undefined ? undefined : slots.get(b.slot);
     emptySlot = slot?.empty ?? false;
     if (slot) {
-      nodes.push(schema.nodes['slot']!.create({ ...attrs, name: slot.name, label: slot.label, hint: slot.empty && slot.hint ? slot.hint : null }));
+      nodes.push(schema.nodes['slot']!.create({ ...attrs, name: slot.name, label: slot.label, hint: slot.empty && slot.hint ? slot.hint : null, picture: slot.kind === 'picture' }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false });
       pos += 1;
       continue;
@@ -1664,7 +1673,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,
@@ -1677,7 +1686,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       empty: styled ? styled.range.start + 1 : b.range.end,
       runs,
       editable: true,
-      ...(title ? { title } : prompt ? { prompt } : styled ? { style: b.style } : {}),
+      ...(title ? { title } : prompt ? { prompt, ...(b.promptLevel ? { promptLevel: b.promptLevel } : {}) } : styled ? { style: b.style } : {}),
     });
     pos = end + 1;
   }

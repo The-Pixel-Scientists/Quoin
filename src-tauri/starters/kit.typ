@@ -49,10 +49,13 @@
 #let previewing = sys.inputs.at("quoin", default: none) == "preview"
 
 /// Says what to write in a paragraph of a new document, such as
-/// `#prompt[Say why you are writing.]`. Quoin puts what is typed there in its
-/// place. Like the names of empty slots it is only in the preview, and left
-/// out of every export.
-#let prompt(body) = if previewing { text(fill: rgb("#6b6b6b"), body) }
+/// `#prompt[Say why you are writing.]`, or in a heading, `#prompt(level: 1)[First
+/// story]`. Quoin puts what is typed there in its place. Like the names of
+/// empty slots it is only in the preview, and left out of every export.
+#let prompt(level: none, body) = if previewing {
+  let words = text(fill: rgb("#6b6b6b"), body)
+  if level == none { words } else { heading(level: level, outlined: false, words) }
+}
 
 /// Takes a document apart into the slots `manifest` (the template's
 /// typst.toml) declares. Anything before the first marker, and any slot the

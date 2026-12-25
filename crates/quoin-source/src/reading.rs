@@ -258,6 +258,7 @@ impl Document {
         Ok(match self.prompt(index) {
             Some((call, words)) => Patch {
                 text: [
+                    self.prompt_sign(index).as_str(),
                     &s[words.start..patch.range.start],
                     &patch.text,
                     &s[patch.range.end..words.end],

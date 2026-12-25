@@ -28,6 +28,9 @@ pub struct BlockView {
     /// A template's words that say what to write here (#363).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prompt: bool,
+    /// The level of the heading that a prompt is for (#365).
+    #[serde(rename = "promptLevel", skip_serializing_if = "Option::is_none")]
+    pub prompt_level: Option<u8>,
     /// The slot this block starts, when it is one of the template's slot
     /// markers, `#slot("...")` (#30).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -283,6 +286,7 @@ impl Document {
                 inlines,
                 style: self.paragraph_style(index),
                 prompt: self.is_prompt(index),
+                prompt_level: self.prompt_level(index),
                 slot: self.slot_marker(index),
             });
         }

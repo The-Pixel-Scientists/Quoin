@@ -24,6 +24,7 @@ const DOCUMENTS: &[&str] = &[
 const PROMPTS: &[&str] = &[
     "#prompt[12 34.]",
     "#slot(\"body\")\n\n= Head\n\n#prompt[12 34.]\n\n= Next\n\nWords.\n\n#prompt[56 *78*]\n\n#prompt[90]\n",
+    "#prompt(level: 1)[12]\n\n#prompt[34.]\n\nWords.\n\n#prompt(level: 2)[56 78]\n",
     "- One\n\n#prompt[12.]\n- Two\n#prompt[34.]\nThree\n",
 ];
 

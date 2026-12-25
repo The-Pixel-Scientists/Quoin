@@ -20,15 +20,15 @@
 
 #slot("body")
 
-= First story
+#prompt(level: 1)[First story]
 
 #prompt[Who, what, when and why it matters to the reader.]
 
-= Second story
+#prompt(level: 1)[Second story]
 
 #prompt[Two or three short paragraphs are plenty.]
 
-= Third story
+#prompt(level: 1)[Third story]
 
 #prompt[End with what the reader can do next.]
 

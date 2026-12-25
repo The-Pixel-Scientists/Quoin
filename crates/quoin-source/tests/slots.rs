@@ -227,3 +227,27 @@ fn opening_a_filled_slot_goes_to_its_start() {
     assert!(patch.range.is_empty() && patch.text.is_empty());
     assert_eq!(&text[caret..], "T\n");
 }
+
+#[test]
+fn the_writing_goes_on_in_the_next_slot_after_a_picture_in_its_own() {
+    let marker = "#slot(\"title\")\n\nT\n\n#slot(\"cover-picture\")\n\n";
+    let goes_on = |rest: &str, at: usize| {
+        let doc = open(&format!("{marker}{rest}"));
+        let patch = doc.insert_block(at, "#image(\"a.png\")").unwrap();
+        doc.past_picture_slot(at, &patch).map(|caret| {
+            let mut made = doc.source().to_string();
+            made.replace_range(patch.range, &patch.text);
+            made.insert(caret, '|');
+            made
+        })
+    };
+    assert_eq!(
+        goes_on("\n\n#slot(\"body\")\n\nWords\n", marker.len()).unwrap(),
+        format!("{marker}#image(\"a.png\")\n\n#slot(\"body\")\n\n|Words\n")
+    );
+    // Not from another slot, nor to one with no line to write on.
+    let title = marker.find('T').unwrap() + 1;
+    assert_eq!(goes_on("\n\n#slot(\"body\")\n\nWords\n", title), None);
+    assert_eq!(goes_on("\n\n#slot(\"body\")", marker.len()), None);
+    assert_eq!(goes_on("\n\n", marker.len()), None);
+}

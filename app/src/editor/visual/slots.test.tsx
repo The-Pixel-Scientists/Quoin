@@ -20,7 +20,7 @@ const view = sample as EditorView;
 const bare = bareSample as EditorView;
 const blank = view.source.indexOf('#slot("summary")') + '#slot("summary")'.length + 2;
 
-function setup(at: number, view = sample as EditorView) {
+function setup(at: number, view = sample as EditorView, onAddPicture = () => {}) {
   const edits: Edit[] = [];
   const send = vi.fn(async (edit: Edit) => {
     edits.push(edit);
@@ -28,7 +28,7 @@ function setup(at: number, view = sample as EditorView) {
   });
   const onRefused = vi.fn();
   const ref = createRef<VisualEditorHandle>();
-  render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={onRefused} onCaret={() => {}} onPlace={() => {}} />);
+  render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={onRefused} onCaret={() => {}} onPlace={() => {}} onAddPicture={onAddPicture} />);
   const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
   act(() => ref.current!.reveal(at));
   return { box, edits, onRefused, ref };
@@ -107,6 +107,28 @@ describe('slots in the visual editor', () => {
     expect(at()).toBe(blank);
     tab(true);
     expect(at()).toBeLessThan(blank);
+  });
+
+  it('makes a line in the last slot, which may have none, when Tab gets there (#365)', async () => {
+    // The document ends at the summary's marker.
+    const end = view.source.indexOf('#slot("summary")') + '#slot("summary")'.length;
+    const short = { ...view, source: view.source.slice(0, end), blocks: view.blocks.filter((b) => b.range.end <= end) };
+    const { box, edits } = setup(view.source.indexOf('Harbour') + 'Harbour safety'.length, short);
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(false);
+    await waitFor(() => expect(edits).toEqual([{ op: 'openSlot', name: 'summary' }]));
+  });
+
+  it('goes past a slot for a picture with Tab, and has a button there that asks for one (#365)', async () => {
+    const photo = { ...view, slots: view.slots?.map((s) => (s.name === 'summary' ? { ...s, kind: 'picture' as const } : s)) };
+    const onAddPicture = vi.fn();
+    const { box, edits, ref } = setup(view.source.indexOf('Harbour') + 'Harbour safety'.length, photo, onAddPicture);
+    fireEvent.keyDown(box, { key: 'Tab' });
+    expect(ref.current!.selection()!.from).toBe(view.source.indexOf('Background'));
+    fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
+    expect(ref.current!.selection()!.from).toBeLessThan(blank);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a picture' }));
+    await waitFor(() => expect(onAddPicture).toHaveBeenCalledOnce());
+    expect(edits).toEqual([{ op: 'openSlot', name: 'summary' }]);
   });
 
   it('goes on to the next slot with Enter at the end of a title (#362)', async () => {

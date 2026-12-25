@@ -429,6 +429,7 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
     let plain = typed.replace('\\', "");
     if paragraph && !plain.is_empty() {
         let number = plain.strip_suffix('.').unwrap_or_default();
+        let all = |sign: u8| plain.bytes().all(|c| c == sign);
         let sign = match plain.as_str() {
             "-" | "*" => Some("- ".to_string()),
             "+" => Some("+ ".to_string()),
@@ -437,7 +438,8 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
             {
                 Some("+ ".to_string())
             }
-            _ if plain.len() <= 6 && plain.bytes().all(|c| c == b'#') => {
+            // Markdown's sign, and Typst's own.
+            _ if plain.len() <= 6 && (all(b'#') || all(b'=')) => {
                 Some("=".repeat(plain.len()) + " ")
             }
             _ => None,

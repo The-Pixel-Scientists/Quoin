@@ -24,6 +24,8 @@ pub(crate) struct Ready {
 enum Becomes {
     /// An empty line.
     Nothing,
+    /// An empty line, or an empty heading where the prompt is for one.
+    Start,
     /// Words of the document's own.
     Words,
 }
@@ -35,17 +37,17 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         Edit::InsertText { at, .. }
         | Edit::InsertMarked { at, .. }
         | Edit::PasteText { at, .. }
-        | Edit::PasteRich { at, .. }
+        | Edit::InsertMath { at, .. }
+        | Edit::InsertLink { at, .. }
+        | Edit::InsertFootnote { at, .. }
+        | Edit::InsertReference { at, .. } => (Becomes::Start, vec![at]),
+        Edit::PasteRich { at, .. }
         | Edit::PasteHeld { at, .. }
         | Edit::SplitBlock { at }
         | Edit::BreakLine { at }
         | Edit::StartBlock { at, .. }
         | Edit::StartQuotation { at }
         | Edit::StartSide { at, .. }
-        | Edit::InsertMath { at, .. }
-        | Edit::InsertLink { at, .. }
-        | Edit::InsertFootnote { at, .. }
-        | Edit::InsertReference { at, .. }
         | Edit::InsertPicture { at, .. }
         | Edit::InsertTable { at, .. }
         | Edit::InsertContents { at, .. }
@@ -54,6 +56,13 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertData { at, .. }
         | Edit::AddChapter { at, .. }
         | Edit::IncludeFile { at, .. } => (Becomes::Nothing, vec![at]),
+        // What was typed over it comes next.
+        Edit::DeleteRange {
+            from,
+            to,
+            then: true,
+            ..
+        } => (Becomes::Start, vec![from, to]),
         Edit::DeleteRange { from, to, .. } => (Becomes::Nothing, vec![from, to]),
         Edit::ReplaceText { from, to, .. }
         | Edit::MakeMarked { from, to, .. }
@@ -74,8 +83,8 @@ fn touched(doc: &Document, edit: &Edit, at: &[usize]) -> Vec<usize> {
         // It is a paragraph already.
         Edit::SetBlockKind {
             kind: Kind::Paragraph,
-            ..
-        } => Vec::new(),
+            block,
+        } if doc.prompt_level(block).is_none() => Vec::new(),
         Edit::SetBlockKind { block, .. } => vec![block],
         Edit::SetQuotation { first, last, .. } | Edit::SetSide { first, last, .. } => {
             (first..=last.min(doc.blocks().len())).collect()
@@ -106,18 +115,16 @@ fn touched(doc: &Document, edit: &Edit, at: &[usize]) -> Vec<usize> {
     on
 }
 
-/// Where `at` is once the prompt `call` with `words` in it has become `to`.
-fn moved(at: usize, call: &Range<usize>, words: &Range<usize>, to: Becomes) -> usize {
-    let left = match to {
-        Becomes::Nothing => 0,
-        Becomes::Words => words.len(),
-    };
+/// Where `at` is once the prompt `call` with `words` in it has become
+/// `sign`, and the words after it if they are kept.
+fn moved(at: usize, call: &Range<usize>, words: &Range<usize>, sign: usize, kept: bool) -> usize {
+    let left = if kept { words.len() } else { 0 };
     if at < call.start {
         at
     } else if at >= call.end {
-        at - call.len() + left
+        at - call.len() + sign + left
     } else {
-        call.start + (at.clamp(words.start, words.end) - words.start).min(left)
+        call.start + sign + (at.clamp(words.start, words.end) - words.start).min(left)
     }
 }
 
@@ -139,14 +146,16 @@ pub(crate) fn ready(doc: &Document, edit: &Edit) -> Option<Ready> {
     // From the last, so that the ones before stay where they are.
     for block in on.into_iter().rev() {
         let (call, words) = doc.prompt(block)?;
-        patches.push(match to {
-            Becomes::Nothing => doc.clear_prompt(block)?,
-            Becomes::Words => doc.keep_prompt(block)?,
-        });
+        let (patch, sign) = match to {
+            Becomes::Nothing => (doc.clear_prompt(block)?, 0),
+            Becomes::Start => (doc.start_prompt(block)?, doc.prompt_sign(block).len()),
+            Becomes::Words => (doc.keep_prompt(block)?, doc.prompt_sign(block).len()),
+        };
+        patches.push(patch);
         for place in self::places(&mut edit)?.1 {
-            *place = moved(*place, &call, &words, to);
+            *place = moved(*place, &call, &words, sign, to == Becomes::Words);
         }
-        caret = call.start;
+        caret = call.start + sign;
     }
     let done = match edit {
         Edit::DeleteRange { from, to, .. } => from >= to,
@@ -238,6 +247,76 @@ mod tests {
                 LETTER
             );
         }
+    }
+
+    /// A newsletter's "First story" is a heading to write, not one to print
+    /// (#365).
+    #[test]
+    fn a_prompt_for_a_heading_becomes_one() {
+        const NEWS: &str = "One.\n\n#prompt(level: 2)[First story]\n\n#prompt[Say who.]\n";
+        let open = || {
+            let mut config = Config::default();
+            config
+                .add_declarations("[tool.quoin]\nprompts = [\"prompt\"]\n")
+                .unwrap();
+            EditorDoc::with(NEWS, config)
+        };
+        let view = open().view(None);
+        let block = view.blocks.iter().find(|b| b.prompt).unwrap();
+        assert_eq!(block.prompt_level, Some(2));
+        assert_eq!(view.counts.words, 1);
+        let (index, at) = (block.index, NEWS.find("First").unwrap());
+        for (edit, made) in [
+            (
+                json!({"op": "insertText", "at": at + 3, "text": "W"}),
+                "== W|",
+            ),
+            (json!({"op": "deleteRange", "from": at, "to": at + 1}), "|"),
+            (
+                json!({"op": "deleteRange", "from": at, "to": at + 11, "then": true}),
+                "== |",
+            ),
+            (json!({"op": "splitBlock", "at": at}), "|"),
+        ] {
+            let mut doc = open();
+            let shown = after(&mut doc, &[edit]);
+            assert_eq!(
+                shown,
+                NEWS.replacen("#prompt(level: 2)[First story]", made, 1)
+            );
+            let undone = after(&mut doc, &[json!({"op": "undo"})]);
+            assert_eq!(undone.replace('|', ""), NEWS);
+        }
+        for (kind, made) in [
+            (json!({"type": "heading", "level": 1}), "= First story"),
+            (json!({"type": "heading", "level": 2}), "== First story"),
+            (json!({"type": "paragraph"}), "First story"),
+        ] {
+            let edit = json!({"op": "setBlockKind", "block": index, "kind": kind});
+            let shown = after(&mut open(), &[edit]).replace('|', "");
+            assert_eq!(
+                shown,
+                NEWS.replacen("#prompt(level: 2)[First story]", made, 1)
+            );
+        }
+        let bold = json!({"op": "makeStrong", "from": at, "to": at + 5});
+        let shown = after(&mut open(), &[bold]).replace('|', "");
+        assert!(shown.contains("\n== *First* story\n"), "{shown}");
+    }
+
+    #[test]
+    fn a_slot_opens_at_its_first_prompt() {
+        const NEWS: &str = "#slot(\"body\")\n\n= Why\n\n#prompt[Say.]\n\n#prompt[More.]\n";
+        let mut config = Config::default();
+        config
+            .add_declarations("[tool.quoin]\nfunctions = [\"slot\"]\nprompts = [\"prompt\"]\n")
+            .unwrap();
+        config
+            .add_declarations("[[tool.quoin.slots]]\nname = \"body\"\nmain = true\n")
+            .unwrap();
+        let mut doc = EditorDoc::with(NEWS, config);
+        let opened = after(&mut doc, &[json!({"op": "openSlot", "name": "body"})]);
+        assert_eq!(opened, NEWS.replacen("#prompt[S", "|#prompt[S", 1));
     }
 
     #[test]

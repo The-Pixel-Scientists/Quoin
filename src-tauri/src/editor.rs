@@ -1632,8 +1632,13 @@ impl EditorDoc {
                     Some(from) => quoin_source::described_picture_markup(path, from, caption),
                     None => quoin_source::picture_markup(path, alt, caption),
                 };
-                let made = d.insert_block(*at, &markup);
-                with_caret(made.and_then(|p| d.insert_and_go_on(*at, p)), &mut set_caret)
+                let made = d.insert_block(*at, &markup).and_then(|p| {
+                    match d.past_picture_slot(*at, &p) {
+                        Some(caret) => Ok((p, caret)),
+                        None => d.insert_and_go_on(*at, p),
+                    }
+                });
+                with_caret(made, &mut set_caret)
             }
             Edit::InsertTable {
                 at,
@@ -1642,7 +1647,10 @@ impl EditorDoc {
                 header,
                 caption,
             } => match quoin_source::table_markup(*rows, *columns, *header, caption) {
-                Some(markup) => d.insert_block(*at, &markup),
+                // The writing goes on under it, past the last of its cells.
+                Some(markup) => d
+                    .insert_block(*at, &markup)
+                    .and_then(|p| d.insert_with_room(*at, p)),
                 None => {
                     return Err(format!(
                         "A new table has 1 to {} rows and columns.",
@@ -2044,7 +2052,6 @@ impl EditorDoc {
     }
 }
 
-/// Keeps where an edit says the cursor goes, and answers its patch.
 /// A patch that splits a paragraph may end with the mark the rest of it
 /// starts with, such as `1\`, so that the rest stays words. The cursor goes
 /// before that.
@@ -2055,6 +2062,7 @@ fn before_rest(text: &str) -> &str {
     }
 }
 
+/// Keeps where an edit says the cursor goes, and answers its patch.
 fn with_caret(
     made: Result<(Patch, usize), EditError>,
     caret: &mut Option<usize>,
@@ -2809,6 +2817,7 @@ mod tests {
         for (typed, made, signs) in [
             ("- Tea", "One.\n\n- Tea\n", "One.\n\n\\- \n"),
             ("## Tea", "One.\n\n== Tea\n", "One.\n\n\\#\\# \n"),
+            ("= Tea", "One.\n\n= Tea\n", "One.\n\n\\= \n"),
             ("A -- b", "One.\n\nA \u{2013} b\n", "One.\n\nA \\-\\- \n"),
             ("A... b", "One.\n\nA\u{2026} b\n", "One.\n\nA.\\.\\. \n"),
         ] {
@@ -3672,6 +3681,32 @@ mod tests {
                 let (_, rest) = v.source.rsplit_once(')').unwrap();
                 assert_eq!(rest, after, "{source:?} {caption:?}: {:?}", v.source);
             }
+        }
+    }
+
+    /// A heading or a slot under a new table left no line to write on
+    /// between the two.
+    #[test]
+    fn there_is_a_line_to_write_on_under_a_new_table() {
+        for (source, at, after) in [
+            ("One.\n\n\n= Two", 6, "\n\n\n\n= Two"),
+            ("One.\n\n= Two", 4, "\n\n\n\n= Two"),
+            ("One.\n\nTwo.", 4, "\n\nTwo."),
+            ("One. Two.", 5, "\n\nTwo."),
+        ] {
+            let mut doc = EditorDoc::open(source, None);
+            let table = Edit::InsertTable {
+                at,
+                rows: 2,
+                columns: 2,
+                header: true,
+                caption: String::new(),
+            };
+            let v = doc.edit(&table).unwrap();
+            let [from, to] = v.selection.unwrap();
+            assert_eq!(&v.source[from..to], "Heading 1");
+            let (_, rest) = v.source.rsplit_once(')').unwrap();
+            assert_eq!(rest, after, "{source:?}: {:?}", v.source);
         }
     }
 
