@@ -80,6 +80,8 @@ pub struct Page {
     pub running: Running,
     /// How many the text is in, from 1.
     pub columns: usize,
+    /// The title runs across them.
+    pub title_across: bool,
     /// The lines are numbered.
     pub lines: bool,
 }
@@ -94,6 +96,7 @@ impl Default for Page {
                 ..Running::default()
             },
             columns: 1,
+            title_across: false,
             lines: false,
         }
     }
@@ -157,6 +160,8 @@ pub enum Block {
         /// What the caption calls it, such as "Map", when that is not what
         /// Typst calls such a thing.
         kind: Option<String>,
+        /// It runs across all the columns of the page.
+        across: bool,
     },
     /// An equation on its own line, already in Typst.
     Math {

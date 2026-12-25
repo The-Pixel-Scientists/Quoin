@@ -282,9 +282,12 @@ impl Document {
         if !ALLOWED.contains(&(func, name)) {
             return Err(EditError::WrongKind);
         }
+        if (func, name) == ("page", "columns") {
+            return self.set_columns(value);
+        }
         // Headings that change their numbers part way are an appendix.
         let whole = matches!(func, "heading" | HEADING_TEXT | "par" | "par.line")
-            || matches!(name, "font" | "flipped" | "columns");
+            || matches!(name, "font" | "flipped");
         self.argument_patch(func, name, value, whole)
     }
 
@@ -416,6 +419,11 @@ impl Document {
             _ => return None,
         };
         Some(self.rule_patch(&rules, line.to_string()))
+    }
+
+    /// Patch that adds the rule `line` to the others.
+    pub(crate) fn settings_patch(&self, line: String) -> Patch {
+        self.rule_patch(&self.top_rules(), line)
     }
 
     /// Patch that adds the rule `line` after the last one before the words,

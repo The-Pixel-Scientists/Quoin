@@ -323,6 +323,8 @@ export interface EditorView {
   counts?: { words: number; characters: number; blocks: number };
   /** The document's settings for its form (#124). */
   settings?: DocSettings;
+  /** True when the pages have more than one column (issue #354). */
+  columns?: boolean;
   /** What runs along the top and bottom of every page, for the same form. */
   running?: Running;
   /** What stays selected after the edit, as source bytes [from, to]. */
@@ -419,7 +421,9 @@ export type Edit =
   | { op: 'textToSlot'; name: string; text: string }
   | { op: 'pictureToSlot'; name: string; file: string }
   /** Changes a picture's alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
-  | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands }
+  | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands; across?: boolean }
+  /** Has the table at `from..to` run across all the columns of the page, or stay in one (issue #354). */
+  | { op: 'setAcross'; from: number; to: number; across: boolean }
   /** Makes changes from a reviewed Word file, as the shell gave them (issue #278). */
   | { op: 'takeChanges'; takes: unknown[] }
   | { op: 'moveToSlot'; from: number; to: number; name: string }
@@ -447,6 +451,8 @@ export interface PictureLook {
   stands: Stands;
   /** With a caption or a name it is a figure, which stays in the middle. */
   fixed: boolean;
+  /** Whether it runs across all the columns of the page; missing where there is one. */
+  across?: boolean;
 }
 
 /** What can be done to a table from the cell the cursor is in. */
@@ -493,6 +499,8 @@ export interface CellPlace {
   side: Side | null;
   /** Whether the table has a header row. */
   hasHeader: boolean;
+  /** Whether it runs across all the columns of the page; missing where there is one. */
+  across?: boolean;
 }
 
 /** One setting of a layout call, such as a block's `fill`. */
@@ -1044,7 +1052,7 @@ const BY_HAND = 'Live data written by hand in Typst.';
 const DATA_BLOCKS = ['data-table', 'data-chart'];
 
 /** A block that is one figure, picture or table call, with perhaps a label after it. */
-function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null; stands: Stands; fixed: boolean } | null {
+function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null; stands: Stands; fixed: boolean; across: boolean } | null {
   if (b.kind.type !== 'paragraph') return null;
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [first, second, ...rest] = parts;
@@ -1058,15 +1066,18 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
     const body = aside?.body ?? given;
     const caption = named(args, 'caption');
     if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table' || DATA_BLOCKS.includes(body.callee))) return null;
-    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label, stands: 'middle', fixed: args.length > 1 || label !== null };
+    const scope = named(args, 'scope');
+    const across = scope?.type === 'value' && stringValue(scope.source) === 'parent';
+    const others = across ? args.filter((a) => a.name !== 'scope' && a.name !== 'placement') : args;
+    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label, stands: 'middle', fixed: others.length > 1 || label !== null, across };
   }
   const aside = putAside(first.name, args);
-  if (aside) return { body: aside.body, caption: null, call: first.range, label, stands: aside.stands, fixed: false };
+  if (aside) return { body: aside.body, caption: null, call: first.range, label, stands: aside.stands, fixed: false, across: false };
   // A picture or table on its own: the call itself, without its `#`.
   if (first.name === 'image' || first.name === 'table' || DATA_BLOCKS.includes(first.name)) {
     const body: Arg = { type: 'call', name: null, callee: first.name, args, range: { start: first.range.start + 1, end: first.range.end } };
     if (first.name === 'image' && !picture(body)) return null;
-    return { body, caption: null, call: first.range, label, stands: 'left', fixed: false };
+    return { body, caption: null, call: first.range, label, stands: 'left', fixed: false, across: false };
   }
   return null;
 }
@@ -1527,6 +1538,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const fig = figureOf(b);
     if (fig) {
+      const across = view.columns || fig.across ? { across: fig.across } : {};
       // <figure> opens at pos; its first child starts at pos + 1.
       let at = pos + 1;
       const children: PMNode[] = [];
@@ -1534,7 +1546,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       if (pic && fig.body.type === 'call') {
         const width = named(fig.body.args, 'width');
         if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
-        const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed };
+        const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed, ...across };
         pictures.push({ ...pic, look });
         children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands }));
         at += 1;
@@ -1592,7 +1604,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
             empty: content.range.start + 1,
             runs,
             editable: true,
-            cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader },
+            cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, ...across },
           });
           rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
           cellAt = end + 1;

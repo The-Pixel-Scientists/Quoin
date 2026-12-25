@@ -72,6 +72,7 @@ fn add(mut block: Block, out: &mut Vec<Block>) {
         caption: Some(words),
         label,
         kind: None,
+        across: false,
     };
     let last = out.last_mut();
     match (last, &mut block) {
@@ -221,6 +222,7 @@ fn figure(id: &str, mut inner: Vec<Block>) -> Vec<Block> {
                     caption: Some(caption.unwrap_or_default()),
                     label: Some(id.into()),
                     kind: None,
+                    across: false,
                 }];
             }
             _ => {}

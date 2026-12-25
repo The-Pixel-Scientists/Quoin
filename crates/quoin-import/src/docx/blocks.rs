@@ -47,6 +47,9 @@ pub(super) enum Piece {
     Pictures(Vec<Inline>, Vec<String>),
     /// The bookmarks are those in its first cell.
     Table(Block, Vec<String>),
+    /// The end of a section, and whether that had one column where the
+    /// document has more.
+    Ends(bool),
 }
 
 impl Word<'_> {
@@ -320,6 +323,10 @@ impl Word<'_> {
         let Some([here, next, ..]) = at.and_then(|n| self.sections.get(n..)) else {
             return;
         };
+        // A list, say, goes on over any other.
+        if here.single || next.single {
+            out.push(Piece::Ends(here.single));
+        }
         if here.side != next.side {
             // A size of its own is turned from what it is.
             let own = matches!(self.size, PageSize::Custom(..)) && self.sections[0].side;
@@ -533,16 +540,59 @@ impl Word<'_> {
 
     /// Pieces into blocks: neighbours become lists, code, quotes and
     /// figures.
+    /// Has the picture or table in a section with one column run across those
+    /// of the document, when nothing else is in the section.
+    fn across(&mut self, blocks: &mut [Block]) {
+        let mut blocks = blocks;
+        if let [Block::Heading { level: 0, .. }, rest @ ..] = blocks {
+            self.title_across = true;
+            blocks = rest;
+        }
+        let breaks = |b: &&mut Block| matches!(b, Block::PageBreak | Block::Turn(_));
+        let mut all = blocks.iter_mut().filter(|b| !breaks(b));
+        let (one, more) = (all.next(), all.next());
+        let one = match one {
+            Some(Block::Aligned(_, inside)) if inside.len() == 1 => inside.first_mut(),
+            one => one,
+        };
+        match (one, more) {
+            (None, _) => {}
+            // One that floats has to fit on a page, or its last rows are lost.
+            (Some(block), None) if rows(block) > ROWS_ACROSS => {
+                self.notes.add(Kind::LongAcross, "");
+            }
+            (Some(Block::Figure { across, .. }), None) => *across = true,
+            (Some(block @ (Block::Picture(_) | Block::Table(_))), None) => {
+                *block = Block::Figure {
+                    content: Box::new(std::mem::replace(block, Block::Rule)),
+                    caption: None,
+                    label: None,
+                    kind: None,
+                    across: true,
+                };
+            }
+            _ => self.notes.add(Kind::Sections, ""),
+        }
+    }
+
     pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
         let mut out: Vec<Block> = Vec::new();
         let mut above = captions_above(&pieces).into_iter();
         let mut pieces = pieces.into_iter().peekable();
         // The bookmarks on the last block, for the figure it may become.
         let mut on_last: Vec<String> = Vec::new();
+        // Where the section begins.
+        let mut section = 0;
         while let Some(piece) = pieces.next() {
             let on_before = std::mem::take(&mut on_last);
             match piece {
                 Piece::Block(b) => out.push(b),
+                Piece::Ends(single) => {
+                    if single {
+                        self.across(&mut out[section..]);
+                    }
+                    section = out.len();
+                }
                 Piece::More(b) => out.push(b),
                 Piece::Code(text) => {
                     let mut all = text;
@@ -630,6 +680,7 @@ impl Word<'_> {
                                 caption: Some(rest),
                                 label,
                                 kind,
+                                across: false,
                             });
                         }
                         None => out.push(Block::Paragraph(vec![Inline::Marked(
@@ -883,6 +934,19 @@ pub(super) fn list(items: &mut Items, depth: usize) -> Block {
         form: form.unwrap_or_default(),
         loose: false,
         items: out,
+    }
+}
+
+/// The most rows a table that runs across the columns can have, as in the
+/// editor.
+const ROWS_ACROSS: usize = 30;
+
+/// How many rows the table in `block` has, on its own or as a figure.
+fn rows(block: &Block) -> usize {
+    match block {
+        Block::Table(t) => t.header.len() + t.rows.len(),
+        Block::Figure { content, .. } => rows(content),
+        _ => 0,
     }
 }
 

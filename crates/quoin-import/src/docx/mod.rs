@@ -114,6 +114,7 @@ fn read_with(
         labels: HashMap::new(),
         equations: equations::Counted::default(),
         centred_title: false,
+        title_across: false,
         works,
         signs,
         signs_waiting: String::new(),
@@ -254,6 +255,8 @@ struct Section {
     side: bool,
     /// Whether it goes on from the one before on the same page.
     runs_on: bool,
+    /// Whether it has one column where the document has more.
+    single: bool,
 }
 
 /// Whether a setting such as `titlePg` is there and on.
@@ -306,6 +309,8 @@ struct Word<'a> {
     labels: HashMap<String, (String, Target)>,
     equations: equations::Counted,
     centred_title: bool,
+    /// The title is in a section with one column, over those of the rest.
+    title_across: bool,
     works: cite::Works,
 }
 
@@ -345,6 +350,9 @@ impl Word<'_> {
         let mut pieces = Vec::new();
         self.pieces(node, &mut pieces);
         self.depth -= 1;
+        if self.depth == 0 && self.sections.last().is_some_and(|s| s.single) {
+            pieces.push(blocks::Piece::Ends(true));
+        }
         let mut blocks = self.assemble(pieces);
         if self.depth > 0 {
             // Typst breaks pages only between them, not in a cell or a note,
@@ -436,35 +444,42 @@ impl Word<'_> {
             sides.sort();
             sides
         };
+        let on_side = |s: &Node| {
+            let size = child(*s, "pgSz");
+            let get = |name: &str| size.and_then(|s| twips(s, name));
+            matches!((get("w"), get("h")), (Some(w), Some(h)) if w > h)
+        };
+        // The last of those that lie as the first does, which is how the
+        // document starts.
+        let first = sections.first().map(on_side);
+        let same = sections.iter().rposition(|s| Some(on_side(s)) == first);
+        let columns = |s: &Node| {
+            let n = child(*s, "cols").and_then(|c| attr(c, "num"));
+            n.map_or(1, |n| n.parse().unwrap_or(1).clamp(1, 9))
+        };
+        let most = same.map_or(1, |at| columns(&sections[at]));
+        let single = |s: &Node| most > 1 && columns(s) == 1;
         let shape = |s: &Node| -> Vec<Option<String>> {
             let get =
                 |name: &str, a: &str| child(*s, name).and_then(|n| attr(n, a)).map(str::to_string);
             let paper = either(vec![get("pgSz", "w"), get("pgSz", "h")]);
             let sides = ["left", "right", "top", "bottom"];
             let margins = either(sides.iter().map(|s| get("pgMar", s)).collect());
-            let columns = get("cols", "num").filter(|n| n != "1");
-            [paper, margins, vec![columns]].concat()
+            // What has one column is seen to where it stands.
+            let columns = if single(s) { most } else { columns(s) };
+            [paper, margins, vec![Some(columns.to_string())]].concat()
         };
         if sections.windows(2).any(|w| shape(&w[0]) != shape(&w[1])) {
             self.notes.add(Kind::Sections, "");
         }
-        let on_side = |s: &Node| {
-            let size = child(*s, "pgSz");
-            let get = |name: &str| size.and_then(|s| twips(s, name));
-            matches!((get("w"), get("h")), (Some(w), Some(h)) if w > h)
-        };
         let kind = |s: &Node| child(*s, "type").and_then(|t| attr(t, "val").map(str::to_owned));
         let own = |s: &Node| Section {
             id: s.id(),
             side: on_side(s),
             runs_on: kind(s).as_deref() == Some("continuous"),
+            single: single(s),
         };
         self.sections = sections.iter().map(own).collect();
-        // The last of those that lie as the first does, which is how the
-        // document starts.
-        let same = sections
-            .iter()
-            .rposition(|s| on_side(s) == self.sections[0].side);
         let Some(at) = same else {
             return Page {
                 running: Running::default(),
@@ -483,12 +498,12 @@ impl Word<'_> {
             let side = |name: &str| twips(m, name).map(f64::abs).filter(|v| *v < 20.0);
             Some([side("top")?, side("right")?, side("bottom")?, side("left")?])
         });
-        let columns = child(*last, "cols").and_then(|c| attr(c, "num"));
         Page {
             size,
             margins,
             running,
-            columns: columns.map_or(1, |n| n.parse().unwrap_or(1).clamp(1, 9)),
+            columns: most,
+            title_across: false,
             lines: child(*last, "lnNumType").is_some(),
         }
     }
@@ -574,6 +589,7 @@ impl Word<'_> {
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
         doc.centred_title = self.centred_title;
+        doc.page.title_across = self.title_across;
         title_by_its_words(doc);
         // Only the first title is one.
         let mut titled = false;
@@ -842,6 +858,7 @@ mod tests {
             caption: None,
             label: None,
             kind: Some("abbildung".into()),
+            across: false,
         };
         let mut blocks = [Block::List {
             start: None,

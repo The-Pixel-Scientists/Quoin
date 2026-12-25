@@ -24,6 +24,7 @@ use typst::syntax::Span;
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
+use crate::across;
 use crate::colours;
 use crate::docx_cites::{self, Cites};
 use crate::docx_contents::{self, FIELD_END, Pages};
@@ -65,6 +66,10 @@ pub(crate) fn docx(
         sideways: [paper.usual; 2],
         turned: false,
         section: 0,
+        across: false,
+        runs_on: false,
+        caption_below: false,
+        keep: false,
         ended: None,
         paper,
         bookmarks: bookmark_names(&found.targets),
@@ -331,6 +336,14 @@ pub(crate) struct Writer<'a> {
     turned: bool,
     /// Where in the body the section starts.
     section: usize,
+    /// Whether that section goes across the columns, and whether it carries
+    /// on down the same page.
+    across: bool,
+    runs_on: bool,
+    /// Whether the caption of the figure being written is its last part.
+    caption_below: bool,
+    /// Whether paragraphs stay on the page of the one after them.
+    keep: bool,
     /// The end of the body when the last paragraph was written, where that
     /// paragraph starts, and where its settings end if it has any.
     ended: Option<(usize, usize, Option<usize>)>,
@@ -455,10 +468,14 @@ impl Writer<'_> {
         self.body.push_str("<w:p>");
         let own = p.own.map(|i| own_styles::word_id(&self.look.own[i].name));
         let named = p.style.map(str::to_owned).or(own);
-        if named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() {
+        let keep = self.keep && !self.in_note;
+        if named.is_some() || p.number.is_some() || p.new_page || p.side.is_some() || keep {
             self.body.push_str("<w:pPr>");
             if let Some(style) = named {
                 let _ = write!(self.body, "<w:pStyle w:val=\"{style}\"/>");
+            }
+            if keep {
+                self.body.push_str("<w:keepNext/>");
             }
             if p.new_page {
                 self.body.push_str("<w:pageBreakBefore/>");
@@ -486,7 +503,11 @@ impl Writer<'_> {
     /// Between the margins of the page, or across a column, in twentieths of
     /// a point.
     fn text_width(&self) -> usize {
-        self.paper.column(self.sideways[0])[0]
+        if self.across {
+            self.paper.text_width(self.sideways[0])
+        } else {
+            self.paper.column(self.sideways[0])[0]
+        }
     }
 
     /// The settings of the section that the writing is in.
@@ -516,7 +537,10 @@ impl Writer<'_> {
                 self.note_format
             );
         }
-        out += &self.paper.section(self.sideways[0]);
+        if self.runs_on {
+            out.push_str("<w:type w:val=\"continuous\"/>");
+        }
+        out += &self.paper.section(self.sideways[0], self.across);
         // Only in the first section, where the first page is.
         if self.section == 0 && self.running.bare_first {
             out.push_str("<w:titlePg/>");
@@ -535,10 +559,28 @@ impl Writer<'_> {
         };
         if side == self.sideways[0] {
             self.sideways[1] = main;
-            self.new_page = self.body.len() > self.section;
+            self.new_page = self.runs_on || self.body.len() > self.section;
             return;
         }
-        if self.body.len() > self.section {
+        self.end_section();
+        self.runs_on = false;
+        self.new_page = false;
+        self.turned = true;
+        self.sideways = [side, main];
+    }
+
+    /// Goes over to a section that is `across` all the columns, or not, on
+    /// the same page.
+    fn go_across(&mut self, across: bool) {
+        self.finish_paragraph();
+        self.runs_on |= self.end_section();
+        self.across = across;
+    }
+
+    /// Ends the section, unless nothing is in it yet.
+    fn end_section(&mut self) -> bool {
+        let any = self.body.len() > self.section;
+        if any {
             let section = self.section();
             // The last paragraph of a section says so.
             match self.ended.filter(|(end, ..)| *end == self.body.len()) {
@@ -557,9 +599,7 @@ impl Writer<'_> {
             }
         }
         self.section = self.body.len();
-        self.new_page = false;
-        self.turned = true;
-        self.sideways = [side, main];
+        any
     }
 
     /// The paragraph inline content goes into, starting one if needed.
@@ -709,6 +749,10 @@ impl Writer<'_> {
                     5 => "Heading4",
                     _ => "Heading5",
                 };
+                let across = name == "h1" && self.look.title_across && self.look.columns > 1;
+                if across {
+                    self.go_across(true);
+                }
                 self.start_paragraph(Some(style));
                 let number = match self.numbers.counted(el) {
                     Some(Counted::Heading {
@@ -729,6 +773,9 @@ impl Writer<'_> {
                 self.in_heading = false;
                 self.swallow = 0;
                 self.finish_paragraph();
+                if across {
+                    self.go_across(false);
+                }
             }
             "p" | "dt" | "dd" => {
                 // What a term means is in under it, and it is bold, as on the page.
@@ -796,12 +843,26 @@ impl Writer<'_> {
                 self.table(el);
             }
             "figure" => {
+                let across = across::is(el);
                 self.finish_paragraph();
+                if across {
+                    self.go_across(true);
+                }
                 let before = self.pending_style.replace("Figure");
+                let captions = el.children.iter().filter_map(|c| match c {
+                    HtmlNode::Element(e) => Some(tag(e) == "figcaption"),
+                    _ => None,
+                });
+                let below = captions.skip(1).any(|caption| caption);
+                let outside = std::mem::replace(&mut self.caption_below, below);
                 self.children(el);
                 self.finish_paragraph();
+                self.caption_below = outside;
                 self.pending_style = before;
                 self.figure_alt = None;
+                if across {
+                    self.go_across(false);
+                }
             }
             "figcaption" => {
                 // Right under its table, without the empty paragraph a
@@ -823,7 +884,9 @@ impl Writer<'_> {
                 }
                 self.inlines(el, RunStyle::default());
                 self.swallow = 0;
+                let before = std::mem::replace(&mut self.keep, !self.caption_below);
                 self.finish_paragraph();
+                self.keep = before;
             }
             "blockquote" => {
                 self.finish_paragraph();
@@ -1311,7 +1374,12 @@ impl Writer<'_> {
             );
         }
         self.body.push_str("</w:tblGrid>");
-        for row in rows {
+        // A figure is on one page, as Typst has it, unless it is a long one.
+        let last = rows.len() - 1;
+        let whole = self.pending_style == Some("Figure") && rows.len() <= ON_ONE_PAGE;
+        let outside = self.keep;
+        for (n, row) in rows.into_iter().enumerate() {
+            self.keep = whole && (n < last || self.caption_below);
             let header = row.iter().all(|(h, _)| *h);
             self.body.push_str("<w:tr>");
             if header {
@@ -1383,6 +1451,7 @@ impl Writer<'_> {
             }
             self.body.push_str("</w:tr>");
         }
+        self.keep = outside;
         self.body.push_str("</w:tbl>");
         // Word needs a paragraph between a table and whatever follows.
         self.body.push_str("<w:p/>");
@@ -1529,6 +1598,10 @@ impl Writer<'_> {
         settings.push_str(SETTINGS_TAIL);
         put("word/settings.xml", settings.as_bytes())?;
 
+        // The last section has at least one paragraph.
+        if self.runs_on && self.body.len() == self.section {
+            self.body.push_str("<w:p/>");
+        }
         // Places with nothing after them to belong to.
         let waiting: String = self.waiting.concat();
         let document = format!(
@@ -1637,6 +1710,8 @@ const REL_COMMENTS: &str = r#"<Relationship Id="rComments" Type="http://schemas.
 const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w14 w15""#;
 
 const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+/// The most rows a table has that is kept on one page.
+const ON_ONE_PAGE: usize = 30;
 /// The least room a table's column has, in letters.
 const LEAST: usize = 4;
 

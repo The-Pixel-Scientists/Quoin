@@ -59,7 +59,7 @@ it('has a line for each item in plain words, and none for one item alone', () =>
 });
 
 function open() {
-  const view = sample as EditorView;
+  const view = { ...(sample as EditorView) };
   let pm!: PMView;
   const edits: Edit[] = [];
   const said = vi.fn();
@@ -84,8 +84,21 @@ function open() {
     fireEvent(box, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData }));
     return data;
   };
-  return { refuse: (op: string) => (no = op), edits, said, box, clip, view, choose: (pos: number) => act(() => pm.dispatch(pm.state.tr.setSelection(NodeSelection.create(pm.state.doc, pos)))) };
+  return { state: () => pm.state, apply: (e: Edit) => act(async () => void (await ref.current!.apply(e))), refuse: (op: string) => (no = op), edits, said, box, clip, view, choose: (pos: number) => act(() => pm.dispatch(pm.state.tr.setSelection(NodeSelection.create(pm.state.doc, pos)))) };
 }
+
+it('still has the picture chosen once its size has changed, or stays near where it was', async () => {
+  const at = open();
+  let picture = -1;
+  at.state().doc.descendants((n, pos) => void (n.type.name === 'picture' && (picture = pos)));
+  at.choose(picture);
+  await at.apply({ op: 'setPicture', from: 0, to: 1, width: '50%' });
+  expect(at.state().selection.toJSON()).toEqual({ type: 'node', anchor: picture });
+  // With no picture left, the cursor is where it was and not at the top.
+  at.view.blocks = at.view.blocks.filter((b) => !JSON.stringify(b).includes('"image"'));
+  await at.apply({ op: 'setPicture', from: 0, to: 1, width: '50%' });
+  expect(at.state().selection.from).toBeGreaterThan(10);
+});
 
 it('cuts and pastes pictures and Typst whole, by a number and not what the clipboard says', async () => {
   const at = open();

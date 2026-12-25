@@ -4,11 +4,11 @@
 //! before a heading, "(1)" beside an equation. Only Typst knows them, as they come from what is before
 //! the thing, and the word from the language and the template.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use typst::foundations::{Content, Packed, Smart, StyleChain};
-use typst::introspection::{Location, Tag};
+use typst::foundations::{Content, NativeElement, Packed, Smart, StyleChain};
+use typst::introspection::{Introspector, Location, Tag};
 use typst::layout::{Frame, FrameItem};
 use typst::math::EquationElem;
 use typst::model::{FigureCaption, FigureElem, HeadingElem, RefElem, RefForm, Supplement};
@@ -67,7 +67,12 @@ fn read(document: &PagedDocument, world: &dyn World) -> Printed {
         world,
         out: Printed::default(),
         reference: None,
-        figures: Vec::new(),
+        figures: document
+            .introspector()
+            .query(&FigureElem::ELEM.select())
+            .into_iter()
+            .filter_map(|f| Some((f.location()?, f.span())))
+            .collect(),
         titled: None,
         equation: None,
         seen: HashSet::new(),
@@ -121,8 +126,9 @@ struct Walk<'a> {
     /// The reference being drawn: where it ends, how it is written and its
     /// words so far.
     reference: Option<(Location, String, String)>,
-    /// The figures around what is being drawn, outermost first.
-    figures: Vec<(Location, Span)>,
+    /// Where each figure is written. One that floats is not drawn between
+    /// where it begins and ends.
+    figures: HashMap<Location, Span>,
     titled: Option<Titled>,
     /// The equation being drawn: where it ends and is written, and its
     /// number so far.
@@ -218,14 +224,13 @@ impl Walk<'_> {
             if self.equation.is_none() && self.seen.insert(at) {
                 self.equation = Some((at, content.span(), String::new()));
             }
-        } else if content.is::<FigureElem>() {
-            self.figures.push((at, content.span()));
         } else if let Some(heading) = content.to_packed::<HeadingElem>() {
             self.title(at, content.span(), Numbered::Heading, &heading.body);
         } else if let Some(caption) = content.to_packed::<FigureCaption>()
-            && let Some((_, place)) = self.figures.last()
+            && let Some(Some(figure)) = caption.figure_location
+            && let Some(place) = self.figures.get(&figure).copied()
         {
-            self.title(at, *place, Numbered::Figure, &caption.body);
+            self.title(at, place, Numbered::Figure, &caption.body);
         }
     }
 
@@ -267,6 +272,5 @@ impl Walk<'_> {
         {
             self.found(place, Numbered::Equation, &words);
         }
-        self.figures.retain(|(figure, _)| *figure != at);
     }
 }

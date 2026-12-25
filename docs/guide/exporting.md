@@ -67,8 +67,12 @@ the Word file if you want them in the document.
 ## What carries over
 
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
-words and their structure, and leave out page layout such as columns. Words in columns, a grid or a box follow one another in reading
-order, and centred words stay centred.
+words and their structure, and leave out most of the page layout. Word and LaTeX
+keep the columns you choose in **Settings**, with what runs across them. Words in
+a grid, a box or columns of your own follow one another in reading order, and
+centred words stay centred.
+
+In Word, a figure or a table with a caption stays on one page with it.
 
 ## Send the document itself
 
@@ -202,6 +206,7 @@ work on it:
 - Equations are LaTeX maths.
 - Pages you turned on their side stay that way, for wide tables.
 - Columns are kept, though LaTeX has no more than two, and so are numbered lines.
+  What runs across the columns is a `figure*` or a `table*`.
 
 Some things LaTeX would do differently, and those are written out as words: a
 number you set by hand, and citations in a style that puts them in footnotes. The

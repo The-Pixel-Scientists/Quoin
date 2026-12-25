@@ -37,6 +37,7 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
   const [size, setSize] = useState('');
   const [exact, setExact] = useState('');
   const [stands, setStands] = useState<Stands>('middle');
+  const [across, setAcross] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const look = picture?.look;
   useEffect(() => {
@@ -46,8 +47,16 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
     setSize(cm === null ? width : EXACT);
     setExact(cm ?? '');
     setStands(picture?.look?.stands ?? 'middle');
+    setAcross(picture?.look?.across ?? false);
     setRefused(null);
   }, [picture]);
+
+  /** One of its own size grows to go across them all, and back. */
+  const over = (on: boolean) => {
+    setAcross(on);
+    if (on && size === '') setSize('100%');
+    if (!on && size === '100%' && !look?.width) setSize('');
+  };
 
   const width = size === EXACT ? `${Number(exact.trim().replace(',', '.'))}cm` : size;
   const wrong = size === EXACT && !(Number(exact.trim().replace(',', '.')) > 0) ? 'Give the width in centimetres, such as 6.5.' : null;
@@ -58,7 +67,8 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
     to: picture.call.end,
     ...(words !== '' && words !== picture.alt ? { alt: words } : {}),
     ...(look && width !== (look.width ?? '') ? { width } : {}),
-    ...(look && stands !== look.stands ? { stands } : {}),
+    ...(look && !across && stands !== look.stands ? { stands } : {}),
+    ...(look && across !== (look.across ?? false) ? { across } : {}),
   };
   const changes = edit !== null && Object.keys(edit).length > 3;
   // A chart's words go on the figure around it.
@@ -132,7 +142,18 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
                 {wrong}
               </p>
             )}
-            {look.fixed ? (
+            {look.across !== undefined && (
+              <div className="text-sm">
+                <label className="flex min-h-control items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={across} onChange={(e) => over(e.target.checked)} aria-describedby="picture-across" />
+                  Run across all the columns
+                </label>
+                <p id="picture-across" className="text-muted">
+                  It goes to the top or the foot of a page, and its size is a share of the whole page of text.
+                </p>
+              </div>
+            )}
+            {across ? null : look.fixed ? (
               <p className="text-sm text-muted">A picture with a caption stands in the middle, over its words.</p>
             ) : (
               <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
@@ -241,6 +262,20 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
     },
     under('Columns', 'deleteColumn', 'Delete column', cell.columns < 2),
     under('Cells', 'mergeDown', 'Merge with cell below', row + deep >= part.to),
+    ...(cell.across === undefined
+      ? []
+      : [
+          {
+            id: 'across',
+            group: 'Table',
+            fold: 5,
+            node: (
+              <Button variant="quiet" aria-pressed={cell.across} onClick={() => apply({ op: 'setAcross', ...t, across: !cell.across })} title="Runs the table across all the columns, at the top or the foot of a page">
+                Across all columns
+              </Button>
+            ),
+          },
+        ]),
     {
       id: 'delete',
       group: 'Table',

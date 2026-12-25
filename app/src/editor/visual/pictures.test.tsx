@@ -96,6 +96,43 @@ describe('pictures in the writing (issue #169)', () => {
     cleanup();
   });
 
+  it('has a picture run across all the columns, where there are some (#354)', async () => {
+    const done: unknown[] = [];
+    const apply = async (e: unknown) => {
+      done.push(e);
+      return null;
+    };
+    const picture: Picture = { call: { start: 8, end: 40 }, path: '/a.png', alt: 'A dog', look: { width: null, stands: 'left', fixed: false } };
+    const show = (p: Picture) => render(<ChangePictureDialog picture={p} at="size" apply={apply} onClose={() => {}} />);
+    const tick = () => screen.queryByLabelText<HTMLInputElement>('Run across all the columns');
+    show(picture);
+    expect(tick()).toBeNull();
+    cleanup();
+    show({ ...picture, look: { ...picture.look!, across: false } });
+    fireEvent.click(screen.getByLabelText('Right'));
+    fireEvent.click(tick()!);
+    // One of its own size grows to go across them.
+    expect(screen.getByLabelText<HTMLSelectElement>('Size').value).toBe('100%');
+    // It goes over the whole page, so there is no side to choose.
+    expect(screen.queryByLabelText('Right')).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+    expect(done).toEqual([{ op: 'setPicture', from: 8, to: 40, width: '100%', across: true }]);
+    cleanup();
+    show({ ...picture, look: { ...picture.look!, across: true } });
+    expect(tick()!.checked).toBe(true);
+    cleanup();
+  });
+
+  it('knows a picture that runs across the columns (#354)', () => {
+    const source = '#figure(placement: auto, scope: "parent", image("a.png"))\n';
+    const range = (text: string) => ({ start: source.indexOf(text), end: source.indexOf(text) + text.length });
+    const image = { type: 'call', name: null, callee: 'image', range: range('image("a.png")'), args: [{ type: 'value', name: null, source: '"a.png"', range: range('"a.png"') }] };
+    const value = (name: string, given: string) => ({ type: 'value', name, source: given, range: range(`${name}: ${given}`) });
+    const call = { type: 'call', name: 'figure', marks: [], range: range(source.trim()), args: [value('placement', 'auto'), value('scope', '"parent"'), image] };
+    const shown = { source, columns: true, blocks: [{ kind: { type: 'paragraph' }, range: { start: 0, end: source.length }, inlines: [call] }] } as unknown as EditorView;
+    expect(build(shown).pictures[0]!.look).toEqual({ width: null, stands: 'middle', fixed: false, across: true });
+  });
+
   it('says when the picture is not there, or cannot be drawn', () => {
     const { rerender } = render(editor(new Map([['a.png', { problem: 'There is no picture at a.png.' }]])));
     expect(card().querySelector('.q-picture-file')!.textContent).toBe('There is no picture at a.png.');

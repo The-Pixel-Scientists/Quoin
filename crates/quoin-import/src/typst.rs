@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{APPENDIX, Config, Document, INDEX_FILE, STYLES_FILE};
+use quoin_source::{APPENDIX, Config, Document, INDEX_FILE, STYLES_FILE, TITLE_ACROSS};
 
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Pattern,
@@ -94,6 +94,10 @@ pub fn write(doc: &Doc) -> String {
     }
     if doc.centred_title {
         out.push_str("#show title: set align(center)\n");
+    }
+    let titled = doc.title.is_some() || first_heading(&doc.blocks, true).is_some();
+    if doc.page.columns > 1 && doc.page.title_across && titled {
+        out.push_str(TITLE_ACROSS);
     }
     if !doc.styles.is_empty() {
         let names: Vec<&str> = doc.styles.iter().map(|s| s.name.as_str()).collect();
@@ -414,6 +418,7 @@ fn block(b: &Block) -> String {
             caption,
             label,
             kind: named,
+            across,
         } => {
             let written = block(inside);
             // Inside a call the `#` in front of another call goes.
@@ -421,7 +426,18 @@ fn block(b: &Block) -> String {
                 (Block::Picture(_) | Block::Table(_), Some(call)) => indent(call),
                 _ => format!("[{}]", indent(&written)),
             };
-            let mut out = format!("#figure(\n  {inside},\n");
+            let mut out = String::from("#figure(\n");
+            const ACROSS: &str = "  placement: auto,\n  scope: \"parent\",\n";
+            // Last where the figure is there for them alone, which is how
+            // Quoin knows to take it away with them.
+            let alone = *across && caption.is_none() && named.is_none() && label.is_none();
+            if *across && !alone {
+                out.push_str(ACROSS);
+            }
+            let _ = writeln!(out, "  {inside},");
+            if alone {
+                out.push_str(ACROSS);
+            }
             if let Some(caption) = caption {
                 let caption = content(caption);
                 let _ = writeln!(out, "  caption: [{caption}],");

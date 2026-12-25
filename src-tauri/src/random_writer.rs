@@ -16,6 +16,7 @@ const DOCUMENTS: &[&str] = &[
      #quote(block: true)[Said by.]\n\n#align(center)[Mid _dle_]\n\nLast [1] of\nit\n",
     "Start.\n\n- One *b*\n- Two\n  - Three\n\n  - Loose\n- Four\n\n+ A\n+ B\n\n= Head <h>\n\nSee @h.\n",
     "Before.\n\n#figure(table(columns: 2, table.header[Name][Age], [Ann *b*], [32], table.cell(colspan: 2)[Both]), caption: [Who])\n\nAfter.\n",
+    "Before.\n\n#align(right, image(\"a.png\", width: 50%))\n\n#table(columns: 2, [a], [b]) <t>\n\nAfter.\n",
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
 ];
 
@@ -118,6 +119,21 @@ fn places(view: &View) -> Vec<Vec<usize>> {
         if !at.is_empty() {
             out.push(at);
         }
+    }
+    out
+}
+
+/// Where the pictures and tables are, each as its call without the `#`.
+fn calls(source: &str) -> Vec<(usize, usize)> {
+    let starts = ["image(", "table("].map(|name| source.match_indices(name));
+    let mut out = Vec::new();
+    for (at, _) in starts.into_iter().flatten() {
+        let mut deep = 0;
+        let end = source[at..].find(|c| {
+            deep += i32::from(c == '(') - i32::from(c == ')');
+            c == ')' && deep == 0
+        });
+        out.extend(end.map(|end| (at, at + end + 1)));
     }
     out
 }
@@ -250,6 +266,13 @@ fn write(source: &str, seed: u64) {
                 before,
             ]);
             edits = vec![Edit::MoveSection { block, place }];
+            keeps = true;
+        }
+        let calls = calls(doc.source());
+        if !calls.is_empty() && dice.upto(10) == 0 {
+            let (from, to) = *dice.of(&calls);
+            let across = dice.upto(2) == 0;
+            edits = vec![Edit::SetAcross { from, to, across }];
             keeps = true;
         }
         let mut caret = at;

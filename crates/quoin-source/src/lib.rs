@@ -79,7 +79,9 @@ pub use styles::{Style, Styles};
 mod table;
 pub use table::TableChange;
 mod view;
+mod wide;
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
+pub use wide::{ROWS_ACROSS, TITLE_ACROSS};
 
 /// Functions the editor understands when called from markup, beyond any a
 /// template adds for its own slots and frames.
@@ -179,6 +181,8 @@ pub struct Config {
     pub slots: Vec<SlotDecl>,
     /// How numbered lists count where the file starts (#257).
     pub counting: Counting,
+    /// The template, or the main file of a chapter, has the pages in columns.
+    pub columns: bool,
 }
 
 impl Default for Config {
@@ -191,6 +195,7 @@ impl Default for Config {
             own_styles: Vec::new(),
             slots: Vec::new(),
             counting: Counting::default(),
+            columns: false,
         }
     }
 }
@@ -369,6 +374,8 @@ pub enum EditError {
     PageBreakInSlot,
     /// The block has a name that references use, which a title cannot have.
     Referred,
+    /// The table has more rows than fit on a page, and it has to.
+    TooLong,
 }
 
 /// Byte counts for owned and locked source.

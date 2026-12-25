@@ -512,6 +512,12 @@ impl Document {
         Ok((start, node, name.ok_or(EditError::WrongKind)?))
     }
 
+    /// How many rows a table has, when it can be read.
+    pub(crate) fn rows_of(&self, call: &Range<usize>) -> Option<usize> {
+        let shape = self.table_shape(call).ok()?;
+        Some(shape.parts().into_iter().flatten().map(|p| p.rows).sum())
+    }
+
     fn table_shape(&self, call: &Range<usize>) -> Result<Shape, EditError> {
         self.owned_block_for(call)?;
         let (start, node, name) = self.table_node(call)?;

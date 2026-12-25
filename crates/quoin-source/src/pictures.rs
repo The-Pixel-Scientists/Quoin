@@ -16,6 +16,8 @@ pub struct PictureLook {
     /// picture's own size.
     pub width: Option<String>,
     pub stands: Option<Stands>,
+    /// Whether it runs across all the columns of the page.
+    pub across: Option<bool>,
 }
 
 /// Where a picture narrower than the text goes.
@@ -53,7 +55,7 @@ fn width_ok(width: &str) -> bool {
 }
 
 /// The call the arguments `args` belong to, when it is `name`.
-fn call_of<'a>(inside: &LinkedNode<'a>, name: &str) -> Option<LinkedNode<'a>> {
+pub(crate) fn call_of<'a>(inside: &LinkedNode<'a>, name: &str) -> Option<LinkedNode<'a>> {
     let args = inside.parent().filter(|p| p.kind() == SyntaxKind::Args)?;
     let call = args.parent()?;
     let callee = call.children().next().and_then(|c| callee_name(c.get()))?;
@@ -61,7 +63,7 @@ fn call_of<'a>(inside: &LinkedNode<'a>, name: &str) -> Option<LinkedNode<'a>> {
 }
 
 /// The arguments of a call, each with its name.
-fn arguments<'a>(call: &LinkedNode<'a>) -> Vec<(Option<String>, LinkedNode<'a>)> {
+pub(crate) fn arguments<'a>(call: &LinkedNode<'a>) -> Vec<(Option<String>, LinkedNode<'a>)> {
     let args = call.children().find(|n| n.kind() == SyntaxKind::Args);
     let Some(args) = args else {
         return Vec::new();
@@ -134,6 +136,38 @@ impl Document {
 
     /// Patch to change how the picture whose `image(...)` is at `call` looks.
     pub fn set_picture(&self, call: Range<usize>, look: &PictureLook) -> Result<Patch, EditError> {
+        let Some(on) = look.across else {
+            return self.set_picture_look(call, look);
+        };
+        // One after the other, as a single patch. A figure that runs across
+        // has no side, so it is one before the side is changed, or after.
+        let mut doc = Document::open(self.source(), self.config.clone());
+        let mut at = call;
+        for across in [!on, on] {
+            let patch = if across {
+                doc.set_across(at.clone(), on)?
+            } else {
+                doc.set_picture_look(at.clone(), look)?
+            };
+            // The call goes along with what changes before it or in it.
+            let mut text = doc.source().to_string();
+            text.replace_range(patch.range.clone(), &patch.text);
+            let nth = doc
+                .picture_uses()
+                .iter()
+                .position(|p| p.range.end == at.end);
+            doc = Document::open(text, self.config.clone());
+            let uses = doc.picture_uses();
+            at = nth
+                .and_then(|n| uses.get(n))
+                .ok_or(EditError::WrongKind)?
+                .range
+                .clone();
+        }
+        Ok(Patch::between(self.source(), doc.source()))
+    }
+
+    fn set_picture_look(&self, call: Range<usize>, look: &PictureLook) -> Result<Patch, EditError> {
         self.owned_block_for(&call)?;
         if look
             .width
@@ -143,7 +177,7 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         let root = LinkedNode::new(self.syntax());
-        let image = find(&root, &call).ok_or(EditError::WrongKind)?;
+        let image = find(&root, &call, &["image"]).ok_or(EditError::WrongKind)?;
         let s = self.source();
 
         let mut given: Vec<(Option<String>, String)> = Vec::new();
@@ -212,19 +246,23 @@ impl Document {
     }
 }
 
-/// The `image` call at `call`, with or without its `#`.
-fn find<'a>(node: &LinkedNode<'a>, call: &Range<usize>) -> Option<LinkedNode<'a>> {
+/// The call at `call`, with or without its `#`, where it is one of `names`.
+pub(crate) fn find<'a>(
+    node: &LinkedNode<'a>,
+    call: &Range<usize>,
+    names: &[&str],
+) -> Option<LinkedNode<'a>> {
     let at = node.range();
     if at.end < call.end || at.start > call.start + 1 {
         return None;
     }
     if node.kind() == SyntaxKind::FuncCall
         && at.end == call.end
-        && node.children().next()?.leaf_text() == "image"
+        && names.contains(&node.children().next()?.leaf_text().as_str())
     {
         return Some(node.clone());
     }
-    node.children().find_map(|c| find(&c, call))
+    node.children().find_map(|c| find(&c, call, names))
 }
 
 #[cfg(test)]

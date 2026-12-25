@@ -160,3 +160,34 @@ fn a_mark_is_on_a_bare_first_page_too() {
         assert!(imported.main.contains(part), "{part}\n{}", imported.main);
     }
 }
+
+#[test]
+fn a_title_across_the_columns_still_is() {
+    let text = "#set page(paper: \"a4\", columns: 2)\n#show title: place.with(top, scope: \"parent\", float: true, clearance: 2em)\n\n#title[Tides]\n\nBefore them.\n\n= One\n\nAfter them.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, text).main;
+        assert!(main.contains("columns: 2"), "{main}");
+        assert!(main.contains("\n#show title: place.with(top, "), "{main}");
+    }
+    let inside = text.replace("#show title", "// #show title");
+    let main = by_way_of(&ExportFormat::Docx, &inside).main;
+    assert!(!main.contains("place.with"), "{main}");
+}
+
+#[test]
+fn what_runs_across_the_columns_still_does() {
+    let text = "#set page(paper: \"a4\", columns: 2)\n\n= Tides\n\nBefore them.\n\n#figure(\n  placement: auto,\n  scope: \"parent\",\n  table(columns: 2, [Port], [Height], [Hull], [4.2]),\n  caption: [Tides by port],\n) <heights>\n\nAfter them.\n\n#figure(\n  table(columns: 2, [Port], [Ships], [Hull], [40]),\n  caption: [Ships by port],\n)\n\nThe end.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, text);
+        let main = &imported.main;
+        assert!(main.contains("columns: 2"), "{main}");
+        assert_eq!(main.matches("scope: \"parent\"").count(), 1, "{main}");
+        let [wide, narrow] = ["scope:", "Ships by port"].map(|w| main.find(w).unwrap());
+        assert!(wide < main.find("Tides by port").unwrap() && wide < narrow);
+    }
+    // In a single column there is nothing to say.
+    let single = text.replace(", columns: 2)\n", ")\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert!(!by_way_of(&format, &single).main.contains("scope"));
+    }
+}

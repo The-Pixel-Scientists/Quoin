@@ -610,6 +610,7 @@ impl<'a> Reader<'a> {
                         caption: Some(std::mem::take(&mut self.alt)),
                         label: self.id.take(),
                         kind: None,
+                        across: false,
                     }
                 }
                 Inline::Picture(picture) => Block::Picture(picture),
@@ -635,6 +636,7 @@ impl<'a> Reader<'a> {
                     caption: Some(caption).filter(|c| !c.is_empty()),
                     label: self.id.take(),
                     kind: None,
+                    across: false,
                 });
             }
             _ => out.push(Block::Paragraph(runs)),

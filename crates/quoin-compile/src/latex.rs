@@ -22,6 +22,7 @@ use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
+use crate::across;
 use crate::colours;
 use crate::docx::leads_to;
 use crate::docx_contents;
@@ -414,12 +415,18 @@ impl<'a> Writer<'a> {
             true => "table",
             false => "figure",
         });
+        let across = if across::is(el) { "*" } else { "" };
         // LaTeX puts none inside another, or in a table.
         let inside = self.in_figure || self.in_cell;
         let floating = std::mem::replace(&mut self.floating, true);
         let outside = std::mem::replace(&mut self.in_figure, true);
         if !inside {
-            let _ = writeln!(self.out, "\\begin{{{float}}}[htbp]\n\\centering");
+            // One across both columns goes at the top or on a page of its own.
+            let places = if across.is_empty() { "htbp" } else { "tbp" };
+            let _ = writeln!(
+                self.out,
+                "\\begin{{{float}{across}}}[{places}]\n\\centering"
+            );
         }
         if counted.is_none() {
             self.anchor(id);
@@ -474,7 +481,7 @@ impl<'a> Writer<'a> {
         let trimmed = self.out.trim_end().len();
         self.out.truncate(trimmed);
         if !inside {
-            let _ = write!(self.out, "\n\\end{{{float}}}");
+            let _ = write!(self.out, "\n\\end{{{float}{across}}}");
         }
         self.in_figure = outside;
         self.land(floating, "\n");
