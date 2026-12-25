@@ -28,19 +28,22 @@ export interface Command {
   run: () => void;
 }
 
-/** A simple score: every typed word must start a word in the text, or appear in it. */
-const plain = (s: string) => s.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 
+/**
+ * A simple score: every typed word must start a word in the text, or appear
+ * in it. One that starts a word counts for more, so "graph" finds a chart
+ * ahead of a paragraph.
+ */
 export function score(text: string, query: string): number {
   const q = plain(query);
-  if (!q) return 1;
-  const t = plain(text);
+  if (!q) return query.trim() ? 0 : 1;
+  const t = ` ${plain(text)}`;
   // The whole phrase, as typed, counts for most.
-  let total = t.startsWith(q) ? 12 : t.includes(q) ? 8 : 0;
-  for (const part of q.split(/\s+/)) {
-    const at = t.indexOf(part);
-    if (at === -1) return 0;
-    total += at === 0 ? 3 : /\W/.test(t.charAt(at - 1)) ? 2 : 1;
+  let total = t.startsWith(` ${q}`) ? 12 : t.includes(` ${q}`) ? 8 : 0;
+  for (const part of q.split(' ')) {
+    if (!t.includes(part)) return 0;
+    total += t.startsWith(` ${part}`) ? 3 : t.includes(` ${part}`) ? 2 : 1;
   }
   return total;
 }
@@ -89,9 +92,9 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
 
   const commands = useMemo<Command[]>(() => {
     const looks: Command[] = [
-      { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'theme night', run: () => setSchemeChoice('dark') },
-      { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'theme day', run: () => setSchemeChoice('light') },
-      { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
+      { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'dark mode black theme night', run: () => setSchemeChoice('dark') },
+      { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'light mode white theme day', run: () => setSchemeChoice('light') },
+      { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'dark light mode automatic theme system', run: () => setSchemeChoice('device') },
     ];
     const nameOf = doc && !expert ? fileNames(doc, chapters) : (f: string) => f;
     const files: Command[] = (!doc ? [] : expert ? doc.files : basicFiles(doc, chapters))

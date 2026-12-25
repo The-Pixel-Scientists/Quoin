@@ -530,6 +530,7 @@ describe('the visual editor (issue #12)', () => {
     await user.click(screen.getByRole('button', { name: 'Save Typst' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'replaceLocked', from: start, to: end, text: '#mystery(2)' }]));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit locked Typst' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(box));
   });
 
   it('adds a cross-reference from the Insert bar, and the outline moves the visual cursor (issue #19)', async () => {
@@ -688,6 +689,42 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.keyboard('{Control>}k{/Control}');
     expect((find() as HTMLInputElement).value).toBe('');
+  });
+
+  it('finds what Quoin does by what other programs call it', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const choices = () => screen.getAllByRole('option').map((o) => o.querySelector('.font-medium')!.textContent);
+    await user.keyboard('{Control>}k{/Control}');
+    for (const [words, title] of Object.entries({
+      bullets: 'Bulleted item',
+      'numbered list': 'Numbered item',
+      'heading 2': 'Heading 2',
+      undo: 'Undo',
+      'move section': 'Move the section up',
+      hyperlink: 'Add a link…',
+      toc: 'Add a table of contents…',
+      'clear formatting': 'Take the formatting off',
+      'dark mode': 'Use the dark appearance',
+      'word count': 'How many words',
+      'spell check': 'Preferences…',
+      A4: 'Document settings…',
+      color: 'Highlight',
+      glossary: 'Mark a word for the index or glossary…',
+    })) {
+      await user.keyboard(`{Control>}a{/Control}${words}`);
+      expect(choices()[0], words).toBe(title);
+    }
+    // What only Expert has says so, and nothing opens.
+    expect(screen.getAllByRole('option')[0]!.textContent).toContain('In Expert mode');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/is in Expert mode, which you can choose in Preferences/)).toBeTruthy();
+    act(() => box.focus());
+    await user.keyboard('{Control>}k{/Control}bullets{Enter}');
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setBlockKind', kind: { type: 'listItem' } }));
   });
 
   it('holds an assistant’s change while a dialog remembers a place in the text, and makes it when only the pages show (issue #50)', async () => {

@@ -566,7 +566,7 @@ function Window() {
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),
-        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'markdown md convert', run: () => void importFile() },
+        { id: 'import', group: 'Actions', title: 'Import a document…', icon: 'import', words: 'word docx markdown md latex tex quarto obsidian convert', run: () => void importFile() },
         { id: 'window', group: 'Actions', title: 'New window', icon: 'plus', run: () => void newWindow().catch(failed) },
       );
     }
@@ -575,7 +575,7 @@ function Window() {
       if (canVersion) {
         all.push(
           { id: 'save-version', group: 'Actions', title: 'Save a version…', icon: 'history', words: 'history git commit snapshot keep', run: askVersion },
-          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'history git log go back restore undo older publish push share remote compare diff redline tracked changes', run: toggleVersions },
+          { id: 'versions', group: 'Actions', title: versionsShown ? 'Hide the versions' : 'Show the versions', icon: 'history', words: 'version history git log go back restore backup undo older publish push share remote compare diff redline tracked changes', run: toggleVersions },
         );
       }
       if (desktop) {
@@ -584,7 +584,7 @@ function Window() {
           { id: 'save-template', group: 'Actions', title: 'Save as template…', icon: 'save', words: 'starter reuse keep', run: () => setSavingTemplate(true) },
           { id: 'change-template', group: 'Actions', title: 'Change the template…', icon: 'page', words: 'another different look style switch convert letterhead brand organisation report article letter briefing', run: changeTemplate },
           ...(canPutBack ? [{ id: 'template-back', group: 'Actions', title: 'Put the old template back', icon: 'page' as const, words: 'undo change look revert before', run: putTemplateBack }] : []),
-          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf png svg picture archive accessible', run: exportAsPdf },
+          { id: 'export', group: 'Actions', title: 'Export…', icon: 'export', words: 'pdf word docx latex tex epub ebook html web page powerpoint pptx slides png svg picture archive accessible', run: exportAsPdf },
           ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer', run: () => void print() },
@@ -628,9 +628,9 @@ function Window() {
         run: () => say(`Saved as ${saveAsPreset().name}. Rename it in Preferences.`, 'success'),
       });
     }
-    all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
+    all.push({ id: 'focus', group: 'Actions', title: focus ? 'Leave focus view' : 'Focus view', icon: 'text', words: 'full screen fullscreen distraction free quiet zen hide panels', run: () => setFocus((f) => !f) });
     all.push(
-      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling ai assistant connect mcp workspace', run: () => setPreferences(true) },
+      { id: 'preferences', group: 'Actions', title: 'Preferences…', icon: 'chevron', words: 'settings options basic expert mode font page language spelling spell check checker grammar dictionary autosave save by itself ai assistant connect mcp workspace', run: () => setPreferences(true) },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: () => setShortcuts(true) },
     );
     if (desktop) {

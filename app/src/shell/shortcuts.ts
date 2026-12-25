@@ -116,6 +116,9 @@ const TAB_KEYS = [
   { keys: ['Backspace'], does: 'At the start of a list item, bring it back out' },
 ];
 
+/** Word's keys for it, on every system: Cmd+Space is the Mac's own. */
+export const PLAIN_KEYS = ['Ctrl', 'Space'];
+
 interface Chord {
   mod: boolean;
   alt: boolean;
@@ -271,6 +274,7 @@ export function shortcutGroups(desktop: boolean, chords: Record<ShortcutCommand,
     { keys: pageBreakKeys(), does: 'Start a new page' },
     { keys: moveKeys(true), does: 'Move the paragraph, picture or chapter up' },
     { keys: moveKeys(false), does: 'Move it down' },
+    { keys: PLAIN_KEYS, does: 'Take bold, colours and the like off the selection, or the word you are in' },
   );
   groups.splice(2, 0, { title: 'Tables and lists', shortcuts: TAB_KEYS });
   return groups;

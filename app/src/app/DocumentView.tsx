@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { ChangePictureDialog, FrameTools, QuoteTools, TableTools } from '../editor/visual/FigureTools.tsx';
+import { ChangePictureDialog, FrameTools, QuoteTools, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { PictureDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -91,7 +91,8 @@ import { TemplateEditor } from '../template/TemplateEditor.tsx';
 import { CopyBar } from '../preview/CopyBar.tsx';
 import { PagePreview } from '../preview/PagePreview.tsx';
 import type { Zoom } from '../preview/PagePreview.tsx';
-import { keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
+import { runEditCommand } from '../shell/editCommands.ts';
+import { PLAIN_KEYS, chordKeys, keysOf, matches, moveKeys, pageBreakKeys } from '../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../shell/shortcuts.ts';
 import type { Snippet } from '../shell/toolbar.ts';
 import { Icon, isMac } from '../ui/icons.tsx';
@@ -125,6 +126,17 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
   { id: 'bullet', label: 'Bulleted item', kind: { type: 'listItem' } },
   { id: 'numbered', label: 'Numbered item', kind: { type: 'enumItem' } },
 ];
+
+/** What else people call them, for Find anything. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  title: 'name of the document style',
+  paragraph: 'plain normal text body style',
+  h1: 'section chapter main style',
+  h2: 'section subsection subheading style',
+  h3: 'section subsection subheading style',
+  bullet: 'bullets bullet points unordered list dots',
+  numbered: 'numbering ordered list 1 2 3 steps',
+};
 
 /** What naming the block at `place` would name, or null when it cannot take a name or has one. */
 function namingFor(view: EditorView, place: Place | null): At['naming'] {
@@ -1634,11 +1646,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const under = pagesOnly ? undefined : outline[headingIn(outline)];
     const section = under && under.file === file && under.block >= 0 && under;
     const unnumbered = section && view?.blocks.find((b) => b.index === section.block)?.unnumbered;
-    const list: ([string, string, () => unknown, ShortcutCommand?] | false | undefined)[] = [
+    /** Its name, the words it answers to, what it does, its keys, and a line beside its name. */
+    type Entry = [title: string, words: string, run: () => unknown, keys?: ShortcutCommand | string[], detail?: string];
+    // Basic says where to find what it leaves out, for someone who looks for it.
+    const inExpert = (entry: Entry): Entry => (expert ? entry : [entry[0], entry[1], () => say(`“${entry[0].replace('…', '')}” is in Expert mode, which you can choose in Preferences (${keysOf('preferences').join('+')}).`), undefined, 'In Expert mode']);
+    const cell = place?.role === 'cell' ? place.cell : undefined;
+    const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
+    const list: (Entry | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
       ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
-      ['Underline', '', mark('underline'), 'underline'],
-      ['Highlight', 'marker yellow colour', mark('highlight'), 'highlight'],
+      ['Underline', 'line under', mark('underline'), 'underline'],
+      ['Highlight', 'marker yellow colour color', mark('highlight'), 'highlight'],
       ['Strikethrough', 'cross out', mark('strike'), 'strike'],
       ['Superscript', 'raised power', mark('super'), 'superscript'],
       ['Subscript', 'lowered', mark('sub'), 'subscript'],
@@ -1647,11 +1665,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['All in small letters', 'change lower case lowercase', () => pane.current?.changeCase('lower')],
       ['A capital for each word', 'change title case capitalise', () => pane.current?.changeCase('words')],
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
-      expert && ['Text colour…', 'color', () => ask('colour')],
-      expert && backend.saveStyle && ['Styles of your own…', 'make new style change font size colour box shading callout named', () => ask('style')],
+      ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
+      inExpert(['Text colour…', 'color font red', () => ask('colour')]),
+      backend.saveStyle && inExpert(['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')]),
+      ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => pane.current?.toggleSide(far)],
+      place?.frame?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => pane.current?.toggleSide(place.frame!.side!)],
       backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
@@ -1659,44 +1680,53 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       place?.picture && place.picture.of > 1 && ['Give the row of pictures one caption', 'share together subfigures parts letters a b under', () => rowEdit({ op: 'oneCaption', block: place.picture!.block, on: true })],
       place?.shared && ['Give each picture its own caption', 'separate apart subfigures parts letters number', () => rowEdit({ op: 'oneCaption', block: place.index, on: false })],
       place?.cell?.bare && ['Add a caption to the table', 'words number figure title under', () => rowEdit({ op: 'addCaption', from: place.cell!.table.start, to: place.cell!.table.end })],
+      ...(cell ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
+      cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
-      ['Add a table of contents…', 'list of figures tables insert', addContents],
-      expert && ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
-      expert && ['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents],
+      ['Add a table of contents…', 'toc list of figures tables insert', addContents],
+      inExpert(['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')]),
+      inExpert(['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents]),
       ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
+      section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],
+      section && ['Move the section down', 'heading chapter part reorder arrange after', () => void moveHeading(section, 'down')],
       section && ['Put the section inside the one above', 'heading level demote lower smaller indent subsection', () => void moveHeading(section, 'in')],
       section && section.level > 1 && ['Bring the section out a level', 'heading level promote higher larger outdent chapter', () => void moveHeading(section, 'out')],
-      section && section.number !== '' && !unnumbered && ['Take the number off the heading', 'unnumbered without no numbering acknowledgements references', () => setNumbered(section, false)],
+      section && section.number !== '' && !unnumbered && ['Take the number off the heading', 'remove unnumbered without no numbering acknowledgements references', () => setNumbered(section, false)],
       section && unnumbered && ['Give the heading its number back', 'unnumbered numbering with', () => setNumbered(section, true)],
-      ['Move up', 'paragraph picture reorder arrange', () => pane.current?.move(true)],
-      ['Move down', 'paragraph picture reorder arrange', () => pane.current?.move(false)],
+      ['Move up', 'move paragraph picture reorder arrange', () => pane.current?.move(true)],
+      ['Move down', 'move paragraph picture reorder arrange', () => pane.current?.move(false)],
       ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],
       ['Add a cross-reference…', 'link see heading figure insert', () => ask('reference'), 'reference'],
       ['Add a citation…', 'source reference bibliography cite doi zotero insert', () => ask('citation'), 'citation'],
       ['Add an equation…', 'maths math formula insert', () => ask('math'), 'math'],
       backend.data && ['Add data from a file…', 'figures numbers csv json spreadsheet chart table mail merge letters certificates each row names addresses insert', () => ask('data')],
       backend.tally && ['Add figures from Tally…', 'data statistics results chart insert', () => ask('tally')],
-      ['Add a link…', 'web address url insert', () => ask('link'), 'link'],
+      ['Add a link…', 'hyperlink web address url insert', () => ask('link'), 'link'],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
       ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
       [`Add today’s date, ${today}`, 'day month year now insert', addDate],
       ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
+      ['Undo', 'take back step before', () => runEditCommand('undo'), chordKeys('Mod+Z')],
+      ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
+      ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
+      counted !== undefined && ['How many words', 'word count length number', () => say(`${counted}. The foot of the window keeps count.`), undefined, counted],
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings()],
-      ['Document settings…', 'page setup number lines line numbers first page cover title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
+      ['Document settings…', 'page setup number lines line numbers first page cover title author authors date paper size a4 a5 letter margins landscape side portrait font fonts text size line spacing justify language header footer page numbers one two three columns heading numbers indent first line', () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)
-      .map(([title, words, run, keys]) => ({
+      .map(([title, words, run, keys, detail]) => ({
         id: `write-${title}`,
         group: 'Writing',
         title,
         icon: 'text',
         words,
-        ...(keys ? { keys: keysOf(keys) } : {}),
+        ...(keys ? { keys: typeof keys === 'string' ? keysOf(keys) : keys } : {}),
+        ...(detail ? { detail } : {}),
         run: () =>
           requestAnimationFrame(() =>
             setTimeout(() => {
@@ -2069,7 +2099,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         colourise={backend.highlight}
         onSave={async (t) => (lockedAt && pane.current ? pane.current.apply({ op: 'replaceLocked', from: lockedAt.start, to: lockedAt.end, text: t }, true) : 'The visual editor is not open.')}
         onHeading={lockedHeading ? async () => (lockedAt && pane.current ? pane.current.apply({ op: 'signHeading', at: lockedAt.start }, true) : 'The visual editor is not open.') : undefined}
-        onClose={() => setLockedAt(null)}
+        onClose={() => {
+          setLockedAt(null);
+          focusWriting();
+        }}
       />
 
       <KeptNotice />

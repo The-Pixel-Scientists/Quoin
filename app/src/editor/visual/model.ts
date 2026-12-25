@@ -382,11 +382,15 @@ export type Edit =
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
+  /** The same for all the blocks from `first` to `last`, with `from` to `to` selected in them. */
+  | { op: 'setBlockKinds'; first: number; last: number; kind: ChosenKind; from: number; to: number }
   | { op: 'setNumbered'; block: number; on: boolean }
   | { op: 'signHeading'; at: number }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
   /** Capitals or small letters; `word` is where the cursor is, when they are those of the word it is in (issue #385). */
+  /** Takes every mark and colour off. `word` is as in `changeCase`. */
+  | { op: 'makePlain'; from: number; to: number; word?: number }
   | { op: 'changeCase'; from: number; to: number; case: Case; word?: number }
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */

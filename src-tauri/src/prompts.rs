@@ -68,6 +68,8 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         Edit::ReplaceText { from, to, .. }
         | Edit::MakeMarked { from, to, .. }
         | Edit::ChangeCase { from, to, .. }
+        | Edit::SetBlockKinds { from, to, .. }
+        | Edit::MakePlain { from, to, .. }
         | Edit::Colour { from, to, .. }
         | Edit::MakeStrong { from, to }
         | Edit::MakeEmph { from, to }
@@ -216,6 +218,18 @@ mod tests {
         assert!(view.blocks.iter().all(|b| b.style.is_none()));
         assert!(view.styles.paragraph.is_empty());
         assert_eq!(view.counts.words, 1);
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_leaves_the_prompt() {
+        let (from, to) = (at("Dear"), at("Dear name,") + 10);
+        for edit in [
+            json!({"op": "makePlain", "from": from, "to": to}),
+            json!({"op": "changeCase", "case": "sentences", "from": from, "to": to}),
+        ] {
+            let mut doc = letter();
+            assert_eq!(after(&mut doc, &[edit]), LETTER);
+        }
     }
 
     #[test]

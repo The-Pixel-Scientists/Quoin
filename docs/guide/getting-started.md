@@ -43,7 +43,9 @@ they will in the finished document.
   title of another line, choose **Title** in the menu beside **Pages**.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
-  plain paragraph.
+  plain paragraph. Select several paragraphs first to turn all of them into one list.
+- To take bold, colour and the like off, select the words and press Ctrl+Space. With
+  nothing selected it does the word the cursor is in. Links and footnotes stay.
 - Or type it: `# ` at the start of a paragraph makes a heading, `## ` a smaller one,
   `- ` a list and `1. `, `1) ` or `(a) ` a numbered one. Typst's `= ` makes a heading too. To keep what you typed, undo once.
 - Two hyphens between words become a long dash, and with a space on each side, or
@@ -52,7 +54,7 @@ they will in the finished document.
 - Enter at the end of a heading starts a plain paragraph. At its start it makes room
   above, and in the middle it makes two headings.
 - Where headings have numbers, one such as Acknowledgements can go without: put the
-  cursor under it and choose **Take the number off the heading** in the command palette
+  cursor under it and choose **Take the number off the heading** in **Find anything**
   (Ctrl+K). The others count on as if it were not there. **Give the heading its number
   back** undoes it.
 - A heading written the long way in Typst, as `#heading(numbering: none)[Thanks]`, shows
@@ -70,8 +72,8 @@ they will in the finished document.
 - To put words in capitals or back in small letters, select them and press Shift+F3.
   Press it again for the next: small letters, a capital for each word, then all in
   capitals. With nothing selected it changes the word you are in. **All in capitals**,
-  **A capital for each sentence** and the others are in the command palette (Ctrl+K).
-- **Add today’s date** is in the command palette too, written as your document's
+  **A capital for each sentence** and the others are in **Find anything** (Ctrl+K).
+- **Add today’s date** is in **Find anything** too, written as your document's
   language writes it. It does not change tomorrow.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
@@ -82,7 +84,7 @@ they will in the finished document.
   have a caption instead. **Page break**, or Ctrl+Enter, starts a new page. Click either one in
   the writing to change it or take it out.
 - Type `---` or `***` on a line of its own and press Enter for a line across the page. It
-  is in the command palette too. Backspace just after it takes it out.
+  is in **Find anything** too. Backspace just after it takes it out.
 - For a wide table, put a page break before it, click the break and tick **Turn the
   pages after it on their side**. Do the same after the table to turn them upright
   again. To have the whole document on its side, choose that in **Settings**.
@@ -345,4 +347,7 @@ when you close without saving.
 
 Press Ctrl+K and type a few letters of what you want: a file, an action
 such as "export" or "zoom", or something to do to the writing, such as "footnote",
-"landscape" or "tally". Press Ctrl+/ for a list of every keyboard shortcut.
+"landscape" or "tally". It knows the words other programs use, so "insert row",
+"word count" and "clear formatting" find what you mean, with the keys for it
+beside it. Some things are only in Expert mode, and it says so. Press Ctrl+/ for a
+list of every keyboard shortcut.

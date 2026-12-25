@@ -452,3 +452,40 @@ fn a_mark_goes_on_each_paragraph_of_a_selection() {
     let made = pressed("*«a*\n\nb»\n", Dressing::Strong);
     assert_eq!(made, "*«a*\n\n*b»*\n");
 }
+
+/// Every mark comes off at once, and links and paragraphs stay as they are.
+#[test]
+fn words_are_made_plain() {
+    let plain = |source: &str, from: &str, to: &str| {
+        let mut doc = Document::open(source, Config::default());
+        let start = source.find(from).unwrap();
+        let end = source.rfind(to).unwrap() + to.len();
+        let (patch, now) = doc.make_plain(start..end).unwrap()?;
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.error_count(), 0, "{}", doc.source());
+        let words = &doc.source()[now];
+        assert!(words.starts_with(from) && words.contains(to), "{words}");
+        Some(doc.source().to_string())
+    };
+    let source = "One *two _three_* #underline[four #highlight[five]] #strike[six] H#sub[2]O and #text(fill: rgb(\"#aa0000\"))[red].\n";
+    assert_eq!(
+        plain(source, "One", "red").as_deref(),
+        Some("One two three four five six H2O and red.\n")
+    );
+    // Only what is selected, and the rest keeps it.
+    assert_eq!(
+        plain("*One two three*\n", "two", "two").as_deref(),
+        Some("#strong[One ]two#strong[ three]\n")
+    );
+    // Over paragraphs, an item and a heading, and with a link among them.
+    assert_eq!(
+        plain(
+            "= The _long_ way\n\nA *bold* #link(\"https://example.org\")[place].\n\n- #underline[An item]\n",
+            "The",
+            "item"
+        )
+        .as_deref(),
+        Some("= The long way\n\nA bold #link(\"https://example.org\")[place].\n\n- An item\n")
+    );
+    assert_eq!(plain("Nothing on it.\n", "Nothing", "it"), None);
+}

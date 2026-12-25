@@ -200,18 +200,42 @@ export function widthsOf(cell: CellPlace): string[] {
   return Array.from({ length: cell.columns }, () => 'auto');
 }
 
+/** What can be done to the table the cursor is in, by name, and what cannot just there. */
+export function tableChanges({ row, column, span, deep, part, rows, columns, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
+  const last = column + span >= columns;
+  return [
+    { id: 'rowBelow', name: 'Add row below', words: 'insert new' },
+    { id: 'columnAfter', name: 'Add column after', words: 'insert new right' },
+    { id: 'mergeRight', name: 'Merge with next cell', words: 'cells join span', not: last },
+    { id: 'split', name: 'Split cell', words: 'unmerge separate', not: span < 2 && deep < 2 },
+    { id: 'header', name: 'Header row', words: hasHeader ? 'take off heading top' : 'heading top repeat' },
+    { id: 'rowAbove', name: 'Add row above', words: 'insert new' },
+    { id: 'rowUp', name: 'Move row up', words: 'order', not: row === part.from },
+    { id: 'rowDown', name: 'Move row down', words: 'order', not: row + 1 >= part.to },
+    { id: 'deleteRow', name: 'Delete row', words: 'remove', not: rows < 2 },
+    { id: 'columnBefore', name: 'Add column before', words: 'insert new left' },
+    { id: 'columnLeft', name: fromRight ? 'Move column right' : 'Move column left', words: 'order', not: column === 0 },
+    { id: 'columnRight', name: fromRight ? 'Move column left' : 'Move column right', words: 'order', not: last },
+    { id: 'sortUp', name: 'Sort rows by it, A to Z', words: 'order column ascending numbers' },
+    { id: 'sortDown', name: 'Sort rows by it, Z to A', words: 'order column descending numbers' },
+    { id: 'deleteColumn', name: 'Delete column', words: 'remove', not: columns < 2 },
+    { id: 'mergeDown', name: 'Merge with cell below', words: 'cells join span', not: row + deep >= part.to },
+  ];
+}
+
 /** Row and column controls for the table the cursor is in. */
 export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void }) {
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
-  const { row, column, span, deep, part } = cell;
+  const { row, column } = cell;
+  const changes = new Map(tableChanges(cell, fromRight).map((c) => [c.id, c]));
   const go = (change: TableChange) => apply({ op: 'changeTable', ...t, row, column, change });
-  const tool = (id: TableChange, name: string, not = false): ReactNode => (
-    <Button variant="quiet" onClick={() => go(id)} disabled={not}>
-      {name}
+  const tool = (id: TableChange): ReactNode => (
+    <Button variant="quiet" onClick={() => go(id)} disabled={changes.get(id)?.not === true}>
+      {changes.get(id)?.name}
     </Button>
   );
-  const under = (group: string, id: TableChange, name: string, not = false): Tool => ({ id, group, fold: Infinity, node: tool(id, name, not) });
+  const under = (group: string, id: TableChange): Tool => ({ id, group, fold: Infinity, node: tool(id) });
   const side = (id: TableChange, name: string, is: Side): Tool => ({
     id,
     fold: 1,
@@ -222,12 +246,11 @@ export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace
       </Button>
     ),
   });
-  const last = column + span >= cell.columns;
   const tools: Tool[] = [
-    { id: 'rowBelow', node: tool('rowBelow', 'Add row below') },
-    { id: 'columnAfter', node: tool('columnAfter', 'Add column after') },
-    { id: 'mergeRight', fold: 2, group: 'Cells', node: tool('mergeRight', 'Merge with next cell', last) },
-    ...(span > 1 || deep > 1 ? [{ id: 'split', fold: 3, group: 'Cells', node: tool('split', 'Split cell') }] : []),
+    { id: 'rowBelow', node: tool('rowBelow') },
+    { id: 'columnAfter', node: tool('columnAfter') },
+    { id: 'mergeRight', fold: 2, group: 'Cells', node: tool('mergeRight') },
+    ...(changes.get('split')?.not ? [] : [{ id: 'split', fold: 3, group: 'Cells', node: tool('split') }]),
     side('alignLeft', 'Left', 'left'),
     side('alignCentre', 'Centre', 'center'),
     side('alignRight', 'Right', 'right'),
@@ -241,15 +264,15 @@ export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace
         </Button>
       ),
     },
-    under('Rows', 'rowAbove', 'Add row above'),
-    under('Rows', 'rowUp', 'Move row up', row === part.from),
-    under('Rows', 'rowDown', 'Move row down', row + 1 >= part.to),
-    under('Rows', 'deleteRow', 'Delete row', cell.rows < 2),
-    under('Columns', 'columnBefore', 'Add column before'),
-    under('Columns', 'columnLeft', fromRight ? 'Move column right' : 'Move column left', column === 0),
-    under('Columns', 'columnRight', fromRight ? 'Move column left' : 'Move column right', last),
-    under('Columns', 'sortUp', 'Sort rows by it, A to Z'),
-    under('Columns', 'sortDown', 'Sort rows by it, Z to A'),
+    under('Rows', 'rowAbove'),
+    under('Rows', 'rowUp'),
+    under('Rows', 'rowDown'),
+    under('Rows', 'deleteRow'),
+    under('Columns', 'columnBefore'),
+    under('Columns', 'columnLeft'),
+    under('Columns', 'columnRight'),
+    under('Columns', 'sortUp'),
+    under('Columns', 'sortDown'),
     {
       id: 'widths',
       group: 'Columns',
@@ -260,8 +283,8 @@ export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace
         </Button>
       ),
     },
-    under('Columns', 'deleteColumn', 'Delete column', cell.columns < 2),
-    under('Cells', 'mergeDown', 'Merge with cell below', row + deep >= part.to),
+    under('Columns', 'deleteColumn'),
+    under('Cells', 'mergeDown'),
     ...(cell.bare
       ? [
           {

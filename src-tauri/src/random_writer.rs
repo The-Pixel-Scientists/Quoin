@@ -183,6 +183,14 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             let text = (*dice.of(PASTED)).to_string();
             (over(Edit::PasteText { at, text }), false)
         }
+        7 if selected && dice.upto(4) == 0 => (
+            vec![Edit::MakePlain {
+                from: at,
+                to,
+                word: None,
+            }],
+            true,
+        ),
         7 if selected => (
             vec![Edit::MakeMarked {
                 from: at,
@@ -199,6 +207,17 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
                 2 => Kind::ListItem,
                 _ => Kind::EnumItem,
             };
+            if selected && dice.upto(2) == 0 {
+                let last = block + dice.upto(5);
+                let kinds = Edit::SetBlockKinds {
+                    first: block,
+                    last,
+                    kind,
+                    from: at,
+                    to,
+                };
+                return (vec![kinds], true);
+            }
             (vec![Edit::SetBlockKind { block, kind }], true)
         }
         10 => {

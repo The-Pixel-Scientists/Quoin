@@ -424,6 +424,20 @@ describe('the visual editor', () => {
     expect(ref.current!.selection()).toMatchObject({ from: at('#mystery') + 3 });
   });
 
+  it('makes all the paragraphs that are selected a list, not only the last', async () => {
+    const { ref, box, edits } = setup();
+    const words = [...box.querySelectorAll('p.q-block:not(.q-item)')].slice(0, 2);
+    act(() => {
+      box.focus();
+      getSelection()!.setBaseAndExtent(words[0]!, 0, words[1]!, words[1]!.childNodes.length);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    const { from, to } = ref.current!.selection()!;
+    act(() => ref.current!.setKind({ type: 'listItem' }));
+    const inside = view.blocks.filter((b) => b.range.end > from && b.range.start < to && b.kind.type !== 'break').map((b) => b.index);
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKinds', first: inside[0], last: inside.at(-1), kind: { type: 'listItem' }, from, to }]));
+  });
+
   it('draws only the block that looks different, not all that follows it', () => {
     const { ref, box, rerender, send, onView, onRefused } = setup();
     const drawn = () => [...box.querySelectorAll('.q-block')];
