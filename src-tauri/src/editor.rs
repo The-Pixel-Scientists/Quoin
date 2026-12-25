@@ -1456,7 +1456,8 @@ impl EditorDoc {
                     Some(from) => quoin_source::described_picture_markup(path, from, caption),
                     None => quoin_source::picture_markup(path, alt, caption),
                 };
-                d.insert_block(*at, &markup)
+                let made = d.insert_block(*at, &markup);
+                with_caret(made.and_then(|p| d.insert_and_go_on(*at, p)), &mut set_caret)
             }
             Edit::InsertTable {
                 at,
@@ -1503,7 +1504,14 @@ impl EditorDoc {
                 item,
                 caption,
                 alt,
-            } => d.insert_data(*at, item, caption, alt),
+            } => {
+                let made = d.insert_data(*at, item, caption, alt);
+                if item.is_block() {
+                    with_caret(made.and_then(|p| d.insert_and_go_on(*at, p)), &mut set_caret)
+                } else {
+                    made
+                }
+            }
             Edit::ReplaceData { from, to, item } => d.replace_data(*from..*to, item),
             Edit::SetFrame {
                 from,
@@ -1681,7 +1689,7 @@ impl EditorDoc {
             }
             // A link goes with the last of its words.
             Edit::DeleteRange { from, .. } => Some(patch.range.start.min(*from)),
-            Edit::InsertData { .. } | Edit::InsertPicture { .. } | Edit::InsertTable { .. } => {
+            Edit::InsertData { .. } | Edit::InsertTable { .. } => {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
             // One that is all there is on its line has no words of its own.
@@ -3298,6 +3306,36 @@ mod tests {
         assert_eq!(v.source, "One two three four.");
         let [a, b] = v.selection.unwrap();
         assert_eq!(&v.source[a..b], "four");
+    }
+
+    /// The caption was asked for with the picture, so what is typed next
+    /// goes on below, not in it.
+    #[test]
+    fn writing_goes_on_after_a_new_picture() {
+        for (source, at, after) in [
+            ("One.\n\n\n", 6, "\n\nNext\n"),
+            ("One.\n\n\n= Two", 6, "\n\nNext\n\n= Two"),
+            ("One.\n\nTwo.", 4, "\n\nNext\n\nTwo."),
+            ("One. Two.", 5, "\n\nNextTwo."),
+            ("One.", 0, "\n\nNextOne."),
+        ] {
+            for caption in ["", "Steps"] {
+                let mut doc = EditorDoc::open(source, None);
+                let picture = Edit::InsertPicture {
+                    at,
+                    path: "a.png".into(),
+                    alt: "Steps".into(),
+                    alt_from: None,
+                    caption: caption.into(),
+                };
+                let v = doc.edit(&picture).unwrap();
+                let text = "Next".into();
+                let at = v.caret.unwrap();
+                let v = doc.edit(&Edit::InsertText { at, text }).unwrap();
+                let (_, rest) = v.source.rsplit_once(')').unwrap();
+                assert_eq!(rest, after, "{source:?} {caption:?}: {:?}", v.source);
+            }
+        }
     }
 
     #[test]

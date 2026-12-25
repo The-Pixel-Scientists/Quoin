@@ -111,7 +111,8 @@ describe('writing left behind (#165)', () => {
     const { backend, files, kept, done, sent } = shell(left());
     const store = await open(backend);
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toMatch(/before two\.typ could be saved/);
+    // By the names Basic gives files, not the ones on disk.
+    expect(dialog.textContent).toMatch(/before two could be saved/);
     expect(dialog.textContent).not.toMatch(/has changed/);
     expect((await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
     backend.unsaved!.done = async (id) => {
@@ -143,7 +144,7 @@ describe('writing left behind (#165)', () => {
     const user = userEvent.setup();
     const { backend, done } = shell(left(true));
     const store = await open(backend);
-    expect((await screen.findByRole('dialog')).textContent).toMatch(/saved version of two\.typ has changed/);
+    expect((await screen.findByRole('dialog')).textContent).toMatch(/saved version of two has changed/);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(done).toEqual([]);

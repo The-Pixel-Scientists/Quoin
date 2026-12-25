@@ -108,6 +108,15 @@ fn call(name: &str, arguments: Vec<Argument>, kept: &[&str]) -> String {
     format!("#{name}({})", all.join(", "))
 }
 
+/// A block that a patch puts in, and the document with it there.
+struct PutIn {
+    patch: Patch,
+    made: Document,
+    /// Where it begins, and which block it is.
+    start: usize,
+    block: usize,
+}
+
 impl Document {
     /// The call that is all there is in `block`.
     fn only_call(&self, block: usize) -> Option<LinkedNode<'_>> {
@@ -332,32 +341,63 @@ impl Document {
     /// else the next words typed would join a heading or paragraph that has
     /// nothing to do with them (#217).
     fn insert_piece(&self, at: usize, markup: &str) -> Result<(Patch, usize), EditError> {
-        let made = |patch: Patch| {
-            let s = self.source();
-            let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
-            let made = format!("{before}{}{after}", patch.text);
-            let made = Document::open(made, self.config.clone());
-            let start = patch.range.start + patch.text.find(markup)?;
-            let is_it = |b: &crate::Block| b.range.start == start;
-            let piece = made.blocks().iter().position(is_it)?;
-            (made.only_call(piece).is_some() || made.is_chapter(piece)).then_some(())?;
-            Some((patch, made, start, piece))
-        };
         let split = match self.before_heading(at, markup) {
             Some(before) => Some(before),
             None => self.split_around(at, markup)?,
         };
-        let split = split.and_then(made);
-        let (mut patch, made, start, piece) = match split {
+        let split = split.and_then(|patch| self.put_in(patch));
+        let put = match split {
             Some(split) => split,
-            None => made(self.insert_block(at, markup)?).ok_or(EditError::BreaksSyntax)?,
+            None => self
+                .put_in(self.insert_block(at, markup)?)
+                .ok_or(EditError::BreaksSyntax)?,
         };
-        let inside = |s: &crate::Slot| s.declared && !s.main && s.content.contains(&start);
-        if made.is_page_break(piece) && made.slots().iter().any(inside) {
+        let inside = |s: &crate::Slot| s.declared && !s.main && s.content.contains(&put.start);
+        if put.made.is_page_break(put.block) && put.made.slots().iter().any(inside) {
             return Err(EditError::PageBreakInSlot);
         }
+        self.go_on(at, put)
+    }
+
+    /// `patch`, which puts a figure in at `at`, with where the writing goes
+    /// on after it, as for a page break. One that stands among other things
+    /// is left as it is.
+    pub fn insert_and_go_on(&self, at: usize, patch: Patch) -> Result<(Patch, usize), EditError> {
+        match self.put_in(patch.clone()) {
+            Some(put) => self.go_on(at, put),
+            None => {
+                let end = patch.text.trim_end_matches('\n').len();
+                Ok((patch.clone(), patch.range.start + end))
+            }
+        }
+    }
+
+    /// The document with `patch` made, which puts one block in.
+    fn put_in(&self, patch: Patch) -> Option<PutIn> {
+        let s = self.source();
+        let (before, after) = (&s[..patch.range.start], &s[patch.range.end..]);
+        let made = format!("{before}{}{after}", patch.text);
+        let made = Document::open(made, self.config.clone());
+        let start = patch.range.start + patch.text.find('#')?;
+        let block = made.blocks().iter().position(|b| b.range.start == start)?;
+        (made.only_call(block).is_some() || made.is_chapter(block)).then_some(PutIn {
+            patch,
+            made,
+            start,
+            block,
+        })
+    }
+
+    fn go_on(&self, at: usize, put: PutIn) -> Result<(Patch, usize), EditError> {
+        let PutIn {
+            mut patch,
+            made,
+            start,
+            block: piece,
+        } = put;
         // One empty line apart: a second is a paragraph to write in.
-        let rest = &made.source()[start + markup.len()..];
+        let end = made.blocks()[piece].range.end;
+        let rest = &made.source()[start + made.source()[start..end].trim_end().len()..];
         let gap = &rest[..rest.len() - rest.trim_start().len()];
         let next = piece + 2;
         if let Some(b) = made
