@@ -130,6 +130,10 @@ later.<o:p></o:p></p><p class=MsoNormal><o:p>&nbsp;</o:p></p>${item(1, '1.', 'Fi
     expect(readClipboard('<table><tr><td><p>In a <b>box</b></p></td></tr></table>')).toEqual([p('In a ', strong('box'))]);
   });
 
+  it('the year alone of a citation from Quoin', () => {
+    expect(readClipboard('<p>Smith (<span class="q-chip q-chip-cite" data-target="smith" data-form="year">2020</span>)</p>')).toEqual([p('Smith (', { reference: 'smith', year: true, shown: '2020' }, ')')]);
+  });
+
   it('from Quoin itself, with its lists, tables, links and references', () => {
     const shown = render(<VisualEditor file="main.typ" view={sample as EditorView} send={async () => sample as EditorView} onView={() => {}} onRefused={() => {}} />);
     const blocks = readClipboard(shown.container.querySelector('.ProseMirror')!.innerHTML)!;

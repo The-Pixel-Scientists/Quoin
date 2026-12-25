@@ -122,8 +122,8 @@ export interface Finding {
 export interface PrintedNumbers {
   /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. */
   references: Record<string, string>;
-  /** What stands before the headings and captions of each file, in the order of the view's `counted`. */
-  before: Record<string, { headings: string[]; figures: string[] }>;
+  /** What stands beside the headings, captions and equations of each file, in the order of the view's `counted`. */
+  beside: Record<string, { headings: string[]; figures: string[]; equations: string[] }>;
 }
 
 export interface Compiled {

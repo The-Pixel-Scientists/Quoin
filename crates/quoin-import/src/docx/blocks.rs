@@ -4,7 +4,8 @@
 
 use roxmltree::Node;
 
-use super::runs::{Line, Wrap};
+use super::cite::Works;
+use super::runs::{Line, Wrap, tag};
 use super::styles::{Look, Role, list_of, outline_level};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
@@ -57,7 +58,17 @@ impl Word<'_> {
                         // first cell, which has no use for it.
                         let mut bookmarks = std::mem::take(&mut self.waiting);
                         let counted = self.equations.clone();
+                        let in_works = self.in_works();
+                        let lists = self.works.lists;
                         let table = self.table(n);
+                        // Word lays out a numbered list of works as one.
+                        let new = self.works.lists > lists;
+                        if (in_works || new) && is_blank(&table) {
+                            if new {
+                                out.push(Piece::Block(Works::list()));
+                            }
+                            continue;
+                        }
                         if let Block::Table(t) = &table
                             && let Some(found) = equations::in_table(t)
                         {
@@ -83,6 +94,8 @@ impl Word<'_> {
                             == Some("Table of Contents");
                         if contents {
                             self.contents(out);
+                        } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
+                            out.push(Piece::Block(Works::list()));
                         } else if let Some(inside) = child(n, "sdtContent") {
                             self.pieces(inside, out);
                         }
@@ -137,6 +150,10 @@ impl Word<'_> {
         }
     }
 
+    fn in_works(&self) -> bool {
+        self.fields.iter().any(|f| f.works)
+    }
+
     fn in_field(&self, name: &str) -> bool {
         self.fields
             .iter()
@@ -158,13 +175,14 @@ impl Word<'_> {
         }
 
         let was_contents = self.in_contents();
+        let was_works = self.in_works();
         let was_index = self.index.is_some() && self.in_field("INDEX");
         let mut line = Line {
             bookmarks: std::mem::take(&mut self.waiting),
             ..Default::default()
         };
         line.sign_start(&std::mem::take(&mut self.signs_waiting));
-        if was_index {
+        if was_index || was_works {
             line.open.push((Wrap::Dropped, Vec::new()));
         }
         self.runs(node, &mut line, 0);
@@ -186,15 +204,22 @@ impl Word<'_> {
         if breaks {
             out.push(Piece::Block(Block::PageBreak));
         }
-        // The lines of the index are made again, and words beside them stay.
-        if was_index || line.index.is_some() {
-            let after = line.done.split_off(line.index.unwrap_or(0));
+        // The lines of the index and of the works cited are made again, and
+        // words beside them stay.
+        let works = was_works || line.works.is_some();
+        if was_index || line.index.is_some() || works {
+            let start = line.index.or(line.works).unwrap_or(0);
+            let after = line.done.split_off(start);
             let before = Line {
                 done: std::mem::replace(&mut line.done, after),
                 ..Default::default()
             };
             self.place(before, role.clone(), style.as_deref(), settings, out);
-            self.index(out);
+            if line.works.is_some() {
+                out.push(Piece::Block(Works::list()));
+            } else if !works {
+                self.index(out);
+            }
         } else if self.index.is_some() && role == Role::Index {
             self.index(out);
             line.done.clear();
@@ -285,6 +310,11 @@ impl Word<'_> {
                 let body = without_mark(runs, Mark::Strong);
                 // Zero is the title, until all the headings are known.
                 let level = if let Role::Heading(l) = role { l } else { 0 };
+                if level == 0 && plain(&body).chars().any(char::is_alphanumeric) {
+                    let own = settings.and_then(|s| Look::read(None, Some(s)).align);
+                    let align = own.or_else(|| self.styles.look(style?).align);
+                    self.centred_title |= align == Some(Align::Centre);
+                }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));
                 out.push(Piece::Block(Block::Heading {
@@ -717,4 +747,13 @@ pub(super) fn list(items: &mut Items, depth: usize) -> Block {
         loose: false,
         items: out,
     }
+}
+
+/// Whether a table has nothing in it.
+fn is_blank(table: &Block) -> bool {
+    let Block::Table(t) = table else {
+        return false;
+    };
+    let mut cells = t.header.iter().chain(&t.rows).flatten();
+    cells.all(|c| c.blocks.is_empty())
 }

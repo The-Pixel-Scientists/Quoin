@@ -259,17 +259,18 @@ export interface Running {
 export interface Printed {
   /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. */
   references: ReadonlyMap<string, string>;
-  /** What stands before each heading and each caption, in the order of the view's `counted`. Empty where nothing does. */
+  /** What stands before each heading and each caption, and at the side of each equation, in the order of the view's `counted`. Empty where nothing does. */
   headings?: readonly string[];
   figures?: readonly string[];
+  equations?: readonly string[];
 }
 
 export interface EditorView {
   source: string;
   blocks: BlockView[];
   targets?: RefTarget[];
-  /** Where each heading begins, and the call of each figure without its `#`, as source bytes. */
-  counted?: { headings: number[]; figures: number[] };
+  /** Where each heading and display equation begins, and each call of a figure or an equation without its `#`, as source bytes. */
+  counted?: { headings: number[]; figures: number[]; equations?: number[] };
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   /** Numbers, tables and charts taken from data files. */
@@ -476,7 +477,8 @@ function copyOf(chip: PMNode): Record<string, string | undefined> {
   const { kind, target, words, note } = chip.attrs as Record<string, string | null>;
   if (kind === 'footnote') return { 'data-words': note ?? undefined };
   if (kind === 'entry') return { 'data-entry': note ?? undefined };
-  return kind === 'ref' || kind === 'cite' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
+  if (kind === 'cite') return { 'data-target': target ?? undefined, 'data-words': words ?? undefined, 'data-form': note ?? undefined };
+  return kind === 'ref' ? { 'data-target': target ?? undefined, 'data-words': words ?? undefined } : {};
 }
 
 /** What a chip is in a copy as plain words. */
@@ -497,13 +499,14 @@ function drawIn(el: HTMLElement, svg: string) {
 
 /** An equation as the pages show it (issue #291). A copy of it holds its source, as `toDOM` has it. */
 export function drawnEquation(chip: PMNode): HTMLElement {
-  const { drawn, label, target, title, ownLine } = chip.attrs as { drawn: EquationDrawing; label: string; target: string | null; title: string | null; ownLine: boolean };
+  const { drawn, label, target, title, ownLine, number } = chip.attrs as { drawn: EquationDrawing; label: string; target: string | null; title: string | null; ownLine: boolean; number: string | null };
   const el = document.createElement('span');
   el.className = `q-chip q-chip-math q-drawn${ownLine ? ' q-own-line' : ''}`;
   el.contentEditable = 'false';
   el.title = title ?? label;
   el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', target ?? label);
+  el.setAttribute('aria-label', number ? `${target ?? label} ${number}` : (target ?? label));
+  if (number) el.dataset['number'] = number;
   drawIn(el, drawn.svg);
   const svg = el.querySelector('svg');
   if (svg) {
@@ -696,7 +699,7 @@ export const schema = new Schema({
       group: 'inline',
       inline: true,
       atom: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, label: { default: '' }, kind: { default: 'chip' }, title: { default: null }, target: { default: null }, words: { default: null }, note: { default: null }, drawn: { default: null }, ownLine: { default: false }, number: { default: null } },
       toDOM: (n) => ['span', { ...copyOf(n), class: `q-chip q-chip-${n.attrs['kind'] as string}`, contenteditable: 'false', title: (n.attrs['title'] as string | null) ?? undefined }, n.attrs['label'] as string],
     },
   },
@@ -827,10 +830,10 @@ export function wordsOf(inlines: Inline[]): string {
 const WHAT: Record<RefTarget['kind'], string> = { heading: 'the heading', figure: 'the figure', table: 'the table', equation: 'the equation', other: '' };
 
 /** What a citation shows and says of itself. */
-function citationChip(key: string, c: Citation | undefined, words: string | undefined) {
-  const label = `${c ? citationLabel(c) : `@${key}`}${words ? `, ${words}` : ''}`;
+function citationChip(key: string, c: Citation | undefined, words: string | undefined, /** After a sentence that names the authors. */ yearOnly = false) {
+  const label = `${c ? ((yearOnly && c.year) || citationLabel(c)) : `@${key}`}${words ? `, ${words}` : ''}`;
   const title = c ? `A citation of ${c.title ? `“${c.title}”` : c.key}${c.authors ? ` by ${c.authors}` : ''}. The citation style sets how it reads on the page. Click to change it.` : `A citation of ${key}, which no bibliography file in this document has. Click to change it.`;
-  return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}) };
+  return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}), ...(yearOnly ? { note: 'year' } : {}) };
 }
 
 /** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
@@ -889,7 +892,8 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         const own = after && !(after.type === 'value' && after.source.trim() === 'auto');
         return referenceChip(key, page ? `${key}(page)` : own ? `${key}[${words}]` : key, words, ctx);
       }
-      if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words);
+      const form = i.args?.find((a) => a.name === 'form');
+      if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words, form?.type === 'value' && stringValue(form.source) === 'year');
       // A link with no words of its own shows its address.
       const url = i.name === 'link' ? linkUrl(i) : null;
       if (url !== null) return { label: url, kind: 'link', target: url, title: 'A web address. Click to change it.' };
@@ -1244,9 +1248,11 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const numbers = itemNumbers(view, sourceBytes);
   const pageFrame = pageFrameName(view.source);
   const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0 };
-  /** What the pages print before each heading and caption, by where it begins. */
+  /** What the pages print beside each heading, caption and equation, by where it begins. */
   const before = new Map<number, string>();
-  for (const what of ['headings', 'figures'] as const) view.counted?.[what].forEach((at, i) => before.set(at, printed[what]?.[i] ?? ''));
+  for (const what of ['headings', 'figures', 'equations'] as const) view.counted?.[what]?.forEach((at, i) => before.set(at, printed[what]?.[i] ?? ''));
+  /** The number of the equation that begins at `at`, or of the call after a `#` there. */
+  const numbered = (at: number) => before.get(at) || before.get(at + 1) || null;
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -1303,7 +1309,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       } else {
         const { label, kind, title, target, words, note, drawn, ownLine } = chipLabel(i, ctx);
         const marks = [...outer, ...(i.type === 'text' || i.type === 'call' ? i.marks.map((m) => schema.marks[m]!.create()) : [])];
-        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false }, null, marks));
+        content.push(schema.nodes['chip']!.create({ from: i.range.start, to: i.range.end, label, kind, title: title ?? null, target: target ?? null, words: words ?? null, note: note ?? null, drawn: drawn ?? null, ownLine: ownLine ?? false, number: ownLine ? numbered(i.range.start) : null }, null, marks));
         runs.push({ pmFrom: at, pmTo: at + 1, src: i.range });
         at += 1;
       }

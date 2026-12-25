@@ -438,7 +438,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // The writing is drawn anew when this changes, which is not at every letter.
   const chapters = useMemo(() => new Map(JSON.parse(chapterNames) as [string, string][]), [chapterNames]);
   /** The numbers on the pages, for the file on screen. */
-  const numbers = useMemo(() => ({ references: new Map(Object.entries(printed.references)), ...(file === null ? {} : printed.before[file]) }), [printed, file]);
+  const numbers = useMemo(() => ({ references: new Map(Object.entries(printed.references)), ...(file === null ? {} : printed.beside[file]) }), [printed, file]);
   /** The use of live data open in its dialog, for changing. */
   const [dataUse, setDataUse] = useState<DataUse | null>(null);
   const changeData = useCallback(

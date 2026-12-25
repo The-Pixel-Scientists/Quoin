@@ -29,6 +29,8 @@ pub struct Doc {
     pub justified: bool,
     /// Numbers the headings: all of them, or those below the title.
     pub numbered: bool,
+    /// The title stands in the middle.
+    pub centred_title: bool,
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     pub equations: Equations,
@@ -152,7 +154,9 @@ pub enum Block {
     Bibliography {
         path: String,
         /// The name Typst knows the style by.
-        style: &'static str,
+        style: String,
+        /// Typst writes a heading over it.
+        titled: bool,
         /// Lists works that are not cited too.
         full: bool,
     },
@@ -262,8 +266,7 @@ pub enum Inline {
     /// A work in the bibliography.
     Cite {
         key: String,
-        /// Names the authors as part of the sentence.
-        prose: bool,
+        how: Cited,
         /// Such as the page.
         detail: Vec<Inline>,
     },
@@ -276,6 +279,20 @@ pub enum Inline {
     Coloured(String, Vec<Inline>),
     Picture(Picture),
     LineBreak,
+}
+
+/// How a citation reads.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Cited {
+    /// As its style has it.
+    #[default]
+    Plain,
+    /// Names the authors as part of the sentence.
+    Prose,
+    /// The year alone, after a sentence that names the authors.
+    Year,
+    /// All there is to say of the work.
+    Full,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

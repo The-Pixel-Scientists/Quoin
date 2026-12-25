@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::names::style;
 use super::source::Input;
 use super::{
-    Block, Doc, Form, Inline, Kind, Notes, Pictures, Reader, all_runs, each_runs, label_name,
+    Block, Cited, Doc, Form, Inline, Kind, Notes, Pictures, Reader, all_runs, each_runs, label_name,
 };
 
 const FILE: &str = "references.bib";
@@ -108,7 +108,7 @@ impl Works {
         each_runs(&mut doc.blocks, &mut |runs| all_runs(runs, &mut one));
         doc.blocks.retain_mut(|b| match b {
             Block::Bibliography { style: s, full, .. } => {
-                *s = style(self.style.as_deref(), self.prose);
+                *s = style(self.style.as_deref(), self.prose).into();
                 *full = self.all;
                 listed && (cited || self.all)
             }
@@ -135,7 +135,8 @@ impl Reader<'_> {
         if self.body && !std::mem::replace(&mut self.works.printed, true) {
             self.block(Block::Bibliography {
                 path: FILE.into(),
-                style: "ieee",
+                style: String::new(),
+                titled: true,
                 full: false,
             });
         }
@@ -175,7 +176,7 @@ impl Reader<'_> {
             let last = i + 1 == keys.len();
             self.push(Inline::Cite {
                 key: (*key).into(),
-                prose,
+                how: if prose { Cited::Prose } else { Cited::Plain },
                 detail: if last { detail.clone() } else { Vec::new() },
             });
         }

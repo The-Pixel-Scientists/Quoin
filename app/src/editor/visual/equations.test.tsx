@@ -46,6 +46,16 @@ describe('an equation in the writing', () => {
     expect([...box.querySelectorAll('.q-chip-math:not(.q-drawn)')].map((e) => e.textContent)).toEqual(['$nope$']);
   });
 
+  it('has the number that the pages print at its side', () => {
+    const view = viewOf([{ source: '$ x $', block: true }, { source: '#math.equation(block: true, alt: "why", $ y $)', block: true, alt: 'why' }, { source: '$ z $', block: true }]);
+    const [x, y, z] = view.blocks.map((b) => b.range.start) as [number, number, number];
+    // A call is counted from after its "#".
+    const counted = { ...view, counted: { headings: [], figures: [], equations: [x, y + 1, z] } };
+    const drawn = new Map(view.blocks.map((b) => [(b.inlines[0] as { source: string }).source, drawing]));
+    render(<VisualEditor file="a.typ" view={counted} send={async () => counted} onView={() => {}} onRefused={() => {}} equations={drawn} printed={{ references: new Map(), equations: ['(1)', '(2)', ''] }} />);
+    expect(screen.getAllByRole('img').filter((e) => e.classList.contains('q-own-line')).map((e) => [e.dataset['number'], e.getAttribute('aria-label')])).toEqual([['(1)', '$ x $ (1)'], ['(2)', 'why (2)'], [undefined, '$ z $']]);
+  });
+
   it('does not take the window away when there is a link in it', () => {
     const svg = '<svg><a href="https://example.org" xlink:href="https://example.org"><path/></a></svg>';
     const view = viewOf([{ source: '$x$' }]);

@@ -4,7 +4,7 @@
 //! here they are written as Typst by the same code that writes an import,
 //! and the source mapper puts that where the cursor is.
 
-use quoin_import::model::{Align, Block, Cell, Form, Inline, Mark, Table};
+use quoin_import::model::{Align, Block, Cell, Cited, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
 use quoin_source::{Document, EditError, Entry, Patch};
 use serde::Deserialize;
@@ -81,6 +81,9 @@ pub enum Run {
         reference: String,
         /// The page or other words after a citation.
         words: Option<String>,
+        /// Only the year of a citation.
+        #[serde(default)]
+        year: bool,
         /// How it read where it was copied.
         #[serde(default)]
         shown: String,
@@ -320,12 +323,13 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
         }
         Run::Reference {
             reference,
-            words: Some(words),
+            words,
+            year,
             ..
-        } => Inline::Cite {
+        } if *year || words.is_some() => Inline::Cite {
             key: reference.clone(),
-            prose: false,
-            detail: vec![Inline::Text(words.clone())],
+            how: if *year { Cited::Year } else { Cited::Plain },
+            detail: words.iter().cloned().map(Inline::Text).collect(),
         },
         Run::Reference { reference, .. } => {
             Inline::Reference(reference.clone(), quoin_import::model::Reference::Full)
@@ -576,13 +580,14 @@ mod tests {
         let mut blocks: Vec<Rich> = serde_json::from_value(serde_json::json!([
             {"type": "quote", "blocks": [{"type": "paragraph", "runs": [
                 {"reference": "here", "shown": "Tides"}, {"text": " "},
-                {"reference": "gone", "shown": "Smith, 2020"}, {"text": " "}, {"reference": "old"}]}]}]))
+                {"reference": "gone", "shown": "Smith, 2020"}, {"text": " "}, {"reference": "old"},
+                {"text": " "}, {"reference": "here", "year": true, "shown": "2020"}]}]}]))
         .unwrap();
         assert!(refers(&blocks));
         settle(&mut blocks, &|name| name == "here");
         assert_eq!(
             markup(&written(&blocks)).trim(),
-            "#quote(block: true)[#ref(<here>) Smith, 2020 \\@old]"
+            "#quote(block: true)[#ref(<here>) Smith, 2020 \\@old #cite(<here>, form: \"year\")]"
         );
     }
 

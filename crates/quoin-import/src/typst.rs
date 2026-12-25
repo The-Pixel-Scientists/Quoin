@@ -11,8 +11,8 @@ use std::fmt::Write as _;
 use quoin_source::{Config, Document, INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference, Table,
-    Width, plain,
+    Align, Block, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference,
+    Table, Width, plain,
 };
 
 /// The same two lines as in src-tauri/starters/plain/main.typ.
@@ -77,6 +77,9 @@ pub fn write(doc: &Doc) -> String {
             "#show selector(heading).or(title): set text(fill: rgb({}))",
             string(&format!("#{colour}"))
         );
+    }
+    if doc.centred_title {
+        out.push_str("#show title: set align(center)\n");
     }
     if !doc.styles.is_empty() {
         let names: Vec<&str> = doc.styles.iter().map(|s| s.name.as_str()).collect();
@@ -349,10 +352,16 @@ fn block(b: &Block) -> String {
                 .map_or_else(String::new, |l| format!(" <{l}>"));
             format!("$ {} ${label}", typst.trim())
         }
-        Block::Bibliography { path, style, full } => {
+        Block::Bibliography {
+            path,
+            style,
+            titled,
+            full,
+        } => {
+            let title = if *titled { "" } else { ", title: none" };
             let full = if *full { ", full: true" } else { "" };
             format!(
-                "#bibliography({}, style: {}{full})",
+                "#bibliography({}{title}, style: {}{full})",
                 string(path),
                 string(style)
             )
@@ -880,11 +889,14 @@ impl Writer {
                 };
                 self.call(&format!("ref(<{label}>{how})"));
             }
-            Inline::Cite { key, prose, detail } => {
+            Inline::Cite { key, how, detail } => {
                 let mut call = format!("cite(<{key}>");
-                if *prose {
-                    call.push_str(", form: \"prose\"");
-                }
+                call.push_str(match how {
+                    Cited::Plain => "",
+                    Cited::Prose => ", form: \"prose\"",
+                    Cited::Year => ", form: \"year\"",
+                    Cited::Full => ", form: \"full\"",
+                });
                 let detail = content(detail);
                 if !detail.is_empty() {
                     let _ = write!(call, ", supplement: [{detail}]");

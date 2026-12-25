@@ -2,8 +2,12 @@
 //! The runs of a paragraph: words and their marks, links, fields,
 //! footnotes and pictures.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use roxmltree::Node;
 
+use super::cite::Works;
+use super::remarks::without_signs;
 use super::styles::Look;
 use super::{MAX_DEPTH, Word, remarks};
 use crate::model::{Inline, Mark, Picture, Width, index_mark, plain};
@@ -21,6 +25,10 @@ pub(super) struct Field {
     pub(super) wraps: usize,
     /// Among hidden text, as Word's own marks for an index are.
     pub(super) hidden: bool,
+    /// What EndNote keeps out of the instruction.
+    pub(super) beside: String,
+    /// Prints the works cited, which Typst does again.
+    pub(super) works: bool,
 }
 
 pub(super) enum Wrap {
@@ -44,6 +52,8 @@ pub(super) struct Line {
     pub(super) page_break: bool,
     /// The index begins after this many runs.
     pub(super) index: Option<usize>,
+    /// The list of works cited does.
+    pub(super) works: Option<usize>,
     /// Starts of comments, waiting for the next words.
     pub(super) signs: String,
     /// Its equation has a number at its side.
@@ -98,6 +108,30 @@ impl Line {
         if !self.signs.is_empty() {
             let signs = std::mem::take(&mut self.signs);
             self.push(Inline::Text(signs));
+        }
+    }
+
+    /// Takes what is open past `count` out of the line.
+    fn taken(&mut self, count: usize) -> Vec<Inline> {
+        self.close_to(count + 1);
+        match self.open.len() > count {
+            true => self.open.pop().map(|(_, body)| body).unwrap_or_default(),
+            false => Vec::new(),
+        }
+    }
+
+    /// Puts citations where `shown` was, and the signs of comments that
+    /// were in it around them.
+    fn put_citations(&mut self, shown: &str, citations: Vec<Inline>) {
+        let [start, end] = remarks::signs_in(shown);
+        for i in [Inline::Text(start)]
+            .into_iter()
+            .chain(citations)
+            .chain([Inline::Text(end)])
+        {
+            if i != Inline::Text(String::new()) {
+                self.push(i);
+            }
         }
     }
 
@@ -178,6 +212,8 @@ impl Word<'_> {
                         showing: false,
                         wraps: 0,
                         hidden: false,
+                        beside: String::new(),
+                        works: false,
                     });
                     self.field_shows(line);
                     self.runs(n, line, depth + 1);
@@ -214,8 +250,25 @@ impl Word<'_> {
                     }
                 }
                 "sdt" => {
-                    if let Some(inside) = child(n, "sdtContent") {
-                        self.runs(inside, line, depth + 1);
+                    let Some(inside) = child(n, "sdtContent") else {
+                        continue;
+                    };
+                    let tag = tag(n).filter(|t| Works::is_tag(t));
+                    let count = line.open.len();
+                    if tag.is_some() {
+                        line.open.push((Wrap::Nothing, Vec::new()));
+                    }
+                    self.runs(inside, line, depth + 1);
+                    if let Some(tag) = tag {
+                        let body = line.taken(count);
+                        let shown = plain(&body);
+                        match self.works.tag(tag, &without_signs(&shown)) {
+                            Some(citations) => line.put_citations(&shown, citations),
+                            None => {
+                                self.notes.add(Kind::Fields, "citations");
+                                body.into_iter().for_each(|i| line.push(i));
+                            }
+                        }
                     }
                 }
                 "AlternateContent" => {
@@ -314,6 +367,8 @@ impl Word<'_> {
                         showing: false,
                         wraps: line.open.len(),
                         hidden: look.hidden == Some(true),
+                        beside: child(n, "fldData").map(beside).unwrap_or_default(),
+                        works: false,
                     }),
                     Some("separate") => self.field_shows(line),
                     Some("end") => self.field_ends(line),
@@ -409,6 +464,11 @@ impl Word<'_> {
                 line.index = Some(line.done.len());
                 Wrap::Dropped
             }
+            Some("ADDIN" | "BIBLIOGRAPHY") if self.works.is_list(&f.instruction, self.notes) => {
+                f.works = true;
+                line.works = Some(line.done.len());
+                Wrap::Dropped
+            }
             _ => Wrap::Nothing,
         };
         line.open.push((wrap, Vec::new()));
@@ -420,7 +480,16 @@ impl Word<'_> {
         };
         let words = instruction(&f.instruction);
         let name = words.first().map(|w| w.to_ascii_uppercase());
-        if f.showing {
+        let cites = matches!(name.as_deref(), Some("ADDIN" | "CITATION"));
+        if f.showing && cites && !f.works && !f.hidden {
+            let body = line.taken(f.wraps);
+            let shown = plain(&body);
+            let words = without_signs(&shown);
+            if let Some(citations) = self.works.field(&f.instruction, &f.beside, &words) {
+                return line.put_citations(&shown, citations);
+            }
+            body.into_iter().for_each(|i| line.push(i));
+        } else if f.showing {
             line.close_to(f.wraps);
         }
         if f.hidden && name.as_deref() != Some("XE") {
@@ -442,6 +511,8 @@ impl Word<'_> {
                 | "INDEX" | "TC" | "RD" | "SYMBOL" | "FORMTEXT" | "=",
             )
             | None => {}
+            // Made again, or only what EndNote keeps for the one around it.
+            Some("ADDIN" | "BIBLIOGRAPHY") if f.works || !f.showing => {}
             Some("CITATION" | "ADDIN" | "BIBLIOGRAPHY") => {
                 self.notes.add(Kind::Fields, "citations")
             }
@@ -641,6 +712,20 @@ pub(super) fn flush(line: &mut Line, runs: &mut Vec<Inline>, look: &Look, own: O
         }];
     }
     body.into_iter().for_each(|i| line.push(i));
+}
+
+/// The tag of a content control, which only its maker reads.
+pub(super) fn tag<'a>(control: Node<'a, '_>) -> Option<&'a str> {
+    attr(child(child(control, "sdtPr")?, "tag")?, "val")
+}
+
+/// What a field keeps beside its instruction, if it is text.
+fn beside(data: Node) -> String {
+    let letters = data.text().unwrap_or_default();
+    let letters: String = letters.split_whitespace().collect();
+    let bytes = STANDARD.decode(letters).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    text.trim_end_matches('\0').to_string()
 }
 
 /// A field's instruction in words, with quoted ones whole.

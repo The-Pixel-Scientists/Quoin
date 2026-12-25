@@ -40,6 +40,9 @@ pub struct Counted {
     pub headings: Vec<usize>,
     /// The calls of figures, without a `#`.
     pub figures: Vec<usize>,
+    /// Those on lines of their own. One in a call that says what it is, such
+    /// as its words, begins where the call does.
+    pub equations: Vec<usize>,
 }
 
 /// Whether `name` can be a label that `@name` refers to.
@@ -169,7 +172,7 @@ impl Document {
         out
     }
 
-    /// Every heading and figure. How far along one is stays the same while
+    /// Every heading, figure and display equation. How far along one is stays the same while
     /// words are written before it, unlike where it is.
     pub fn counted(&self) -> Counted {
         let mut out = Counted::default();
@@ -179,6 +182,13 @@ impl Document {
                 SyntaxKind::Heading => out.headings.push(node.range().start),
                 SyntaxKind::FuncCall if callee(&node).as_deref() == Some("figure") => {
                     out.figures.push(node.range().start);
+                }
+                SyntaxKind::FuncCall if display_maths(&node).is_some() => {
+                    out.equations.push(node.range().start);
+                    continue;
+                }
+                SyntaxKind::Equation if crate::stands_alone(&node.get().full_text()) => {
+                    out.equations.push(node.range().start);
                 }
                 _ => {}
             }

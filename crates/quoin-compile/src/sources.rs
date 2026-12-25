@@ -470,7 +470,9 @@ pub const NOT_A_DOI: &str =
 pub fn key(source: &Source) -> String {
     let word = |text: &str| -> String {
         let text = text.to_lowercase();
-        text.chars().filter(|c| c.is_alphanumeric()).collect()
+        // Such as ² is a number to some, but not in a label.
+        let fits = |c: &char| c.is_alphanumeric() && typst::syntax::is_id_continue(*c);
+        text.chars().filter(fits).collect()
     };
     let who = source.authors.iter().map(|n| match n.family.trim() {
         "" => word(&n.given),

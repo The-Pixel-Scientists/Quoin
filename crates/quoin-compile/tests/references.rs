@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use quoin_compile::{Compiler, Location, Printed};
+use quoin_compile::{Compiler, Location, Numbered, Printed};
 
 fn read(text: &str) -> Printed {
     let folder = tempfile::tempdir().unwrap();
@@ -20,16 +20,21 @@ fn printed(text: &str) -> BTreeMap<String, String> {
     read(text).references
 }
 
-/// What stands before each heading and caption, with how its line begins.
+/// What stands beside each heading, caption and equation, with how its line begins.
 fn before(text: &str) -> Vec<(String, &str)> {
-    let mut found = read(text).before;
+    let mut found = read(text).beside;
     found.sort_by_key(|b| b.at);
     found
         .into_iter()
         .map(|b| {
             assert_eq!(b.file, "main.typ");
             let line = text[b.at..].lines().next().unwrap();
-            assert_eq!(b.heading, line.starts_with('='));
+            let kind = match line.as_bytes()[0] {
+                b'=' => Numbered::Heading,
+                b'f' => Numbered::Figure,
+                _ => Numbered::Equation,
+            };
+            assert_eq!(b.kind, kind, "{line}");
             (b.words, line)
         })
         .collect()
@@ -138,4 +143,23 @@ fn they_are_as_the_template_draws_them() {
     let found = before(text);
     let found: Vec<_> = found.iter().map(|(w, _)| w.as_str()).collect();
     assert_eq!(found, ["Chapter 1", "Tab. 1"]);
+}
+
+#[test]
+fn equations_have_theirs_and_nothing_of_their_own_words() {
+    let text = "#set math.equation(numbering: \"(1)\")\n$ a = sqrt((b + 1) / 2) $ <a>\nInline $x$ and\n\
+        #math.equation(block: true, alt: \"c\", $ c $)\n#math.equation(block: true, numbering: none, $d$)\n\
+        #figure(table[$ e $], caption: [Of $f$])\n#math.equation(block: true, numbering: \"[I]\", $g$)\n";
+    let found = before(text);
+    let found: Vec<_> = found.iter().map(|(w, l)| (w.as_str(), &l[..5])).collect();
+    assert_eq!(
+        found,
+        [
+            ("(1)", "$ a ="),
+            ("(2)", "math."),
+            ("Table 1:", "figur"),
+            ("(3)", "$ e $"),
+            ("[IV]", "math."),
+        ]
+    );
 }
