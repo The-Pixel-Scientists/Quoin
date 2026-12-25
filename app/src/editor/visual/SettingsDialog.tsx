@@ -293,35 +293,37 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
       }
     >
       <DialogBody>
-        <div className="grid gap-4 sm:grid-cols-2" onKeyDown={onEnter(() => void save())}>
-          {!templated && (
+        <div onKeyDown={onEnter(() => void save())}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {!templated && (
+              <label className="flex flex-col gap-1 text-sm font-semibold">
+                Title
+                <input value={form.title} onChange={(e) => put('title')(e.target.value)} className={field} data-autofocus />
+              </label>
+            )}
             <label className="flex flex-col gap-1 text-sm font-semibold">
-              Title
-              <input value={form.title} onChange={(e) => put('title')(e.target.value)} className={field} data-autofocus />
+              Author
+              <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
             </label>
-          )}
-          <label className="flex flex-col gap-1 text-sm font-semibold">
-            Author
-            <input value={form.author} onChange={(e) => put('author')(e.target.value)} className={field} {...(templated ? { 'data-autofocus': true } : {})} />
-          </label>
-          {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
-          {!templated && <Choice label="Which way up" value={form.flipped} onChange={put('flipped')} options={[['true', 'On its side']]} none="Upright" />}
-          {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
-          <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
-          {!templated && <Font label="Text font" value={form.font} byHand={settings.fontByHand} fonts={fonts} none={usual('Libertinus Serif')} onChange={put('font')} />}
-          {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
-          {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
-          {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
-          {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
-          {!templated && (
-            <label className="flex min-h-control items-center gap-2 self-end text-sm font-semibold">
-              <input type="checkbox" checked={form.justify !== ''} onChange={(e) => put('justify')(e.target.checked ? 'true' : '')} />
-              Line up both edges of the text
-            </label>
-          )}
+            {!templated && <Choice label="Paper" value={form.paper} onChange={put('paper')} options={PAPERS} none={usual('A4')} />}
+            {!templated && <Choice label="Which way up" value={form.flipped} onChange={put('flipped')} options={[['true', 'On its side']]} none="Upright" />}
+            {!templated && <Choice label="Margins" value={form.margin} onChange={put('margin')} options={MARGINS} none={expert ? 'Typst’s default (by paper size)' : 'The usual for the paper'} />}
+            <Choice label="Language" value={form.language} onChange={put('language')} options={LANGUAGES} none={usual('English')} />
+            {!templated && <Font label="Text font" value={form.font} byHand={settings.fontByHand} fonts={fonts} none={usual('Libertinus Serif')} onChange={put('font')} />}
+            {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
+            {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
+            {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
+            {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
+            {!templated && (
+              <label className="flex min-h-control items-center gap-2 self-end text-sm font-semibold">
+                <input type="checkbox" checked={form.justify !== ''} onChange={(e) => put('justify')(e.target.checked ? 'true' : '')} />
+                Line up both edges of the text
+              </label>
+            )}
+          </div>
+          <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, fonts, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
+          {!templated && <EveryPage form={form} put={put} running={running} design={design} expert={expert} />}
         </div>
-        <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, fonts, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
-        {!templated && <EveryPage form={form} put={put} running={running} design={design} expert={expert} />}
       </DialogBody>
       {refused && (
         <p role="alert" className="text-sm text-danger">

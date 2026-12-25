@@ -11,5 +11,6 @@ export const onEnter = (go: () => void) => (e: KeyboardEvent) => {
   if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return;
   if (!(e.target instanceof HTMLInputElement) || TICKED.includes(e.target.type)) return;
   e.preventDefault();
-  go();
+  // A key held down asks once.
+  if (!e.repeat) go();
 };

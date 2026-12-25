@@ -353,10 +353,12 @@ export function DataDialog({ open, at, use, start = null, copies = null, data, o
     set({ shape, ...(each && table ? { row: rowKey(table, 0) } : {}) });
   };
 
+  const going = useRef(false);
   const go = async () => {
-    if (!item || drawing?.problem) return;
+    if (!item || drawing?.problem || going.current) return;
     if (!use && at === null) return;
-    const why = await apply(use ? { op: 'replaceData', from: use.range.start, to: use.range.end, item } : { op: 'insertData', at: at!, item, ...(choice.shape === 'number' ? {} : { caption, alt: choice.shape === 'chart' ? alt : '' }) });
+    going.current = true;
+    const why = await apply(use ? { op: 'replaceData', from: use.range.start, to: use.range.end, item } : { op: 'insertData', at: at!, item, ...(choice.shape === 'number' ? {} : { caption, alt: choice.shape === 'chart' ? alt : '' }) }).finally(() => (going.current = false));
     if (why) setRefused(why);
     else onClose();
   };
