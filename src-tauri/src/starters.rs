@@ -996,7 +996,7 @@ mod tests {
     }
 
     #[test]
-    fn words_go_across_the_pages_of_every_template() {
+    fn the_reviewers_marks_reach_every_page_of_every_template() {
         let dir = temp("across");
         let templates = dir.join("templates");
         for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
@@ -1020,6 +1020,12 @@ mod tests {
                 "{}: a page has no words across it",
                 s.id
             );
+            let lines = main.set_doc_setting("par.line", "numbering", Some("\"1\""));
+            main.apply_locked(&lines.unwrap()).unwrap();
+            fs::write(doc.join("main.typ"), main.source()).unwrap();
+            // A cover may have no lines of text to number.
+            let numbered = pages();
+            assert!(numbered.last() != with.last(), "{}: no numbers", s.id);
         }
         let _ = fs::remove_dir_all(&dir);
     }

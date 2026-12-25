@@ -237,6 +237,10 @@ export interface DocSettings {
   leading?: string;
   spacing?: string;
   justify?: string;
+  /** How many columns the text is in, as Typst. */
+  columns?: string;
+  /** How the lines are numbered, as Typst: `"1"`. */
+  lines?: string;
 }
 
 /** The header, footer and page numbers (issue #197), as the shell reads them. */
@@ -258,6 +262,8 @@ export interface Running {
   mark?: string;
   /** Something else is over the pages. */
   markByHand?: boolean;
+  /** The first page has no header, footer or number. */
+  bareFirst?: boolean;
 }
 
 /** The numbers that the pages print for one file (issue #325). */
@@ -316,12 +322,12 @@ export type Edit =
   | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; bareFirst: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }

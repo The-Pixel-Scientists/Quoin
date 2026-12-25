@@ -79,6 +79,7 @@ pub fn read(
         words: Default::default(),
         scopes: vec![Scope::default()],
         depth: 0,
+        before: 0,
         numbers: Vec::new(),
         targets: Vec::new(),
         labels: HashMap::new(),
@@ -179,6 +180,8 @@ struct Reader<'a> {
     words: (String, Scope),
     scopes: Vec<Scope>,
     depth: usize,
+    /// How many blocks came before those being read, in what they are in.
+    before: usize,
     /// The number of the item being read in each numbered list, outermost first.
     numbers: Vec<String>,
     /// Blocks carry their place in this as their label until the end.
@@ -215,6 +218,8 @@ struct Edges {
     left: Vec<String>,
     /// What is across the pages.
     mark: String,
+    /// The first page has none of this.
+    bare_first: bool,
     /// It is turned off, or is on the first page alone.
     mark_off: bool,
     mark_first: bool,
@@ -431,6 +436,7 @@ impl Reader<'_> {
         let inner = self.input.within(text);
         let mut input = std::mem::replace(&mut self.input, inner);
         let out = std::mem::take(&mut self.out);
+        self.before += out.len();
         let line = std::mem::take(&mut self.line);
         let scope = self.scope().clone();
         let scopes = std::mem::replace(&mut self.scopes, vec![scope]);
@@ -440,6 +446,7 @@ impl Reader<'_> {
         input.count_from(&self.input);
         self.input = input;
         self.depth -= 1;
+        self.before -= out.len();
         std::mem::replace(&mut self.out, out)
     }
 
@@ -1192,6 +1199,23 @@ impl Reader<'_> {
                 let runs = self.front(&date);
                 self.doc.date = Some(plain(&runs)).filter(|d| !d.trim().is_empty());
             }
+            // On a page further on it is about that page alone.
+            "thispagestyle" => {
+                let empty = self.input.group().trim() == "empty";
+                self.running.bare_first |= empty && self.before + self.out.len() < 6;
+            }
+            "twocolumn" => {
+                self.doc.page.columns = 2;
+                // What goes across both, such as the title and the abstract.
+                if let Some(across) = self.input.option() {
+                    self.input.push(&format!("{across}\\par "));
+                }
+            }
+            "linenumbers" => {
+                self.input.take('*');
+                self.input.option();
+                self.doc.page.lines = true;
+            }
             "SetWatermarkText" => self.running.mark = self.input.group(),
             "DraftwatermarkOptions" => {
                 let options = settings(&self.input.group());
@@ -1317,7 +1341,7 @@ impl Reader<'_> {
         }
         self.language(key);
         if key == "twocolumn" {
-            self.notes.add(Kind::Sections, "");
+            self.doc.page.columns = 2;
         }
     }
 
@@ -2283,6 +2307,7 @@ impl Reader<'_> {
 
     /// The header, footer and page number, once all is read.
     fn running(&mut self) -> Running {
+        let bare_first = self.running.bare_first;
         let mark = std::mem::take(&mut self.running.mark);
         let mut mark = self.edge(&without_pictures(&mark).0).trim().to_string();
         if self.running.mark_off {
@@ -2295,6 +2320,7 @@ impl Reader<'_> {
         }
         Running {
             mark,
+            bare_first,
             ..self.edges()
         }
     }

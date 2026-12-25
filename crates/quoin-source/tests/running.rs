@@ -211,3 +211,33 @@ fn what_else_is_over_the_pages_stays() {
     }
     assert!(!open("#set page(foreground: none)\n").running().mark_by_hand);
 }
+
+#[test]
+fn the_first_page_can_go_without() {
+    let plain = "#set page(paper: \"a4\", numbering: \"1\")\n\nWords.\n";
+    let bare = set(plain, |r| r.bare_first = true);
+    assert_eq!(
+        bare,
+        "#set page(paper: \"a4\", numbering: \"1\", footer: context if here().page() > 1 { align(center, context counter(page).display()) })\n\nWords.\n"
+    );
+    // The words and the number of each edge, moved and changed.
+    let both = set(&bare, |r| {
+        r.header = "Tides".into();
+        number(r, "1 of 1", false, Side::Right);
+    });
+    for part in [
+        "header: context if here().page() > 1 { [Tides] }",
+        "footer: context if here().page() > 1 { align(right, context counter(page).display(both: true)) }",
+    ] {
+        assert!(both.contains(part), "{both}");
+    }
+    let top = set(&both, |r| number(r, "1", true, Side::Center));
+    assert!(!top.contains("footer"), "{top}");
+    // Every page again.
+    let again = set(&top, |r| {
+        r.bare_first = false;
+        r.header = String::new();
+        number(r, "1", false, Side::Center);
+    });
+    assert_eq!(again, plain);
+}

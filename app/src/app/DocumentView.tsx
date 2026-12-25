@@ -1533,7 +1533,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
       ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings()],
-      ['Document settings…', 'page setup title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
+      ['Document settings…', 'page setup number lines line numbers first page cover title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)

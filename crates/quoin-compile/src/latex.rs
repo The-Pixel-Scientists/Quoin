@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use quoin_source::Running;
 use typst::model::{Document as _, DocumentInfo};
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
@@ -70,7 +71,7 @@ pub(crate) fn latex(
             })
             .map(|title: String| escape(&title)),
         world: Some(world),
-        mark: docx_edges::running(world, None).mark,
+        running: docx_edges::running(world, None),
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -88,8 +89,9 @@ struct Writer<'a> {
     works: Option<Works>,
     /// LaTeX's own words, such as "Figure", are in English.
     english: bool,
-    /// Words across every page.
-    mark: String,
+    /// What is on every page, of which LaTeX gets the words across it and
+    /// whether the first has a number.
+    running: Running,
     /// How many letters of the words that come next are a number that LaTeX
     /// writes.
     swallow: usize,
@@ -547,7 +549,12 @@ impl<'a> Writer<'a> {
                 self.in_title = false;
                 self.title = Some(closed(&std::mem::replace(&mut self.out, out)));
                 self.paragraph_break();
-                self.out.push_str("\\maketitle\n\n");
+                self.out.push_str("\\maketitle\n");
+                // The title has the first page start as the others.
+                if self.running.bare_first {
+                    self.out.push_str(BARE);
+                }
+                self.out.push('\n');
             }
             "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.heading(el, docx_contents::level(el).unwrap_or(1));
@@ -1187,7 +1194,7 @@ impl<'a> Writer<'a> {
         let words = self
             .title
             .iter()
-            .chain([&self.out, &self.mark])
+            .chain([&self.out, &self.running.mark])
             .chain(works);
         let mut words = words.map(String::as_str).chain(about);
         let foreign = words.any(|w| w.chars().any(|c| !in_every_font(c)));
@@ -1202,11 +1209,11 @@ impl<'a> Writer<'a> {
                 tex.push_str("\\usepackage{csquotes}\n");
             }
         }
-        if !self.mark.is_empty() {
+        if !self.running.mark.is_empty() {
             tex.push_str("\\usepackage{draftwatermark}\n");
-            let _ = writeln!(tex, "\\SetWatermarkText{{{}}}", escape(&self.mark));
+            let _ = writeln!(tex, "\\SetWatermarkText{{{}}}", escape(&self.running.mark));
             // As they come, five or six letters fill the page.
-            let letters = self.mark.chars().count();
+            let letters = self.running.mark.chars().count();
             if letters > 6 {
                 let _ = writeln!(tex, "\\SetWatermarkScale{{{:.2}}}", 6.0 / letters as f64);
             }
@@ -1292,6 +1299,9 @@ impl<'a> Writer<'a> {
         for (float, name) in self.counts.names() {
             let _ = writeln!(tex, "\\renewcommand{{\\{float}name}}{{{}}}", escape(name));
         }
+        if self.running.bare_first && self.title.is_none() {
+            tex.push_str(BARE);
+        }
         tex.push_str(self.out.trim());
         tex.push_str("\n\n\\end{document}\n");
 
@@ -1334,6 +1344,8 @@ fn babel_language(lang: &str) -> Option<&'static str> {
     })
 }
 
+/// The page it is on has no header, footer or number.
+const BARE: &str = "\\thispagestyle{empty}\n";
 const ANY_LATEX: &str = "Any LaTeX can build it.";
 const UNICODE_LATEX: &str =
     "It has letters that need LuaLaTeX or XeLaTeX (Overleaf: Menu > Compiler).";

@@ -483,10 +483,13 @@ impl Word<'_> {
             let side = |name: &str| twips(m, name).map(f64::abs).filter(|v| *v < 20.0);
             Some([side("top")?, side("right")?, side("bottom")?, side("left")?])
         });
+        let columns = child(*last, "cols").and_then(|c| attr(c, "num"));
         Page {
             size,
             margins,
             running,
+            columns: columns.map_or(1, |n| n.parse().unwrap_or(1).clamp(1, 9)),
+            lines: child(*last, "lnNumType").is_some(),
         }
     }
 
@@ -505,6 +508,8 @@ impl Word<'_> {
         let mut now: HashMap<(&str, &str), String> = HashMap::new();
         let mut chosen = [None, None];
         let mut others: Vec<String> = Vec::new();
+        // What the first page of all has instead, where it has its own.
+        let mut opening: Option<Vec<String>> = None;
         for (i, s) in sections.iter().enumerate() {
             for r in elements(*s) {
                 let kind = r.tag_name().name();
@@ -523,6 +528,10 @@ impl Word<'_> {
                 ("first", is_set(*s, "titlePg")),
                 ("even", facing),
             ];
+            if i == 0 && is_set(*s, "titlePg") {
+                let own = kinds.iter().filter_map(|k| now.get(&(*k, "first")));
+                opening = Some(own.cloned().collect());
+            }
             for (which, _) in used.into_iter().filter(|(_, used)| *used) {
                 others.extend(kinds.iter().filter_map(|k| now.get(&(*k, which)).cloned()));
             }
@@ -535,7 +544,10 @@ impl Word<'_> {
         let [header, footer] = chosen.map(|c| c.as_ref().map(&mut read).unwrap_or_default());
         let others: Vec<Edge> = others.iter().map(&mut read).collect();
 
-        let first = is_set(sections[at], "titlePg")
+        let blank = |e: &Edge| e.words.is_empty() && e.number.is_none() && !e.pictures;
+        let bare_first = opening.is_some_and(|own| own.iter().map(&mut read).all(|e| blank(&e)));
+        let first = !bare_first
+            && is_set(sections[at], "titlePg")
             && !(header.words.is_empty() && footer.words.is_empty());
         if first {
             self.notes.add(Kind::EveryPage, "");
@@ -548,7 +560,10 @@ impl Word<'_> {
             Some("upperLetter") => "A",
             _ => "1",
         };
-        settle(header, footer, &others, sign, self.notes)
+        Running {
+            bare_first,
+            ..settle(header, footer, &others, sign, self.notes)
+        }
     }
 
     fn is_english(&self) -> bool {

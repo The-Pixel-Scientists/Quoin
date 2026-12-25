@@ -83,6 +83,8 @@ pub enum Edit {
         /// Words across every page.
         #[serde(default)]
         mark: String,
+        #[serde(default)]
+        bare_first: bool,
     },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
@@ -1294,6 +1296,7 @@ impl EditorDoc {
                 header,
                 footer,
                 mark,
+                bare_first,
             } => d.set_running(&Running {
                 numbers: numbers.clone(),
                 top: *top,
@@ -1301,6 +1304,7 @@ impl EditorDoc {
                 header: header.clone(),
                 footer: footer.clone(),
                 mark: mark.clone(),
+                bare_first: *bare_first,
                 ..Running::default()
             }),
             Edit::ReplaceAll {

@@ -34,14 +34,17 @@ These come across:
 - styles the document made for itself, as [styles of your own](styles.md) that
   you can use and change
 - an [index](index-glossary.md), with the words marked for it
-- page size, margins, text size and language
-- the header, the footer and the page number, which you can change in **Settings**
+- page size, margins, columns, text size and language
+- numbers for the lines
+- the header, the footer and the page number, which you can change in **Settings**, and
+  whether the first page is without them
 - words across the pages, such as DRAFT, where they are the same on every page
 - comments, with their answers, on the words they were on
 
 These do not:
 
-- fonts and columns
+- fonts
+- columns in only some of the document
 - pictures in the header or footer, and any that are only for some pages
 - hidden text and old Windows drawings
 - macros, which Quoin never reads
@@ -57,7 +60,7 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, tables, figures, footnotes, lists, code, page size, margins,
-wide pages, text size, and headers and footers set with `fancyhdr` or
+two columns, numbered lines, wide pages, text size, and headers and footers set with `fancyhdr` or
 `scrlayer-scrpage`. So do words across the pages set with `draftwatermark`, and kinds of figure the document makes for itself, such as
 maps. Commands the document defines for itself are worked out as
 they are read.

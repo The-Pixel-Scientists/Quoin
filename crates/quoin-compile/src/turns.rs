@@ -196,6 +196,9 @@ pub(crate) struct Paper {
     pub(crate) usual: bool,
     /// Top, right, bottom and left.
     margins: [u32; 4],
+    /// How many columns the text is in, and whether its lines are numbered.
+    columns: usize,
+    lines: bool,
 }
 
 impl Paper {
@@ -225,8 +228,13 @@ impl Paper {
         let fits = |(w, h): &(u32, u32)| (144..=31680).contains(w) && (144..=31680).contains(h);
         let size = drawn.or_else(named).filter(fits).unwrap_or(turned(A4));
         let margins = document.argument("page", "margin").and_then(margins);
+        let settings = document.doc_settings();
+        let columns = settings.columns.and_then(|c| c.parse().ok());
         Self {
             usual,
+            // Word has no more.
+            columns: columns.unwrap_or(1).clamp(1, 45),
+            lines: settings.lines.is_some(),
             ..Self::new(size, side, margins.unwrap_or_default())
         }
     }
@@ -246,6 +254,8 @@ impl Paper {
             side,
             usual: side,
             margins,
+            columns: 1,
+            lines: false,
         }
     }
 
@@ -258,6 +268,19 @@ impl Paper {
     pub(crate) fn text_width(&self, side: bool) -> usize {
         let [_, right, _, left] = self.margins;
         (self.turned(side).0 - left - right) as usize
+    }
+
+    /// Across one column, and between two of them.
+    pub(crate) fn column(&self, side: bool) -> [usize; 2] {
+        let all = self.text_width(side);
+        // As much as Typst leaves.
+        let between = match self.columns {
+            1 => 0,
+            // Word has the numbers of the lines between the columns.
+            _ if self.lines => (all / 25).max(600),
+            _ => all / 25,
+        };
+        [(all - between * (self.columns - 1)) / self.columns, between]
     }
 
     /// The shorter side of the paper.
@@ -277,6 +300,19 @@ impl Paper {
             (top / 2).min(708),
             (bottom / 2).min(708)
         );
+        if self.lines {
+            out.push_str(
+                "<w:lnNumType w:countBy=\"1\" w:distance=\"140\" w:restart=\"continuous\"/>",
+            );
+        }
+        if self.columns > 1 {
+            let [_, between] = self.column(side);
+            let _ = write!(
+                out,
+                "<w:cols w:num=\"{}\" w:space=\"{between}\"/>",
+                self.columns
+            );
+        }
         out
     }
 }

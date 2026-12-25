@@ -21,6 +21,7 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
         later: out.later,
         mark: out.mark.clone(),
         mark_by_hand: out.mark_by_hand,
+        bare_first: out.bare_first,
         ..Running::default()
     };
     if out.numbers.is_some() || out == none {
@@ -48,11 +49,20 @@ pub(crate) fn edges(running: &Running, width: usize, side: usize) -> [Option<Str
     let [mut header, footer] = words(running, width);
     if !running.mark.is_empty() {
         let mark = mark(&running.mark, side);
-        let header = header
-            .get_or_insert_with(|| "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr></w:p>".into());
-        header.insert_str(header.len() - "</w:p>".len(), &mark);
+        match &mut header {
+            Some(header) => header.insert_str(header.len() - "</w:p>".len(), &mark),
+            None => header = Some(only(&running.mark, side)),
+        }
     }
     [header, footer]
+}
+
+/// The inside of a header with nothing in it but the words across the page.
+pub(crate) fn only(words: &str, side: usize) -> String {
+    format!(
+        "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr>{}</w:p>",
+        mark(words, side)
+    )
 }
 
 /// `words` across the page, as Word makes a watermark itself, so that
