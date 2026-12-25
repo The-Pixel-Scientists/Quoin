@@ -13,7 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use quoin_compile::{
-    Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PagePoint, Remark, Target,
+    Compiler, Diagnostic, ExportFormat, FontFamily, Location, MAIN_FILE, PRIVATE, PagePoint,
+    Remark, Target, leads_away,
 };
 use quoin_source::{Config, Document, STYLES_FILE};
 use serde::Serialize;
@@ -21,7 +22,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::editor::{Edit, EditorDoc, Needs, View};
 use crate::frames::{self, Drawn};
-use crate::setter::Setter;
+use crate::setter::Setters;
 use crate::watch::{self, OwnWrites, Watch};
 
 /// The settings file every new document gets.
@@ -62,7 +63,7 @@ pub(crate) struct Open {
     /// person decides against them (#219).
     pub(crate) fresh: HashSet<String>,
     /// Where its pages are set.
-    setter: Setter,
+    setters: Setters,
 }
 
 impl Open {
@@ -91,7 +92,7 @@ impl Open {
             _watch: None,
             editors: HashMap::new(),
             fresh: HashSet::new(),
-            setter: Setter::new().unwrap(),
+            setters: Setters::new().unwrap(),
         }
     }
 
@@ -133,7 +134,7 @@ impl Documents {
                 _watch: None,
                 editors: HashMap::new(),
                 fresh: HashSet::new(),
-                setter: Setter::new().unwrap(),
+                setters: Setters::new().unwrap(),
             },
         );
     }
@@ -210,7 +211,8 @@ pub fn recent_path(location: &Location) -> PathBuf {
 }
 
 /// Joins a relative path the interface sent to the document folder,
-/// refusing absolute paths and any `..`.
+/// refusing absolute paths, any `..`, and a link that leads to something
+/// private elsewhere.
 pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = Path::new(relative);
     let plain = !relative.is_empty()
@@ -220,7 +222,11 @@ pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !plain {
         return Err(format!("{relative} is not a path inside the document."));
     }
-    Ok(root.join(path))
+    let path = root.join(path);
+    if leads_away(root, &path) {
+        return Err(format!("{relative} is not read: {PRIVATE}."));
+    }
+    Ok(path)
 }
 
 /// What a list of files is sorted by, as a file manager does: chapter 10
@@ -447,7 +453,7 @@ pub(crate) async fn open_in<R: Runtime>(
 ) -> Result<DocumentInfo, String> {
     // Read first: a window that left its document for one that cannot be
     // read would have nothing true to show.
-    let main = fs::read(location.root.join(&location.main)).map_err(|e| {
+    let main = quoin_compile::read_bytes(&location.root, &location.main).map_err(|e| {
         format!(
             "{} cannot be read: {}",
             location.main,
@@ -465,7 +471,7 @@ pub(crate) async fn open_in<R: Runtime>(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    let setter = Setter::new().map_err(crate::words::words)?;
+    let setters = Setters::new().map_err(crate::words::words)?;
     let info = info(&location);
     let _ = window.set_title(&format!("{} - Fairfold Quoin", info.name));
     crate::files::add_recent(app, recent_path(&location));
@@ -492,7 +498,7 @@ pub(crate) async fn open_in<R: Runtime>(
             _watch: watch,
             editors: HashMap::new(),
             fresh: HashSet::new(),
-            setter,
+            setters,
         },
     );
     Ok(info)
@@ -662,7 +668,7 @@ pub fn read_bibliography(root: &Path) -> Bibliography {
             problems.push(format!("{file} is too big to list."));
             continue;
         }
-        let Ok(text) = fs::read_to_string(&path) else {
+        let Ok(text) = quoin_compile::read_text(root, &file) else {
             continue;
         };
         match quoin_compile::bibliography::read_entries(&file, &text) {
@@ -923,7 +929,7 @@ pub async fn compile<R: Runtime>(
     known: Vec<String>,
 ) -> Result<Drawn, String> {
     let open = documents.get(window.label())?;
-    let setter = open.lock().map_err(|e| e.to_string())?.setter.clone();
+    let setter = open.lock().map_err(|e| e.to_string())?.setters.next()?;
     let work = move || {
         let known: HashSet<String> = known.into_iter().collect();
         // The document can be written in while Typst works.
@@ -1379,7 +1385,7 @@ pub const TEMPLATE_MANIFEST: &str = "template/typst.toml";
 /// template's manifest say, with the styles the document made for itself.
 pub(crate) fn editor_config(root: &Path) -> Config {
     let mut config = Config::default();
-    let read = |file: &str| fs::read_to_string(root.join(file)).ok();
+    let read = |file: &str| quoin_compile::read_text(root, file).ok();
     for toml in [SETTINGS_FILE, TEMPLATE_MANIFEST]
         .into_iter()
         .filter_map(read)

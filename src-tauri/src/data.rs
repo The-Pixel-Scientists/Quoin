@@ -54,7 +54,7 @@ pub fn add_library(root: &Path, each: bool) -> Result<Option<Brought>, String> {
             crate::words::words(e)
         )
     };
-    let was = match std::fs::read_to_string(&path) {
+    let was = match quoin_compile::read_text(root, DATA_FILE) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         // It is there, and only its own Typst could say more of it.

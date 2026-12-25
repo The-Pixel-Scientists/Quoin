@@ -24,6 +24,7 @@ import type { Answer, Stopped } from './notSaved.ts';
 import { useSavingByItself } from './bySelf.ts';
 import { useUnsavedCopy } from './unsaved.ts';
 import type { Left } from './unsaved.ts';
+import { LONG_MS, unlessOvertaken } from './overtaken.ts';
 import { PagePictures } from './pagePictures.ts';
 
 export interface Page {
@@ -100,6 +101,8 @@ interface Store {
   findings: Finding[] | null;
   diagnostics: Diagnostic[];
   millis: number | null;
+  /** The pages are taking long to draw. */
+  slow: boolean;
   /** From the oldest keystroke not yet on the page to its pages arriving, in ms (issue #47). */
   latency: number | null;
   /** True while the pages shown are older than the text, because of an error. */
@@ -218,6 +221,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
+  const [slow, setSlow] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
   /** When the oldest edit not yet drawn was made. */
   const typedAt = useRef<number | null>(null);
@@ -289,7 +293,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         // Only edits made before this compile starts are on its pages.
         const since = typedAt.current;
         typedAt.current = null;
-        const out = await backend.compile([...drawn.current.keys(), ...pictures.current.names()]);
+        const of = texts.current;
+        const out = await unlessOvertaken(backend.compile([...drawn.current.keys(), ...pictures.current.names()]), () => again.current, setSlow);
+        // Another document was opened meanwhile, and these are not its pages.
+        if (of !== texts.current) again.current = true;
+        if (!out || of !== texts.current) continue;
         if (since !== null) setLatency(performance.now() - since);
         setDiagnostics(out.diagnostics);
         setMillis(out.millis);
@@ -335,6 +343,17 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
     await queue.current;
     await drawing.current;
     return last.current;
+  }, []);
+
+  /**
+   * Every file as it was typed, and Typst at rest. The shell sets the pages
+   * again for a file that goes out, and nothing can be written meanwhile: with
+   * a loop that never ends, not even saved.
+   */
+  const settled = useCallback(async () => {
+    await queue.current;
+    const done = await Promise.race([drawing.current.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), LONG_MS))]);
+    if (!done) throw new Error('The pages are still being drawn. Try again once they are there.');
   }, []);
 
   const { left, setLeft, keep, look } = useUnsavedCopy({ backend: backend.unsaved, root: doc?.root, unsaved, texts, say });
@@ -475,7 +494,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       markUnsaved();
       queue.current = queue.current
         .then(() => (sent ? undefined : backend.setSource(target, next)))
-        .then(compile)
+        // Not waited for: with a loop that never ends, what comes next, such as
+        // taking it out or saving, would wait for good.
+        .then(() => void compile())
         .catch((e: unknown) => say(message(e), 'danger'));
     },
     [backend, compile, say],
@@ -715,7 +736,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const exportAs = useCallback(
     async (path: string, format: ExportFormat) => {
       try {
-        await queue.current;
+        await settled();
         const copies = format.kind === 'pdf' ? format.copies : undefined;
         if (copies) say('Making the copies. You can go on writing.');
         const written = await (copies ? backend.copies!.export(path, copies.by) : (format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
@@ -728,24 +749,24 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         say(`Nothing was written: ${message(e)}${detail}`, 'danger', true);
       }
     },
-    [backend, remarks, say],
+    [backend, remarks, say, settled],
   );
 
   const parcelContents = useCallback(async () => {
-    await queue.current;
+    await settled();
     return backend.parcel!.contents();
-  }, [backend]);
+  }, [backend, settled]);
   const sendAs = useCallback(
     async (path: string, chosen: ParcelWith) => {
       try {
-        await queue.current;
+        await settled();
         await backend.parcel!.send(path, chosen);
         say(`Made ${path.split(/[\\/]/).pop()}. It is ready to send.`, 'success');
       } catch (e) {
         say(`Nothing was written: ${message(e)}`, 'danger', true);
       }
     },
-    [backend, say],
+    [backend, say, settled],
   );
 
   const removeKept = useCallback(
@@ -874,8 +895,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

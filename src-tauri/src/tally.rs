@@ -260,8 +260,14 @@ fn own_path(root: &Path, file: &str) -> Result<PathBuf, String> {
 }
 
 fn read_own(root: &Path, file: &str) -> Result<Figures, String> {
-    let bytes = fs::read(own_path(root, file)?)
-        .map_err(|e| format!("{file} cannot be read: {}", words(e)))?;
+    let path = own_path(root, file)?;
+    if quoin_compile::leads_away(root, &path) {
+        return Err(format!(
+            "{file} cannot be read: {}.",
+            quoin_compile::PRIVATE
+        ));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("{file} cannot be read: {}", words(e)))?;
     parse(&bytes, file)
 }
 
@@ -285,7 +291,7 @@ struct Links {
 
 fn read_links(root: &Path) -> Links {
     // A damaged one costs a "Find it", and is written again then.
-    fs::read(root.join(LINKS))
+    quoin_compile::read_bytes(root, LINKS)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
@@ -513,7 +519,7 @@ fn write_files(root: &Path, files: Files) -> Result<Written, String> {
     };
     let mut done = Written::default();
     for (file, bytes) in files {
-        let before = fs::read(root.join(&file)).ok();
+        let before = quoin_compile::read_bytes(root, &file).ok();
         if before == bytes {
             continue;
         }
@@ -859,7 +865,7 @@ fn shown(tally: &Tally, root: &Path, file: &str, id: &str) -> Result<Shown, Stri
     let listed = listed(id, own, new).ok_or("That analysis is not in the project any more.")?;
     let result = own.or(new).unwrap_or(&Value::Null);
     let svg = |chart: &Value| match own {
-        Some(_) => fs::read_to_string(root.join(picture_of(chart)?)).ok(),
+        Some(_) => quoin_compile::read_text(root, &picture_of(chart)?).ok(),
         None => chart.get("svg")?.as_str().map(str::to_string),
     };
     Ok(Shown {
@@ -1091,7 +1097,7 @@ fn change(root: &Path, used: &Use, old: &Value, new: &Value) -> Option<Change> {
         let svg = after
             .and_then(|c| c.get("svg")?.as_str())
             .filter(|s| is_drawing(s));
-        let drawn = picture_of(before).and_then(|p| fs::read_to_string(root.join(p)).ok());
+        let drawn = picture_of(before).and_then(|p| quoin_compile::read_text(root, &p).ok());
         let words = |c: &Value| text(c, "description").to_string();
         let same = drawn.as_deref() == svg && after.map(words) == Some(words(before));
         return (!same || svg.is_none()).then(|| {

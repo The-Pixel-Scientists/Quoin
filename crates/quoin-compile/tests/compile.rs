@@ -1885,3 +1885,71 @@ fn a_missing_font_is_said_once() {
         ]
     );
 }
+
+/// A document from somebody else may hold a link. One to a private place
+/// would put what is there on the pages, and in a PDF that is sent back.
+#[cfg(unix)]
+#[test]
+fn a_link_to_something_private_is_not_followed() {
+    let tmp = tempfile::tempdir().unwrap();
+    // As a home folder is, whatever the name of the temporary one.
+    let home = tmp.path().join("home");
+    let root = home.join("doc");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(home.join(".ssh")).unwrap();
+    fs::write(home.join(".ssh/id"), "secret").unwrap();
+    fs::write(home.join(".token"), "secret").unwrap();
+    fs::write(home.join("shared.txt"), "shared").unwrap();
+    fs::write(root.join(".notes"), "own").unwrap();
+    let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, root.join(name)).unwrap();
+    link("../.ssh/id", "key.txt");
+    link("../.ssh", "folder");
+    link("../.token", "token.txt");
+    link("/dev/zero", "endless.txt");
+    link("/proc/self/environ", "program.txt");
+    link("../shared.txt", "shared.txt");
+    link(".notes", "own.txt");
+    let read = |file: &str| {
+        fs::write(root.join("main.typ"), format!("#read(\"{file}\")")).unwrap();
+        let mut compiler = Compiler::open(&Location::find(&root).unwrap()).unwrap();
+        compiler.compile(&HashSet::new())
+    };
+    for file in ["key.txt", "folder/id", "token.txt", "endless.txt"] {
+        let out = read(file);
+        assert!(out.pages.is_none(), "{file}");
+        let said = &out.diagnostics[0].message;
+        assert!(said.contains("private"), "{said}");
+    }
+    // Nor for the settings, which are read before anything else.
+    link("/dev/zero", "quoin.toml");
+    assert_eq!(
+        quoin_compile::Settings::read(&root).unwrap(),
+        Default::default()
+    );
+    if cfg!(target_os = "linux") {
+        let out = read("program.txt");
+        assert!(out.diagnostics[0].message.contains("private"));
+    }
+    for file in ["shared.txt", "own.txt", ".notes"] {
+        let out = read(file);
+        assert!(out.pages.is_some(), "{file}: {:?}", out.diagnostics);
+    }
+}
+
+/// Pages that took so long that newer ones came first are not taken for the
+/// document's.
+#[test]
+fn late_pages_do_not_replace_newer_ones() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("main.typ"), "one").unwrap();
+    let mut compiler = Compiler::open(&Location::find(tmp.path()).unwrap()).unwrap();
+    let old = compiler.start();
+    compiler
+        .set_source("main.typ", "one\n#pagebreak()\ntwo")
+        .unwrap();
+    assert_eq!(compiler.compile(&HashSet::new()).pages.unwrap().len(), 2);
+    let (pages, current) = compiler.keep(old.finish(&HashSet::new()));
+    assert_eq!((pages.pages.unwrap().len(), current), (1, false));
+    let there = compiler.jump_from_cursor("main.typ", 18);
+    assert_eq!(there.first().map(|at| at.page), Some(1));
+}

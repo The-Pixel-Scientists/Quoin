@@ -120,7 +120,7 @@ pub fn read(root: &Path, file: &str) -> DataFile {
         out.problem = Some("It is too big to list here. Use it from the Typst view.".into());
         return out;
     }
-    let result = std::fs::read(&path)
+    let result = crate::read_bytes(root, file)
         .map_err(|_| "It could not be read.".to_string())
         .and_then(|bytes| {
             String::from_utf8(bytes).map_err(|_| {

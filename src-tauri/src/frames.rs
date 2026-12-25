@@ -142,7 +142,7 @@ pub fn placed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Vec<
 /// of it. Answers whether it wrote one.
 fn bring_file(root: &Path) -> Result<bool, String> {
     let path = root.join(FRAMES_FILE);
-    match std::fs::read_to_string(&path) {
+    match quoin_compile::read_text(root, FRAMES_FILE) {
         Ok(text) if text == FRAMES_TYPST => Ok(false),
         Ok(text) if !text.contains(OURS) => Err(format!(
             "This document has a {FRAMES_FILE} that is not Quoin's. Rename it, then add the frame again."

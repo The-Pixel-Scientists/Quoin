@@ -7,7 +7,6 @@
 //! travel with it and never leak into other documents.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -124,7 +123,7 @@ pub fn suggestions(language: Language, word: &str) -> Vec<String> {
 
 /// The document's added words.
 pub fn read_words(root: &Path) -> HashSet<String> {
-    fs::read_to_string(root.join(DOCUMENT_WORDS))
+    quoin_compile::read_text(root, DOCUMENT_WORDS)
         .map(|t| {
             t.lines()
                 .map(str::trim)
@@ -203,6 +202,8 @@ pub fn add_document_word<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn words(s: &str) -> Vec<String> {
