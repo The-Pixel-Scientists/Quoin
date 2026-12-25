@@ -3,7 +3,7 @@
 // The Report template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, put, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot
 
 #let look = toml("look.toml")
 

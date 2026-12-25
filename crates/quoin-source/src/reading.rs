@@ -171,7 +171,7 @@ impl Document {
     /// [`BlockView::reading`] gives it. It must be there exactly once: in
     /// `block`, or in the whole document when that is `None`. Only the
     /// characters that differ are touched, so emphasis and notes elsewhere
-    /// in the phrase are kept.
+    /// in the phrase are kept. A prompt becomes words of the document's own.
     pub fn replace_phrase(
         &self,
         block: Option<usize>,
@@ -254,7 +254,19 @@ impl Document {
                     }
                 })
         })?;
-        Ok(patch)
+        // A prompt is never printed, so what is written over it is not one.
+        Ok(match self.prompt(index) {
+            Some((call, words)) => Patch {
+                text: [
+                    &s[words.start..patch.range.start],
+                    &patch.text,
+                    &s[patch.range.end..words.end],
+                ]
+                .concat(),
+                range: call,
+            },
+            None => patch,
+        })
     }
 
     /// The source behind the cells in `at`, which must be plain text under

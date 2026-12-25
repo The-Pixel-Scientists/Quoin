@@ -25,10 +25,16 @@ use typst::model::{Document, LateLinkResolver};
 use typst_html::{HtmlDocument, HtmlElement, HtmlFrame, HtmlNode};
 
 use crate::dom::{attr, data_uri, dividing_level, embedded, escape, figure_alt, tag, text_of};
+use crate::look::Look;
+use crate::web_look;
 
 /// Writes `document` as the bytes of an .epub file. `now` is the moment
 /// it was made, which the format asks for.
-pub fn epub(document: &HtmlDocument, now: Option<Datetime>) -> Result<Vec<u8>, String> {
+pub(crate) fn epub(
+    document: &HtmlDocument,
+    look: &Look,
+    now: Option<Datetime>,
+) -> Result<Vec<u8>, String> {
     let root = document.root();
     let body = child(root, "body").ok_or("the document has no body")?;
     let divides = dividing_level(root);
@@ -66,7 +72,7 @@ pub fn epub(document: &HtmlDocument, now: Option<Datetime>) -> Result<Vec<u8>, S
             std::mem::take(&mut book.page)
         })
         .collect();
-    book.package(root, &chapters, &pages, now)
+    book.package(root, &chapters, &pages, look, now)
 }
 
 fn child<'a>(el: &'a HtmlElement, name: &str) -> Option<&'a HtmlElement> {
@@ -452,6 +458,7 @@ impl Book<'_> {
         root: &HtmlElement,
         chapters: &[Chapter],
         pages: &[Page],
+        look: &Look,
         now: Option<Datetime>,
     ) -> Result<Vec<u8>, String> {
         use zip::CompressionMethod::{Deflated, Stored};
@@ -521,21 +528,22 @@ impl Book<'_> {
                 picture.name, picture.mime
             );
         }
-        let mut look = LOOK.to_owned();
+        let mut style = LOOK.to_owned();
+        style.push_str(&web_look::book(look));
         // Typst's rules for laying out maths, which it puts in the head, and
         // Quoin's for lists. Reading apps and checkers may not know the "any
         // case" flag, and Typst always writes these values in small letters.
-        for style in child(root, "head").into_iter().flat_map(|h| &h.children) {
-            if let HtmlNode::Element(style) = style
-                && tag(style) == "style"
+        for own in child(root, "head").into_iter().flat_map(|h| &h.children) {
+            if let HtmlNode::Element(own) = own
+                && tag(own) == "style"
             {
-                let css = text_of(style);
+                let css = text_of(own);
                 if self.maths || crate::numbers::is_ours(&css) {
-                    look.push_str(&css.replace("\" i]", "\"]"));
+                    style.push_str(&css.replace("\" i]", "\"]"));
                 }
             }
         }
-        put("book/book.css", look.as_bytes(), Deflated)?;
+        put("book/book.css", style.as_bytes(), Deflated)?;
 
         let list = if self.contents.is_empty() {
             format!(
@@ -719,7 +727,7 @@ img { height: auto; }
 figure { margin: 1em 0; break-inside: avoid; }
 figcaption { margin-top: 0.5em; font-size: 0.9em; }
 table { border-collapse: collapse; margin: 1em 0; }
-th, td { border: 1px solid; padding: 0.3em 0.6em; text-align: start; vertical-align: top; }
+th, td { padding: 0.3em 0.6em; text-align: start; vertical-align: top; }
 pre { white-space: pre-wrap; }
 blockquote { margin: 1em 1.5em; }
 sup, sub { line-height: 0; }

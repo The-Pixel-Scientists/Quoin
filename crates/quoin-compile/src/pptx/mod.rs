@@ -14,6 +14,7 @@
 //! design can be put on the slides there.
 
 mod layout;
+mod theme;
 mod write;
 
 use std::collections::HashMap;
@@ -35,7 +36,11 @@ use write::Deck;
 
 /// Writes `document` as the bytes of a .pptx file. `world` holds the
 /// fonts for the pictures drawn on the way.
-pub fn pptx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, String> {
+pub(crate) fn pptx(
+    document: &HtmlDocument,
+    look: &crate::look::Look,
+    world: &dyn World,
+) -> Result<Vec<u8>, String> {
     let root = document.root();
     let mut reader = Reader {
         world,
@@ -65,7 +70,7 @@ pub fn pptx(document: &HtmlDocument, world: &dyn World) -> Result<Vec<u8>, Strin
         media: Vec::new(),
         places: HashMap::new(),
     };
-    deck.package(title)
+    deck.package(title, &theme::theme(look))
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]

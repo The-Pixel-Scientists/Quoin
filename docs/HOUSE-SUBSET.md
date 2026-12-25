@@ -94,6 +94,12 @@ starts one. The editor shows the slot's name in its place, and the blocks
 after it, up to the next marker, are ordinary blocks. A marker never joins
 the paragraph before or after it.
 
+**Prompts.** `prompts = ["prompt"]` in the same tables names the functions
+that say what to write (#363). A paragraph that is one call to one,
+`#prompt[Say why.]`, shows its words in grey. Typing there writes the new
+words in place of the whole call, deleting any of it deletes the call, and
+making a heading of it keeps the words and drops the call.
+
 Arguments of an owned call that fall outside the house subset become
 chips inside the call, so the rest stays editable: a figure whose body is a
 drawing keeps an editable caption, and a table cell holding an unknown call

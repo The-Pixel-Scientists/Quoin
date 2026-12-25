@@ -4,14 +4,15 @@
 // the slot's name, and an empty slot keeps a line to write on.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView as PMView } from 'prosemirror-view';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { VisualEditor } from './VisualEditor.tsx';
+import { VisualEditor, pastLine } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
-import { describeLocked } from './model.ts';
-import type { Edit, EditorView } from './model.ts';
+import { describeLocked, schema } from './model.ts';
+import type { BlockMap, Edit, EditorView, Slot } from './model.ts';
 import bareSample from './bare-heading-view.json';
 import sample from './slots-view.json';
 
@@ -106,6 +107,40 @@ describe('slots in the visual editor', () => {
     expect(at()).toBe(blank);
     tab(true);
     expect(at()).toBeLessThan(blank);
+  });
+
+  it('goes on to the next slot with Enter at the end of a title (#362)', async () => {
+    const title = view.source.indexOf('Harbour');
+    const { box, edits, ref } = setup(title);
+    // In the middle of it, Enter is what it always was.
+    act(() => ref.current!.reveal(title + 3));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'splitBlock', at: title + 3 }]));
+    act(() => ref.current!.reveal(title + 'Harbour safety'.length));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(edits[1]).toEqual({ op: 'openSlot', name: 'summary' }));
+  });
+
+  it('gives an address its lines, and goes on from an empty one', () => {
+    const state = (name: string, words: string[], kind: Slot['kind'] = 'line') => {
+      const text = (w: string) => (w ? [schema.text(w)] : []);
+      const slot = (n: string) => schema.nodes['slot']!.create({ name: n });
+      const lines = words.map((w) => schema.nodes['paragraph']!.create(null, text(w)));
+      const doc = schema.nodes['doc']!.create(null, [slot(name), ...lines, slot('photo'), schema.nodes['paragraph']!.create(), slot('body'), schema.nodes['paragraph']!.create()]);
+      const at = 1 + lines.reduce((n, l) => n + l.nodeSize, 0) - 1;
+      const blank = words[words.length - 1] === '';
+      const here = { index: 0, kind: { type: 'paragraph' }, role: 'block', pmFrom: blank ? at : at - 1, pmTo: at, runs: [], editable: true, ...(blank ? { blank: { start: 7, end: 9 }, keep: words.length === 1 } : {}) } as unknown as BlockMap;
+      const slots = [{ name, kind }, { name: 'photo', kind: 'picture' }, { name: 'body', kind: 'text' }] as Slot[];
+      return pastLine(EditorState.create({ doc, selection: TextSelection.create(doc, at) }), { doc, blocks: [here], pictures: [], slots });
+    };
+    const body = { op: 'openSlot', name: 'body' };
+    // A slot for a picture is no place to write.
+    expect(state('title', ['Tides'])).toEqual([body]);
+    expect(state('title', [''])).toEqual([body]);
+    expect(state('sender', ['1 Quay Street'])).toBeNull();
+    expect(state('sender', [''])).toBeNull();
+    expect(state('sender', ['1 Quay Street', ''])).toEqual([{ op: 'deleteRange', from: 7, to: 9 }, body]);
+    expect(state('summary', ['Words', ''], 'text')).toBeNull();
   });
 
   it('writes on the line of an empty slot', async () => {

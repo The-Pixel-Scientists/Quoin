@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
 use super::layout::*;
+use super::theme::Theme;
 use super::{Kind, Look, Para, Table, say};
 use crate::colours;
 use crate::dom::escape;
@@ -572,7 +573,7 @@ impl Deck {
         name
     }
 
-    pub(super) fn package(mut self, title: &str) -> Result<Vec<u8>, String> {
+    pub(super) fn package(mut self, title: &str, look: &Theme) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
         for (i, slide) in self.slides.iter().enumerate() {
             let cells: Vec<&Para> = match &slide.thing {
@@ -665,13 +666,23 @@ impl Deck {
                 "ppt/notesMasters/_rels/notesMaster1.xml.rels".into(),
                 one("theme", "../theme/theme2.xml").write(),
             ));
-            typed(&mut parts, "ppt/theme/theme2.xml".into(), "theme", theme());
+            typed(
+                &mut parts,
+                "ppt/theme/theme2.xml".into(),
+                "theme",
+                look.xml.clone(),
+            );
         }
         deck.rel("theme", "theme/theme1.xml".into(), false);
-        typed(&mut parts, "ppt/theme/theme1.xml".into(), "theme", theme());
+        typed(
+            &mut parts,
+            "ppt/theme/theme1.xml".into(),
+            "theme",
+            look.xml.clone(),
+        );
 
         let mut master = Sheet::default();
-        for (i, layout) in layouts().into_iter().enumerate() {
+        for (i, layout) in layouts(look).into_iter().enumerate() {
             let name = format!("slideLayout{}.xml", i + 1);
             master.rel("slideLayout", format!("../slideLayouts/{name}"), false);
             typed(
@@ -691,7 +702,7 @@ impl Deck {
             &mut parts,
             "ppt/slideMasters/slideMaster1.xml".into(),
             "presentationml.slideMaster",
-            slide_master(layouts),
+            slide_master(layouts, look),
         );
         parts.push((
             "ppt/slideMasters/_rels/slideMaster1.xml.rels".into(),
@@ -770,7 +781,7 @@ impl Deck {
     }
 }
 
-const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+pub(super) const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 const PACKAGE_NS: &str = "http://schemas.openxmlformats.org/package/2006";
 const OFFICE_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006";
 const MATHS_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -805,7 +816,7 @@ fn number(id: usize) -> String {
     )
 }
 
-fn slide_master(layouts: usize) -> String {
+fn slide_master(layouts: usize, look: &Theme) -> String {
     let mut list = String::new();
     for i in 1..=layouts {
         let _ = write!(
@@ -825,8 +836,9 @@ fn slide_master(layouts: usize) -> String {
             if level % 2 == 0 { "•" } else { "–" }
         );
     }
+    let (bold, titles) = (u8::from(look.bold), look.titles);
     format!(
-        "{XML}<p:sldMaster {NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>{GROUP}{}{}{}</p:spTree></p:cSld>{COLOURS}<p:sldLayoutIdLst>{list}</p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\"><a:lnSpc><a:spcPct val=\"95000\"/></a:lnSpc><a:buNone/><a:defRPr sz=\"3000\" b=\"1\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mj-lt\"/><a:ea typeface=\"+mj-ea\"/><a:cs typeface=\"+mj-cs\"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{body}</p:bodyStyle><p:otherStyle/></p:txStyles></p:sldMaster>",
+        "{XML}<p:sldMaster {NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>{GROUP}{}{}{}</p:spTree></p:cSld>{COLOURS}<p:sldLayoutIdLst>{list}</p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\"><a:lnSpc><a:spcPct val=\"95000\"/></a:lnSpc><a:buNone/><a:defRPr sz=\"3000\" b=\"{bold}\"><a:solidFill><a:schemeClr val=\"{titles}\"/></a:solidFill><a:latin typeface=\"+mj-lt\"/><a:ea typeface=\"+mj-ea\"/><a:cs typeface=\"+mj-cs\"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{body}</p:bodyStyle><p:otherStyle/></p:txStyles></p:sldMaster>",
         holder(
             2,
             "Title",
@@ -842,7 +854,7 @@ fn slide_master(layouts: usize) -> String {
 }
 
 /// Title, title and content, divider, text beside a picture, title only.
-fn layouts() -> Vec<String> {
+fn layouts(look: &Theme) -> Vec<String> {
     let layout = |name: &str, kind: &str, shapes: String| {
         format!(
             "{XML}<p:sldLayout {NS} type=\"{kind}\" preserve=\"1\"><p:cSld name=\"{name}\"><p:spTree>{GROUP}{shapes}{}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>",
@@ -860,8 +872,10 @@ fn layouts() -> Vec<String> {
             "",
         )
     };
-    let big =
-        |size: u32| format!("<a:lvl1pPr algn=\"l\"><a:defRPr sz=\"{size}\" b=\"1\"/></a:lvl1pPr>");
+    let bold = u8::from(look.bold);
+    let big = |size: u32| {
+        format!("<a:lvl1pPr algn=\"l\"><a:defRPr sz=\"{size}\" b=\"{bold}\"/></a:lvl1pPr>")
+    };
     let quiet = "<a:lvl1pPr marL=\"0\" indent=\"0\"><a:buNone/><a:defRPr sz=\"2200\"><a:solidFill><a:schemeClr val=\"tx2\"/></a:solidFill></a:defRPr></a:lvl1pPr>";
     vec![
         layout(
@@ -935,33 +949,5 @@ fn notes_master() -> String {
             "Notes",
             ""
         )
-    )
-}
-
-/// Plain on purpose: dark ink on white, for a house design to replace.
-fn theme() -> String {
-    let mut colours = String::new();
-    for (name, value) in [
-        ("dk1", "1B1F23"),
-        ("lt1", "FFFFFF"),
-        ("dk2", "4A5560"),
-        ("lt2", "D5DAE0"),
-        ("accent1", "B83A20"),
-        ("accent2", "1F6F8B"),
-        ("accent3", "5B7F3A"),
-        ("accent4", "8A5A9E"),
-        ("accent5", "B07A1E"),
-        ("accent6", "4A5560"),
-        ("hlink", "0B5CAD"),
-        ("folHlink", "6B4A9E"),
-    ] {
-        let _ = write!(colours, "<a:{name}><a:srgbClr val=\"{value}\"/></a:{name}>");
-    }
-    let fill = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>";
-    let line = format!("<a:ln w=\"9525\">{fill}</a:ln>");
-    let effect = "<a:effectStyle><a:effectLst/></a:effectStyle>";
-    let font = "<a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/>";
-    format!(
-        "{XML}<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Quoin\"><a:themeElements><a:clrScheme name=\"Quoin\">{colours}</a:clrScheme><a:fontScheme name=\"Quoin\"><a:majorFont>{font}</a:majorFont><a:minorFont>{font}</a:minorFont></a:fontScheme><a:fmtScheme name=\"Quoin\"><a:fillStyleLst>{fill}{fill}{fill}</a:fillStyleLst><a:lnStyleLst>{line}{line}{line}</a:lnStyleLst><a:effectStyleLst>{effect}{effect}{effect}</a:effectStyleLst><a:bgFillStyleLst>{fill}{fill}{fill}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
     )
 }

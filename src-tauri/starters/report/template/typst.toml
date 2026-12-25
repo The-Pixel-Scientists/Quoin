@@ -11,6 +11,7 @@ title = "Report"
 kit = "kit.typ"
 look = "look.toml"
 functions = ["slot"]
+prompts = ["prompt"]
 paragraph-styles = ["key-point"]
 
 [[tool.quoin.slots]]

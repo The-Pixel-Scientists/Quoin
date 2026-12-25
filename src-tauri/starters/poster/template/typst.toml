@@ -11,6 +11,7 @@ title = "Poster"
 kit = "kit.typ"
 look = "look.toml"
 functions = ["slot"]
+prompts = ["prompt"]
 
 [[tool.quoin.slots]]
 name = "title"

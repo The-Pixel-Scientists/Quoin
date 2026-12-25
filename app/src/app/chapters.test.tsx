@@ -258,6 +258,15 @@ describe('from inside a chapter (issue #212)', () => {
     await waitFor(() => expect(JSON.stringify(edits)).toContain('Draft'));
   });
 
+  it('has long tables go on over the pages of every chapter (issue #359)', async () => {
+    const { edits, user } = await inChapter((backend) => {
+      const lost = { severity: 'warning' as const, message: 'The last 9 rows of this table are on top of each other at the foot of the page.', fix: 'longTables' as const };
+      backend.compile = async () => ({ diagnostics: [lost], millis: 1, pages: [] });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Let it go on over the pages' }));
+    await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'longTables' }]]));
+  });
+
   it('points at a heading in another chapter', async () => {
     const { edits, user } = await inChapter();
     await user.click(screen.getByRole('button', { name: 'Cross-reference' }));

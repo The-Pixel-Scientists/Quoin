@@ -43,14 +43,14 @@ pub(crate) fn label(name: &str) -> String {
 
 /// A call written exactly `#name[body]`.
 #[derive(Debug, Clone)]
-struct Styled {
-    name: String,
+pub(crate) struct Styled {
+    pub name: String,
     /// The whole call, `#` included.
-    call: Range<usize>,
+    pub call: Range<usize>,
     /// The function's name.
     callee: Range<usize>,
     /// What is inside the brackets.
-    body: Range<usize>,
+    pub body: Range<usize>,
     /// The body holds a paragraph break.
     breaks: bool,
 }
@@ -130,8 +130,9 @@ impl Document {
         self.import_names(STYLES_FILE, &[name])
     }
 
-    /// The paragraph style call that makes up block `block`, if it is one.
-    fn paragraph_call(&self, block: usize) -> Option<Styled> {
+    /// The call to a paragraph style or a prompt that makes up block
+    /// `block`, if it is one.
+    pub(crate) fn paragraph_call(&self, block: usize) -> Option<Styled> {
         let b = self.blocks.get(block)?;
         if b.kind != BlockKind::Paragraph {
             return None;
@@ -156,6 +157,7 @@ impl Document {
             && s.call.end == end
             && !s.breaks
             && (self.config.paragraph_styles.contains(&s.name)
+                || self.config.prompts.contains(&s.name)
                 || s.name == TITLE && self.title_is_typsts()))
         .then_some(s)
     }
@@ -163,7 +165,9 @@ impl Document {
     /// The paragraph style of block `block`: the name of the style call
     /// that holds the whole paragraph, or `None` for a plain paragraph.
     pub fn paragraph_style(&self, block: usize) -> Option<String> {
-        self.paragraph_call(block).map(|s| s.name)
+        self.paragraph_call(block)
+            .map(|s| s.name)
+            .filter(|name| !self.config.prompts.contains(name))
     }
 
     /// Patch to give paragraph `block` the style `style`, or take its

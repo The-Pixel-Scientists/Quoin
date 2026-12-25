@@ -22,14 +22,14 @@
 
 = Background
 
-What has happened so far, in a paragraph or two.
+#prompt[What has happened so far, in a paragraph or two.]
 
 = Options
 
-The choices, with what each would cost and change.
+#prompt[The choices, with what each would cost and change.]
 
 = Next steps
 
-What happens after the decision, and who does it.
+#prompt[What happens after the decision, and who does it.]
 
 #slot("contact")

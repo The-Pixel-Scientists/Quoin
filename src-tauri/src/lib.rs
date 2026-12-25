@@ -23,6 +23,7 @@ pub mod packages;
 mod parcel;
 pub mod presets;
 pub mod print;
+mod prompts;
 mod publish;
 #[cfg(test)]
 mod random_writer;

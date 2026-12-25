@@ -177,6 +177,7 @@ impl Counts {
         let mut c = Self::default();
         for b in blocks {
             if b.inlines.is_empty()
+                || b.prompt
                 || matches!(
                     b.kind,
                     crate::BlockKindView::Locked | crate::BlockKindView::Comment

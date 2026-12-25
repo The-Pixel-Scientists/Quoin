@@ -22,18 +22,18 @@
 
 = Why it matters
 
-Two or three sentences that a passer-by can take in.
+#prompt[Two or three sentences that a passer-by can take in.]
 
 = What we did
 
-The method in brief. Leave the detail for the paper.
+#prompt[The method in brief. Leave the detail for the paper.]
 
 = What we found
 
-The results, with one table or chart at most.
+#prompt[The results, with one table or chart at most.]
 
 = What it means
 
-What should change because of this.
+#prompt[What should change because of this.]
 
 #slot("contact")

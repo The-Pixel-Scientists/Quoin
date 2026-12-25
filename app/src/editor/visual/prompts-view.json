@@ -1,0 +1,510 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 15,
+                "start": 6
+              },
+              "source": "\"subject\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 16,
+            "start": 0
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 16,
+        "start": 0
+      },
+      "slot": "subject"
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 18,
+        "start": 16
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 23,
+            "start": 18
+          },
+          "text": "Tides",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 23,
+        "start": 18
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 25,
+        "start": 23
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 37,
+                "start": 31
+              },
+              "source": "\"body\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 38,
+            "start": 25
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 38,
+        "start": 25
+      },
+      "slot": "body"
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 40,
+        "start": 38
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 46,
+            "start": 42
+          },
+          "text": "News",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 46,
+        "start": 40
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 48,
+        "start": 46
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 66,
+                    "start": 56
+                  },
+                  "text": "Dear name,",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 67,
+                "start": 55
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "prompt",
+          "range": {
+            "end": 67,
+            "start": 48
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "prompt": true,
+      "range": {
+        "end": 67,
+        "start": 48
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 69,
+        "start": 67
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 101,
+                    "start": 77
+                  },
+                  "text": "Say why you are writing.",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 102,
+                "start": 76
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "prompt",
+          "range": {
+            "end": 102,
+            "start": 69
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "prompt": true,
+      "range": {
+        "end": 102,
+        "start": 69
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 104,
+        "start": 102
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 110,
+            "start": 104
+          },
+          "text": "Yours,",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 110,
+        "start": 104
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 112,
+        "start": 110
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 128,
+                "start": 118
+              },
+              "source": "\"sign-off\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "slot",
+          "range": {
+            "end": 129,
+            "start": 112
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 129,
+        "start": 112
+      },
+      "slot": "sign-off"
+    },
+    {
+      "depth": 0,
+      "index": 15,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 131,
+        "start": 129
+      }
+    },
+    {
+      "depth": 0,
+      "index": 16,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 148,
+                    "start": 139
+                  },
+                  "text": "Your name",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 149,
+                "start": 138
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "prompt",
+          "range": {
+            "end": 149,
+            "start": 131
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 150,
+            "start": 149
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "prompt": true,
+      "range": {
+        "end": 150,
+        "start": 131
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": [
+      40
+    ]
+  },
+  "counts": {
+    "blocks": 6,
+    "characters": 15,
+    "words": 3
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "sections": [
+    {
+      "block": 6,
+      "level": 1,
+      "nth": 0,
+      "start": 40,
+      "text": "News"
+    }
+  ],
+  "settings": "[editor]\nfunctions = [\"slot\"]\nprompts = [\"prompt\"]\n",
+  "slots": [
+    {
+      "content": {
+        "end": 25,
+        "start": 16
+      },
+      "declared": false,
+      "empty": false,
+      "hint": "",
+      "kind": "text",
+      "label": "Subject",
+      "main": false,
+      "marker": {
+        "end": 16,
+        "start": 0
+      },
+      "name": "subject",
+      "text": "Tides"
+    },
+    {
+      "content": {
+        "end": 112,
+        "start": 38
+      },
+      "declared": false,
+      "empty": false,
+      "hint": "",
+      "kind": "text",
+      "label": "Body",
+      "main": false,
+      "marker": {
+        "end": 38,
+        "start": 25
+      },
+      "name": "body",
+      "text": "News Dear name, Say why you are writing. Yours,"
+    },
+    {
+      "content": {
+        "end": 150,
+        "start": 129
+      },
+      "declared": false,
+      "empty": false,
+      "hint": "",
+      "kind": "text",
+      "label": "Sign off",
+      "main": false,
+      "marker": {
+        "end": 129,
+        "start": 112
+      },
+      "name": "sign-off",
+      "text": "Your name"
+    }
+  ],
+  "source": "#slot(\"subject\")\n\nTides\n\n#slot(\"body\")\n\n= News\n\n#prompt[Dear name,]\n\n#prompt[Say why you are writing.]\n\nYours,\n\n#slot(\"sign-off\")\n\n#prompt[Your name]\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

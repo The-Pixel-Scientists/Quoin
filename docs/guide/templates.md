@@ -29,6 +29,9 @@ empty one says what goes there. Click it and write.
 
 - Press Tab at the end of one to go to the next, and Shift+Tab to go back.
 - A slot can hold as many paragraphs, lists, tables and pictures as you like.
+- Enter at the end of a title, a subtitle, a subject or a date goes on to the next
+  slot. In an address it makes a new line, and pressed again on an empty one it goes
+  on. **Shift+Enter** makes a second line in a title.
 - The template decides where each slot goes on the page.
 - On the pages, an empty slot shows as a labelled outline. It is left out of
   everything you export.
@@ -43,6 +46,17 @@ is in each. From there you can:
 You can also drag writing, a picture or a text file onto a slot. What is already
 there stays, and the new part goes after it. A slot made for one picture swaps
 the old picture for the new one.
+
+## Write in place of the grey words
+
+A new letter or report also says what to write under its headings, in grey.
+Click the grey words, or press Enter at the end of the line above. All of them
+are selected, and the first thing you type takes their place.
+
+- Tab goes to the next grey words, and Shift+Tab to the ones before.
+- **Backspace** or **Delete** takes them out, and Undo brings them back.
+- Any you leave are never printed, and never in what you export.
+- A document made with an older version of Quoin has them as ordinary words.
 
 ## Change how it looks
 

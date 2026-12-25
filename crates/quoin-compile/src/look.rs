@@ -52,7 +52,7 @@ fn seen(font: String, words: Option<&str>) -> Option<String> {
 }
 
 /// A font by its name, and not by other Typst.
-fn name(value: Option<String>) -> Option<String> {
+pub(crate) fn name(value: Option<String>) -> Option<String> {
     value.filter(|v| {
         !v.is_empty()
             && v.chars()
@@ -101,7 +101,17 @@ impl Look {
         self.dress.as_ref()?.sheet.as_ref()
     }
 
-    fn letters(&self, part: Part) -> Option<Letters> {
+    /// The font of the text, where one was chosen.
+    pub(crate) fn font(&self) -> Option<&str> {
+        self.font.as_deref()
+    }
+
+    /// The font of the headings, where it is another.
+    pub(crate) fn heading_font(&self) -> Option<&str> {
+        self.heading_font.as_deref()
+    }
+
+    pub(crate) fn letters(&self, part: Part) -> Option<Letters> {
         self.dress.as_ref()?.letters(part)
     }
 

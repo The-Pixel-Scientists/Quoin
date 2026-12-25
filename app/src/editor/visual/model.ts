@@ -68,6 +68,8 @@ export interface BlockView {
   inlines: Inline[];
   /** A paragraph's style, when the whole paragraph is one call to it (issue #17). */
   style?: string;
+  /** It says what to write here, in a document new from a template (issue #363). */
+  prompt?: boolean;
   /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
   slot?: string;
 }
@@ -350,6 +352,8 @@ export type Edit =
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
+  /** Lets long tables in figures go on over the pages (issue #359). */
+  | { op: 'longTables' }
   | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; bareFirst: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
@@ -594,9 +598,10 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: null }, title: { default: false } },
+      attrs: { ...blockAttrs, style: { default: null }, title: { default: false }, prompt: { default: false } },
       toDOM: (n) => {
         if (n.attrs['title']) return ['p', { class: 'q-block q-paragraph q-title', role: 'heading', 'aria-level': '1' }, 0];
+        if (n.attrs['prompt']) return ['p', { class: 'q-block q-paragraph q-prompt', 'aria-description': 'What to write here. What you type takes its place.' }, 0];
         const style = n.attrs['style'] as string | null;
         return ['p', style ? { class: 'q-block q-paragraph q-styled', 'data-style': style } : { class: 'q-block q-paragraph' }, 0];
       },
@@ -845,6 +850,8 @@ export interface BlockMap {
   style?: string;
   /** It is the title of the document, on the page. */
   title?: true;
+  /** It says what to write here, until something is written (issue #363). */
+  prompt?: true;
   /**
    * An empty paragraph: the blank line Enter leaves at the end of a block,
    * which Typst reads as nothing until something is typed there. Deleting
@@ -869,6 +876,8 @@ export interface Built {
   blocks: BlockMap[];
   /** Every picture and captioned chart, in order, for the alt text check. */
   pictures: Picture[];
+  /** The template's slots, in its order. */
+  slots: readonly Slot[];
 }
 
 const encoder = new TextEncoder();
@@ -1213,11 +1222,11 @@ function dressMark(call: Inline & { type: 'call' }) {
   return schema.marks['dress']!.create({ name: call.name, colour: fill && fillOf(fill) });
 }
 
-/** The text of a styled paragraph: the content of its one style call. */
+/** The text of a styled paragraph or a prompt: the content of its one call. */
 function paragraphBody(b: BlockView): (Arg & { type: 'content' }) | null {
   const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [only, ...rest] = parts;
-  if (!only || rest.length > 0 || only.type !== 'call' || only.name !== b.style) return null;
+  if (!only || rest.length > 0 || only.type !== 'call' || (only.name !== b.style && !b.prompt)) return null;
   return styledBody(only);
 }
 
@@ -1650,11 +1659,12 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     }
 
     // A styled paragraph shows the text inside its style's call.
-    const styled = b.style ? paragraphBody(b) : null;
+    const styled = b.style || b.prompt ? paragraphBody(b) : null;
+    const prompt = b.prompt === true && styled !== null;
     const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,
@@ -1663,11 +1673,11 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       depth: b.depth,
       pmFrom: pos + 1,
       pmTo: end,
-      src: styled ? styled.range : b.range,
+      src: styled && !prompt ? styled.range : b.range,
       empty: styled ? styled.range.start + 1 : b.range.end,
       runs,
       editable: true,
-      ...(title ? { title } : styled ? { style: b.style } : {}),
+      ...(title ? { title } : prompt ? { prompt } : styled ? { style: b.style } : {}),
     });
     pos = end + 1;
   }
@@ -1677,7 +1687,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     blocks.push({ index: -1, kind: { type: 'paragraph' }, role: 'block', pmFrom: 1, pmTo: 1, src: { start: end, end }, empty: end, runs: [], editable: true, blank: { start: end, end }, keep: true });
   }
   placed.set(view, pictures);
-  return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures };
+  return { doc: schema.nodes['doc']!.create(null, nodes), blocks, pictures, slots: view.slots ?? [] };
 }
 
 /** The pictures of each view that has been built. */
@@ -2139,7 +2149,7 @@ export function paragraphsIn(doc: PMNode): string[] {
   const out = new Set<string>();
   doc.descendants((node) => {
     if (!node.isTextblock) return true;
-    const text = readOut(node);
+    const text = node.attrs['prompt'] ? '' : readOut(node);
     if (/\p{L}\s+\p{L}/u.test(text)) out.add(text);
     return false;
   });

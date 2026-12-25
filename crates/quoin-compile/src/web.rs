@@ -8,11 +8,19 @@
 
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElement, HtmlNode, HtmlTag};
 
-use crate::dom::{attr, collapse, find_title, tag, words_of};
+use typst::World;
 
-pub(crate) fn web_page(document: &HtmlDocument) -> Result<Vec<u8>, String> {
+use crate::dom::{attr, collapse, find_title, tag, words_of};
+use crate::look::Look;
+use crate::web_look;
+
+pub(crate) fn web_page(
+    document: &HtmlDocument,
+    look: &Look,
+    world: &dyn World,
+) -> Result<Vec<u8>, String> {
     let mut document = document.clone();
-    arrange(document.root_mut())?;
+    arrange(document.root_mut(), look, world)?;
     let options = typst_html::HtmlOptions { pretty: true };
     typst_html::html(&document, &options)
         .map(String::into_bytes)
@@ -22,7 +30,7 @@ pub(crate) fn web_page(document: &HtmlDocument) -> Result<Vec<u8>, String> {
         })
 }
 
-fn arrange(root: &mut HtmlElement) -> Result<(), String> {
+fn arrange(root: &mut HtmlElement, look: &Look, world: &dyn World) -> Result<(), String> {
     let up = highest_heading(root).map_or(0, |level| level - 1);
     let landmark = !any(root, &|e| {
         tag(e) == "main" || attr(e, "role") == Some("main")
@@ -37,6 +45,18 @@ fn arrange(root: &mut HtmlElement) -> Result<(), String> {
         el.children.push(HtmlNode::text(title, el.span));
         head.children.push(HtmlNode::Element(el));
     }
+    // A page with a style of its own keeps it.
+    let plain = !any(root, &|e| {
+        tag(e) == "link" && attr(e, "rel") == Some("stylesheet")
+            || tag(e) == "style" && !e.span.is_detached()
+    });
+    if plain && let Some(head) = elements(root).find(|e| tag(e) == "head") {
+        let mut style = HtmlElement::new(HtmlTag::intern("style")?);
+        let css = web_look::page(look, up, world);
+        style.children.push(HtmlNode::text(css, style.span));
+        // First, so that Typst's own rules for maths come after.
+        head.children.insert(0, HtmlNode::Element(style));
+    }
     let body = elements(root).find(|e| tag(e) == "body");
     let Some(body) = body else {
         return Ok(());
@@ -45,10 +65,31 @@ fn arrange(root: &mut HtmlElement) -> Result<(), String> {
         raise_heading(e, up)?;
         mark_footnote(e)
     })?;
+    if plain {
+        scroll_tables(body)?;
+    }
     if landmark {
         let mut main = HtmlElement::new(HtmlTag::intern("main")?);
         main.children = std::mem::take(&mut body.children);
         body.children.push(HtmlNode::Element(main));
+    }
+    Ok(())
+}
+
+/// Puts each table in a box that scrolls where the window is narrower.
+fn scroll_tables(el: &mut HtmlElement) -> Result<(), String> {
+    for child in el.children.make_mut() {
+        let HtmlNode::Element(inside) = child else {
+            continue;
+        };
+        if tag(inside) != "table" {
+            scroll_tables(inside)?;
+            continue;
+        }
+        let mut scrolls = HtmlElement::new(HtmlTag::intern("div")?);
+        scrolls.attrs.push(HtmlAttr::intern("class")?, "wide");
+        scrolls.children.push(child.clone());
+        *child = HtmlNode::Element(scrolls);
     }
     Ok(())
 }

@@ -176,6 +176,10 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         self.owned_block_for(&range)?;
+        // From inside what a note or other call holds to outside it.
+        if self.held_in(range.start) != self.held_in(range.end) {
+            return Err(EditError::CrossesBlocks);
+        }
         if let Dressing::Colour(_) = mark
             && let Some(made) = self.recoloured(&range, mark)?
         {

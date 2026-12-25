@@ -734,6 +734,11 @@
 }
 
 /* A new document's hint (#128): drawn, never part of the text. */
+/* What to write here: read, and not yet written. */
+.q-visual .q-prompt {
+  color: var(--color-muted);
+}
+
 .q-visual .q-start-hint::before {
   content: attr(data-hint);
   position: absolute;

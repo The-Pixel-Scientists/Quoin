@@ -152,7 +152,9 @@ fn front_matter_gives_one_title() {
     folder.write("a.md", b"---\ntitle: My report\nauthor: [Ann, Bo]\ndate: May 2027\nlang: en-US\n---\n\n# One\n\n## Two\n");
     let got = quoin_import::import(&folder.path("a.md")).unwrap();
     assert_eq!(
-        got.main.replace(LOOKS, ""),
+        got.main
+            .replace(LOOKS, "")
+            .replace(quoin_source::LONG_TABLES, ""),
         "#set document(title: \"My report\", author: (\"Ann\", \"Bo\"))\n#set page(paper: \"a4\", numbering: \"1\")\n#set text(lang: \"en\", region: \"us\")\n\n#title[My report]\n\nAnn, Bo, May 2027\n\n= One\n\n== Two\n"
     );
     check(&got);

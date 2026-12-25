@@ -8,7 +8,9 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{APPENDIX, Config, Document, INDEX_FILE, STYLES_FILE, TITLE_ACROSS};
+use quoin_source::{
+    APPENDIX, Config, Document, INDEX_FILE, LONG_TABLES, STYLES_FILE, TITLE_ACROSS,
+};
 
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Pattern,
@@ -70,6 +72,7 @@ pub fn write(doc: &Doc) -> String {
     // Links and the heading rows of tables look like what they are, as in a
     // new document of Quoin's own.
     out.push_str(LOOKS);
+    out.push_str(LONG_TABLES);
     if doc.justified {
         out.push_str("#set par(justify: true)\n");
     }

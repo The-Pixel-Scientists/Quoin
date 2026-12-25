@@ -806,10 +806,8 @@ mod tests {
             // Words on the first page and a few more pages after it.
             let main = format!("{main}\n\n#lorem(500)\n\nA last paragraph.\n");
             folder.open = Open::for_test(&folder.root);
-            folder
-                .open
-                .editors
-                .insert("main.typ".into(), EditorDoc::open(&main, None));
+            let editor = EditorDoc::with(&main, folder.open.config());
+            folder.open.editors.insert("main.typ".into(), editor);
             folder.open.compiler.set_source("main.typ", &main).unwrap();
             assert!(folder.open.compiler.lay_out(), "{id}");
             let pages = folder.open.compiler.compile(&HashSet::new()).pages.unwrap();

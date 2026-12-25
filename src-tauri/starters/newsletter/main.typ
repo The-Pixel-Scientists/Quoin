@@ -22,15 +22,15 @@
 
 = First story
 
-Who, what, when and why it matters to the reader.
+#prompt[Who, what, when and why it matters to the reader.]
 
 = Second story
 
-Two or three short paragraphs are plenty.
+#prompt[Two or three short paragraphs are plenty.]
 
 = Third story
 
-End with what the reader can do next.
+#prompt[End with what the reader can do next.]
 
 #slot("dates")
 
