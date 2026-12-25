@@ -78,6 +78,10 @@ pub struct Page {
     pub margins: Option<[f64; 4]>,
     /// The header, the footer and the page number.
     pub running: Running,
+    /// How many the text is in, from 1.
+    pub columns: usize,
+    /// The lines are numbered.
+    pub lines: bool,
 }
 
 impl Default for Page {
@@ -89,6 +93,8 @@ impl Default for Page {
                 numbers: Some("\"1\"".into()),
                 ..Running::default()
             },
+            columns: 1,
+            lines: false,
         }
     }
 }

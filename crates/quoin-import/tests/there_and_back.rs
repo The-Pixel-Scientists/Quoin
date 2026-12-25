@@ -132,3 +132,31 @@ fn words_across_the_pages_are_kept() {
         assert_eq!(words(&imported), "Words.");
     }
 }
+
+#[test]
+fn columns_numbered_lines_and_a_bare_first_page_are_kept() {
+    let text = "#set page(numbering: \"1\", columns: 2, footer: context if here().page() > 1 { align(center, context counter(page).display()) })\n#set par.line(numbering: \"1\")\n\n= One\n\nWords.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, text);
+        for part in [
+            "columns: 2",
+            "numbering: \"1\", footer: context if here().page() > 1 { align(center, context counter(page).display()) }",
+            "#set par.line(numbering: \"1\")\n",
+        ] {
+            assert!(imported.main.contains(part), "{part}\n{}", imported.main);
+        }
+        assert!(words(&imported).ends_with("= One\n\nWords."));
+    }
+}
+
+#[test]
+fn a_mark_is_on_a_bare_first_page_too() {
+    let text = "#set page(header: context if here().page() > 1 { [Tides] }, foreground: layout(page => rotate(-45deg, text(size: calc.min(page.width, page.height) * 27%, weight: \"bold\", fill: luma(50%, 20%), \"DRAFT\"))))\n\nWords.\n";
+    let imported = there_and_back(text);
+    for part in [
+        "header: context if here().page() > 1 { [Tides] }",
+        "\"DRAFT\"",
+    ] {
+        assert!(imported.main.contains(part), "{part}\n{}", imported.main);
+    }
+}

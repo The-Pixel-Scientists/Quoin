@@ -63,12 +63,12 @@ pub fn ignored(name: &str) -> Option<usize> {
         ignorespaces ignorespacesafterend normalsize small footnotesize scriptsize tiny large \
         Large LARGE huge Huge selectfont rmfamily sffamily mdseries upshape \
         normalfont rm sf listoftheorems \
-        twocolumn onecolumn landscape columnbreak balance clubpenalty widowpenalty hline \
+        onecolumn landscape columnbreak balance clubpenalty widowpenalty hline \
         toprule midrule bottomrule endhead endfirsthead endfoot endlastfoot arraybackslash \
         makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \
         globalcolor nobreak hrulefill dotfill startcolumn";
-    const ONE: &str = "vspace hspace thispagestyle hypersetup linespread \
+    const ONE: &str = "vspace hspace hypersetup linespread \
         selectlanguage enlargethispage hyphenation markright glossary stepcounter \
         refstepcounter usetikzlibrary captionsetup sisetup lstset setstretch pgfplotsset \
         RequirePackage ProvidesPackage \

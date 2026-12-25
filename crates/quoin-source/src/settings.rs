@@ -54,6 +54,12 @@ pub struct DocSettings {
     /// Whether both edges of the text line up, as Typst.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub justify: Option<String>,
+    /// How many columns the text is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<String>,
+    /// How the lines are numbered, as a Typst value such as `"1"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<String>,
 }
 
 /// `#show heading: set text(..)`, by the name the form gives that rule.
@@ -82,6 +88,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("par", "leading"),
     ("par", "spacing"),
     ("par", "justify"),
+    ("page", "columns"),
+    ("par.line", "numbering"),
 ];
 
 /// A top-level set rule: where it is, its function, and its arguments.
@@ -248,6 +256,10 @@ impl Document {
                     ("par", "leading") if rule.leading => (&mut d.leading, Some(raw.to_string())),
                     ("par", "spacing") if rule.leading => (&mut d.spacing, Some(raw.to_string())),
                     ("par", "justify") if rule.leading => (&mut d.justify, Some(raw.to_string())),
+                    ("page", "columns") if rule.leading => (&mut d.columns, Some(raw.to_string())),
+                    ("par.line", "numbering") if rule.leading && raw != "none" => {
+                        (&mut d.lines, Some(raw.to_string()))
+                    }
                     _ => continue,
                 };
                 if slot.0.is_none() {
@@ -271,8 +283,8 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         // Headings that change their numbers part way are an appendix.
-        let whole =
-            matches!(func, "heading" | HEADING_TEXT | "par") || matches!(name, "font" | "flipped");
+        let whole = matches!(func, "heading" | HEADING_TEXT | "par" | "par.line")
+            || matches!(name, "font" | "flipped" | "columns");
         self.argument_patch(func, name, value, whole)
     }
 

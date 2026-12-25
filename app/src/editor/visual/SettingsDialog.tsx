@@ -80,6 +80,11 @@ const PLACES = [
   ['top right', 'Top right'],
 ] as const;
 
+const COLUMNS = [
+  ['2', 'Two'],
+  ['3', 'Three'],
+] as const;
+
 /** What people put across a page most. */
 const MARKS = ['DRAFT', 'CONFIDENTIAL', 'SAMPLE', 'DO NOT COPY'] as const;
 
@@ -125,17 +130,23 @@ interface Form {
   footer: string;
   /** Words across every page. */
   mark: string;
+  bareFirst: string;
+  columns: string;
+  lines: string;
 }
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
+
+/** Whether the pages have a header, a footer or a number from this form. */
+const anyRuns = (f: Form) => Boolean(f.numbers || f.header.trim() || f.footer.trim());
 
 /** The edits that turn `was` into `now`, one argument each. */
 export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
@@ -154,6 +165,8 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
     if (!own && wanted !== spacing) set('par', 'spacing', wanted ?? null);
   }
   if (was.justify !== now.justify) set('par', 'justify', now.justify || null);
+  if (was.columns !== now.columns) set('page', 'columns', now.columns || null);
+  if (was.lines !== now.lines) set('par.line', 'numbering', now.lines || null);
   if (was.language !== now.language) {
     const [lang, region] = now.language.split('-');
     const [oldLang, oldRegion] = was.language.split('-');
@@ -161,9 +174,11 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
     if (region !== oldRegion) set('text', 'region', region ? typstString(region) : null);
   }
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
-  if (numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark) {
+  /** Nothing on the pages is nothing to leave off the first. */
+  const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f);
+  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim() });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), bareFirst: bare(now) });
   }
   return out;
 }
@@ -184,6 +199,15 @@ function Choice({ label, value, onChange, options, none = null }: { label: strin
           </option>
         ))}
       </select>
+    </label>
+  );
+}
+
+function Tick({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-control items-center gap-2 text-sm font-semibold">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      {label}
     </label>
   );
 }
@@ -262,6 +286,9 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
         <AcrossPages form={form} put={put} running={running} />
       </div>
+      {(anyRuns(form) || running.bareFirst) && (
+        <Tick label="Leave the header, footer and number off the first page" on={form.bareFirst !== ''} onChange={(on) => put('bareFirst')(on ? 'true' : '')} />
+      )}
       {running.later && <p className="mt-3 text-sm text-muted">A part of this document further down sets some of these for itself, and keeps them.</p>}
       {running.look && (
         <p className="mt-3 text-sm text-muted">
@@ -320,6 +347,8 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
     onClose();
   };
 
+  const counted = <Tick label="Number the lines, for reviewers" on={form.lines !== ''} onChange={(on) => put('lines')(on ? '"1"' : '')} />;
+
   return (
     <Dialog
       open={open}
@@ -357,18 +386,20 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
             {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
             {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
             {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
+            {!templated && <Choice label="Columns" value={form.columns} onChange={put('columns')} options={COLUMNS} none="One" />}
             {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
             {!templated && (
-              <label className="flex min-h-control items-center gap-2 self-end text-sm font-semibold">
-                <input type="checkbox" checked={form.justify !== ''} onChange={(e) => put('justify')(e.target.checked ? 'true' : '')} />
-                Line up both edges of the text
-              </label>
+              <div className="flex flex-col self-end">
+                <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
+                {counted}
+              </div>
             )}
           </div>
           <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, fonts, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
           {templated ? (
             <div className="mt-5 grid gap-4 border-t border-divider pt-4 sm:grid-cols-2">
               <AcrossPages form={form} put={put} running={running} />
+              <div className="flex flex-col self-end">{counted}</div>
             </div>
           ) : (
             <EveryPage form={form} put={put} running={running} design={design} expert={expert} />

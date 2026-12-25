@@ -21,6 +21,10 @@ pub(crate) struct Look {
     /// From one line to the next, in ems.
     line: Option<f64>,
     justify: bool,
+    /// How many the text is in, from 1.
+    pub(crate) columns: usize,
+    /// The lines are numbered.
+    pub(crate) lines: bool,
     /// The styles the document made for itself.
     pub(crate) own: Vec<OwnStyle>,
 }
@@ -68,6 +72,8 @@ impl Look {
             size: number(size, "pt"),
             line: number(s.leading, "em").map(|l| l + LETTERS),
             justify: s.justify.as_deref() == Some("true"),
+            columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
+            lines: s.lines.is_some(),
             own: Vec::new(),
         }
     }
@@ -126,6 +132,15 @@ impl Look {
             Some(s) if s >= 11.5 => preamble.replacen("[11pt]", "[12pt]", 1),
             _ => preamble.to_string(),
         };
+        if self.columns > 1 {
+            // It has no more than two of its own.
+            out = out.replacen("pt]{article}", "pt,twocolumn]{article}", 1);
+        }
+        if self.lines {
+            // On the outer side of each of two columns.
+            let sides = if self.columns > 1 { "[switch]" } else { "" };
+            let _ = writeln!(out, "\\usepackage{sides}{{lineno}}\n\\linenumbers");
+        }
         if let Some(f) = &self.font {
             let _ = writeln!(
                 out,

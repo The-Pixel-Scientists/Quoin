@@ -51,7 +51,14 @@ pub struct Running {
     /// Something else is over the pages.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mark_by_hand: bool,
+    /// The first page, often a cover, has none of the header, the footer and
+    /// the number.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare_first: bool,
 }
+
+/// What an edge that the first page is without starts and ends with.
+const NOT_FIRST: (&str, &str) = ("context if here().page() > 1 { ", " }");
 
 /// `words` in large, pale letters from corner to corner of a page of any
 /// size, as the page's `foreground`. They are over the text, or a picture as
@@ -105,19 +112,47 @@ fn around(number: Option<Number>) -> (String, String) {
     }
 }
 
+/// A number with no words beside it, which Typst draws itself but on a first
+/// page that is without.
+fn alone((side, count): Number) -> String {
+    let count = if count { "both: true" } else { "" };
+    let across = across(side);
+    format!("align({across}, context counter(page).display({count}))")
+}
+
 /// An edge with `words`, as Typst. None leaves it to Typst.
-fn edge(words: &str, number: Option<Number>) -> Option<String> {
+fn edge(words: &str, number: Option<Number>, bare_first: bool) -> Option<String> {
     let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
     let (before, after) = around(number);
-    (!words.is_empty()).then(|| format!("{before}{}{after}", escape_markup(&words)))
+    let inside = match words.is_empty() {
+        true => alone(number.filter(|_| bare_first)?),
+        false => format!("{before}{}{after}", escape_markup(&words)),
+    };
+    let (start, end) = if bare_first { NOT_FIRST } else { ("", "") };
+    Some(format!("{start}{inside}{end}"))
+}
+
+/// The edge that `raw` is on the pages that have it, and whether the first is
+/// without.
+fn not_first(raw: &str) -> (&str, bool) {
+    let inside = raw.strip_prefix(NOT_FIRST.0);
+    match inside.and_then(|i| i.strip_suffix(NOT_FIRST.1)) {
+        Some(inside) => (inside, true),
+        None => (raw, false),
+    }
 }
 
 /// The words of an edge and the number beside them, where it is one that
 /// [`edge`] would write.
 fn read_edge(raw: &str) -> Option<(String, Option<Number>)> {
+    let (raw, bare_first) = not_first(raw);
     let numbers = [Side::Left, Side::Center, Side::Right]
         .into_iter()
         .flat_map(|side| [Some((side, false)), Some((side, true))]);
+    let mut lone = numbers.clone().flatten().filter(|_| bare_first);
+    if let Some(number) = lone.find(|n| alone(*n) == raw) {
+        return Some((String::new(), Some(number)));
+    }
     numbers.chain([None]).find_map(|number| {
         let (before, after) = around(number);
         let inner = raw.strip_prefix(&*before)?.strip_suffix(&*after)?;
@@ -168,12 +203,16 @@ fn read_align(raw: &str) -> (bool, Side) {
     at
 }
 
-fn write_align(top: bool, side: Side) -> Option<String> {
-    let across = match side {
+fn across(side: Side) -> &'static str {
+    match side {
         Side::Left => "left",
         Side::Center => "center",
         Side::Right => "right",
-    };
+    }
+}
+
+fn write_align(top: bool, side: Side) -> Option<String> {
+    let across = across(side);
     match (top, side) {
         (false, Side::Center) => None,
         (false, _) => Some(across.into()),
@@ -198,6 +237,11 @@ impl Document {
         let footer = page("footer").map(read_edge);
         out.header_by_hand = header == Some(None);
         out.footer_by_hand = footer == Some(None);
+        let edges = [page("header"), page("footer")].into_iter().flatten();
+        // One by hand may start the same way, and say anything after it.
+        out.bare_first = edges
+            .filter(|raw| read_edge(raw).is_some())
+            .any(|raw| not_first(raw).1);
         for (top, words) in [(true, header.flatten()), (false, footer.flatten())] {
             let Some((words, number)) = words else {
                 continue;
@@ -265,7 +309,8 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         let words_change = want.header != now.header || want.footer != now.footer;
-        let changed = number_moves || words_change;
+        let first_changes = want.bare_first != now.bare_first;
+        let changed = number_moves || words_change || first_changes;
         let mut changes: Vec<(&str, Option<String>)> = Vec::new();
         if changed {
             // What is written, which may not be what shows: words may hide
@@ -287,14 +332,20 @@ impl Document {
             ("footer", false, &want.footer, &now.footer),
         ] {
             // Left as it is written where nothing on it changes.
-            let on = |r: &Running| number_moves && r.numbers.is_some() && r.top == top;
-            if by_hand(top) || !(words != was || on(want) || on(&now)) {
+            let moves = number_moves || first_changes;
+            let on = |r: &Running| moves && r.numbers.is_some() && r.top == top;
+            let first = first_changes && !words.is_empty();
+            if by_hand(top) || !(words != was || first || on(want) || on(&now)) {
                 continue;
             }
             let number = want.numbers.as_deref().filter(|_| want.top == top);
             changes.push((
                 name,
-                edge(words, number.map(|n| (want.side, with_count(n)))),
+                edge(
+                    words,
+                    number.map(|n| (want.side, with_count(n))),
+                    want.bare_first,
+                ),
             ));
         }
 

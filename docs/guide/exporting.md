@@ -201,6 +201,7 @@ work on it:
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
 - Pages you turned on their side stay that way, for wide tables.
+- Columns are kept, though LaTeX has no more than two, and so are numbered lines.
 
 Some things LaTeX would do differently, and those are written out as words: a
 number you set by hand, and citations in a style that puts them in footnotes. The

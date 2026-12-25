@@ -483,9 +483,10 @@ impl Writer<'_> {
         self.ended = Some((self.body.len(), start, settings));
     }
 
-    /// Between the margins of the page, in twentieths of a point.
+    /// Between the margins of the page, or across a column, in twentieths of
+    /// a point.
     fn text_width(&self) -> usize {
-        self.paper.text_width(self.sideways[0])
+        self.paper.column(self.sideways[0])[0]
     }
 
     /// The settings of the section that the writing is in.
@@ -504,6 +505,10 @@ impl Writer<'_> {
                 );
             }
         }
+        // What is across the pages is across the first one too.
+        if self.section == 0 && self.running.bare_first && !self.running.mark.is_empty() {
+            out.push_str("<w:headerReference w:type=\"first\" r:id=\"rheader3\"/>");
+        }
         if !self.notes.is_empty() {
             let _ = write!(
                 out,
@@ -511,7 +516,12 @@ impl Writer<'_> {
                 self.note_format
             );
         }
-        out + &self.paper.section(self.sideways[0]) + "</w:sectPr>"
+        out += &self.paper.section(self.sideways[0]);
+        // Only in the first section, where the first page is.
+        if self.section == 0 && self.running.bare_first {
+            out.push_str("<w:titlePg/>");
+        }
+        out + "</w:sectPr>"
     }
 
     /// Starts a page, and a section where it lies otherwise than the one
@@ -1425,6 +1435,7 @@ impl Writer<'_> {
             ("footer", "1", "", "ftr"),
             ("header", "2", "2", "hdr"),
             ("footer", "2", "2", "ftr"),
+            ("header", "3", "3", "hdr"),
         ];
         let turned = match self.turned {
             true => docx_edges::edges(
@@ -1434,7 +1445,11 @@ impl Writer<'_> {
             ),
             false => [None, None],
         };
-        for (inside, (name, n, id, tag)) in self.edges.iter().chain(&turned).zip(names) {
+        let first = Some(&self.running.mark).filter(|m| self.running.bare_first && !m.is_empty());
+        let first = first.map(|mark| docx_edges::only(mark, self.paper.shorter()));
+        for (inside, (name, n, id, tag)) in
+            self.edges.iter().chain(&turned).chain([&first]).zip(names)
+        {
             let Some(inside) = inside else {
                 continue;
             };

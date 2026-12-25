@@ -155,10 +155,16 @@ fn page(page: &Page) -> String {
             )
         };
     }
+    if page.columns > 1 {
+        let _ = write!(out, ", columns: {}", page.columns);
+    }
     out = format!("#set page({out})\n");
     let rule = Document::open(&out, Config::default()).set_running(&page.running);
     if let Ok(patch) = rule {
         out.replace_range(patch.range, &patch.text);
+    }
+    if page.lines {
+        out.push_str("#set par.line(numbering: \"1\")\n");
     }
     out
 }
