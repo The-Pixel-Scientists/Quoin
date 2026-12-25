@@ -29,6 +29,8 @@ pub(super) struct Look {
     // Of paragraphs.
     pub(super) fill: Option<String>,
     pub(super) bar: Option<String>,
+    /// A line over or under it, and none at its sides.
+    pub(super) line: Option<bool>,
     pub(super) indent: Option<f64>,
     pub(super) align: Option<Align>,
 }
@@ -74,6 +76,11 @@ impl Look {
                         .filter(|c| c != "ffffff")
                 }
                 "pBdr" => {
+                    let has = |side: &str| {
+                        child(n, side).is_some_and(|b| is_on(b) && attr(b, "val") != Some("nil"))
+                    };
+                    let level = has("bottom") || has("top");
+                    out.line = Some(level && !has("left") && !has("right"));
                     out.bar = child(n, "left")
                         .filter(|b| is_on(*b) && attr(*b, "val") != Some("nil"))
                         .map(|b| {
@@ -108,6 +115,7 @@ impl Look {
             raised: self.raised.or(under.raised),
             highlight: self.highlight.or(under.highlight),
             colour: self.colour.or(under.colour),
+            line: self.line.or(under.line),
             mono: self.mono.or(under.mono),
             size: self.size.or(under.size),
             fill: self.fill.or(under.fill),

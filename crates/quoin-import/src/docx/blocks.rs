@@ -134,7 +134,7 @@ impl Word<'_> {
     /// Typst makes the table of contents, once.
     pub(super) fn contents(&mut self, out: &mut Vec<Piece>) {
         if !std::mem::replace(&mut self.outline, true) {
-            out.push(Piece::Block(Block::Outline));
+            out.push(Piece::Block(Block::Outline(None)));
         }
     }
 
@@ -192,7 +192,7 @@ impl Word<'_> {
             f.wraps = 0;
         }
         let boxes = std::mem::take(&mut self.boxes);
-        if was_contents || self.in_contents() || role == Role::Contents {
+        if was_contents || line.contents || role == Role::Contents {
             self.contents(out);
             self.section_end(settings, out);
             return;
@@ -225,12 +225,40 @@ impl Word<'_> {
             line.done.clear();
         }
         let page_break = line.page_break;
+        let ruled = self.ruled(node, &line, &role, style.as_deref());
         self.place(line, role, style.as_deref(), settings, out);
+        if ruled {
+            out.push(Piece::Block(Block::Rule));
+        }
         if page_break {
             out.push(Piece::Block(Block::PageBreak));
         }
         out.extend(boxes.into_iter().map(Piece::Block));
         self.section_end(settings, out);
+    }
+
+    /// Whether a line goes across the page under the paragraph `node`. Word
+    /// draws one as a shape, or as the lower border of the paragraph above
+    /// it, which is empty when the line stands on its own.
+    fn ruled(&self, node: Node, line: &Line, role: &Role, style: Option<&str>) -> bool {
+        // A column that fits its words has no width to give a line.
+        if node.ancestors().any(|n| n.tag_name().name() == "tc") {
+            return false;
+        }
+        let shape =
+            |n: Node| n.tag_name().name() == "rect" && attr(n, "hr").is_some_and(|v| v != "f");
+        if node.descendants().any(shape) {
+            return true;
+        }
+        let of = |n: Node| child(n, "pPr").and_then(|p| Look::read(None, Some(p)).line);
+        let own = of(node);
+        if is_empty(&line.done) {
+            let line = own.or_else(|| self.styles.look(style?).line);
+            return line == Some(true);
+        }
+        // Paragraphs in a row with the same border share the line.
+        let next = node.next_siblings().skip(1).find(Node::is_element);
+        *role == Role::Body && own == Some(true) && next.and_then(of) != Some(true)
     }
 
     /// The new page that a paragraph's settings ask for after it, which may
@@ -268,11 +296,7 @@ impl Word<'_> {
             numbered,
             ..
         } = line;
-        let empty = runs.iter().all(|r| match r {
-            Inline::Text(t) => t.trim().is_empty(),
-            Inline::LineBreak => true,
-            _ => false,
-        });
+        let empty = is_empty(&runs);
         if role == Role::Code {
             // Empty lines are part of code.
             out.push(Piece::Code(lines(&runs)));
@@ -756,4 +780,13 @@ fn is_blank(table: &Block) -> bool {
     };
     let mut cells = t.header.iter().chain(&t.rows).flatten();
     cells.all(|c| c.blocks.is_empty())
+}
+
+/// Whether `runs` print nothing.
+fn is_empty(runs: &[Inline]) -> bool {
+    runs.iter().all(|r| match r {
+        Inline::Text(t) => t.trim().is_empty(),
+        Inline::LineBreak => true,
+        _ => false,
+    })
 }

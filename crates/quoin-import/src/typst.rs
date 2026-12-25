@@ -344,7 +344,8 @@ fn block(b: &Block) -> String {
         }
         Block::PageBreak => "#pagebreak()".into(),
         Block::Turn(side) => format!("#set page(flipped: {side})"),
-        Block::Outline => "#outline()".into(),
+        Block::Outline(None) => "#outline()".into(),
+        Block::Outline(Some(depth)) => format!("#outline(depth: {depth})"),
         Block::Index(columns) => format!("#index-list(title: none, columns: {columns})"),
         Block::Math { typst, label } => {
             let label = label

@@ -426,6 +426,64 @@ fn a_table_of_contents_is_typsts_to_make() {
     assert_eq!(text, "#outline()\n\n= Findings");
 }
 
+/// Typst lists every heading unless it is told where to stop.
+#[test]
+fn contents_go_as_deep_as_they_went() {
+    let contents = |field: &str| {
+        let line = format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC </w:instrText></w:r><w:r><w:instrText>{field}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+            t("One 1")
+        );
+        let (text, _) = body(&[line, p("H1", &t("One")), p("H2", &t("Two"))].concat());
+        text.split("\n\n").next().unwrap().to_string()
+    };
+    assert_eq!(contents(r#"\o "1-1" \h"#), "#outline(depth: 1)");
+    assert_eq!(contents(r#"\o "1-2" \h"#), "#outline()");
+    assert_eq!(contents(r#"\t "One,1""#), "#outline()");
+}
+
+#[test]
+fn lines_across_the_page_are_kept() {
+    let border = |sides: &str| {
+        let sides: String = (sides.split(' '))
+            .map(|s| format!(r#"<w:{s} w:val="single" w:sz="6"/>"#))
+            .collect();
+        format!("<w:pPr><w:pBdr>{sides}</w:pBdr></w:pPr>")
+    };
+    let (bottom, all) = (border("bottom"), border("top left bottom right"));
+    let shape = r#"<w:r><w:pict><v:rect style="width:0;height:1.5pt" o:hr="t" xmlns:o="urn:schemas-microsoft-com:office:office"/></w:pict></w:r>"#;
+    let (text, notes) = body(
+        &[
+            p("Normal", &t("One")),
+            format!("<w:p>{shape}</w:p>"),
+            // What Word makes of three dashes.
+            format!("<w:p>{bottom}{}</w:p>", t("Two")),
+            // These two share one line.
+            format!("<w:p>{bottom}{}</w:p>", t("Three")),
+            format!("<w:p>{bottom}{}</w:p>", t("Four")),
+            p("Normal", &t("Five")),
+            format!("<w:p>{bottom}</w:p>"),
+            format!("<w:p>{all}{}</w:p>", t("Six")),
+        ]
+        .concat(),
+    );
+    let line = "#line(length: 100%)";
+    assert_eq!(
+        text,
+        [
+            "One",
+            line,
+            "Two\n\nThree\n\nFour",
+            line,
+            "Five",
+            line,
+            "Six"
+        ]
+        .join("\n\n")
+    );
+    assert_eq!(notes, Vec::<String>::new());
+}
+
 #[test]
 fn an_index_is_made_again_from_the_words_marked_for_it() {
     let mark = |field: &str| {

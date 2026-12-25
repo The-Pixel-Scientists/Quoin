@@ -18,6 +18,7 @@ mod colours;
 pub mod copies;
 pub mod data;
 mod docx;
+mod docx_cites;
 mod docx_contents;
 mod docx_edges;
 mod dom;
@@ -44,6 +45,7 @@ mod references;
 mod remarks;
 pub use references::{Beside, Numbered, Printed};
 pub use remarks::{Remark, Said};
+mod rules;
 mod sizes;
 pub mod sources;
 mod stories;
@@ -1336,6 +1338,7 @@ fn html_library(row: Option<usize>) -> Library {
     laid_out::keep_words(&mut library);
     numbers::keep_patterns(&mut library);
     equation_numbers::keep(&mut library);
+    rules::keep(&mut library);
     library
 }
 

@@ -19,12 +19,14 @@ use std::io::{Cursor, Write};
 use quoin_source::Running;
 use typst::foundations::{NativeElement, Recipe, Selector, Transformation};
 use typst::layout::PagebreakElem;
+use typst::model::{Document as _, DocumentInfo};
 use typst::syntax::Span;
 use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
 use crate::colours;
-use crate::docx_contents::{self, Pages};
+use crate::docx_cites::{self, Cites};
+use crate::docx_contents::{self, FIELD_END, Pages};
 use crate::docx_edges;
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
@@ -98,6 +100,8 @@ pub(crate) fn docx(
         side: None,
         pictures: 0,
         figure_alt: None,
+        cites: Cites::of(document, world),
+        info: document.info().clone(),
         remarks: Remarks::new(remarks),
         remarks_in_note: String::new(),
     };
@@ -271,6 +275,7 @@ pub(crate) struct RunStyle {
     strike: bool,
     underline: bool,
     highlight: bool,
+    small_caps: bool,
     colour: Option<[u8; 6]>,
     /// The document's own style they are in, if any.
     own: Option<usize>,
@@ -291,6 +296,7 @@ pub(crate) fn library(row: Option<usize>) -> Library {
         Span::detached(),
     ));
     turns::keep(&mut library);
+    docx_cites::keep(&mut library);
     library
 }
 
@@ -351,6 +357,8 @@ pub(crate) struct Writer<'a> {
     /// The side the paragraphs started here are set to.
     side: Option<&'static str>,
     pictures: usize,
+    cites: Cites,
+    info: DocumentInfo,
     remarks: Remarks<'a>,
     /// The marks of comments on a footnote's words. Word takes none in
     /// there, so they go on its number.
@@ -567,6 +575,9 @@ impl Writer<'_> {
         if style.italic {
             props.push_str("<w:i/>");
         }
+        if style.small_caps {
+            props.push_str("<w:smallCaps/>");
+        }
         if style.strike {
             props.push_str("<w:strike/>");
         }
@@ -624,10 +635,37 @@ impl Writer<'_> {
         self.bookmark(el);
         let outside = self.in_contents;
         self.in_contents |= attr(el, "role") == Some("doc-toc");
-        if attr(el, "role") != Some("doc-toc") || !self.contents(el) {
+        if attr(el, "role") == Some("doc-bibliography") {
+            self.works(el);
+        } else if attr(el, "role") != Some("doc-toc") || !self.contents(el) {
             self.block_named(el, &name);
         }
         self.in_contents = outside;
+    }
+
+    /// The list of works, which is one field under its heading.
+    fn works(&mut self, el: &HtmlElement) {
+        self.finish_paragraph();
+        for child in &el.children {
+            let HtmlNode::Element(c) = child else {
+                self.inline(child, RunStyle::default());
+                continue;
+            };
+            let at = self.body.len();
+            self.block(c);
+            self.finish_paragraph();
+            let list = !matches!(tag(c).as_bytes(), [b'h', b'1'..=b'6']);
+            let Some(field) = self.cites.list().filter(|_| list) else {
+                continue;
+            };
+            if let (Some(first), Some(last)) =
+                (first_words(&self.body[at..]), self.body.rfind("</w:p>"))
+                && at + first <= last
+            {
+                self.body.insert_str(last, FIELD_END);
+                self.body.insert_str(at + first, &field);
+            }
+        }
     }
 
     fn block_named(&mut self, el: &HtmlElement, name: &str) {
@@ -906,6 +944,19 @@ impl Writer<'_> {
                         }
                         return;
                     }
+                    "span"
+                        if !self.in_contents
+                            && let Some(field) = self.cites.field(el) =>
+                    {
+                        let p = self.paragraph();
+                        p.xml.push_str(&field);
+                        p.last = None;
+                        self.inlines(el, s);
+                        let p = self.paragraph();
+                        p.xml.push_str(FIELD_END);
+                        p.last = None;
+                        return;
+                    }
                     "span" if let Some(entry) = index::entry(el) => {
                         if !self.in_contents {
                             let p = self.paragraph();
@@ -922,6 +973,7 @@ impl Writer<'_> {
                         s.bold |=
                             css.contains("font-weight: bold") || css.contains("font-weight: 700");
                         s.italic |= css.contains("font-style: italic");
+                        s.small_caps |= css.contains("small-caps");
                         s.colour = colours::of(el).or(s.colour);
                         s.own = own_styles::of(el, &self.look.own).or(s.own);
                     }
@@ -983,8 +1035,8 @@ impl Writer<'_> {
             self.paragraph = outer;
             inner
         };
-        // Word shows the contents as plain words.
-        let plain = self.in_contents;
+        // Only a way out of the document looks like one, as on the pages.
+        let plain = href.starts_with('#');
         let styled = |inner: String| {
             inner
                 .replace(
@@ -1265,6 +1317,23 @@ impl Writer<'_> {
         self.body.push_str("<w:p/>");
     }
 
+    /// What the file says of itself.
+    fn core(&self) -> String {
+        let mut out = String::from(CORE);
+        let mut put = |name: &str, words: &str| {
+            if !words.is_empty() {
+                let _ = write!(out, "<{name}>{}</{name}>", escape(words));
+            }
+        };
+        put("dc:title", self.title.as_deref().unwrap_or_default());
+        put("dc:creator", &self.info.author.join("; "));
+        put("cp:keywords", &self.info.keywords.join(", "));
+        let about = self.info.description.as_deref();
+        put("dc:description", about.unwrap_or_default());
+        out.push_str("</cp:coreProperties>");
+        out
+    }
+
     fn package(mut self) -> Result<Vec<u8>, String> {
         let look = self.look;
         use zip::write::SimpleFileOptions;
@@ -1340,14 +1409,17 @@ impl Writer<'_> {
             );
             put("word/commentsExtended.xml", part.as_bytes())?;
         }
+        let mut package_rels = PACKAGE_RELS.to_owned();
+        if let Some(properties) = self.cites.properties() {
+            types.push_str(CONTENT_TYPE_CUSTOM);
+            package_rels.push_str(REL_CUSTOM);
+            put("docProps/custom.xml", properties.as_bytes())?;
+        }
         types.push_str("</Types>");
+        package_rels.push_str("</Relationships>");
         put("[Content_Types].xml", types.as_bytes())?;
-        put("_rels/.rels", PACKAGE_RELS.as_bytes())?;
-        let title = escape(self.title.as_deref().unwrap_or(""));
-        put(
-            "docProps/core.xml",
-            CORE.replace("{title}", &title).as_bytes(),
-        )?;
+        put("_rels/.rels", package_rels.as_bytes())?;
+        put("docProps/core.xml", self.core().as_bytes())?;
 
         if !self.footnotes.is_empty() {
             rels.push_str(REL_FOOTNOTES);
@@ -1457,10 +1529,12 @@ const CONTENT_TYPES_TAIL: &str = r#"<Override PartName="/word/document.xml" Cont
 const CONTENT_TYPE_FOOTNOTES: &str = r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>"#;
 
 const PACKAGE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#;
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>"#;
+const REL_CUSTOM: &str = r#"<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>"#;
+const CONTENT_TYPE_CUSTOM: &str = r#"<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>"#;
 
 const CORE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title></cp:coreProperties>"#;
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">"#;
 
 const RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;

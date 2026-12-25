@@ -260,6 +260,17 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
 }
 
 #[test]
+fn contents_go_as_deep_as_they_went() {
+    let text = "\\tableofcontents\n\\section{One}\n\\subsection{Two}\n\\subsubsection{Three}";
+    let first = |setup: &str| {
+        let (text, _) = body(setup, text);
+        text.split("\n\n").next().unwrap().to_string()
+    };
+    assert_eq!(first(""), "#outline()");
+    assert_eq!(first("\\setcounter{tocdepth}{2}"), "#outline(depth: 2)");
+}
+
+#[test]
 fn headings_numbered_by_hand_are_not_numbered_twice() {
     let (text, notes) = body(
         "\\setcounter{secnumdepth}{0}",

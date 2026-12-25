@@ -160,6 +160,7 @@ fn read_with(
             .unwrap_or_default();
     }
     word.finish(&mut doc);
+    doc.list_contents_to(contents_levels(body).unwrap_or(0));
     Ok(doc)
 }
 
@@ -205,6 +206,40 @@ fn comments(bytes: &[u8]) -> Option<remarks::Found> {
     };
     let extended = part("commentsExtended");
     Some(remarks::read(&part("comments")?, extended.as_deref()))
+}
+
+/// How many levels of heading the table of contents in `body` lists, from a
+/// field such as `TOC \\o "1-3" \\h`.
+fn contents_levels(body: Node) -> Option<usize> {
+    let is_toc = |t: &str| t.trim_start().starts_with("TOC");
+    let levels = |field: &str| {
+        let (_, rest) = field.split_once("\\o")?;
+        let (_, last) = rest.split('"').nth(1)?.split_once('-')?;
+        last.trim().parse().ok()
+    };
+    let mut nodes = body.descendants();
+    while let Some(n) = nodes.next() {
+        let mut field = match n.tag_name().name() {
+            "fldSimple" => attr(n, "instr").unwrap_or_default().to_string(),
+            "instrText" => n.text().unwrap_or_default().to_string(),
+            _ => continue,
+        };
+        if !is_toc(&field) {
+            continue;
+        }
+        // Word may break it up over several runs.
+        if n.tag_name().name() == "instrText" {
+            let rest = nodes
+                .by_ref()
+                .take_while(|n| n.tag_name().name() != "fldChar")
+                .filter(|n| n.tag_name().name() == "instrText");
+            field.extend(rest.filter_map(|n| n.text()));
+        }
+        if let Some(levels) = levels(&field) {
+            return Some(levels);
+        }
+    }
+    None
 }
 
 /// A part of the file with its own paper, which its last paragraph names.

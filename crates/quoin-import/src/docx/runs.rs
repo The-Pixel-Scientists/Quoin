@@ -52,6 +52,8 @@ pub(super) struct Line {
     pub(super) page_break: bool,
     /// The index begins after this many runs.
     pub(super) index: Option<usize>,
+    /// The table of contents begins in it, and may end in it too.
+    pub(super) contents: bool,
     /// The list of works cited does.
     pub(super) works: Option<usize>,
     /// Starts of comments, waiting for the next words.
@@ -454,6 +456,10 @@ impl Word<'_> {
                 Some(name) => Wrap::Jump(name.clone()),
                 None => Wrap::Nothing,
             },
+            Some("TOC") => {
+                line.contents = true;
+                Wrap::Nothing
+            }
             Some("INDEX") => {
                 let columns = rest.skip_while(|w| *w != "\\c").nth(1);
                 match (&mut self.index, columns) {

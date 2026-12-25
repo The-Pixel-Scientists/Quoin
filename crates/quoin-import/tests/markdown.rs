@@ -288,6 +288,20 @@ fn settings_and_boxes_of_quarto() {
 }
 
 #[test]
+fn contents_go_as_deep_as_they_went() {
+    let first = |settings: &str| {
+        let text = format!(
+            "---\ntitle: Sea\ntoc: true\n{settings}---\n# One\n\n## Two\n\n### Three\n\n#### Four\n"
+        );
+        let (text, _) = reads("a.qmd", &text);
+        text.split("\n\n").nth(1).unwrap().to_string()
+    };
+    assert_eq!(first(""), "#outline(depth: 3)");
+    assert_eq!(first("toc-depth: 2\n"), "#outline(depth: 2)");
+    assert_eq!(first("toc-depth: 5\n"), "#outline()");
+}
+
+#[test]
 fn code_that_would_run_is_words() {
     let (text, notes) = reads(
         "a.Rmd",

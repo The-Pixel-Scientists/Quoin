@@ -41,6 +41,23 @@ pub struct Doc {
     pub blocks: Vec<Block>,
 }
 
+impl Doc {
+    /// Has the table of contents list `levels` of headings and no more.
+    /// Typst lists them all, which is the same when none are deeper.
+    pub fn list_contents_to(&mut self, levels: usize) {
+        let deeper =
+            |b: &Block| matches!(b, Block::Heading { level, .. } if usize::from(*level) > levels);
+        if levels == 0 || !self.blocks.iter().any(deeper) {
+            return;
+        }
+        for b in &mut self.blocks {
+            if let Block::Outline(depth) = b {
+                *depth = Some(levels);
+            }
+        }
+    }
+}
+
 /// Which equations on their own lines have a number.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Equations {
@@ -146,8 +163,8 @@ pub enum Block {
     PageBreak,
     /// The pages from here on lie on their side, or stand upright again.
     Turn(bool),
-    /// The table of contents.
-    Outline,
+    /// The table of contents, to this level when there are headings below it.
+    Outline(Option<usize>),
     /// The index, in this many columns, of the words marked for it.
     Index(u8),
     /// The works cited, from a file in the document folder.
@@ -395,7 +412,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Rule
             | Block::PageBreak
             | Block::Turn(_)
-            | Block::Outline
+            | Block::Outline(_)
             | Block::Index(_) => {}
         }
     }
