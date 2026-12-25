@@ -215,6 +215,7 @@ fn one(node: Node, depth: usize) -> Vec<Item> {
             out
         }
         "m" => vec![matrix(node, "#none", depth)],
+        "eqArr" if spread(node) => before_number(node, depth),
         "eqArr" => lines(node, depth),
         // Settings, and what a change was from.
         name if name.ends_with("Pr") || matches!(name, "del" | "moveFrom") => Vec::new(),
@@ -316,6 +317,42 @@ fn lines(node: Node, depth: usize) -> Vec<Item> {
             out.push(Item::Row);
         }
         out.extend(children(line, depth));
+    }
+    out
+}
+
+/// Whether this array is as wide as the line, which Word uses to keep a
+/// number, written after a "#", away from its equation.
+fn spread(node: Node) -> bool {
+    let wide = child(node, "eqArrPr").and_then(|p| child(p, "maxDist"));
+    wide.is_some_and(is_on) && node.descendants().any(is_number_sign)
+}
+
+fn is_number_sign(node: Node) -> bool {
+    node.tag_name().name() == "r" && run_text(node).contains('#')
+}
+
+/// Whether an equation has a number at its side.
+pub fn has_number(node: Node) -> bool {
+    node.descendants()
+        .any(|n| n.tag_name().name() == "eqArr" && spread(n))
+}
+
+/// The lines of an equation without their numbers.
+fn before_number(node: Node, depth: usize) -> Vec<Item> {
+    let mut out = Vec::new();
+    for line in elements(node).filter(|n| n.tag_name().name() == "e") {
+        if !out.is_empty() {
+            out.push(Item::Row);
+        }
+        for n in elements(line) {
+            if is_number_sign(n) {
+                let text = run_text(n);
+                out.extend(characters(text.split('#').next().unwrap_or_default()));
+                break;
+            }
+            out.extend(one(n, depth + 1));
+        }
     }
     out
 }

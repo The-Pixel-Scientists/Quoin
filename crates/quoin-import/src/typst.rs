@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{INDEX_FILE, STYLES_FILE};
+use quoin_source::{Config, Document, INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference, Table,
@@ -24,10 +24,12 @@ pub fn write(doc: &Doc) -> String {
     let title = doc
         .title
         .as_deref()
-        .or_else(|| first_heading(&doc.blocks))
+        .or_else(|| first_heading(&doc.blocks, true))
         .map(plain)
         .filter(|t| !t.trim().is_empty())
         .or_else(|| doc.name.clone())
+        .or_else(|| first_heading(&doc.blocks, false).map(plain))
+        .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Untitled".into());
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let _ = write!(out, "#set document(title: {}", string(title.trim()));
@@ -41,7 +43,7 @@ pub fn write(doc: &Doc) -> String {
             let _ = write!(out, ", author: ({})", names.join(", "));
         }
     }
-    let _ = writeln!(out, ")\n#set page({})", page(&doc.page));
+    let _ = write!(out, ")\n{}", page(&doc.page));
     let (lang, region) = language(doc.language.as_deref());
     let _ = write!(out, "#set text(lang: {}", string(&lang));
     if let Some(region) = region {
@@ -115,6 +117,7 @@ pub fn write(doc: &Doc) -> String {
     out
 }
 
+/// The rule for the pages, as Quoin's own settings write it.
 fn page(page: &Page) -> String {
     let mut out = match &page.size {
         PageSize::Named(name, flipped) => {
@@ -134,8 +137,10 @@ fn page(page: &Page) -> String {
             )
         };
     }
-    if page.numbered {
-        out.push_str(", numbering: \"1\"");
+    out = format!("#set page({out})\n");
+    let rule = Document::open(&out, Config::default()).set_running(&page.running);
+    if let Ok(patch) = rule {
+        out.replace_range(patch.range, &patch.text);
     }
     out
 }
@@ -146,9 +151,10 @@ pub fn number(n: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn first_heading(blocks: &[Block]) -> Option<&[Inline]> {
+/// The title, or the first heading that is not one.
+fn first_heading(blocks: &[Block], title: bool) -> Option<&[Inline]> {
     blocks.iter().find_map(|b| match b {
-        Block::Heading { body, .. } => Some(body.as_slice()),
+        Block::Heading { level, body, .. } if (*level == 0) == title => Some(body.as_slice()),
         _ => None,
     })
 }

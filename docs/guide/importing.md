@@ -23,16 +23,20 @@ These come across:
 
 - the title, headings, lists, tables, captions, cross-references and links
 - pictures, with their alt text
-- footnotes and equations. Endnotes become footnotes
+- footnotes and equations, with their numbers. Endnotes become footnotes
+- heading numbers, also when they were typed by hand, and words such as
+  "Section 2.1" or "Figure 3" that point to one. They keep up from then on
 - styles the document made for itself, as [styles of your own](styles.md) that
   you can use and change
 - an [index](index-glossary.md), with the words marked for it
-- page size, margins, page numbers, text size and language
+- page size, margins, text size and language
+- the header, the footer and the page number, which you can change in **Settings**
 - comments, with their answers, on the words they were on
 
 These do not:
 
-- fonts, columns, headers and footers
+- fonts and columns
+- pictures in the header or footer, and any that are only for some pages
 - hidden text and old Windows drawings
 - macros, which Quoin never reads
 
@@ -46,8 +50,9 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
 These come across: sections, contents, labels and references, citations and
 their BibTeX file, equations, theorems, tables, figures, footnotes, lists, code,
-page size, margins and text size. Commands the document defines for itself are
-worked out as they are read.
+page size, margins, text size, and headers and footers set with `fancyhdr` or
+`scrlayer-scrpage`. Commands the document defines for itself are worked out as
+they are read.
 
 Words marked with `\index` come across too, and so does the
 [index](index-glossary.md) made from them.

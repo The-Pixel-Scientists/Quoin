@@ -8,6 +8,7 @@
 //! here: the caller gets the files and decides where they go.
 
 mod docx;
+mod edges;
 mod html;
 mod latex;
 mod markdown;

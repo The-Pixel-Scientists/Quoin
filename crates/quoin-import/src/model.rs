@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::{Entry, StyleLook};
+use quoin_source::{Entry, Running, StyleLook};
 
 pub use crate::numbers::Form;
 
@@ -52,7 +52,8 @@ pub struct Page {
     pub size: PageSize,
     /// Top, right, bottom and left, in centimetres.
     pub margins: Option<[f64; 4]>,
-    pub numbered: bool,
+    /// The header, the footer and the page number.
+    pub running: Running,
 }
 
 impl Default for Page {
@@ -60,7 +61,10 @@ impl Default for Page {
         Self {
             size: PageSize::Named("a4", false),
             margins: None,
-            numbered: true,
+            running: Running {
+                numbers: Some("\"1\"".into()),
+                ..Running::default()
+            },
         }
     }
 }

@@ -9,6 +9,9 @@
 //! the pieces into blocks, where neighbours make lists, code and figures.
 
 mod blocks;
+mod edges;
+mod equations;
+mod links;
 mod package;
 mod remarks;
 mod reviewed;
@@ -20,21 +23,22 @@ mod template;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
+use quoin_source::Running;
 use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
-use crate::model::{
-    Block, Doc, Inline, Page, PageSize, Reference, Style as DocStyle, each_label, each_run,
-    each_runs, plain,
-};
+use crate::edges::{Edge, settle};
+use crate::model::{Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain};
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
-use crate::xml::{attr, child, elements};
+use crate::xml::{attr, child, elements, is_on};
 
+use blocks::without_mark;
 use package::{Package, Relation};
+use remarks::without_signs;
 pub use remarks::{Remark, Said};
 pub use reviewed::{Returned, returned};
-use runs::{Field, is_page_field};
+use runs::Field;
 use styles::{Numbering, Styles, style_name, twips};
 pub use template::{Template, template};
 
@@ -101,6 +105,7 @@ fn read_with(
         boxes: Vec::new(),
         waiting: Vec::new(),
         labels: HashMap::new(),
+        equations: equations::Counted::default(),
         signs,
         signs_waiting: String::new(),
         sections: Vec::new(),
@@ -207,6 +212,11 @@ struct Section {
     runs_on: bool,
 }
 
+/// Whether a setting such as `titlePg` is there and on.
+fn is_set(node: Node, name: &str) -> bool {
+    child(node, name).is_some_and(is_on)
+}
+
 struct Word<'a> {
     package: Package,
     pictures: &'a mut Pictures,
@@ -239,15 +249,17 @@ struct Word<'a> {
     sections: Vec<Section>,
     /// The document's paper.
     size: PageSize,
-    /// What each bookmark is on, by the label that got.
-    labels: HashMap<String, Target>,
+    /// The label that what each bookmark is on got.
+    labels: HashMap<String, (String, Target)>,
+    equations: equations::Counted,
 }
 
-#[derive(Debug, Clone)]
-struct Target {
-    label: String,
-    /// A figure or table, which Typst can name in a reference.
-    figure: bool,
+/// What a label is on. Typst can name all but a place in a reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Place,
+    Figure,
+    Equation,
 }
 
 impl Word<'_> {
@@ -284,7 +296,7 @@ impl Word<'_> {
     }
 
     /// A label for a heading or a figure, which `bookmarks` then point at.
-    fn label(&mut self, words: &str, figure: bool, bookmarks: &[String]) -> String {
+    fn label(&mut self, words: &str, target: Target, bookmarks: &[String]) -> String {
         let mut base: String = words
             .to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -300,24 +312,20 @@ impl Word<'_> {
         if base.is_empty() {
             base = "part".into();
         }
-        if figure {
-            base = format!("fig-{base}");
+        match target {
+            Target::Place => {}
+            Target::Figure => base = format!("fig-{base}"),
+            Target::Equation => base = "equation".into(),
         }
-        let taken: HashSet<&String> = self.labels.values().map(|t| &t.label).collect();
+        let taken: HashSet<&String> = self.labels.values().map(|(label, _)| label).collect();
         let mut label = base.clone();
         let mut n = 2;
-        while taken.contains(&label) {
+        while taken.contains(&label) || self.has_number(&label) {
             label = format!("{base}-{n}");
             n += 1;
         }
         for b in bookmarks {
-            self.labels.insert(
-                b.clone(),
-                Target {
-                    label: label.clone(),
-                    figure,
-                },
-            );
+            self.labels.insert(b.clone(), (label.clone(), target));
         }
         label
     }
@@ -372,45 +380,6 @@ impl Word<'_> {
         if sections.windows(2).any(|w| shape(&w[0]) != shape(&w[1])) {
             self.notes.add(Kind::Sections, "");
         }
-        let mut numbered = false;
-        for s in &sections {
-            for r in elements(*s) {
-                let name = r.tag_name().name();
-                if !matches!(name, "headerReference" | "footerReference") {
-                    continue;
-                }
-                let Some(part) = attr(r, "id").and_then(|id| self.relations.get(id)).cloned()
-                else {
-                    continue;
-                };
-                let Some(text) = self.package.part(&part.target) else {
-                    continue;
-                };
-                let Ok(tree) = Document::parse(&text) else {
-                    continue;
-                };
-                let mut words = String::new();
-                for n in tree.descendants() {
-                    match n.tag_name().name() {
-                        "instrText" => {
-                            numbered |= is_page_field(n.text().unwrap_or_default());
-                        }
-                        "fldSimple" => {
-                            numbered |= is_page_field(attr(n, "instr").unwrap_or_default());
-                        }
-                        "t" => words.push_str(n.text().unwrap_or_default()),
-                        "p" => words.push(' '),
-                        _ => {}
-                    }
-                }
-                let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-                // "Page 3 of 12" is the page number and nothing more.
-                let bare = words.to_lowercase().replace("page", "").replace("of", "");
-                if bare.chars().any(char::is_alphabetic) {
-                    self.notes.add(Kind::HeadersFooters, format!("“{words}”"));
-                }
-            }
-        }
         let on_side = |s: &Node| {
             let size = child(*s, "pgSz");
             let get = |name: &str| size.and_then(|s| twips(s, name));
@@ -427,13 +396,15 @@ impl Word<'_> {
         // document starts.
         let same = sections
             .iter()
-            .rfind(|s| on_side(s) == self.sections[0].side);
-        let Some(last) = same else {
+            .rposition(|s| on_side(s) == self.sections[0].side);
+        let Some(at) = same else {
             return Page {
-                numbered,
+                running: Running::default(),
                 ..Default::default()
             };
         };
+        let last = &sections[at];
+        let running = self.running(&sections, at);
         let size = child(*last, "pgSz");
         let get = |name: &str| size.and_then(|s| twips(s, name)).filter(|v| *v > 1.0);
         let size = match (get("w"), get("h")) {
@@ -447,12 +418,74 @@ impl Word<'_> {
         Page {
             size,
             margins,
-            numbered,
+            running,
         }
+    }
+
+    /// The header, the footer and the page number of section `at`, which
+    /// all pages get, and notes on what the others have.
+    fn running(&mut self, sections: &[Node], at: usize) -> Running {
+        let settings = self.relations.values().find(|r| r.kind == "settings");
+        let settings = settings.map(|r| r.target.clone());
+        let settings = settings.and_then(|t| self.package.part(&t));
+        let facing = settings
+            .as_deref()
+            .and_then(|t| Document::parse(t).ok())
+            .is_some_and(|t| is_set(t.root_element(), "evenAndOddHeaders"));
+        // A section without one of its own goes on with that of the one
+        // before.
+        let mut now: HashMap<(&str, &str), String> = HashMap::new();
+        let mut chosen = [None, None];
+        let mut others: Vec<String> = Vec::new();
+        for (i, s) in sections.iter().enumerate() {
+            for r in elements(*s) {
+                let kind = r.tag_name().name();
+                let part = attr(r, "id").and_then(|id| self.relations.get(id));
+                if let ("headerReference" | "footerReference", Some(part)) = (kind, part) {
+                    let which = attr(r, "type").unwrap_or("default");
+                    now.insert((kind, which), part.target.clone());
+                }
+            }
+            let kinds = ["headerReference", "footerReference"];
+            if i == at {
+                chosen = kinds.map(|k| now.get(&(k, "default")).cloned());
+            }
+            let used = [
+                ("default", true),
+                ("first", is_set(*s, "titlePg")),
+                ("even", facing),
+            ];
+            for (which, _) in used.into_iter().filter(|(_, used)| *used) {
+                others.extend(kinds.iter().filter_map(|k| now.get(&(*k, which)).cloned()));
+            }
+        }
+        others.retain(|o| !chosen.contains(&Some(o.clone())));
+        let mut read = |part: &String| {
+            let text = self.package.part(part);
+            text.map_or_else(Edge::default, |t| Edge::read(&t, &self.styles))
+        };
+        let [header, footer] = chosen.map(|c| c.as_ref().map(&mut read).unwrap_or_default());
+        let others: Vec<Edge> = others.iter().map(&mut read).collect();
+
+        let first = is_set(sections[at], "titlePg")
+            && !(header.words.is_empty() && footer.words.is_empty());
+        if first {
+            self.notes.add(Kind::EveryPage, "");
+        }
+        let format = child(sections[at], "pgNumType").and_then(|n| attr(n, "fmt"));
+        let sign = match format {
+            Some("lowerRoman") => "i",
+            Some("upperRoman") => "I",
+            Some("lowerLetter") => "a",
+            Some("upperLetter") => "A",
+            _ => "1",
+        };
+        settle(header, footer, &others, sign, self.notes)
     }
 
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
+        title_by_its_words(doc);
         // Only the first title is one.
         let mut titled = false;
         for b in &mut doc.blocks {
@@ -481,55 +514,61 @@ impl Word<'_> {
 
         tidy_page_breaks(&mut doc.blocks);
 
-        let mut used = HashSet::new();
-        let labels = &self.labels;
-        let own_notes = &mut *self.notes;
-        each_runs(&mut doc.blocks, &mut |runs| {
-            each_run(runs, &mut |run| match run {
-                Inline::Link { url, body } if url.trim().is_empty() || url.len() > 8000 => {
-                    *run = Inline::Text(plain(body));
-                }
-                Inline::Jump { label, body } => {
-                    let words = plain(body);
-                    match labels.get(label.as_str()) {
-                        Some(t) => {
-                            used.insert(t.label.clone());
-                            // "Figure 3" keeps up with its number; "see
-                            // below" stays as it is.
-                            let counts = words.trim().ends_with(|c: char| c.is_ascii_digit());
-                            if t.figure && counts {
-                                *run = Inline::Reference(t.label.clone(), Reference::Full);
-                            } else {
-                                *label = t.label.clone();
-                            }
-                        }
-                        None => {
-                            // Word hides its own names behind a "_".
-                            if !label.starts_with('_') {
-                                own_notes.add(Kind::LinkBroken, words.trim());
-                            }
-                            *run = Inline::Text(words);
-                        }
-                    }
-                }
-                _ => {}
-            })
-        });
-        each_label(&mut doc.blocks, &mut |label| {
-            if label.as_ref().is_some_and(|l| !used.contains(l)) {
-                *label = None;
-            }
-        });
+        self.settle_links(doc);
         doc.heading_colour = self.styles.heading_colour();
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
     }
 }
 
+/// The first words are the title when the file's own title says the same,
+/// whatever they look like.
+fn title_by_its_words(doc: &mut Doc) {
+    let is_title = |b: &Block| matches!(b, Block::Heading { level: 0, .. });
+    let Some(name) = doc.name.as_deref() else {
+        return;
+    };
+    if doc.blocks.iter().any(is_title) {
+        return;
+    }
+    let same = |runs: &[Inline]| {
+        let (words, name) = (without_signs(&plain(runs)), name.to_lowercase());
+        words
+            .to_lowercase()
+            .split_whitespace()
+            .eq(name.split_whitespace())
+    };
+    for b in &mut doc.blocks {
+        let first = match &mut *b {
+            Block::PageBreak | Block::Picture(_) => continue,
+            Block::Aligned(_, inner) => match inner.as_mut_slice() {
+                [only] => only,
+                _ => return,
+            },
+            other => other,
+        };
+        let (Block::Paragraph(runs) | Block::Styled { body: runs, .. }) = first else {
+            return;
+        };
+        if same(runs) {
+            let body = without_mark(std::mem::take(runs), Mark::Strong);
+            *b = Block::Heading {
+                level: 0,
+                body,
+                label: None,
+                unnumbered: false,
+            };
+        }
+        return;
+    }
+}
+
 /// Takes numbers typed at the start of headings away, for Typst to write.
-/// Only when every heading has the number Typst would give it.
+/// Only when each is the number Typst would give it. Headings with none,
+/// such as a bibliography's, stay without, if most have one.
 fn drop_typed_numbers(blocks: &mut [Block]) -> bool {
     let mut counts = [0usize; 7];
-    let mut starts = Vec::new();
+    // How much to take off each heading, or `None` for one with no number.
+    let mut starts: Vec<Option<usize>> = Vec::new();
     for b in blocks.iter() {
         let Block::Heading { level, body, .. } = b else {
             continue;
@@ -538,62 +577,81 @@ fn drop_typed_numbers(blocks: &mut [Block]) -> bool {
         if level == 0 {
             continue;
         }
+        let words = without_signs(&plain(body));
+        let words = words.trim_start();
+        if !words.starts_with(|c: char| c.is_ascii_digit()) {
+            starts.push(None);
+            continue;
+        }
         counts[level] += 1;
         counts[level + 1..].fill(0);
         let number: Vec<String> = counts[1..=level].iter().map(usize::to_string).collect();
-        let words = plain(body);
-        let words = words.trim_start();
         match words.strip_prefix(&number.join(".")) {
             Some(rest) if rest.starts_with(['.', ')', ' ', '\u{a0}', ':']) => {
                 let rest = rest.trim_start_matches(['.', ')', ' ', '\u{a0}', ':']);
-                starts.push(words.chars().count() - rest.chars().count());
+                starts.push(Some(words.chars().count() - rest.chars().count()));
             }
             _ => return false,
         }
     }
     // One heading that starts with a 1 may mean something else by it.
-    if starts.len() < 2 {
+    let numbered = starts.iter().flatten().count();
+    if numbered < 2 || numbered * 2 < starts.len() {
         return false;
     }
     let mut starts = starts.into_iter();
     for b in blocks {
-        if let Block::Heading { level, body, .. } = b
+        if let Block::Heading {
+            level,
+            body,
+            unnumbered,
+            ..
+        } = b
             && *level > 0
-            && let Some(mut length) = starts.next()
         {
-            drop_start(body, &mut length);
+            match starts.next().flatten() {
+                Some(mut length) => drop_start(body, &mut length, &mut false),
+                None => *unnumbered = true,
+            }
         }
     }
     true
 }
 
-/// Takes this many characters off the front, not counting space before.
-fn drop_start(runs: &mut Vec<Inline>, length: &mut usize) {
-    let mut first = true;
+/// Takes this many characters off the front, not counting space before
+/// the first. The signs of comments stay.
+fn drop_start(runs: &mut Vec<Inline>, length: &mut usize, begun: &mut bool) {
+    let mut at = 0;
     while *length > 0 {
-        match runs.first_mut() {
+        match runs.get_mut(at) {
             Some(Inline::Text(t)) => {
-                if std::mem::take(&mut first) {
-                    *t = t.trim_start().to_string();
-                }
-                let taken = t.chars().count().min(*length);
-                *t = t.chars().skip(taken).collect();
-                *length -= taken;
+                t.retain(|c| {
+                    if remarks::is_sign(c) || *length == 0 {
+                        return true;
+                    }
+                    if *begun || !c.is_whitespace() {
+                        *begun = true;
+                        *length -= 1;
+                    }
+                    false
+                });
                 if !t.is_empty() {
-                    return;
+                    at += 1;
+                    continue;
                 }
             }
             Some(
                 Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Styled { body, .. },
             ) => {
-                drop_start(body, length);
+                drop_start(body, length, begun);
                 if !body.is_empty() {
-                    return;
+                    at += 1;
+                    continue;
                 }
             }
             _ => return,
         }
-        runs.remove(0);
+        runs.remove(at);
     }
 }
 
@@ -645,7 +703,7 @@ fn paper(width: f64, height: f64) -> PageSize {
 mod tests {
     use super::blocks::split_caption;
     use super::package::resolve;
-    use super::runs::{instruction, is_page_field, symbol};
+    use super::runs::{instruction, symbol};
     use super::styles::style_name;
     use crate::model::Inline;
 
@@ -682,7 +740,6 @@ mod tests {
             instruction(" HYPERLINK \"a b\" \\l \"c\" "),
             ["HYPERLINK", "a b", "\\l", "c"]
         );
-        assert!(is_page_field(" PAGE  \\* MERGEFORMAT") && !is_page_field("NUMPAGES"));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use roxmltree::Node;
 
 use super::runs::{Line, Wrap};
 use super::styles::{Look, Role, list_of, outline_level};
-use super::{MAX_DEPTH, Word};
+use super::{MAX_DEPTH, Target, Word, equations};
 use crate::model::{Align, Block, Form, Inline, Mark, PageSize, plain};
 use crate::notes::Kind;
 use crate::omml;
@@ -38,8 +38,10 @@ pub(super) enum Piece {
         whole: Vec<Inline>,
         bookmarks: Vec<String>,
     },
-    /// Only pictures, for a caption to go with.
-    Pictures(Vec<Inline>),
+    /// Only pictures, for a caption to go with, and the bookmarks on them.
+    Pictures(Vec<Inline>, Vec<String>),
+    /// The bookmarks are those in its first cell.
+    Table(Block, Vec<String>),
 }
 
 impl Word<'_> {
@@ -51,8 +53,27 @@ impl Word<'_> {
                 match n.tag_name().name() {
                     "p" => self.paragraph(n, out),
                     "tbl" => {
+                        // One before a table waits for the paragraph in its
+                        // first cell, which has no use for it.
+                        let mut bookmarks = std::mem::take(&mut self.waiting);
+                        let counted = self.equations.clone();
                         let table = self.table(n);
-                        out.push(Piece::Block(table));
+                        if let Block::Table(t) = &table
+                            && let Some(found) = equations::in_table(t)
+                        {
+                            self.equations = counted;
+                            for ((typst, numbered), row) in found.into_iter().zip(all(n, "tr")) {
+                                bookmarks.extend(bookmarks_in(row));
+                                let equation = self.equation(typst, numbered, &bookmarks);
+                                bookmarks.clear();
+                                out.push(Piece::Block(equation));
+                            }
+                        } else {
+                            // Word has nowhere better than the first cell for
+                            // one on the whole table.
+                            bookmarks.extend(all(n, "tc").take(1).flat_map(bookmarks_in));
+                            out.push(Piece::Table(table, bookmarks));
+                        }
                     }
                     "sdt" => {
                         let contents = child(n, "sdtPr")
@@ -86,10 +107,8 @@ impl Word<'_> {
                     "customXml" | "smartTag" => self.pieces(n, out),
                     "oMathPara" | "oMath" => {
                         if let Some(m) = omml::convert(n) {
-                            out.push(Piece::Block(Block::Math {
-                                typst: m,
-                                label: None,
-                            }));
+                            let equation = self.equation(m, omml::has_number(n), &[]);
+                            out.push(Piece::Block(equation));
                         }
                     }
                     _ => {}
@@ -219,8 +238,9 @@ impl Word<'_> {
     ) {
         let Line {
             done: runs,
-            bookmarks,
+            mut bookmarks,
             caption,
+            numbered,
             ..
         } = line;
         let empty = runs.iter().all(|r| match r {
@@ -244,12 +264,17 @@ impl Word<'_> {
         if maths.iter().all(|r| matches!(r, Inline::DisplayMath(_))) {
             for m in runs {
                 if let Inline::DisplayMath(m) = m {
-                    out.push(Piece::Block(Block::Math {
-                        typst: m,
-                        label: None,
-                    }));
+                    // The bookmarks are at the first of them.
+                    let bookmarks = std::mem::take(&mut bookmarks);
+                    let equation = self.equation(m, numbered, &bookmarks);
+                    out.push(Piece::Block(equation));
                 }
             }
+            return;
+        }
+        if let Some(m) = equations::with_number(&runs) {
+            let equation = self.equation(m, true, &bookmarks);
+            out.push(Piece::Block(equation));
             return;
         }
 
@@ -259,8 +284,8 @@ impl Word<'_> {
                 let body = without_mark(runs, Mark::Strong);
                 // Zero is the title, until all the headings are known.
                 let level = if let Role::Heading(l) = role { l } else { 0 };
-                let label =
-                    (!bookmarks.is_empty()).then(|| self.label(&plain(&body), false, &bookmarks));
+                let label = (!bookmarks.is_empty())
+                    .then(|| self.label(&plain(&body), Target::Place, &bookmarks));
                 out.push(Piece::Block(Block::Heading {
                     level,
                     body,
@@ -310,7 +335,7 @@ impl Word<'_> {
         if runs.iter().all(|r| {
             matches!(r, Inline::Picture(_)) || matches!(r, Inline::Text(t) if t.trim().is_empty())
         }) {
-            out.push(Piece::Pictures(runs));
+            out.push(Piece::Pictures(runs, bookmarks));
             return;
         }
 
@@ -382,7 +407,10 @@ impl Word<'_> {
     pub(super) fn assemble(&mut self, pieces: Vec<Piece>) -> Vec<Block> {
         let mut out: Vec<Block> = Vec::new();
         let mut pieces = pieces.into_iter().peekable();
+        // The bookmarks on the last block, for the figure it may become.
+        let mut on_last: Vec<String> = Vec::new();
         while let Some(piece) = pieces.next() {
+            let on_before = std::mem::take(&mut on_last);
             match piece {
                 Piece::Block(b) => out.push(b),
                 Piece::More(b) => out.push(b),
@@ -411,31 +439,41 @@ impl Word<'_> {
                     }
                     out.push(Block::Quote(all));
                 }
-                Piece::Pictures(runs) => out.push(pictures(runs)),
+                Piece::Pictures(runs, bookmarks) => {
+                    out.push(pictures(runs));
+                    on_last = bookmarks;
+                }
+                Piece::Table(table, bookmarks) => {
+                    out.push(table);
+                    on_last = bookmarks;
+                }
                 Piece::Caption {
                     name,
                     rest,
                     whole,
-                    bookmarks,
+                    mut bookmarks,
                 } => {
                     let takes = |b: &Block| {
                         matches!(b, Block::Picture(_) | Block::Table(_))
                             || matches!(b, Block::Paragraph(runs) if only_pictures(runs))
                     };
                     let before = out.last().is_some_and(takes);
-                    let table_after = matches!(pieces.peek(), Some(Piece::Block(Block::Table(_))));
-                    let after = table_after || matches!(pieces.peek(), Some(Piece::Pictures(_)));
+                    let table_after = matches!(pieces.peek(), Some(Piece::Table(..)));
+                    let after = table_after || matches!(pieces.peek(), Some(Piece::Pictures(..)));
                     // Table captions go above, and everything else below,
                     // unless only the other side has something.
                     let above =
                         after && (!before || (name.eq_ignore_ascii_case("table") && table_after));
                     let content = if above {
-                        match pieces.next() {
-                            Some(Piece::Block(b)) => Some(b),
-                            Some(Piece::Pictures(runs)) => Some(pictures(runs)),
-                            _ => None,
-                        }
+                        let (content, on_it) = match pieces.next() {
+                            Some(Piece::Table(table, on_it)) => (Some(table), on_it),
+                            Some(Piece::Pictures(runs, on_it)) => (Some(pictures(runs)), on_it),
+                            _ => (None, Vec::new()),
+                        };
+                        bookmarks.extend(on_it);
+                        content
                     } else if before {
+                        bookmarks.extend(on_before);
                         out.pop()
                     } else {
                         None
@@ -443,7 +481,7 @@ impl Word<'_> {
                     match content {
                         Some(content) => {
                             let label = (!bookmarks.is_empty())
-                                .then(|| self.label(&plain(&rest), true, &bookmarks));
+                                .then(|| self.label(&plain(&rest), Target::Figure, &bookmarks));
                             out.push(Block::Figure {
                                 content: Box::new(content),
                                 caption: Some(rest),
@@ -499,6 +537,16 @@ impl Word<'_> {
         }
         out
     }
+}
+
+fn all<'a, 'b: 'a>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
+    node.descendants()
+        .filter(move |n| n.tag_name().name() == name)
+}
+
+/// The names of the bookmarks that start in `node`.
+fn bookmarks_in<'a>(node: Node<'a, '_>) -> impl Iterator<Item = String> + 'a {
+    all(node, "bookmarkStart").filter_map(|n| attr(n, "name").map(str::to_string))
 }
 
 pub(super) fn without_mark(runs: Vec<Inline>, mark: Mark) -> Vec<Inline> {

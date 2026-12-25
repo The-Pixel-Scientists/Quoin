@@ -16,8 +16,11 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use quoin_source::{Running, Side};
+
 use unicode_normalization::UnicodeNormalization;
 
+use crate::edges::{Edge, PAGE, PAGES, settle};
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference, Table,
@@ -80,6 +83,7 @@ pub fn read(
         chapters: false,
         works: Works::default(),
         at_is_letter: false,
+        running: Edges::default(),
     };
     reader.run();
     Ok(reader.finish())
@@ -175,6 +179,52 @@ struct Reader<'a> {
     chapters: bool,
     works: Works,
     at_is_letter: bool,
+    running: Edges,
+}
+
+/// What the packages for headers and footers are told.
+#[derive(Default)]
+struct Edges {
+    /// They are asked for, and not only set.
+    on: bool,
+    /// The number is left out.
+    bare: bool,
+    /// How a page is numbered, by LaTeX's name for it.
+    sign: Option<&'static str>,
+    /// By whether it is at the top, and which side.
+    places: Vec<(bool, Side, String)>,
+    /// Those of left pages alone.
+    left: Vec<String>,
+}
+
+impl Edges {
+    fn set(&mut self, top: bool, side: Side, tex: &str) {
+        self.places.retain(|p| (p.0, p.1) != (top, side));
+        self.places.push((top, side, tex.to_string()));
+    }
+
+    /// `\\fancyhead[LE,RO]{..}` and the like. `top` is none for both edges.
+    fn fancy(&mut self, top: Option<bool>, places: &str, tex: &str) {
+        for place in places.split(',').map(|p| p.trim().to_uppercase()) {
+            let has = |c: char| place.contains(c);
+            let edges = [true, false]
+                .into_iter()
+                .filter(|at| top.unwrap_or(*at) == *at && !has(if *at { 'F' } else { 'H' }));
+            if has('E') && !has('O') {
+                self.left.push(tex.to_string());
+                continue;
+            }
+            let sides = [(Side::Left, 'L'), (Side::Center, 'C'), (Side::Right, 'R')];
+            let any = sides.iter().any(|(_, c)| has(*c));
+            for at in edges {
+                for (side, _) in sides.iter().filter(|(_, c)| !any || has(*c)) {
+                    // The same words three times over are meant once.
+                    let once = any || tex.trim().is_empty() || *side == Side::Left;
+                    self.set(at, *side, if once { tex } else { "" });
+                }
+            }
+        }
+    }
 }
 
 /// Until the end, a label is the number of its target after this.
@@ -885,6 +935,51 @@ impl Reader<'_> {
                 let date = self.input.group();
                 let runs = self.front(&date);
                 self.doc.date = Some(plain(&runs)).filter(|d| !d.trim().is_empty());
+            }
+            "pagestyle" => match self.input.group().trim() {
+                "empty" => self.running.bare = true,
+                "plain" | "headings" | "myheadings" => self.running.bare = false,
+                _ => self.running.on = true,
+            },
+            "pagenumbering" => {
+                let sign = match self.input.group().trim() {
+                    "gobble" => {
+                        self.running.bare = true;
+                        return true;
+                    }
+                    "roman" => "i",
+                    "Roman" => "I",
+                    "alph" => "a",
+                    "Alph" => "A",
+                    _ => "1",
+                };
+                // The first pages may count in another way.
+                if self.running.sign.is_none() || sign == "1" {
+                    self.running.sign = Some(sign);
+                }
+                self.running.bare = false;
+            }
+            "fancyhead" | "fancyfoot" | "fancyhf" => {
+                let places = self.input.option().unwrap_or_default();
+                let tex = self.input.group();
+                let top = match name {
+                    "fancyhead" => Some(true),
+                    "fancyfoot" => Some(false),
+                    _ => None,
+                };
+                self.running.fancy(top, &places, &tex);
+            }
+            "lhead" | "chead" | "rhead" | "lfoot" | "cfoot" | "rfoot" | "ihead" | "ohead"
+            | "ifoot" | "ofoot" => {
+                self.input.option();
+                let tex = self.input.group();
+                let side = match &name[..1] {
+                    "l" | "i" => Side::Left,
+                    "c" => Side::Center,
+                    _ => Side::Right,
+                };
+                self.running.on |= matches!(&name[..1], "i" | "o");
+                self.running.set(name.ends_with("head"), side, &tex);
             }
             "thanks" => {
                 let text = self.input.group();
@@ -1886,7 +1981,79 @@ impl Reader<'_> {
         self.push(Inline::Text(format!("[{name}]")));
     }
 
+    /// The words of one place in a header or footer.
+    fn edge(&mut self, tex: &str) -> String {
+        let mut tex = tex.to_string();
+        for (from, to) in [
+            ("\\pageref{LastPage}", PAGES),
+            ("\\pageref*{LastPage}", PAGES),
+            ("\\lastpage", PAGES),
+            ("\\thepage", PAGE),
+            ("\\pagemark", PAGE),
+        ] {
+            tex = tex.replace(from, &to.to_string());
+        }
+        // The heading a page is under is LaTeX's to work out.
+        for name in ["\\leftmark", "\\rightmark", "\\headmark", "\\nouppercase"] {
+            tex = tex.replace(name, "");
+        }
+        plain(&self.front(&tex))
+    }
+
+    /// The header, footer and page number, once all is read.
+    fn running(&mut self) -> Running {
+        let told = std::mem::take(&mut self.running);
+        if !told.on {
+            let mut out = crate::model::Page::default().running;
+            if told.bare {
+                out.numbers = None;
+            } else if let Some(sign) = told.sign {
+                out.numbers = Some(format!("\"{sign}\""));
+            }
+            return out;
+        }
+        let mut edges = [true, false].map(|top| {
+            let mut edge = Edge::default();
+            let mut parts = Vec::new();
+            for side in [Side::Left, Side::Center, Side::Right] {
+                let set = told.places.iter().find(|p| (p.0, p.1) == (top, side));
+                let tex = match set {
+                    Some((.., tex)) => tex.as_str(),
+                    None if !top && side == Side::Center => "\\thepage",
+                    None => "",
+                };
+                if tex.contains("\\includegraphics") {
+                    edge.pictures = true;
+                } else {
+                    parts.push((side, self.edge(tex)));
+                }
+            }
+            Edge {
+                pictures: edge.pictures,
+                ..Edge::of(parts)
+            }
+        });
+        let [header, footer] = edges.each_mut().map(std::mem::take);
+        // Those of left pages are often those of right ones the other way
+        // round.
+        let there: Vec<&String> = told.places.iter().map(|(.., tex)| tex).collect();
+        let others: Vec<Edge> = told
+            .left
+            .iter()
+            .filter(|tex| !there.contains(tex) && !tex.contains("\\includegraphics"))
+            .map(|tex| Edge::of(vec![(Side::Left, self.edge(tex))]))
+            .collect();
+        settle(
+            header,
+            footer,
+            &others,
+            told.sign.unwrap_or("1"),
+            self.notes,
+        )
+    }
+
     fn finish(mut self) -> Doc {
+        self.doc.page.running = self.running();
         let mut doc = std::mem::take(&mut self.doc);
         doc.blocks = std::mem::take(&mut self.out);
         for file in std::mem::take(&mut self.files.missing) {

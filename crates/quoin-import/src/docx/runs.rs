@@ -46,6 +46,8 @@ pub(super) struct Line {
     pub(super) index: Option<usize>,
     /// Starts of comments, waiting for the next words.
     pub(super) signs: String,
+    /// Its equation has a number at its side.
+    pub(super) numbered: bool,
 }
 
 /// The last words of `inline`, inside its marks.
@@ -205,8 +207,9 @@ impl Word<'_> {
                 }
                 "oMathPara" => {
                     for m in elements(n).filter(|m| m.tag_name().name() == "oMath") {
-                        if let Some(m) = omml::convert(m) {
-                            line.push(Inline::DisplayMath(m));
+                        if let Some(typst) = omml::convert(m) {
+                            line.push(Inline::DisplayMath(typst));
+                            line.numbered |= omml::has_number(m);
                         }
                     }
                 }
@@ -688,12 +691,6 @@ fn indexed(field: &str) -> Option<Inline> {
         return None;
     }
     index_mark(&levels)
-}
-
-pub(super) fn is_page_field(text: &str) -> bool {
-    instruction(text)
-        .first()
-        .is_some_and(|w| w.eq_ignore_ascii_case("PAGE"))
 }
 
 /// A character from Word's symbol fonts, which keep their pictures where
