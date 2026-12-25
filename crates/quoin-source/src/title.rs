@@ -170,6 +170,7 @@ impl Document {
                 BlockKind::Paragraph => String::new(),
                 BlockKind::Heading(level) => format!("{} ", "=".repeat(level.into())),
                 BlockKind::ListItem => "- ".into(),
+                BlockKind::TickItem(done) => crate::ticks::sign(done),
                 BlockKind::EnumItem => "+ ".into(),
                 _ => return Err(EditError::WrongKind),
             };

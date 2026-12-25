@@ -144,7 +144,10 @@ impl Document {
     fn is_item(&self, i: usize) -> bool {
         matches!(
             self.blocks()[i].kind,
-            BlockKind::ListItem | BlockKind::EnumItem | BlockKind::TermItem
+            BlockKind::ListItem
+                | BlockKind::TickItem(_)
+                | BlockKind::EnumItem
+                | BlockKind::TermItem
         )
     }
 

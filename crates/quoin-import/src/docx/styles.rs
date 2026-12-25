@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use quoin_source::{StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
+use super::runs::symbol;
 use crate::headings::{Pattern, Shown};
 use crate::letters;
 use crate::model::{Align, Form, Mark};
@@ -514,6 +515,17 @@ impl Numbering {
         Pattern::of(&all?)
     }
 
+    /// Whether the bullets at `level` of the list `id` are boxes to tick, and
+    /// ones that are ticked.
+    pub(super) fn box_at(&self, id: &str, level: usize) -> Option<bool> {
+        let (bullet, _) = self.texts.get(id)?.get(level)?;
+        match bullet.as_str() {
+            "☐" | "❑" | "❏" | "❐" | "❒" | "◻" | "▢" => Some(false),
+            "☑" | "☒" => Some(true),
+            _ => None,
+        }
+    }
+
     pub(super) fn read(text: &str) -> Self {
         let Ok(tree) = Document::parse(text) else {
             return Self::default();
@@ -552,6 +564,13 @@ impl Numbering {
         let text = |l: Node| -> (String, char) {
             let get = |name| child(l, name).and_then(|c| attr(c, "val"));
             let words = get("lvlText").unwrap_or_default();
+            let mut signs = words.chars();
+            if let (Some("bullet"), Some(c), None) = (get("numFmt"), signs.next(), signs.next()) {
+                let fonts = child(l, "rPr").and_then(|r| child(r, "rFonts"));
+                let font = fonts.and_then(|f| attr(f, "ascii"));
+                let sign = symbol(font, Some(&format!("{:x}", u32::from(c))));
+                return (sign.into(), '1');
+            }
             (words.into(), sign(get("numFmt")))
         };
         let mut kinds: HashMap<&str, Vec<Level>> = HashMap::new();

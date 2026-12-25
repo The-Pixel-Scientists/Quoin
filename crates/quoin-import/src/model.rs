@@ -417,6 +417,42 @@ pub fn index_mark(levels: &[String]) -> Option<Inline> {
     entry.to_call().map(Inline::Call)
 }
 
+/// The signs for a box to tick, the first of which is not ticked.
+pub const BOXES: [char; 3] = ['☐', '☑', '☒'];
+
+/// What an item to tick off starts with.
+pub fn tick_box(done: bool) -> Inline {
+    Inline::Text(format!("{} ", BOXES[usize::from(done)]))
+}
+
+/// Has the item that is `blocks` start with a box to tick.
+pub fn boxed_item(done: bool, blocks: &mut Vec<Block>) {
+    match blocks.first_mut() {
+        Some(Block::Paragraph(runs)) => runs.insert(0, tick_box(done)),
+        _ => blocks.insert(0, Block::Paragraph(vec![tick_box(done)])),
+    }
+}
+
+/// Takes the box to tick off the start of `runs`, and says whether it is
+/// ticked.
+pub fn take_box(runs: &mut Vec<Inline>) -> Option<bool> {
+    let first = plain(runs.get(..1)?);
+    let words = first.trim_start();
+    let sign = words.chars().next().filter(|c| BOXES.contains(c))?;
+    let rest = words[sign.len_utf8()..].trim_start().to_string();
+    match &mut runs[0] {
+        Inline::Text(words) if !rest.is_empty() => *words = rest,
+        _ if rest.is_empty() => {
+            runs.remove(0);
+            if let Some(Inline::Text(words)) = runs.first_mut() {
+                *words = words.trim_start().to_string();
+            }
+        }
+        _ => return None,
+    }
+    Some(sign != BOXES[0])
+}
+
 /// The words of `inlines` with the marks taken off.
 pub fn plain(inlines: &[Inline]) -> String {
     let mut out = String::new();

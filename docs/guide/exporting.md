@@ -125,7 +125,7 @@ computer that opens it. A poster comes out as A4, to scale.
 Headings, lists, tables, footnotes and links use Word's own styles, so
 restyling the document in Word works as usual. So do
 [styles of your own](styles.md), under the names you gave them. Footnotes sit
-at the foot of the page, and Word numbers them. A link to a figure, table or heading jumps to it.
+at the foot of the page, and Word numbers them. The boxes of a list to tick off can be ticked in Word. A link to a figure, table or heading jumps to it.
 Word numbers the headings, appendices, figures and tables too, so they keep up
 when someone adds one there. To bring "see Figure 3" and the lists up to date
 after that, press Ctrl+A and then F9. Numbers that Word cannot count to by

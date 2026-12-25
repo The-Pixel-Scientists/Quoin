@@ -343,6 +343,7 @@ impl Document {
             BlockKind::Heading(level @ 1..=6) => format!("{} ", "=".repeat(level.into())),
             BlockKind::Heading(_) => return Err(EditError::BadLevel.into()),
             BlockKind::ListItem => "- ".into(),
+            BlockKind::TickItem(done) => crate::ticks::sign(done),
             BlockKind::EnumItem => "+ ".into(),
             _ => return Err(EditError::WrongKind.into()),
         };

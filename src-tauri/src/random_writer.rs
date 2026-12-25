@@ -23,6 +23,7 @@ const DOCUMENTS: &[&str] = &[
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
     "#set heading(numbering: \"1.\")\n#show <unnumbered>: set heading(numbering: none)\n\n= Thanks *all* <unnumbered>\n\nOne two.\nThree.\n\n= Head\n\n- An item\n\n== Notes <unnumbered>\n\nLast @h.\n\n= More <h>\n",
     "Before.\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.png\"),\n    caption: [Low *w*],\n  ) <low>],\n  [#figure(image(\"b.png\"), caption: [High])],\n)\n\n#figure(image(\"c.png\"), caption: [Slack])\n\n#image(\"d.png\")\n\nSee @low.\n",
+    "To do:\n\n- ☐ Tea *and* milk\n- ☑ Bread\n  - ☐ Brown\n- ☐ \n\nAfter.\n\n- Plain\n- ☐ Mixed\n",
 ];
 
 /// A template's prompts (#363). They have no letters, which a key may take.
@@ -206,7 +207,7 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             let kind = match dice.upto(4) {
                 0 => Kind::Paragraph,
                 1 => Kind::Heading { level: 2 },
-                2 => Kind::ListItem,
+                2 => *dice.of(&[Kind::ListItem, Kind::TickItem]),
                 _ => Kind::EnumItem,
             };
             if selected && dice.upto(2) == 0 {

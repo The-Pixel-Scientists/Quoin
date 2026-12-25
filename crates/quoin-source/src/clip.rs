@@ -65,15 +65,16 @@ impl Document {
     pub fn paste_items(&self, at: usize, items: &[String]) -> Result<(Patch, usize), EditError> {
         let block = self.block_for_words(at)?;
         let marker = match block.kind {
-            BlockKind::ListItem => '-',
-            BlockKind::EnumItem => '+',
+            BlockKind::ListItem => "- ".to_string(),
+            BlockKind::TickItem(_) => crate::ticks::sign(false),
+            BlockKind::EnumItem => "+ ".to_string(),
             _ => return Err(EditError::WrongKind),
         };
         let (to, closes, _) = self.split_markup(at, None);
         if to != at || !closes.is_empty() {
             return Err(EditError::WrongKind);
         }
-        let next = format!("\n{}{marker} ", self.indent_of(block.range.start));
+        let next = format!("\n{}{marker}", self.indent_of(block.range.start));
         let markup = items.join(&next);
         let patch = Patch {
             range: at..at,

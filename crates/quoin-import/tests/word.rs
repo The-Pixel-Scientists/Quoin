@@ -32,6 +32,8 @@ const NUMBERING: &str = r#"
 <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
 <w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
 <w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/><w:pPr><w:ind w:left="720"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="(%2)"/><w:pPr><w:ind w:left="1440"/></w:pPr></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF0A8;"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:pPr><w:ind w:left="1440"/></w:pPr><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr></w:lvl></w:abstractNum>
+<w:num w:numId="5"><w:abstractNumId w:val="5"/></w:num>
 <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
 <w:num w:numId="4"><w:abstractNumId w:val="4"/></w:num>
 <w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>
@@ -357,6 +359,58 @@ fn lists_nest_and_go_on() {
     assert_eq!(
         text,
         "+ one\n  - dot\n+ two\n\n  More on it.\n\nBetween.\n\n3. three\n+ four\n+ five\n\nLast.\n\n- a\n  - b\n- c"
+    );
+}
+
+/// A paragraph set in this far that starts with one of Word's boxes to tick.
+fn boxed(indent: u32, checked: u8, words: &str) -> String {
+    let sign = if checked == 1 { "☒" } else { "☐" };
+    let look = r#"<w:rFonts w:ascii="MS Gothic" w:hint="eastAsia"/>"#;
+    format!(
+        r#"<w:p><w:pPr><w:ind w:left="{indent}" w:hanging="360"/></w:pPr><w:sdt><w:sdtPr><w:id w:val="4"/><w14:checkbox xmlns:w14="w14"><w14:checked w14:val="{checked}"/></w14:checkbox></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}</w:p>"#,
+        r(look, sign),
+        t(words),
+    )
+}
+
+#[test]
+fn boxes_to_tick_make_a_list_to_tick_off() {
+    let (text, notes) = body(
+        &[
+            boxed(360, 0, " Buy milk"),
+            boxed(720, 1, "\tNested"),
+            boxed(360, 1, " Mince pies"),
+            p("Normal", &t("Between.")),
+            item(5, 0, "By its bullet"),
+            item(5, 1, "Round"),
+            p("Normal", &t("Last.")),
+            p("Normal", &t("☑ Typed, "))
+                .replace("</w:p>", &format!("{}</w:p>", r("<w:b/>", "bold"))),
+        ]
+        .concat(),
+    );
+    assert_eq!(notes, Vec::<String>::new());
+    assert_eq!(
+        text,
+        "- ☐ Buy milk\n  - ☑ Nested\n- ☑ Mince pies\n\nBetween.\n\n- ☐ By its bullet\n  - Round\n\nLast.\n\n- ☑ Typed, *bold*"
+    );
+}
+
+#[test]
+fn answers_to_tick_stay_in_their_line() {
+    let old = r#"<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:default w:val="1"/></w:checkBox></w:ffData></w:fldChar></w:r><w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let (text, _) = body(
+        &[
+            boxed(0, 0, " Yes ☐ No"),
+            p("Normal", &[t("Agreed: "), old.into(), t(" yes")].concat()),
+            item(1, 0, "☐ one"),
+            row(&["☐ Yes", "b"]).replace("<w:tr>", "<w:tbl><w:tr>") + "</w:tbl>",
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        text,
+        "☐ Yes ☐ No\n\nAgreed: ☑ yes\n\n+ ☐ one\n\n#table(\n  columns: 2,\n  [☐ Yes], [b],\n)"
     );
 }
 

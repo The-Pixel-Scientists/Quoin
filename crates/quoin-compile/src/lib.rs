@@ -13,6 +13,7 @@
 
 mod across;
 pub mod bibliography;
+mod boxes;
 mod caret;
 pub mod check;
 mod colours;
@@ -1018,6 +1019,12 @@ impl Compiler {
                 rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
+                let boxes = match format {
+                    ExportFormat::Html | ExportFormat::Epub => boxes::As::Hanging,
+                    ExportFormat::Pptx => boxes::As::Words,
+                    _ => boxes::As::Own,
+                };
+                boxes::settle(&mut document, boxes);
                 if world.marked.is_some() {
                     front::settle(&mut document, &world);
                     let look = look::Look::of(&self.world, None);

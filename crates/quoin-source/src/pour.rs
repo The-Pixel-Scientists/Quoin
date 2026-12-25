@@ -255,9 +255,11 @@ impl Document {
         if kind == SlotKind::Line && first == last {
             moved = match self.blocks[first].kind {
                 BlockKind::Heading(_) => moved.trim_start_matches('=').trim_start().to_string(),
-                BlockKind::ListItem | BlockKind::EnumItem if !moved.contains('\n') => moved
-                    .split_once(SPACE)
-                    .map_or(moved.clone(), |(_, words)| words.trim_start().to_string()),
+                BlockKind::ListItem | BlockKind::TickItem(_) | BlockKind::EnumItem
+                    if !moved.contains('\n') =>
+                {
+                    moved[crate::sign_len(&moved)..].trim_start().to_string()
+                }
                 _ => moved,
             };
         }

@@ -331,3 +331,15 @@ fn main_headings_still_start_a_page() {
         assert_eq!(main.matches("#pagebreak(").count(), 1, "{main}");
     }
 }
+
+#[test]
+fn a_list_to_tick_off_is_still_one() {
+    let text = "= Jobs\n\n- ☐ Buy milk\n- ☑ *Mince* pies\n  - ☐ Nested\n- ☐ Last\n\nWords.\n";
+    let rule = quoin_source::with_ticks(text.into());
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &rule);
+        assert!(imported.main.contains("#show list: it => if"));
+        let list = &text[text.find("- ").unwrap()..].trim_end();
+        assert!(imported.main.contains(list), "{}", imported.main);
+    }
+}

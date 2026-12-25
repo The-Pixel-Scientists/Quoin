@@ -24,7 +24,7 @@ use crate::html::{Piece, pieces};
 use crate::letters;
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Picture, Table, each_run, each_runs,
-    plain,
+    plain, tick_box,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::{MAX_PICTURE_BYTES, Pictures};
@@ -706,9 +706,7 @@ impl<'a> Reader<'a> {
                 }
                 Event::SoftBreak => runs.push(Inline::Text(" ".into())),
                 Event::HardBreak => runs.push(Inline::LineBreak),
-                Event::TaskListMarker(done) => {
-                    runs.push(Inline::Text(if done { "☑ " } else { "☐ " }.into()))
-                }
+                Event::TaskListMarker(done) => runs.push(tick_box(done)),
                 Event::FootnoteReference(name) => runs.push(Inline::Footnote {
                     name: name.to_string(),
                     body: Vec::new(),

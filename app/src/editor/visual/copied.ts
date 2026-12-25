@@ -82,13 +82,16 @@ const MARKS = {
   },
 };
 
+/** What an item to tick off starts with, as it does in the file. */
+const BOXES: Readonly<Record<string, string>> = { tick: '- ☐', done: '- ☑' };
+
 /** The lines of a list, drawn one under the other, as lists in lists. */
 function intoLists(dom: ParentNode) {
   // One on its own is the words of an item, not a list.
   if (dom.children.length < 2) return;
   let open: { list: HTMLElement; depth: number }[] = [];
   for (const el of [...dom.children] as HTMLElement[]) {
-    if (!el.matches('.q-bullet, .q-enum')) {
+    if (!el.matches('.q-bullet, .q-tick, .q-done, .q-enum')) {
       open = [];
       continue;
     }
@@ -106,6 +109,7 @@ function intoLists(dom: ParentNode) {
       open.push({ list, depth });
     }
     const item = document.createElement('li');
+    if (el.matches('.q-tick, .q-done')) item.append(`${el.matches('.q-done') ? '☑' : '☐'} `);
     item.append(...el.childNodes);
     open.at(-1)!.list.append(item);
     el.remove();
@@ -182,7 +186,7 @@ export function copiedText(slice: Slice): string {
         out += '\t'.repeat(Math.max(0, here - column));
         column = here;
       } else out += item && inList ? '\n' : gap;
-      if (item) out += `${'  '.repeat(node.attrs['depth'] as number)}${(node.attrs['number'] as string | null) ?? '-'} `;
+      if (item) out += `${'  '.repeat(node.attrs['depth'] as number)}${(node.attrs['number'] as string | null) ?? BOXES[node.attrs['marker'] as string] ?? '-'} `;
       inList = item;
       gap = '\n\n';
       out += node.textBetween(0, node.content.size, undefined, leafText);

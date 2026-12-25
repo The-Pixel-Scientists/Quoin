@@ -22,6 +22,7 @@ use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::across;
+use crate::boxes;
 use crate::colours;
 use crate::docx_cites::{self, Cites};
 use crate::docx_contents::{self, FIELD_END, Pages};
@@ -325,7 +326,9 @@ pub(crate) struct Paragraph {
     side: Option<&'static str>,
     /// Its first line starts where the others do, whatever its style says.
     flush: bool,
-    /// Bookmarks at its start.
+    /// How deep in lists it is, where a box to tick hangs in front of it.
+    boxed: Option<usize>,
+    /// Bookmarks at its start, and the box to tick.
     marks: String,
     pub(crate) xml: String,
     /// The run properties of the last run, so text in the same style joins it.
@@ -475,7 +478,26 @@ impl Writer<'_> {
             xml: String::new(),
             last: None,
             flush: false,
+            boxed: None,
         });
+    }
+
+    /// Starts an item to tick off with a box that Word ticks at a click.
+    fn tick_box(&mut self, ticked: bool) {
+        let level = self.lists.len().saturating_sub(1);
+        let p = self.paragraph();
+        p.number = None;
+        p.boxed = Some(level);
+        let (value, sign) = if ticked { (1, '☑') } else { (0, '☐') };
+        let _ = write!(
+            p.marks,
+            "<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val=\"{value}\"/>\
+             <w14:checkedState w14:val=\"2611\" w14:font=\"Segoe UI Symbol\"/>\
+             <w14:uncheckedState w14:val=\"2610\" w14:font=\"Segoe UI Symbol\"/></w14:checkbox></w:sdtPr>\
+             <w:sdtContent><w:r><w:rPr><w:rFonts w:ascii=\"Segoe UI Symbol\" w:hAnsi=\"Segoe UI Symbol\" \
+             w:eastAsia=\"Segoe UI Symbol\" w:cs=\"Segoe UI Symbol\"/></w:rPr><w:t>{sign}</w:t></w:r>\
+             </w:sdtContent></w:sdt><w:r><w:tab/></w:r>"
+        );
     }
 
     /// Whether a paragraph here is one of the text itself, which starts
@@ -519,6 +541,10 @@ impl Writer<'_> {
             }
             if p.flush {
                 self.body.push_str("<w:ind w:firstLine=\"0\"/>");
+            }
+            if let Some(level) = p.boxed {
+                let left = 360 * (level.min(8) + 1);
+                let _ = write!(self.body, "<w:ind w:left=\"{left}\" w:hanging=\"360\"/>");
             }
             if let Some(side) = p.side {
                 let _ = write!(self.body, "<w:jc w:val=\"{side}\"/>");
@@ -892,6 +918,9 @@ impl Writer<'_> {
             "li" => {
                 self.count(el);
                 self.start_paragraph(Some("ListParagraph"));
+                if let Some(ticked) = boxes::ticked(el) {
+                    self.tick_box(ticked);
+                }
                 // An item's first paragraph carries its number; later ones continue it.
                 let mut first = true;
                 self.item(&el.children, &mut first);
@@ -1232,6 +1261,7 @@ impl Writer<'_> {
                 xml: String::new(),
                 last: None,
                 flush: false,
+                boxed: None,
             });
             self.inlines(el, style);
             let inner = self.paragraph.take().map(|p| p.marks + &p.xml);
@@ -1968,7 +1998,7 @@ fn widths(wants: &[[usize; 2]], letters: usize, room: usize) -> Vec<usize> {
     }
 }
 
-const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office""#;
+const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14""#;
 
 /// The line above a page's footnotes, and above one carried over. Word
 /// expects both, with these ids.

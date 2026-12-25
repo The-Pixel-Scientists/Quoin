@@ -125,6 +125,7 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
   { id: 'h3', label: 'Heading 3', kind: { type: 'heading', level: 3 } },
   { id: 'bullet', label: 'Bulleted item', kind: { type: 'listItem' } },
   { id: 'numbered', label: 'Numbered item', kind: { type: 'enumItem' } },
+  { id: 'tick', label: 'Item to tick off', kind: { type: 'tickItem' } },
 ];
 
 /** What else people call them, for Find anything. */
@@ -136,6 +137,7 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   h3: 'section subsection subheading style',
   bullet: 'bullets bullet points unordered list dots',
   numbered: 'numbering ordered list 1 2 3 steps',
+  tick: 'tick list checklist check list to do todo task tasks checkbox check box tickbox action',
 };
 
 /** What naming the block at `place` would name, or null when it cannot take a name or has one. */
@@ -186,6 +188,7 @@ function kindId(kind: BlockKind | null): string | null {
   if (kind.type === 'paragraph') return 'paragraph';
   if (kind.type === 'heading') return kind.level <= 3 ? `h${kind.level}` : null;
   if (kind.type === 'list_item') return 'bullet';
+  if (kind.type === 'tick_item') return 'tick';
   if (kind.type === 'enum_item') return 'numbered';
   return null;
 }
@@ -1710,6 +1713,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       section && section.level > 1 && ['Bring the section out a level', 'heading level promote higher larger outdent chapter', () => void moveHeading(section, 'out')],
       section && section.number !== '' && !unnumbered && ['Take the number off the heading', 'remove unnumbered without no numbering acknowledgements references', () => setNumbered(section, false)],
       section && unnumbered && ['Give the heading its number back', 'unnumbered numbering with', () => setNumbered(section, true)],
+      block?.type === 'tick_item' && [block.done ? 'Take the tick off the item' : 'Tick the item off', 'check uncheck box checkbox mark as done complete to do', () => rowEdit({ op: 'setTick', block: place!.index, done: !block.done })],
       ['Move up', 'move paragraph picture reorder arrange', () => pane.current?.move(true)],
       ['Move down', 'move paragraph picture reorder arrange', () => pane.current?.move(false)],
       ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],

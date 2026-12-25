@@ -119,7 +119,10 @@ impl Piece {
     fn is_item(&self) -> bool {
         matches!(
             self.kind,
-            BlockKind::ListItem | BlockKind::EnumItem | BlockKind::TermItem
+            BlockKind::ListItem
+                | BlockKind::TickItem(_)
+                | BlockKind::EnumItem
+                | BlockKind::TermItem
         )
     }
 

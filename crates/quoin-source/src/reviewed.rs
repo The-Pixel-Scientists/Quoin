@@ -1213,9 +1213,10 @@ impl Document {
         let sign = match next.kind {
             // The space left where its first word was.
             BlockKind::Paragraph => words.len() - words.trim_start_matches(' ').len(),
-            BlockKind::Heading(_) | BlockKind::ListItem | BlockKind::EnumItem => {
-                crate::sign_len(words)
-            }
+            BlockKind::Heading(_)
+            | BlockKind::ListItem
+            | BlockKind::TickItem(_)
+            | BlockKind::EnumItem => crate::sign_len(words),
             _ => return Err(EditError::WrongKind),
         };
         let here = blocks[block].range.clone();

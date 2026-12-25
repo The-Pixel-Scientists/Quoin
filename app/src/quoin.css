@@ -171,6 +171,27 @@
 .q-visual .q-bullet::before {
   content: '•';
 }
+/* A box to tick: the sign says what it is where the drawing cannot. */
+.q-visual :is(.q-tick, .q-done)::before {
+  inset-inline-end: calc(100% + 0.4em);
+  top: 0.3em;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 1px solid var(--color-muted);
+  border-radius: 0.15em;
+  line-height: calc(1em - 2px);
+  text-align: center;
+  cursor: pointer;
+}
+.q-visual .q-tick::before {
+  content: '';
+  content: '' / 'To do:';
+}
+.q-visual .q-done::before {
+  content: '✓';
+  content: '✓' / 'Done:';
+}
 .q-visual .q-enum::before {
   content: attr(data-number);
 }

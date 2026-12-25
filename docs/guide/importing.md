@@ -21,7 +21,9 @@ Quoin opens `.docx`, `.docm` and `.dotx` files. Save an older `.doc` file as
 
 These come across:
 
-- the title, headings, lists, tables, captions, cross-references and links.
+- the title, headings, lists, tables, captions, cross-references and links. Lines that
+  start with one of Word's check boxes, and lists with boxes for bullets, become a
+  list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are.
   Captions can have names of their own, such as "Map 1"
 - pictures, with their alt text, and those that stand side by side in a table of
   their own

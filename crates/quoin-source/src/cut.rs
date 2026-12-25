@@ -343,7 +343,7 @@ impl Document {
 
     /// Where the words of a block start, after the signs that make it a
     /// heading or an item.
-    fn words_from(&self, block: &Block) -> usize {
+    pub(crate) fn words_from(&self, block: &Block) -> usize {
         let text = &self.src.text()[block.range.clone()];
         let signed = matches!(block.kind, BlockKind::Heading(_)) || is_item(&block.kind);
         block.range.start + if signed { sign_len(text) } else { 0 }

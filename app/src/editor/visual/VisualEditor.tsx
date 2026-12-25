@@ -21,7 +21,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, leaving } from './cells.ts';
 import { isFromRight } from './language.ts';
-import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -731,8 +731,15 @@ function slotDropped(built: Built, doc: PMNode, pos: number): string | null {
   return before?.type.name === 'slot' ? (before.attrs['name'] as string) : null;
 }
 
-/** The blocks Tab nests. */
-const ITEMS = ['list_item', 'enum_item', 'term_item'];
+/** The item to tick off whose box is under the pointer. */
+function boxAt(view: PMView, e: MouseEvent): PMNode | null {
+  const el = e.target instanceof HTMLElement && e.button === 0 ? e.target.closest<HTMLElement>('.q-tick, .q-done') : null;
+  if (!el || !view.dom.contains(el)) return null;
+  const { left, right } = el.getBoundingClientRect();
+  if (getComputedStyle(el).direction === 'rtl' ? e.clientX <= right : e.clientX >= left) return null;
+  const $at = view.state.doc.resolve(view.posAtDOM(el, 0));
+  return $at.parent.type.name === 'item' ? $at.parent : null;
+}
 
 /** The commands whose keys ask for a dialog. */
 const ASKS = ['footnote', 'reference', 'citation', 'link', 'math', 'comment'] as const;
@@ -1618,6 +1625,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         },
         // The buttons on a picture or data card.
         mousedown: (view, e) => {
+          // The box of an item to tick off is beside its words.
+          const item = boxAt(view, e);
+          if (item) {
+            e.preventDefault();
+            run(() => [{ op: 'setTick', block: item.attrs['index'] as number, done: item.attrs['marker'] === 'tick' }]);
+            return true;
+          }
           clicking.current = true;
           pointedAt.current = performance.now();
           setTimeout(() => (clicking.current = false));
@@ -1796,7 +1810,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (drawn) return [{ op: 'deleteRange', from: drawn.from, to: drawn.to }, { op: 'insertLine', at: drawn.from }];
             // An empty item comes out a level, and then out of the list.
             const block = blockAt(bb, state.selection.from);
-            if (block && block.pmFrom === block.pmTo && ITEMS.includes(block.kind.type) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
+            if (block && block.pmFrom === block.pmTo && isItem(block.kind) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
             return [{ op: 'splitBlock', at }];
           }).then((refused) => refused === null && ended());
           return true;
@@ -1878,8 +1892,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (blank) return blank;
             if (key === 'Backspace' && sel.head === block.pmFrom) {
               // An item comes out a level, then out of the list (#174).
-              if (ITEMS.includes(block.kind.type) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
-              if (block.kind.type === 'list_item' || block.kind.type === 'enum_item') return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
+              if (isItem(block.kind) && (block.depth ?? 0) > 0) return [{ op: 'outdentItem', block: block.index }];
+              if (['list_item', 'tick_item', 'enum_item'].includes(block.kind.type)) return [{ op: 'setBlockKind', block: block.index, kind: { type: 'paragraph' } }];
               const before = bb.blocks[bb.blocks.indexOf(block) - 1];
               return takeBlank(before) ?? (before && before.editable ? [{ op: 'joinWithNext', block: before.index }] : []);
             }
@@ -1955,7 +1969,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             return true;
           }
           const { from, to } = v.state.selection;
-          const items = from === to ? [] : built.current.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && ITEMS.includes(b.kind.type));
+          const items = from === to ? [] : built.current.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && isItem(b.kind));
           if (items.length > 1) {
             run((bb, state) => {
               const r = toSourceRange(bb, state.selection.from, lastOf(state.selection));
@@ -1963,7 +1977,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             });
             return true;
           }
-          if (block && ITEMS.includes(block.kind.type)) {
+          if (block && isItem(block.kind)) {
             run(() => [{ op: e.shiftKey ? 'outdentItem' : 'indentItem', block: block.index }]);
             return true;
           }

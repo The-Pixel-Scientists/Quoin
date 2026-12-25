@@ -22,6 +22,7 @@ use typst::{Library, World};
 use typst_html::{HtmlDocument, HtmlElement, HtmlNode};
 
 use crate::across;
+use crate::boxes;
 use crate::colours;
 use crate::docx::leads_to;
 use crate::docx_contents;
@@ -49,6 +50,16 @@ pub(crate) fn library(row: Option<usize>) -> Library {
     crate::docx_cites::keep(&mut library);
     turns::keep(&mut library);
     library
+}
+
+/// An empty box to tick.
+const BOX: &str = "$\\square$";
+
+/// Whether `before` ends with the start of an item, with none of its words.
+fn starts_item(before: &str) -> bool {
+    let before = before.trim_end();
+    let label = |sign: &str| before.ends_with(&format!("{sign}]"));
+    before.ends_with("\\item") || before.ends_with("\\item[]") || label(BOX)
 }
 
 /// Writes `document` as the bytes of a .zip holding `main.tex` and its pictures.
@@ -226,6 +237,13 @@ pub(crate) fn escape(text: &str) -> String {
             'μ' if alone => out.push_str("\\textmu{}"),
             'Ω' if alone => out.push_str("\\textohm{}"),
             '′' => out.push_str("\\ensuremath{'}"),
+            '☐' => out.push_str(BOX),
+            '☑' => {
+                let _ = write!(out, "\\rlap{{$\\checkmark$}}{BOX}");
+            }
+            '☒' => out.push_str("$\\boxtimes$"),
+            // Asks for a sign that is no emoji.
+            '\u{fe0e}' => {}
             '″' => out.push_str("\\ensuremath{''}"),
             '₀'..='₉' => {
                 let digit = c as u32 - '₀' as u32;
@@ -336,7 +354,7 @@ impl<'a> Writer<'a> {
         }
         let trimmed = self.out.trim_end_matches([' ', '\n']).len();
         self.out.truncate(trimmed);
-        if self.out.ends_with("\\item") {
+        if starts_item(&self.out) {
             // The first paragraph of a list's item.
             self.out.push(' ');
         } else if self.out.ends_with("\\centering") {
@@ -856,7 +874,10 @@ impl<'a> Writer<'a> {
                         }
                         // LaTeX has no letter after z, and stops there.
                         let letters = env == "enumerate" && matches!(form.kind, 'a' | 'A');
-                        if plain {
+                        if let Some(ticked) = boxes::ticked(li) {
+                            let tick = if ticked { "\\rlap{$\\checkmark$}" } else { "" };
+                            let _ = write!(self.out, "\\item[{tick}{BOX}] ");
+                        } else if plain {
                             self.out.push_str("\\item[] ");
                         } else if letters && counter.last() > 26 {
                             let label = escape(&form.letters(counter.last()));
@@ -972,9 +993,7 @@ impl<'a> Writer<'a> {
 
     fn at_line_start(&self) -> bool {
         let line = self.out.rsplit('\n').next().unwrap_or("");
-        line.trim().is_empty()
-            || line.trim_end().ends_with("\\par")
-            || line.trim_end().ends_with("\\item")
+        line.trim().is_empty() || line.trim_end().ends_with("\\par") || starts_item(line)
     }
 
     /// A target that links in the document can point to.
