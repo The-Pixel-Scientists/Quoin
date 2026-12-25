@@ -62,6 +62,7 @@ pub use reviewed::{
 mod running;
 mod settings;
 mod styles;
+mod title;
 pub use across::Across;
 pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
 pub use insert::{MOST_CELLS, described_picture_markup, picture_markup, table_markup};
@@ -122,6 +123,8 @@ pub const HOUSE_FUNCTIONS: &[&str] = &[
     "stack",
     "pad",
     "text",
+    // Of the words of a title only; see `owned_call`.
+    "title",
     // Live data from files in the document's folder (#27).
     "data-value",
     "data-table",
@@ -355,6 +358,8 @@ pub enum EditError {
     CountingElsewhere,
     /// A page cannot start in that slot, which may be a box on the page.
     PageBreakInSlot,
+    /// The block has a name that references use, which a title cannot have.
+    Referred,
 }
 
 /// Byte counts for owned and locked source.
@@ -1590,7 +1595,7 @@ impl Document {
         // out of one that they are in.
         let apart = |i: usize| match self.after_quotation(i) {
             Some(more) => more.is_empty() || (more.starts_with('<') && more.ends_with('>')),
-            None => self.is_aligned(i),
+            None => self.is_aligned(i) || self.title_words(i).is_some(),
         };
         if apart(block) || apart(i) {
             let ends = match apart(block) {
@@ -1644,7 +1649,8 @@ impl Document {
         let s = self.src.text();
         let (words, only) = self
             .quoted_words(block)
-            .or_else(|| self.aligned_words(block))?;
+            .or_else(|| self.aligned_words(block))
+            .or_else(|| self.title_words(block))?;
         let one = typst_syntax::parse(&s[words.clone()]).children().all(|n| {
             let line = matches!(n.kind(), SyntaxKind::Parbreak | SyntaxKind::Heading);
             !line && item_kind(n).is_none()
@@ -1656,6 +1662,9 @@ impl Document {
     /// heading of some level, or a bullet or numbered list item.
     pub fn set_block_kind(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if self.title_words(block).is_some() {
+            return self.title_to_kind(block, kind);
+        }
         let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
             BlockKind::Paragraph => 0,
@@ -3080,7 +3089,12 @@ fn owned_expr(
     if name == "math.equation" {
         return described_math(node, offset).is_some();
     }
-    if !(HOUSE_FUNCTIONS.contains(&name.as_str()) || config.template_functions.contains(&name)) {
+    let house = match name.as_str() {
+        // On its own it reads the title from the settings.
+        title::TITLE => title::only_words(&node.children().skip(1).cloned().collect::<Vec<_>>()),
+        name => HOUSE_FUNCTIONS.contains(&name),
+    };
+    if !house && !config.template_functions.contains(&name) {
         return false;
     }
     let mut o = offset + callee.len();

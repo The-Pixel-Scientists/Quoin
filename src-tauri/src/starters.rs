@@ -308,7 +308,7 @@ pub fn create(folder: &Path, id: &str, templates: &Path) -> Result<Location, Str
     Location::find(folder).map_err(|e| e.to_string())
 }
 
-/// A shipped starter's text with "Untitled" in its title and first heading
+/// A shipped starter's text with "Untitled" in its settings and on its page
 /// replaced by the document's own name (#124).
 fn named(main: &str, folder: &Path) -> String {
     let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
@@ -320,20 +320,8 @@ fn named(main: &str, folder: &Path) -> String {
     }
     let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
     let main = main.replacen("title: \"Untitled\"", &format!("title: \"{quoted}\""), 1);
-    // The first heading reading exactly "Untitled", whatever the line
-    // endings (a Windows checkout may give the starters CRLF).
-    let heading = main
-        .match_indices("\n= Untitled")
-        .find(|(i, m)| matches!(main.as_bytes().get(i + m.len()), Some(b'\n' | b'\r') | None));
-    match heading {
-        Some((i, m)) => format!(
-            "{}\n= {}{}",
-            &main[..i],
-            quoin_source::escape_markup(name),
-            &main[i + m.len()..]
-        ),
-        None => main,
-    }
+    let title = format!("#title[{}]", quoin_source::escape_markup(name));
+    main.replacen("#title[Untitled]", &title, 1)
 }
 
 /// A folder name for a template: lower case letters, digits and dashes.
@@ -1415,7 +1403,7 @@ mod tests {
         let _ = location;
         let text = fs::read_to_string(doc.join(MAIN_FILE)).unwrap();
         assert!(text.contains("title: \"Annual report #2\""), "{text}");
-        assert!(text.contains("\n= Annual report \\#2"), "{text}");
+        assert!(text.contains("\n#title[Annual report \\#2]\n"), "{text}");
         assert!(!text.contains("Untitled"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }

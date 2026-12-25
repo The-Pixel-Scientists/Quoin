@@ -37,6 +37,10 @@ they will in the finished document.
 - Enter starts a new paragraph. Shift+Enter starts a new line in the same one, as in
   an address or a verse. In a table, Tab goes to the next cell, and from the last one
   to a new row.
+- The first line of a new document is its **Title**. What you type there is also the
+  title in **Settings**, which PDF, Word and EPUB files carry. Once you give Settings a
+  different one, each keeps its own. The title has no number and is not in the contents. To make a
+  title of another line, choose **Title** in the menu beside **Pages**.
 - To turn a paragraph into a heading or a list item, use the menu beside
   **Pages** at the top, or press Ctrl+Alt+1, 2 or 3 for a heading and Ctrl+Alt+0 for a
   plain paragraph.
@@ -71,7 +75,7 @@ they will in the finished document.
   down** do the same.
 - For a long document, **Chapter** adds one as a file of its own. Give it a name,
   then click it in the writing to open it. **Back to** at the top goes back to the
-  document. To take a chapter out, put the cursor just after it and press Backspace
+  document, and each opens again where you left it. To take a chapter out, put the cursor just after it and press Backspace
   twice. Its file stays, and **Chapter** can put it in again. **Settings**,
   cross-references, citations and the word count take in the whole document,
   whichever chapter you are in.

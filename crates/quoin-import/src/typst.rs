@@ -11,8 +11,8 @@ use std::fmt::Write as _;
 use quoin_source::{INDEX_FILE, STYLES_FILE};
 
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Inline, Mark, Numbered, Page, PageSize, Picture, Reference,
-    Table, Width, plain,
+    Align, Block, Cell, Doc, Equations, Inline, Mark, Page, PageSize, Picture, Reference, Table,
+    Width, plain,
 };
 
 /// The same two lines as in src-tauri/starters/plain/main.typ.
@@ -57,13 +57,8 @@ pub fn write(doc: &Doc) -> String {
     if doc.justified {
         out.push_str("#set par(justify: true)\n");
     }
-    match doc.numbered {
-        Some(Numbered::All) => out.push_str("#set heading(numbering: \"1.1\")\n"),
-        Some(Numbered::BelowTitle) => out.push_str(
-            "#set heading(numbering: (_, ..n) => numbering(\"1.1\", ..n))\n\
-             #show heading.where(level: 1): set heading(numbering: none)\n",
-        ),
-        None => {}
+    if doc.numbered {
+        out.push_str("#set heading(numbering: \"1.1\")\n");
     }
     if doc.equations != Equations::Unnumbered {
         out.push_str("#set math.equation(numbering: \"(1)\")\n");
@@ -76,7 +71,7 @@ pub fn write(doc: &Doc) -> String {
     if let Some(colour) = &doc.heading_colour {
         let _ = writeln!(
             out,
-            "#show heading: set text(fill: rgb({}))",
+            "#show selector(heading).or(title): set text(fill: rgb({}))",
             string(&format!("#{colour}"))
         );
     }
@@ -89,7 +84,7 @@ pub fn write(doc: &Doc) -> String {
     }
 
     if let Some(title) = &doc.title {
-        let _ = write!(out, "\n= {}\n", content(title));
+        let _ = write!(out, "\n#title[{}]\n", content(title));
     }
     if doc.byline {
         let mut by = doc.authors.join(", ");
@@ -234,6 +229,12 @@ fn block(b: &Block) -> String {
             let body = content(body);
             if body.is_empty() {
                 return body;
+            }
+            if *level == 0 {
+                let label = label
+                    .as_ref()
+                    .map_or_else(String::new, |l| format!(" <{l}>"));
+                return format!("#title[{body}]{label}");
             }
             if *unnumbered {
                 let label = label

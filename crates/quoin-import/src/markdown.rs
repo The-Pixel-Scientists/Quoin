@@ -742,18 +742,17 @@ impl FrontMatter {
     }
 }
 
-/// One title, at level 1, with the sections below it. A title in the front
-/// matter that is also the first heading is one title.
+/// A document that starts with the only heading of level 1 has that for its
+/// title, unless the front matter gives it another. The sections under it
+/// start at level 1.
 fn settle_title(doc: &mut Doc) {
     let top = doc
         .blocks
         .iter()
         .filter(|b| matches!(b, Block::Heading { level: 1, .. }))
         .count();
-    let has_front = doc.title.is_some() || !doc.authors.is_empty() || doc.date.is_some();
     if let Some(Block::Heading { level: 1, body, .. }) = doc.blocks.first()
         && top == 1
-        && has_front
         && doc
             .title
             .as_ref()
@@ -761,11 +760,18 @@ fn settle_title(doc: &mut Doc) {
     {
         doc.title = Some(body.clone());
         doc.blocks.remove(0);
-    } else if doc.title.is_some() && top > 0 {
-        for b in &mut doc.blocks {
-            if let Block::Heading { level, .. } = b {
-                *level = (*level + 1).min(6);
-            }
+    }
+    if doc.title.is_none() {
+        return;
+    }
+    let levels = doc.blocks.iter().filter_map(|b| match b {
+        Block::Heading { level, .. } => Some(*level),
+        _ => None,
+    });
+    let above = levels.min().unwrap_or(1) - 1;
+    for b in &mut doc.blocks {
+        if let Block::Heading { level, .. } = b {
+            *level -= above;
         }
     }
 }

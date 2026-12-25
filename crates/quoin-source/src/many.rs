@@ -27,6 +27,7 @@ const APART: &[&str] = &[
     "quote",
     "stack",
     "table",
+    "title",
     "v",
 ];
 

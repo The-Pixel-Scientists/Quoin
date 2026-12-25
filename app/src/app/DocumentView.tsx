@@ -110,6 +110,7 @@ const storedMode = (): EditorMode => (localStorage.getItem(EDITOR_KEY) === 'typs
 
 /** The kinds the block menu offers, in its order. */
 const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
+  { id: 'title', label: 'Title', kind: { type: 'title' } },
   { id: 'paragraph', label: 'Paragraph', kind: { type: 'paragraph' } },
   { id: 'h1', label: 'Heading 1', kind: { type: 'heading', level: 1 } },
   { id: 'h2', label: 'Heading 2', kind: { type: 'heading', level: 2 } },
@@ -229,6 +230,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** What the cursor is on when the kind menu has no entry for it. */
   const [thing, setThing] = useState('Other');
   const block: BlockKind | null = place?.role === 'block' ? place.kind : null;
+  /** What the kind menu shows. */
+  const kind = place?.role === 'block' && place.title ? 'title' : kindId(block);
+  // A template puts the title where it goes, and a chapter has a heading.
+  const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
   /** The picture whose alt text is being asked for. */
   const [altFor, setAlt] = useState<{ picture: Picture; at: 'alt' | 'size' } | null>(null);
   const setAltFor = useCallback((picture: Picture, at: 'alt' | 'size' = 'alt') => {
@@ -653,7 +658,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   );
   /** The style the cursor is in when the window for styles opens (#305). */
   const styleNow = place?.wordStyle ?? place?.style ?? null;
-  const styleable = place?.role === 'block' && place.kind.type === 'paragraph' && place.index >= 0;
+  const styleable = place?.role === 'block' && !place.title && place.kind.type === 'paragraph' && place.index >= 0;
   const points = Number.parseFloat((rest?.main ?? shown?.view)?.settings?.size ?? '') || undefined;
   const ownLooks = useMemo(() => (shown?.view.styles ? styleSheet(shown.view.styles, points) : ''), [shown?.view.styles, points]);
   /** Keeps a style, and puts a new one on what the person had when they asked. */
@@ -1581,8 +1586,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             {writing && (
               <select
                 aria-label="Kind of block"
-                value={kindId(block) ?? ''}
-                disabled={kindId(block) === null}
+                value={kind ?? ''}
+                disabled={kind === null}
                 onChange={(e) => {
                   const k = KINDS.find((x) => x.id === e.target.value);
                   if (k) pane.current?.setKind(k.kind);
@@ -1590,8 +1595,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                 }}
                 className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60 @max-3xl:w-28"
               >
-                {kindId(block) === null && <option value="">{thing}</option>}
-                {KINDS.map((k) => (
+                {kind === null && <option value="">{thing}</option>}
+                {KINDS.filter((k) => titled || k.id !== 'title').map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.label}
                   </option>

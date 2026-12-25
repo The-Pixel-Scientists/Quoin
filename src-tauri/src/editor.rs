@@ -720,20 +720,23 @@ impl From<LayerStep> for Layer {
     rename_all_fields = "camelCase"
 )]
 pub enum Kind {
+    Title,
     Paragraph,
     Heading { level: u8 },
     ListItem,
     EnumItem,
 }
 
-impl From<Kind> for BlockKind {
-    fn from(k: Kind) -> Self {
-        match k {
+impl Kind {
+    /// The kind of block it is, but for the title, which is a call.
+    fn of_block(self) -> Option<BlockKind> {
+        Some(match self {
+            Kind::Title => return None,
             Kind::Paragraph => BlockKind::Paragraph,
             Kind::Heading { level } => BlockKind::Heading(level),
             Kind::ListItem => BlockKind::ListItem,
             Kind::EnumItem => BlockKind::EnumItem,
-        }
+        })
     }
 }
 
@@ -1234,7 +1237,10 @@ impl EditorDoc {
                 match_case,
             } => d.replace_all(query, text, *match_case),
             Edit::DeleteRange { from, to, .. } => d.delete_range(*from..*to),
-            Edit::SplitBlock { at } => d.split_block(*at),
+            Edit::SplitBlock { at } => match d.split_title(*at) {
+                Some(made) => with_caret(made, &mut set_caret),
+                None => d.split_block(*at),
+            },
             Edit::BreakLine { at } => d.break_line(*at),
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
@@ -1242,8 +1248,14 @@ impl EditorDoc {
                 made => made,
             },
             Edit::SetHeadingLevel { block, level } => d.set_heading_level(*block, *level),
-            Edit::SetBlockKind { block, kind } => d.set_block_kind(*block, (*kind).into()),
-            Edit::StartBlock { at, kind } => d.start_block(*at, (*kind).into()),
+            Edit::SetBlockKind { block, kind } => match kind.of_block() {
+                Some(kind) => d.set_block_kind(*block, kind),
+                None => d.set_title(*block),
+            },
+            Edit::StartBlock { at, kind } => match kind.of_block() {
+                Some(kind) => d.start_block(*at, kind),
+                None => with_caret(d.start_title(*at), &mut set_caret),
+            },
             Edit::Colour { from, to, colour } => selecting(d.make_marked(range(*from, *to), Dressing::Colour(*colour)), &mut marked),
             Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
             Edit::SetQuotation {
@@ -1720,7 +1732,7 @@ impl EditorDoc {
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
         );
-        let run = Run::of(edit, self.doc.source(), caret, now);
+        let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
         // a dash of those before a letter.
         let signs = match edit {
@@ -1740,6 +1752,7 @@ impl EditorDoc {
             } => Some(self.doc.add_label(*block, label).map_err(describe)?),
             _ => None,
         };
+        let titled = self.doc.title_in_both();
         let mut changes = vec![Change { patch, locked }];
         let mut back = apply_all(&mut self.doc, &changes).map_err(describe)?;
         back.moved = moved;
@@ -1778,6 +1791,9 @@ impl EditorDoc {
                 needs => self.doc.import_data(needs == Needs::Each),
             },
         };
+        // The settings' title, which a PDF and a screen reader give, is the
+        // one on the page for as long as they read the same.
+        let needed = needed.or_else(|| self.doc.title_again(&titled?));
         let mut needed: Vec<Change> = needed
             .map(|patch| Change {
                 patch,
@@ -1805,6 +1821,9 @@ impl EditorDoc {
             };
             changes.extend(needed);
             caret = caret.map(|at| moved_by(at, &changes[1..]));
+            if let Some(run) = &mut run {
+                run.at = moved_by(run.at, &changes[1..]);
+            }
         }
         back.changes.extend(before);
         self.keep_run(back, edit, run, joining);
@@ -2027,6 +2046,9 @@ pub(crate) fn describe(e: EditError) -> String {
         EditError::PageBreakInSlot => {
             "This part of the template may be a box on the page, where a new page cannot start. Put the page break in the main part.".into()
         }
+        EditError::Referred => {
+            "This has a name that cross-references use, and a title cannot have one. It stays as it is.".into()
+        }
         EditError::UnknownSlot => "The template has no slot of that name.".into(),
         EditError::UnknownStyle => {
             "The document's settings do not offer that style. Check quoin.toml.".into()
@@ -2064,6 +2086,67 @@ mod tests {
         let at = v.source.find("wide").unwrap();
         let v = edit(&mut doc, Edit::SplitBlock { at });
         assert!(v.source.contains("Hello\n\nwide"), "{:?}", v.source);
+    }
+
+    #[test]
+    fn the_settings_keep_the_title_on_the_page() {
+        let source = "#set document(title: \"Tides\")\n\n#title[Tides]\n\nWords.\n";
+        let mut doc = EditorDoc::open(source, []);
+        let type_at = |doc: &mut EditorDoc, at: usize, text: &str| {
+            let text = text.to_string();
+            edit(doc, Edit::InsertText { at, text })
+        };
+        let mut at = source.find("]").unwrap();
+        for letter in [" ", "“", "a", "\""] {
+            at = type_at(&mut doc, at, letter).caret.unwrap();
+        }
+        let now = doc.doc.source().to_string();
+        assert!(
+            now.contains("#set document(title: \"Tides “a\\\"\")"),
+            "{now}"
+        );
+        assert!(now[..at].ends_with("#title[Tides “a\""), "{now}");
+        // Words elsewhere leave it, and the whole word goes in one undo.
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+        let v = edit(&mut doc, Edit::Redo);
+        assert_eq!(v.source, now);
+
+        // Taken out and written again, they still match.
+        let mut doc = EditorDoc::open(source, []);
+        let from = source.find("[Tides]").unwrap() + 1;
+        let to = from + "Tides".len();
+        let v = edit(
+            &mut doc,
+            Edit::DeleteRange {
+                from,
+                to,
+                pressed: false,
+                then: false,
+            },
+        );
+        assert!(
+            v.source
+                .starts_with("#set document(title: \"\")\n\n#title[]"),
+            "{}",
+            v.source
+        );
+        let v = type_at(&mut doc, v.caret.unwrap(), "Moon");
+        assert!(
+            v.source
+                .starts_with("#set document(title: \"Moon\")\n\n#title[Moon]"),
+            "{}",
+            v.source
+        );
+
+        // One that says something else is someone's own choice.
+        let own = source.replace("\"Tides\"", "\"Tide tables 2026\"");
+        let mut doc = EditorDoc::open(&own, []);
+        let v = type_at(&mut doc, own.find("]").unwrap(), "x");
+        assert!(
+            v.source.contains("title: \"Tide tables 2026\""),
+            "{}",
+            v.source
+        );
     }
 
     #[test]

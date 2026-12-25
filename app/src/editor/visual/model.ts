@@ -297,7 +297,7 @@ export interface EditorView {
 }
 
 /** Block kinds the person can choose for a one-line block. */
-export type ChosenKind = { type: 'paragraph' } | { type: 'heading'; level: number } | { type: 'listItem' } | { type: 'enumItem' };
+export type ChosenKind = { type: 'title' } | { type: 'paragraph' } | { type: 'heading'; level: number } | { type: 'listItem' } | { type: 'enumItem' };
 
 /** An edit, at byte offsets in the source, as the shell's `Edit` takes it. */
 export type Edit =
@@ -521,8 +521,9 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: null } },
+      attrs: { ...blockAttrs, style: { default: null }, title: { default: false } },
       toDOM: (n) => {
+        if (n.attrs['title']) return ['p', { class: 'q-block q-paragraph q-title', role: 'heading', 'aria-level': '1' }, 0];
         const style = n.attrs['style'] as string | null;
         return ['p', style ? { class: 'q-block q-paragraph q-styled', 'data-style': style } : { class: 'q-block q-paragraph' }, 0];
       },
@@ -767,6 +768,8 @@ export interface BlockMap {
   frame?: FramePlace;
   /** A paragraph's style (issue #17). */
   style?: string;
+  /** It is the title of the document, on the page. */
+  title?: true;
   /**
    * An empty paragraph: the blank line Enter leaves at the end of a block,
    * which Typst reads as nothing until something is typed there. Deleting
@@ -1502,9 +1505,10 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     // A styled paragraph shows the text inside its style's call.
     const styled = b.style ? paragraphBody(b) : null;
+    const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : title ? { title } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,
@@ -1517,7 +1521,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       empty: styled ? styled.range.start + 1 : b.range.end,
       runs,
       editable: true,
-      ...(styled ? { style: b.style } : {}),
+      ...(title ? { title } : styled ? { style: b.style } : {}),
     });
     pos = end + 1;
   }

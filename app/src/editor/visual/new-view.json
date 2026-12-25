@@ -104,43 +104,60 @@
       "index": 6,
       "inlines": [
         {
-          "exact": true,
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 108,
+                    "start": 100
+                  },
+                  "text": "Untitled",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 109,
+                "start": 99
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "title",
+          "range": {
+            "end": 109,
+            "start": 93
+          },
+          "type": "call"
+        },
+        {
+          "exact": false,
           "marks": [],
           "range": {
-            "end": 103,
-            "start": 95
+            "end": 110,
+            "start": 109
           },
-          "text": "Untitled",
+          "text": " ",
           "type": "text"
         }
       ],
       "kind": {
-        "level": 1,
-        "type": "heading"
+        "type": "paragraph"
       },
       "range": {
-        "end": 103,
+        "end": 110,
         "start": 93
-      }
-    },
-    {
-      "depth": 0,
-      "index": 7,
-      "inlines": [],
-      "kind": {
-        "type": "break"
       },
-      "range": {
-        "end": 104,
-        "start": 103
-      }
+      "style": "title"
     }
   ],
   "counted": {
     "figures": [],
-    "headings": [
-      93
-    ]
+    "headings": []
   },
   "counts": {
     "blocks": 1,
@@ -162,7 +179,7 @@
     "region": "gb",
     "title": "Untitled"
   },
-  "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n= Untitled\n",
+  "source": "#set document(title: \"Untitled\")\n#set page(paper: \"a4\")\n#set text(lang: \"en\", region: \"gb\")\n\n#title[Untitled]\n",
   "styles": {
     "character": [],
     "paragraph": []

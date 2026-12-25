@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The keys a person tries first, on a brand new document (as the shell's
-// starter makes it), at the end of its "Untitled" heading.
+// starter makes it), at the end of its "Untitled" title.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import type { Edit, EditorView } from './model.ts';
+import emptyTitle from './empty-title-view.json';
 import enter from './enter-view.json';
 import fresh from './new-view.json';
 
@@ -56,7 +57,7 @@ describe('a new document', () => {
     ['Backspace', { key: 'Backspace' }, { op: 'deleteRange', from: end - 1, to: end }],
     ['Ctrl+Z', { key: 'z', ctrlKey: true }, { op: 'undo' }],
     ['Ctrl+Y', { key: 'y', ctrlKey: true }, { op: 'redo' }],
-  ])('sends %s to the shell at the end of the heading', async (_name, key, edit) => {
+  ])('sends %s to the shell at the end of the title', async (_name, key, edit) => {
     const { box, edits, onRefused } = setup();
     fireEvent.keyDown(box, key);
     await waitFor(() => expect(edits).toEqual([edit]));
@@ -64,9 +65,28 @@ describe('a new document', () => {
   });
 });
 
+describe('the title of the document (#329)', () => {
+  it('shows its words as the title, and to a screen reader as the top heading', () => {
+    setup();
+    const title = screen.getByRole('heading', { name: 'Untitled', level: 1 });
+    expect(title.classList.contains('q-title')).toBe(true);
+  });
+
+  it('becomes a paragraph with Backspace once it has no words', async () => {
+    const empty = emptyTitle as EditorView;
+    const edits: Edit[] = [];
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={empty} send={async (e) => (edits.push(e), empty)} onView={() => {}} onRefused={() => {}} onCaret={() => {}} onPlace={() => {}} />);
+    act(() => ref.current!.reveal('#title['.length));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Visual editor for main.typ' }), { key: 'Backspace' });
+    await waitFor(() => expect(edits).toEqual([{ op: 'setBlockKind', block: 0, kind: { type: 'paragraph' } }]));
+  });
+});
+
 describe('Enter at the end of a block (Aaron, Windows test)', () => {
   const after = enter as EditorView;
-  const caret = end + 2;
+  // Past the bracket that closes the title, and a blank line.
+  const caret = end + 3;
 
   it('shows the blank line Enter leaves as an empty paragraph with the cursor in it', async () => {
     const onCaret = vi.fn();
@@ -76,8 +96,8 @@ describe('Enter at the end of a block (Aaron, Windows test)', () => {
     const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
     act(() => ref.current!.reveal(end));
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(box.querySelectorAll('p')).toHaveLength(1));
-    expect(box.querySelector('p')?.textContent).toBe('');
+    await waitFor(() => expect(box.querySelectorAll('p:not(.q-title)')).toHaveLength(1));
+    expect(box.querySelector('p:not(.q-title)')?.textContent).toBe('');
     expect(onCaret).toHaveBeenLastCalledWith(caret);
   });
 

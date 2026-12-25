@@ -20,8 +20,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Numbered, PageSize, Picture, Reference,
-    Table, Width, each_label, each_run, each_runs, index_mark, plain,
+    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference, Table,
+    Width, each_label, each_run, each_runs, index_mark, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -1908,9 +1908,8 @@ impl Reader<'_> {
         doc
     }
 
-    /// The first level a document uses is Typst's first, below the title.
+    /// The first level a document uses is Typst's first.
     fn level_headings(&self, doc: &mut Doc) {
-        let titled = u8::from(doc.title.is_some());
         if !self.numbers_headings {
             for b in &mut doc.blocks {
                 if let Block::Heading { unnumbered, .. } = b {
@@ -1935,15 +1934,11 @@ impl Reader<'_> {
                 level, unnumbered, ..
             } = b
             {
-                *level = (*level - least + 1 + titled).min(6);
+                *level = (*level - least + 1).min(6);
                 *unnumbered &= numbered && starred > 0;
             }
         }
-        doc.numbered = numbered.then_some(if titled > 0 {
-            Numbered::BelowTitle
-        } else {
-            Numbered::All
-        });
+        doc.numbered = numbered;
     }
 
     /// Gives labels their names and references what they point at.

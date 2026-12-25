@@ -30,7 +30,8 @@ the name is one of: `footnote`, `cite`, `ref`, `link`, `figure`, `table`
 `table.vline`), `image`, `emph`, `strong`, `underline`, `strike`,
 `highlight`, `smallcaps`, `sub`, `super`, `quote`, `linebreak`,
 `pagebreak`, `colbreak`, `h`, `v`, `lorem`, `heading`, `align`,
-`outline`, `bibliography`, `rgb`, `luma` and `cmyk`, and the simple
+`outline`, `bibliography`, `title` (with one content block, as in
+`#title[Tides]`), `rgb`, `luma` and `cmyk`, and the simple
 layout calls `block`, `box`, `grid` (with `grid.cell`), `columns`, `place`,
 `stack`, `pad` and `text`, and the live data functions `data-value`,
 `data-table` and `data-chart`, plus any function the document's
