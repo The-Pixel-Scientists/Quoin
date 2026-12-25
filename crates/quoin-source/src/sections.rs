@@ -153,6 +153,15 @@ impl Document {
         if above.is_empty() || below.is_empty() {
             return Err(EditError::NoNeighbour);
         }
+        // What comes to stand higher may use a name from in between.
+        let names = |i: usize| {
+            ["#let ", "#import "]
+                .iter()
+                .any(|k| self.code_of(i).starts_with(k))
+        };
+        if (above.start..below.start).any(names) {
+            return Err(EditError::Locked);
+        }
         let (patch, by) = self.exchange(above, below)?;
         if self.sides(None) != self.sides(Some(&patch)) {
             // A page that lies on its side would come to stand, or the

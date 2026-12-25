@@ -292,6 +292,24 @@ describe('the visual editor (issue #12)', () => {
     await user.type(await screen.findByRole('combobox'), 'out a level');
     await user.click(await screen.findByRole('option', { name: /out a level/ }));
     await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'moveSection', block: sections[1]!.block, place: 'out' }));
+    // A second press while the first is under way would name what stands there now.
+    let answer = () => {};
+    const slow = backend.editorEdit;
+    backend.editorEdit = (...asked) => new Promise((done) => (answer = () => void slow(...asked).then(done)));
+    const count = edits.length;
+    const row = list.getByRole('button', { name: 'Boats' });
+    fireEvent.keyDown(row, { key: 'ArrowUp', altKey: true });
+    fireEvent.keyDown(row, { key: 'ArrowUp', altKey: true });
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    await act(async () => answer());
+    await act(async () => new Promise((done) => setTimeout(done, 20)));
+    expect(edits).toHaveLength(count + 1);
+    // Nor does one move a heading that has changed since the list was drawn.
+    backend.editorEdit = async (...asked) => ({ ...(await edit(...asked)), sections: [sections[0]!, { ...sections[1]!, text: 'Trains' }] });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(row, { key: 'ArrowUp', altKey: true });
+    expect(await screen.findByText('The headings have just changed. Try again.')).toBeTruthy();
+    expect(edits.filter((e) => e.op === 'moveSection')).toHaveLength(4);
   });
 
   it('says in a cross-reference what the page prints (issue #325)', async () => {

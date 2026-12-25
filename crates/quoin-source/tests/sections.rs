@@ -193,6 +193,21 @@ fn pages_on_their_side_stay_with_their_section() {
 }
 
 #[test]
+fn a_section_does_not_go_above_the_names_it_may_use() {
+    for names in ["#let x = [a]", "#import \"own.typ\": x"] {
+        let between = format!("= A\n\na\n\n{names}\n\n= B\n\nTwo #x.\n");
+        assert_eq!(up(&between, "B"), Err(EditError::Locked));
+        assert_eq!(down(&between, "A"), Err(EditError::Locked));
+        let within = format!("= A\n\na\n\n{names}\n\nb\n\n= B\n\nTwo #x.\n");
+        assert_eq!(up(&within, "B"), Err(EditError::Locked));
+        // Below them all, any two change places.
+        let after = format!("{names}\n\n= A\n\na\n\n= B\n\nTwo #x.\n");
+        assert!(up(&after, "B").is_ok());
+        assert!(down(&after, "A").is_ok());
+    }
+}
+
+#[test]
 fn a_section_with_settings_in_it_stays() {
     let own = "= A\n\na\n\n#set text(fill: red)\n\nred\n\n= B\n\nb\n";
     assert_eq!(down(own, "A"), Err(EditError::Locked));

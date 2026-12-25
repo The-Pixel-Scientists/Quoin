@@ -32,7 +32,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Link, Picture, Printed, RefTarget, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -141,6 +141,8 @@ export interface VisualEditorHandle {
   composing: () => boolean;
   /** The source as it is drawn now, after every edit answered so far. */
   source: () => string;
+  /** The headings in it. */
+  sections: () => readonly Heading[];
   /** The selection in source bytes, and the block it is in. */
   selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null } | null;
 }
@@ -1688,6 +1690,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       settled,
       composing: () => composing.current !== null,
       source: () => shownSource.current,
+      sections: () => shownView.current.sections ?? [],
       paragraphs: () => (pm.current ? paragraphsIn(pm.current.state.doc) : []),
       apply: (edit, quiet) => {
         if (edit.op !== 'assistant') return run(() => [edit], quiet);

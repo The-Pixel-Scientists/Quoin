@@ -788,15 +788,28 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [file, openFile, visual, shown, textOf],
   );
 
-  const headingActs = useRef({ go: (_: Listed) => {}, move: async (_: Listed, _to: SectionPlace) => {} });
+  const headingActs = useRef({ go: (_: Listed) => {}, move: async (_: Listed, _to: SectionPlace) => false });
+  const movingSection = useRef(false);
   // The list is drawn again when it changes, and not when these do.
   const goToHeading = useCallback((h: Listed) => headingActs.current.go(h), []);
   const moveHeading = useCallback((h: Listed, to: SectionPlace) => headingActs.current.move(h, to), []);
-  /** Moves a section of the file on screen, once what was typed before is in. */
+  /** Moves a section of the file on screen, once what was typed before is in, and says whether it did. */
   headingActs.current.move = async (h, to) => {
-    await pane.current?.settled();
-    const why = await pane.current?.apply({ op: 'moveSection', block: h.block, place: to }, true);
-    if (why) say(why);
+    const editor = pane.current;
+    // A key held down asks again before the list shows the last move.
+    if (!editor || movingSection.current) return false;
+    movingSection.current = true;
+    try {
+      await editor.settled();
+      const now = editor.sections();
+      const still = (was: Listed | undefined) => was !== undefined && now.some((s) => s.block === was.block && s.level === was.level && s.text === was.text);
+      const beside = typeof to === 'object' ? outline.find((o) => o.file === file && o.block === to.before) : h;
+      const why = still(h) && still(beside) ? await editor.apply({ op: 'moveSection', block: h.block, place: to }, true) : 'The headings have just changed. Try again.';
+      if (why) say(why);
+      return why === null;
+    } finally {
+      movingSection.current = false;
+    }
   };
   /** The headings of this file go under its name in the side column, unless the panel has them. */
   const headingsPlace = useHeadingsPlace();

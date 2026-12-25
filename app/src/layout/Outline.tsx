@@ -74,8 +74,8 @@ interface Props {
   /** The heading the cursor is under, by its place in the list, or -1. */
   current: number;
   onChoose: (heading: Listed) => void;
-  /** Moves a heading with all that is under it. Missing where that cannot be done. */
-  onMove?: ((heading: Listed, to: SectionPlace) => Promise<unknown>) | undefined;
+  /** Moves a heading with all that is under it, and says whether it did. Missing where that cannot be done. */
+  onMove?: ((heading: Listed, to: SectionPlace) => Promise<boolean>) | undefined;
 }
 
 /** The keys that move a section with Alt, or change its level where it is. */
@@ -127,7 +127,8 @@ export const Headings = memo(function Headings({ list, file, current, onChoose, 
   const movable = (h: Listed) => onMove !== undefined && h.file === file && h.block >= 0;
   const move = (h: Listed, to: SectionPlace) => {
     follow.current = box.current?.contains(document.activeElement) ?? false;
-    void onMove?.(h, to);
+    // One that stays where it is has nothing to go along with.
+    void onMove?.(h, to).then((moved) => moved || (follow.current = false));
   };
 
   const over = (from: number) => {

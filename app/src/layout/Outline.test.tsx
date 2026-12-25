@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Headings, headingAt, headings } from './Outline.tsx';
@@ -14,10 +14,10 @@ const list: Listed[] = [
 ];
 
 /** Each row is 20 pixels high. */
-function setup(current = 0, shown = list) {
+function setup(current = 0, shown = list, moves = true) {
   const onChoose = vi.fn();
-  const onMove = vi.fn(async () => null);
-  render(<Headings list={shown} file="main.typ" current={current} onChoose={onChoose} onMove={onMove} />);
+  const onMove = vi.fn(async () => moves);
+  const { rerender } = render(<Headings list={shown} file="main.typ" current={current} onChoose={onChoose} onMove={onMove} />);
   const rows = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-heading'));
   rows.forEach((r, n) => (r.getBoundingClientRect = () => new DOMRect(0, n * 20, 100, 20)));
   rows.forEach((r) => (r.setPointerCapture = () => {}));
@@ -27,7 +27,8 @@ function setup(current = 0, shown = list) {
     fireEvent.pointerUp(rows[from]!, { clientY: y });
     fireEvent.click(rows[from]!);
   };
-  return { rows, onChoose, onMove, drag };
+  const at = (n: number) => rerender(<Headings list={shown} file="main.typ" current={n} onChoose={onChoose} onMove={onMove} />);
+  return { rows, onChoose, onMove, drag, at };
 }
 
 describe('the outline', () => {
@@ -72,6 +73,19 @@ describe('the outline', () => {
     fireEvent.keyDown(rows[3]!, { key: 'ArrowUp', altKey: true });
     expect(onMove).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Move Elsewhere up' })).toBeNull();
+  });
+
+  it('takes the keyboard along with a section that moved, and not after one that stayed', async () => {
+    for (const moves of [true, false]) {
+      const { rows, at } = setup(0, list, moves);
+      rows[0]!.focus();
+      await act(async () => fireEvent.keyDown(rows[0]!, { key: 'ArrowDown', altKey: true }));
+      // Then on to another heading, by the move or by a click in the writing.
+      if (!moves) rows[0]!.blur();
+      at(2);
+      expect(document.activeElement).toBe(moves ? rows[2] : document.body);
+      cleanup();
+    }
   });
 
   it('keeps a chapter in a file of its own with the section it is put in', () => {
