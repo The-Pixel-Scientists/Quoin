@@ -48,7 +48,7 @@ const MOST: f64 = 4000.0;
 /// The font Typst brings with it and falls back on.
 const FONT: &str = "Libertinus Serif";
 /// Room round a drawing, in points, for lines whose middle runs along its edge.
-const EDGE: f64 = 2.0;
+pub(crate) const EDGE: f64 = 2.0;
 
 /// The picture an `<img>`'s `src` holds, if it is in the document.
 fn picture(src: &str, world: &dyn World) -> Option<Picture> {

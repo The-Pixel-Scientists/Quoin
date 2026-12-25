@@ -33,6 +33,7 @@ use crate::dom::{
 };
 use crate::drawn;
 use crate::equation_numbers;
+use crate::front;
 use crate::index;
 use crate::latex_cites::{self, Works};
 use crate::latex_maths::{self, math};
@@ -107,6 +108,12 @@ struct Writer<'a> {
     world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
     title: Option<String>,
+    /// Its authors, each as LaTeX, and its date, where a template has
+    /// places for them.
+    authors: Vec<String>,
+    date: String,
+    /// Inside the abstract.
+    in_abstract: bool,
     /// (file name in pictures/, bytes, or None for a stand-in).
     pictures: Vec<(String, Vec<u8>)>,
     /// The alt text of the figure being written, for what is drawn in it.
@@ -145,6 +152,23 @@ struct Writer<'a> {
     /// Whether the pages lie on their side now, and outside the chapter that
     /// is being written.
     sideways: [bool; 2],
+}
+
+/// The paragraphs in `el`, or all of it where it has none.
+fn lines_of(el: &HtmlElement) -> Vec<&HtmlElement> {
+    let mut out: Vec<_> = el
+        .children
+        .iter()
+        .filter_map(|c| match c {
+            HtmlNode::Element(e) if is_block(e) => Some(lines_of(e)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    if out.is_empty() {
+        out.push(el);
+    }
+    out
 }
 
 /// How a column of a table stands.
@@ -355,6 +379,71 @@ impl<'a> Writer<'a> {
         self.out.push_str("\n\n");
     }
 
+    /// Writes what a template has before the writing where LaTeX has a place
+    /// for it. Says whether it has.
+    fn front(&mut self, el: &HtmlElement, slot: &str) -> bool {
+        let heading = docx_contents::level(el).is_some();
+        match slot {
+            "subtitle" | "author" | "authors" | "byline" | "date" if !heading => {
+                if self.title.is_none() {
+                    return false;
+                }
+                for line in lines_of(el) {
+                    let out = std::mem::take(&mut self.out);
+                    // A footnote on a name is LaTeX's thanks, as in a title.
+                    let before = std::mem::replace(&mut self.in_title, true);
+                    self.line(line);
+                    self.in_title = before;
+                    let words = std::mem::replace(&mut self.out, out);
+                    let words = closed(words.trim());
+                    if words.is_empty() {
+                        continue;
+                    }
+                    match slot {
+                        "subtitle" => {
+                            if let Some(title) = &mut self.title {
+                                let _ = write!(title, " \\\\ \\large {words}");
+                            }
+                        }
+                        "date" => self.date = words,
+                        _ => self.authors.push(words),
+                    }
+                }
+                true
+            }
+            "abstract" => {
+                if heading && !self.in_abstract {
+                    let name = self.short(el, 0);
+                    if name != "Abstract" || !self.english {
+                        let _ = writeln!(self.out, "\\renewcommand{{\\abstractname}}{{{name}}}");
+                    }
+                }
+                if !self.in_abstract {
+                    self.paragraph_break();
+                    self.out.push_str("\\begin{abstract}\n");
+                    self.in_abstract = true;
+                    if heading {
+                        return true;
+                    }
+                }
+                let start = self.out.len();
+                self.named(el);
+                if self.out[..start].ends_with("{abstract}\n") {
+                    let words = self.out.split_off(start);
+                    self.out.push_str(words.trim_start());
+                }
+                if front::is_last(el) {
+                    let end = self.out.trim_end().len();
+                    self.out.truncate(end);
+                    self.out.push_str("\n\\end{abstract}\n\n");
+                    self.in_abstract = false;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// A list of contents, figures or tables that LaTeX makes.
     fn made_list(&mut self, el: &HtmlElement, list: List) {
         self.paragraph_break();
@@ -531,6 +620,9 @@ impl<'a> Writer<'a> {
         if attr(el, "role") == Some("doc-endnotes") {
             return;
         }
+        if front::slot(el).is_some_and(|slot| self.front(el, slot)) {
+            return;
+        }
         let list = self.works.as_ref().map(Works::list);
         if let Some(list) = list.filter(|_| latex_cites::is_list(el)) {
             return self.works(el, list);
@@ -544,6 +636,10 @@ impl<'a> Writer<'a> {
             self.in_contents = false;
             return;
         }
+        self.named(el);
+    }
+
+    fn named(&mut self, el: &HtmlElement) {
         let name = tag(el);
         let id = attr(el, "id");
         match name.as_str() {
@@ -1259,14 +1355,20 @@ impl<'a> Writer<'a> {
         }
         let authors: Vec<String> = info.author.iter().map(|a| escape(a)).collect();
         if let Some(title) = &self.title {
+            let named = self.authors.join(" \\and ");
             // A title page that names them would say it twice.
             let start = self.out.split("\\section").next().unwrap_or_default();
             let said = authors.iter().any(|a| start.contains(a.as_str()));
             let authors = match said {
                 true => String::new(),
+                false if !named.is_empty() => named,
                 false => authors.join(" \\and "),
             };
-            let _ = writeln!(tex, "\\title{{{title}}}\n\\author{{{authors}}}\n\\date{{}}");
+            let _ = writeln!(
+                tex,
+                "\\title{{{title}}}\n\\author{{{authors}}}\n\\date{{{}}}",
+                self.date
+            );
         }
         let keywords: Vec<String> = info.keywords.iter().map(|k| escape(k)).collect();
         let about = [

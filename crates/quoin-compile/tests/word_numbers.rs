@@ -139,7 +139,7 @@ fn captions_and_their_lists_are_fields() {
     assert_eq!(
         seen[..2],
         [
-            "{TOC \\h \\z \\c \"Table\"|Table 1: Three{PAGEREF t \\h|}}",
+            "{TOC \\h \\z \\c \"Table\"|Table 1: Three{PAGEREF t \\h|1}}",
             "See {REF _Ref_Caption_1 \\h|Figure 1}, {REF _Ref_Caption_3 \\h|Table 1} and {REF _Ref_Number_2 \\h|2}.",
         ]
     );

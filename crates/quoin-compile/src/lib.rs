@@ -22,13 +22,16 @@ mod docx;
 mod docx_cites;
 mod docx_contents;
 mod docx_edges;
+mod docx_fonts;
 mod docx_numbers;
 mod dom;
 mod drawn;
+mod dress;
 mod epub;
 mod equation_numbers;
 pub mod equations;
 pub mod frames;
+mod front;
 mod gaps;
 mod index;
 mod laid_out;
@@ -36,6 +39,7 @@ mod latex;
 mod latex_cites;
 mod latex_maths;
 mod latex_numbers;
+mod letterhead;
 mod links;
 mod look;
 mod math_lines;
@@ -905,14 +909,17 @@ impl Compiler {
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
             let running = docx_edges::running(world, self.last.as_ref());
             let pages = docx_contents::pages(self.last.as_ref());
-            let mut look = look::Look::of(world);
+            let mut look = look::Look::of(world, self.last.as_ref());
             look.own = self.own_styles();
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
-            let paper = turns::Paper::of(world, document.root(), self.last.as_ref());
+            let paper = turns::Paper::of(world, document.root(), self.last.as_ref(), &look);
             let indexes = index::lines(self.last.as_ref());
             let marked = (pages, indexes);
-            docx::docx(&document, world, &running, marked, &look, paper, remarks)
+            let template = look.is_dressed();
+            let letterhead = letterhead::of(&self.world, self.last.as_ref(), &running, template);
+            let running = (&running, letterhead.as_ref());
+            docx::docx(&document, world, running, marked, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
             ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
@@ -920,7 +927,8 @@ impl Compiler {
             ExportFormat::Pptx => ("slides", &pptx::pptx),
             ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
             ExportFormat::Latex => ("LaTeX", &|document, world| {
-                latex::latex(document, &look::Look::of(world), world)
+                let look = look::Look::of(world, self.last.as_ref());
+                latex::latex(document, &look, world)
             }),
             ExportFormat::Pdf { .. }
             | ExportFormat::Print
@@ -938,7 +946,10 @@ impl Compiler {
                 .then(turns::Marked::default),
             styles: Some(own_styles::StandIn::new(match format {
                 ExportFormat::Docx => own_styles::As::Name,
-                _ => own_styles::As::Look(look::Look::of(&self.world).points()),
+                _ => {
+                    let look = look::Look::of(&self.world, self.last.as_ref());
+                    own_styles::As::Look(look.points())
+                }
             })),
             read: None,
         };
@@ -951,9 +962,16 @@ impl Compiler {
                 rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
-                // In a single column there is nothing to go across.
-                if world.marked.is_some() && look::Look::of(&self.world).columns > 1 {
-                    across::settle(&mut document);
+                if world.marked.is_some() {
+                    front::settle(&mut document, &world);
+                    let look = look::Look::of(&self.world, None);
+                    // In a single column there is nothing to go across.
+                    if look.columns > 1 {
+                        across::settle(&mut document);
+                    }
+                    if let (Some(sheet), Some(drawn)) = (look.sheet(), &self.last) {
+                        sizes::as_drawn(&mut document, drawn, sheet.by);
+                    }
                 }
                 laid_out::settle(&mut document);
                 sizes::settle(&mut document);
@@ -979,8 +997,18 @@ impl Compiler {
         source.map_or(Vec::new(), |s| quoin_source::own_styles(&s))
     }
 
+    /// Draws the pages, where they never were and `format` takes something
+    /// from how they look.
+    fn draw_for(&mut self, format: &ExportFormat) {
+        let takes = matches!(format, ExportFormat::Docx | ExportFormat::Latex);
+        if takes && self.last.is_none() {
+            self.compile(&HashSet::new());
+        }
+    }
+
     /// Writes the document as a Word file with `remarks` as its comments.
     pub fn export_with_remarks(&mut self, remarks: &[Remark]) -> Result<Vec<u8>, Vec<Diagnostic>> {
+        self.draw_for(&ExportFormat::Docx);
         self.export_text(&ExportFormat::Docx, remarks)
             .unwrap_or_else(|| Ok(Vec::new()))
     }
@@ -999,6 +1027,7 @@ impl Compiler {
         format: &ExportFormat,
         remarks: &[Remark],
     ) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        self.draw_for(format);
         if let Some(written) = self.export_text(format, remarks) {
             return written.map(|file| vec![file]);
         }
@@ -1664,7 +1693,7 @@ static SYSTEM_FONTS: LazyLock<Vec<(PathBuf, u32, FontInfo)>> = LazyLock::new(|| 
 /// The fonts Quoin's templates are set in, so a template looks the same on
 /// every computer: Source Serif 4 and Source Sans 3, both under the SIL Open
 /// Font License (see `fonts/`).
-const TEMPLATE_FONTS: &[&[u8]] = &[
+const TEMPLATE_FONTS: [&[u8]; 8] = [
     include_bytes!("../fonts/SourceSerif4-Regular.ttf"),
     include_bytes!("../fonts/SourceSerif4-Italic.ttf"),
     include_bytes!("../fonts/SourceSerif4-Bold.ttf"),

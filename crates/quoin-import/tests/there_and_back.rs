@@ -191,3 +191,43 @@ fn what_runs_across_the_columns_still_does() {
         assert!(!by_way_of(&format, &single).main.contains("scope"));
     }
 }
+
+#[test]
+fn an_article_from_a_template_keeps_its_shape() {
+    let starters =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/starters");
+    let folder = Folder::new();
+    for file in ["lib.typ", "look.toml", "typst.toml"] {
+        let from = starters.join("article/template").join(file);
+        folder.write(&format!("template/{file}"), &std::fs::read(from).unwrap());
+    }
+    let kit = std::fs::read(starters.join("kit.typ")).unwrap();
+    folder.write("template/kit.typ", &kit);
+    let example = std::fs::read(starters.join("article/example.typ")).unwrap();
+    folder.write("main.typ", &example);
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let place = Location::find(&folder.path("main.typ")).unwrap();
+        let mut document = Compiler::open(&place).unwrap();
+        let file = document.export(&format).unwrap().remove(0);
+        let report = match format {
+            ExportFormat::Docx => {
+                folder.write("report.docx", &file);
+                folder.path("report.docx")
+            }
+            _ => {
+                let mut zip = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+                zip.extract(folder.path("tex")).unwrap();
+                folder.path("tex/main.tex")
+            }
+        };
+        let main = import(&report).unwrap().main;
+        for part in [
+            "left: 1.8cm), columns: 2",
+            "#show title: place.with(top, scope: \"parent\"",
+            "\n\nRobin Ashdown and Sam Okafor, University of Eastmouth\n\n",
+            "\n\n*Keywords:* gulls",
+        ] {
+            assert!(main.contains(part), "{part} in {main}");
+        }
+    }
+}

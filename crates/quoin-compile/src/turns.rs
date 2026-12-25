@@ -21,6 +21,7 @@ use typst_html::{HtmlElem, HtmlElement, HtmlNode};
 use typst_layout::PagedDocument;
 
 use crate::dom::{attr, tag};
+use crate::look::Look;
 
 /// What the pages do from a place on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,12 +200,22 @@ pub(crate) struct Paper {
     /// How many columns the text is in, and whether its lines are numbered.
     columns: usize,
     lines: bool,
+    /// Between two columns, where a template says.
+    gutter: Option<usize>,
+    /// How far the header and the footer are from the edges of the paper,
+    /// where a template says.
+    pub(crate) edges: Option<[u32; 2]>,
 }
 
 impl Paper {
     /// The paper of `world`'s document. What a template sets is only known
     /// from the pages as they were last drawn.
-    pub(crate) fn of(world: &dyn World, html: &HtmlElement, drawn: Option<&PagedDocument>) -> Self {
+    pub(crate) fn of(
+        world: &dyn World,
+        html: &HtmlElement,
+        drawn: Option<&PagedDocument>,
+        look: &Look,
+    ) -> Self {
         let source = world.source(world.main());
         let text = source.map_or(String::new(), |s| s.text().to_string());
         let document = Document::open(text, Config::default());
@@ -228,12 +239,15 @@ impl Paper {
         let fits = |(w, h): &(u32, u32)| (144..=31680).contains(w) && (144..=31680).contains(h);
         let size = drawn.or_else(named).filter(fits).unwrap_or(turned(A4));
         let margins = document.argument("page", "margin").and_then(margins);
+        let sheet = look.sheet();
+        let mm = |n: f64| twips(Abs::mm(n));
+        let margins = margins.or(sheet.map(|s| s.margins.map(|m| Smart::Custom(mm(m)))));
         let settings = document.doc_settings();
-        let columns = settings.columns.and_then(|c| c.parse().ok());
         Self {
             usual,
             // Word has no more.
-            columns: columns.unwrap_or(1).clamp(1, 45),
+            columns: look.columns.clamp(1, 45),
+            gutter: sheet.map(|s| mm(s.gutter) as usize),
             lines: settings.lines.is_some(),
             ..Self::new(size, side, margins.unwrap_or_default())
         }
@@ -256,6 +270,8 @@ impl Paper {
             margins,
             columns: 1,
             lines: false,
+            gutter: None,
+            edges: None,
         }
     }
 
@@ -270,6 +286,12 @@ impl Paper {
         (self.turned(side).0 - left - right) as usize
     }
 
+    /// Where the words start and end across the first page, in points.
+    pub(crate) fn sides(&self) -> [f64; 2] {
+        let [_, right, _, left] = self.margins;
+        [left, self.size.0 - right].map(|n| f64::from(n) / 20.0)
+    }
+
     /// Across one column, and between two of them.
     pub(crate) fn column(&self, side: bool) -> [usize; 2] {
         let all = self.text_width(side);
@@ -278,7 +300,7 @@ impl Paper {
             1 => 0,
             // Word has the numbers of the lines between the columns.
             _ if self.lines => (all / 25).max(600),
-            _ => all / 25,
+            _ => self.gutter.filter(|g| *g < all / 6).unwrap_or(all / 25),
         };
         [(all - between * (self.columns - 1)) / self.columns, between]
     }
@@ -297,8 +319,9 @@ impl Paper {
         let _ = write!(
             out,
             "<w:pgMar w:top=\"{top}\" w:right=\"{right}\" w:bottom=\"{bottom}\" w:left=\"{left}\" w:header=\"{}\" w:footer=\"{}\" w:gutter=\"0\"/>",
-            (top / 2).min(708),
-            (bottom / 2).min(708)
+            self.edges.map_or((top / 2).min(708), |[header, _]| header),
+            self.edges
+                .map_or((bottom / 2).min(708), |[_, footer]| footer)
         );
         if self.lines {
             out.push_str(
