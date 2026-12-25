@@ -99,6 +99,17 @@ export class CellsSelection extends Selection {
     return from && to && from !== to ? new CellsSelection(doc, from.pos, to.pos) : null;
   }
 
+  /** All of the rows, or of the columns, that `sel` is in, or the whole of its table. */
+  static whole(doc: PMNode, sel: Selection, what: 'rows' | 'columns' | 'table'): CellsSelection | null {
+    const here = cellAround(sel.$from);
+    if (here === null) return null;
+    const table = tableOf(doc, here);
+    const all = cellsOf(doc, table);
+    const block = sel instanceof CellsSelection ? sel.block : blockOf(all, all.filter((c) => c.pos === here));
+    const most = blockOf(all, all);
+    return CellsSelection.again(doc, table, { rows: what === 'rows' ? block.rows : most.rows, columns: what === 'columns' ? block.columns : most.columns });
+  }
+
   /** With its far end one cell on, or null at the edge of the table. */
   extended(doc: PMNode, key: string): CellsSelection | null {
     const to = cellBeside(doc, this.headCell, key);

@@ -24,6 +24,11 @@ impl Left {
     }
 }
 
+/// How what has lines of its own starts, which no words go in front of.
+const OWN_LINE: [&str; 7] = [
+    "```", "$ ", "#figure(", "#image(", "#table(", "#grid(", "#quote(",
+];
+
 impl Document {
     /// Patch to delete `range`. What holds words on only one side of it, such
     /// as bold or a quotation, still holds the rest of them.
@@ -462,7 +467,10 @@ impl Document {
         let last = beside(&|b| b.range.start == range.end).unwrap_or(last);
         let written = !s[first.range.start..range.start].trim().is_empty();
         let goes_on = !after.text.is_empty() || !s[range.end..last.range.end].trim().is_empty();
-        let apart = (before.block || after.block) && written && goes_on && text.is_empty();
+        let locked = last.range.start == range.end && !last.kind.is_owned();
+        let own_line = locked || OWN_LINE.iter().any(|w| s[range.end..].starts_with(w));
+        let apart = before.block || after.block || own_line;
+        let apart = apart && written && goes_on && text.is_empty();
         if apart {
             text.push_str("\n\n");
         }

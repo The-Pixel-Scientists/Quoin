@@ -55,6 +55,9 @@ they will in the finished document.
   tick off** in the menu beside **Pages**. Click a box to tick it, and again to take the
   tick off. **Tick the item off** in Find anything does the same from the keyboard. The
   pages, PDFs and web pages show the boxes in place of bullets.
+- To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. The first one
+  makes a style called Boxed, which Word gets too, and which you can change for all of
+  them in [Styles](styles.md).
 - Two hyphens between words become a long dash, and with a space on each side, or
   between figures as in 1990--1995, a short one. Three dots and a space become an
   ellipsis. Undo once gives back what you typed.
@@ -106,7 +109,8 @@ they will in the finished document.
 - To change several cells at once, drag from one to another, or hold Shift and use the
   arrows. The block between them is chosen, and the tools above the page are for all of
   it: merge or empty the cells, set their words left, centre or right, or delete their
-  rows or columns. **Bold**, colours, copy and Delete work on the block too.
+  rows or columns. **Bold**, colours, copy and Delete work on the block too. **Select the whole row**,
+  **column** or **table** in Find anything picks all of it.
 - Cells copied from a spreadsheet and pasted in a table go into its cells, from the one
   the cursor is in, over what is there. The table grows to fit them. Pasted anywhere
   else they are a new table.

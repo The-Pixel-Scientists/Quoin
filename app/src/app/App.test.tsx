@@ -14,6 +14,7 @@ import { ExportFailed, sampleBackend } from './backend.ts';
 import { charRange } from '../editor/SourceEditor.tsx';
 import { reloadHints } from './hints.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
+import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import fresh from '../editor/visual/new-view.json';
 import sample from '../editor/visual/sample-view.json';
 import { SHORTCUTS, chordKeys } from '../shell/shortcuts.ts';
@@ -428,6 +429,26 @@ describe('the visual editor (issue #12)', () => {
     expect(made).toEqual(['Aside']);
     // The styles' file has changed, for the list of files and wherever it is open.
     expect(read).toHaveBeenCalled();
+  });
+
+  it('puts a paragraph in a box by a style that it makes once', async () => {
+    localStorage.setItem('quoin.mode', 'expert');
+    const { backend, edits } = visualBackend();
+    const made: WantedStyle[] = [];
+    backend.saveStyle = async (style) => (made.push(style), 'boxed');
+    const at = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('Some '))).length + 2;
+    backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: at });
+    render(<App backend={backend} />);
+    await showPages();
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await user.click(await waitFor(() => document.querySelector<HTMLElement>('[data-page="0"]')!));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('value', 'paragraph'));
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'callout');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setParagraphStyle', style: 'boxed' }));
+    expect(made).toMatchObject([{ name: null, label: 'Boxed', paragraph: true, look: { fill: '#eef2f7' } }]);
   });
 
   it('asks for alt text on every picture and writes it through the mapper (issue #18)', async () => {
