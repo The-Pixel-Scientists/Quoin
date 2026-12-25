@@ -25,6 +25,7 @@ use crate::dom::{
     pixel_size, tag,
 };
 use crate::drawn;
+use crate::equation_numbers;
 use crate::index;
 use crate::look::Look;
 use crate::numbers::Form;
@@ -548,7 +549,11 @@ impl<'a> Writer<'a> {
                     "math" => {
                         let tex = math(el);
                         if attr(el, "display") == Some("block") {
-                            let _ = write!(self.out, "\n\\[ {tex} \\]\n");
+                            // Its own number, as text that names it says.
+                            let tag = equation_numbers::of(el)
+                                .map(|n| format!(" \\tag*{{{}}}", escape(n)))
+                                .unwrap_or_default();
+                            let _ = write!(self.out, "\n\\[ {tex}{tag} \\]\n");
                         } else {
                             let _ = write!(self.out, "${tex}$");
                         }
