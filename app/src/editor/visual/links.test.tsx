@@ -14,10 +14,11 @@ import { CitationDialog } from './CitationDialog.tsx';
 import { InsertDialogs } from './InsertTools.tsx';
 import type { Asking, Changing } from './InsertTools.tsx';
 import { addressBefore, addressIn, build, linkAt, toPm, toSourceRange, wordsInView } from './model.ts';
-import type { Edit, EditorView, RefTarget } from './model.ts';
+import type { Edit, EditorView, Printed, RefTarget } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
 import stored from './links-view.json';
+import sample from './sample-view.json';
 
 const view = stored as unknown as EditorView;
 const at = (piece: string) => view.source.indexOf(piece);
@@ -63,6 +64,84 @@ describe('links and dressed words in the writing', () => {
     expect(linkAt(doc, start - 3, start - 1)).toBeNull();
     const above = toPm(built, at('above')) + 1;
     expect(linkAt(doc, above, above)).toMatchObject({ from: at('#link(<start>)'), url: null });
+  });
+});
+
+describe('what a cross-reference says (issue #325)', () => {
+  const pages = (words: string): Printed => ({ references: new Map([['start', words]]) });
+  const shown = () => [...document.querySelectorAll('.q-chip-ref')].map((c) => c.textContent);
+
+  it('is what the page prints, once there is a page, and what it points at until then', () => {
+    const chip = (v: EditorView, printed?: Printed) => {
+      const found: Record<string, unknown>[] = [];
+      build(v, undefined, undefined, undefined, undefined, undefined, printed).doc.descendants((n) => void (n.attrs['kind'] === 'ref' && found.push(n.attrs)));
+      return found[0];
+    };
+    expect(chip(view)).toMatchObject({ label: 'Start' });
+    expect(chip(view, pages('Section 1'))).toMatchObject({ label: 'Section 1', title: 'A cross-reference to the heading “Start”. Its number follows the page. Click to change it.' });
+    // One with a word of its own prints that word, not the usual one.
+    const both: Printed = { references: new Map([['start', 'Section 1'], ['start[Part]', 'Part 1']]) };
+    const own = JSON.parse(JSON.stringify(view, (_, v: unknown) => ((v as { type?: string } | null)?.type === 'ref' ? { ...(v as object), words: 'Part' } : v))) as EditorView;
+    expect(chip(own, both)).toMatchObject({ label: 'Part 1' });
+    expect(chip(own, pages('Section 1'))).toMatchObject({ label: 'Start' });
+    // The longer way to write one, as Quoin does where it touches a word.
+    const range = { start: 0, end: 1 };
+    const called = (...args: object[]) => ({ source: '', targets: view.targets, blocks: [{ index: 0, depth: 0, kind: { type: 'paragraph' }, range, inlines: [{ type: 'call', name: 'ref', marks: [], range, args: [{ type: 'value', name: null, source: '<start>', range }, ...args] }] }] }) as unknown as EditorView;
+    const every: Printed = { references: new Map([...both.references, ['start[]', '1'], ['start(page)', 'page 3']]) };
+    expect(chip(called(), every)).toMatchObject({ label: 'Section 1' });
+    expect(chip(called({ type: 'value', name: 'supplement', source: 'auto', range }), every)).toMatchObject({ label: 'Section 1' });
+    expect(chip(called({ type: 'value', name: 'supplement', source: 'none', range }), every)).toMatchObject({ label: '1' });
+    expect(chip(called({ type: 'content', name: 'supplement', range, inlines: [{ type: 'text', text: 'Part', range, exact: true, marks: [] }] }), every)).toMatchObject({ label: 'Part 1' });
+    expect(chip(called({ type: 'value', name: 'form', source: '"page"', range }), every)).toMatchObject({ label: 'page 3' });
+  });
+
+  it('follows new numbers without moving the cursor back to the last edit', async () => {
+    const ref = createRef<VisualEditorHandle>();
+    const props = { ref, file: 'main.typ', view, onView: () => {}, onRefused: () => {}, send: async () => ({ ...view, caret: at('See') }) };
+    const { rerender } = render(<VisualEditor {...props} printed={pages('Section 1')} />);
+    expect(shown()[0]).toContain('Section 1');
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Visual editor for main.typ' }), { key: 'Enter' });
+    await waitFor(() => expect(ref.current!.selection()).toMatchObject({ from: at('See') }));
+    act(() => ref.current!.reveal(at('today')));
+    rerender(<VisualEditor {...props} printed={pages('Section 2')} />);
+    expect(shown()[0]).toContain('Section 2');
+    expect(ref.current!.selection()).toMatchObject({ from: at('today') });
+  });
+
+  it('leaves a chosen picture chosen', () => {
+    const picture = sample as unknown as EditorView;
+    const ref = createRef<VisualEditorHandle>();
+    const props = { ref, file: 'main.typ', view: picture, onView: () => {}, onRefused: () => {}, send: async () => picture };
+    const numbered = (n: string): Printed => ({ references: new Map([['intro', n]]) });
+    const { rerender } = render(<VisualEditor {...props} printed={numbered('Section 1')} />);
+    const image = picture.source.indexOf('image("a.png")');
+    act(() => ref.current!.reveal(new TextEncoder().encode(picture.source.slice(0, image)).length));
+    expect(document.querySelectorAll('.ProseMirror-selectednode')).toHaveLength(1);
+    rerender(<VisualEditor {...props} printed={numbered('Section 2')} />);
+    expect(shown()[0]).toContain('Section 2');
+    expect(document.querySelectorAll('.ProseMirror-selectednode')).toHaveLength(1);
+  });
+
+  it('leaves alone a word that an input method is composing', () => {
+    const props = { file: 'main.typ', view, onView: () => {}, onRefused: () => {}, send: async () => view };
+    const { rerender } = render(<VisualEditor {...props} printed={pages('Section 1')} />);
+    fireEvent.compositionStart(screen.getByRole('textbox', { name: 'Visual editor for main.typ' }));
+    rerender(<VisualEditor {...props} printed={pages('Section 2')} />);
+    expect(shown()[0]).toContain('Section 1');
+  });
+});
+
+describe('the numbers of headings and captions (issue #325)', () => {
+  it('stand before them as on the page, and are no part of the words', () => {
+    const text = '= One\n\n#figure(image("a.png"), caption: [Dot])\n\n= Two';
+    const spot = (piece: string) => ({ start: text.indexOf(piece), end: text.indexOf(piece) + piece.length });
+    const words = (piece: string) => ({ type: 'text', text: piece, exact: true, marks: [], range: spot(piece) });
+    const call = { type: 'call', name: 'figure', marks: [], range: spot('#figure(image("a.png"), caption: [Dot])'), args: [{ type: 'call', name: null, callee: 'image', range: spot('image("a.png")'), args: [{ type: 'value', name: null, source: '"a.png"', range: spot('"a.png"') }] }, { type: 'content', name: 'caption', range: spot('[Dot]'), inlines: [words('Dot')] }] };
+    const heading = (index: number, piece: string) => ({ index, depth: 0, kind: { type: 'heading', level: 1 }, range: spot(`= ${piece}`), inlines: [words(piece)] });
+    const numbered = { source: text, counted: { headings: [0, text.indexOf('= Two')], figures: [text.indexOf('figure(')] }, blocks: [heading(0, 'One'), { index: 1, depth: 0, kind: { type: 'paragraph' }, range: call.range, inlines: [call] }, heading(2, 'Two')] } as unknown as EditorView;
+    const printed: Printed = { references: new Map(), headings: ['1.', ''], figures: ['Figure 1:'] };
+    render(<VisualEditor file="main.typ" view={numbered} printed={printed} send={async () => numbered} onView={() => {}} onRefused={() => {}} />);
+    expect([...document.querySelectorAll('.q-heading, .q-caption')].map((e) => [e.getAttribute('data-before'), e.textContent])).toEqual([['1.', 'One'], ['Figure 1:', 'Dot'], [null, 'Two']]);
   });
 });
 

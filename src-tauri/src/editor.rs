@@ -11,10 +11,10 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Colour, Config, Counting, Counts, DataItem, DataUse,
-    Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed, Listing,
-    Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot, Stands,
-    Styles, Take, Target,
+    Across, BlockKind, BlockView, Border, Colour, Config, Counted, Counting, Counts, DataItem,
+    DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed,
+    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot,
+    Stands, Styles, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -745,6 +745,8 @@ pub struct View {
     pub blocks: Vec<BlockView>,
     /// Every label and what it names, for the cross-reference picker.
     pub targets: Vec<Target>,
+    /// The headings and figures, for the numbers the pages give them.
+    pub counted: Counted,
     /// The paragraph and character styles the document's settings declare.
     pub styles: Styles,
     /// Every number, table and chart that comes from a data file.
@@ -995,6 +997,7 @@ impl EditorDoc {
         View {
             source: self.doc.source().to_string(),
             targets: self.doc.targets(),
+            counted: self.doc.counted(),
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             notes: Note::all(&blocks),

@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The numbers the pages print, so that the writing can say the same: "Table
+//! 1" where a cross-reference is and before the caption it points at, "1.1"
+//! before a heading. Only Typst knows them, as they come from what is before
+//! the thing, and the word from the language and the template.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ops::ControlFlow;
+
+use typst::foundations::{Content, Packed, Smart, StyleChain};
+use typst::introspection::{Location, Tag};
+use typst::layout::{Frame, FrameItem};
+use typst::model::{FigureCaption, FigureElem, HeadingElem, RefElem, RefForm, Supplement};
+use typst::syntax::{Span, VirtualRoot};
+use typst::text::TextItem;
+use typst::{World, WorldExt};
+use typst_layout::PagedDocument;
+
+use crate::{Compiler, file_name};
+
+/// What the pages print of the numbers in the document.
+#[derive(Debug, Default, PartialEq)]
+pub struct Printed {
+    /// The words of each reference, by how it is written: `days` for
+    /// `@days`, `days[Tab.]` for `@days[Tab.]`, and `days(page)` for one that
+    /// gives the page. Citations are left out.
+    pub references: BTreeMap<String, String>,
+    /// What stands before each heading and caption that has a number.
+    pub before: Vec<Before>,
+}
+
+/// What stands before the words of a heading or a caption, such as `1.1` or
+/// `Table 1:`.
+#[derive(Debug, PartialEq)]
+pub struct Before {
+    /// From the document's folder.
+    pub file: String,
+    /// Where the heading, or the call of the figure, begins.
+    pub at: usize,
+    pub heading: bool,
+    pub words: String,
+}
+
+impl Compiler {
+    /// The numbers on the pages of the last good compile.
+    pub fn printed(&self) -> Printed {
+        self.last
+            .as_ref()
+            .map(|document| read(document, &self.world))
+            .unwrap_or_default()
+    }
+}
+
+fn read(document: &PagedDocument, world: &dyn World) -> Printed {
+    let mut walk = Walk {
+        world,
+        out: Printed::default(),
+        reference: None,
+        figures: Vec::new(),
+        titled: None,
+        seen: HashSet::new(),
+    };
+    for page in document.pages() {
+        walk.frame(&page.frame);
+    }
+    walk.out
+}
+
+/// How a reference that says what it points at is written, without its `@`.
+fn written(reference: &Packed<RefElem>) -> Option<String> {
+    let plain = StyleChain::default();
+    let name = reference.target.resolve();
+    if reference.form.get(plain) == RefForm::Page {
+        return Some(format!("{name}(page)"));
+    }
+    // A citation points at no element.
+    if !matches!(reference.element, Some(Some(_))) {
+        return None;
+    }
+    match reference.supplement.get_ref(plain) {
+        Smart::Auto => Some(name.to_string()),
+        Smart::Custom(None) => Some(format!("{name}[]")),
+        Smart::Custom(Some(Supplement::Content(own))) => {
+            Some(format!("{name}[{}]", own.plain_text()))
+        }
+        Smart::Custom(Some(Supplement::Func(_))) => None,
+    }
+}
+
+fn one_line(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A heading or a caption being drawn.
+struct Titled {
+    ends: Location,
+    /// Where it is written.
+    place: Span,
+    heading: bool,
+    /// The words of its own, from the document. What is drawn before them is
+    /// the number.
+    own: HashSet<Span>,
+    words: String,
+}
+
+struct Walk<'a> {
+    world: &'a dyn World,
+    out: Printed,
+    /// The reference being drawn: where it ends, how it is written and its
+    /// words so far.
+    reference: Option<(Location, String, String)>,
+    /// The figures around what is being drawn, outermost first.
+    figures: Vec<(Location, Span)>,
+    titled: Option<Titled>,
+    /// A heading in a running head is drawn on every page.
+    seen: HashSet<Location>,
+}
+
+impl Walk<'_> {
+    fn frame(&mut self, frame: &Frame) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => self.frame(&group.frame),
+                FrameItem::Text(text) => self.text(text),
+                FrameItem::Tag(Tag::Start(content, _)) => {
+                    if let Some(at) = content.location() {
+                        self.start(content, at);
+                    }
+                }
+                FrameItem::Tag(Tag::End(at, ..)) => self.end(*at),
+                _ => {}
+            }
+        }
+    }
+
+    fn text(&mut self, text: &TextItem) {
+        if let Some((.., words)) = &mut self.reference {
+            words.push_str(&text.text);
+        }
+        let Some(titled) = &mut self.titled else {
+            return;
+        };
+        let own = |span: &Span| titled.own.contains(span);
+        match text.glyphs.iter().find(|glyph| own(&glyph.span.0)) {
+            None => titled.words.push_str(&text.text),
+            Some(first) => {
+                titled.words.push_str(&text.text[..first.range().start]);
+                self.number();
+            }
+        }
+    }
+
+    /// The words of its own begin, so what came before them is the number.
+    fn number(&mut self) {
+        let Some(titled) = self.titled.take() else {
+            return;
+        };
+        let words = one_line(&titled.words);
+        if words.is_empty() {
+            return;
+        }
+        if let Some(id) = titled.place.id()
+            && matches!(id.root(), VirtualRoot::Project)
+            && let Some(range) = self.world.range(titled.place)
+        {
+            self.out.before.push(Before {
+                file: file_name(id),
+                at: range.start,
+                heading: titled.heading,
+                words,
+            });
+        }
+    }
+
+    fn start(&mut self, content: &Content, at: Location) {
+        // They may begin with something that has no letters of its own, such
+        // as a reference.
+        if let Some(titled) = &self.titled
+            && titled.own.contains(&content.span())
+        {
+            self.number();
+        }
+        if let Some(reference) = content.to_packed::<RefElem>() {
+            if self.reference.is_none()
+                && let Some(name) = written(reference)
+                && !self.out.references.contains_key(&name)
+            {
+                self.reference = Some((at, name, String::new()));
+            }
+        } else if content.is::<FigureElem>() {
+            self.figures.push((at, content.span()));
+        } else if let Some(heading) = content.to_packed::<HeadingElem>() {
+            self.title(at, content.span(), true, &heading.body);
+        } else if let Some(caption) = content.to_packed::<FigureCaption>()
+            && let Some((_, place)) = self.figures.last()
+        {
+            self.title(at, *place, false, &caption.body);
+        }
+    }
+
+    fn title(&mut self, ends: Location, place: Span, heading: bool, body: &Content) {
+        if !self.seen.insert(ends) {
+            return;
+        }
+        let mut own = HashSet::new();
+        let _ = body.traverse(&mut |part: Content| {
+            if !part.span().is_detached() {
+                own.insert(part.span());
+            }
+            ControlFlow::<()>::Continue(())
+        });
+        self.titled = Some(Titled {
+            ends,
+            place,
+            heading,
+            own,
+            words: String::new(),
+        });
+    }
+
+    fn end(&mut self, at: Location) {
+        if self.reference.as_ref().is_some_and(|open| open.0 == at)
+            && let Some((_, name, words)) = self.reference.take()
+        {
+            let words = one_line(&words);
+            if !words.is_empty() {
+                self.out.references.insert(name, words);
+            }
+        }
+        if self.titled.as_ref().is_some_and(|open| open.ends == at) {
+            // Its own words never came, so what did cannot be told apart.
+            self.titled = None;
+        }
+        self.figures.retain(|(figure, _)| *figure != at);
+    }
+}

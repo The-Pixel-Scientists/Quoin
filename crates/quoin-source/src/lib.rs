@@ -32,7 +32,7 @@ pub use frames::{FRAMES_FILE, FRAMES_TYPST, FrameCall, Geometry, Layer};
 mod highlight;
 pub use highlight::{Token, highlight};
 mod labels;
-pub use labels::{Nameless, Target};
+pub use labels::{Counted, Nameless, Target};
 mod insert;
 mod many;
 mod marks;

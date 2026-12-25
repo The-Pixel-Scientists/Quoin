@@ -255,10 +255,21 @@ export interface Running {
   later: boolean;
 }
 
+/** The numbers that the pages print for one file (issue #325). */
+export interface Printed {
+  /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. */
+  references: ReadonlyMap<string, string>;
+  /** What stands before each heading and each caption, in the order of the view's `counted`. Empty where nothing does. */
+  headings?: readonly string[];
+  figures?: readonly string[];
+}
+
 export interface EditorView {
   source: string;
   blocks: BlockView[];
   targets?: RefTarget[];
+  /** Where each heading begins, and the call of each figure without its `#`, as source bytes. */
+  counted?: { headings: number[]; figures: number[] };
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   /** Numbers, tables and charts taken from data files. */
@@ -519,9 +530,9 @@ export const schema = new Schema({
     heading: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, level: { default: 1 } },
+      attrs: { ...blockAttrs, level: { default: 1 }, before: { default: null } },
       // The role is said again, because WebKit leaves an editable page's own headings out of what it tells a screen reader.
-      toDOM: (n) => [`h${Math.min(6, n.attrs['level'] as number)}`, { class: 'q-block q-heading', role: 'heading', 'aria-level': String(n.attrs['level']) }, 0],
+      toDOM: (n) => [`h${Math.min(6, n.attrs['level'] as number)}`, { class: 'q-block q-heading', role: 'heading', 'aria-level': String(n.attrs['level']), 'data-before': (n.attrs['before'] as string | null) ?? undefined }, 0],
     },
     item: {
       group: 'block',
@@ -657,8 +668,8 @@ export const schema = new Schema({
     },
     caption: {
       content: 'inline*',
-      attrs: { from: { default: 0 }, to: { default: 0 } },
-      toDOM: () => ['figcaption', { class: 'q-caption' }, 0],
+      attrs: { from: { default: 0 }, to: { default: 0 }, before: { default: null } },
+      toDOM: (n) => ['figcaption', { class: 'q-caption', 'data-before': (n.attrs['before'] as string | null) ?? undefined }, 0],
     },
     // A layout call such as a block or a grid (issue #58): a frame naming
     // the call, around each piece of content it holds.
@@ -795,6 +806,7 @@ interface ChipContext {
   entries: Map<number, EntryUse>;
   drawings: ReadonlyMap<string, DataDrawing>;
   equations: Equations;
+  printed: Printed;
   /** Footnotes seen so far, for their numbers. */
   footnotes: number;
 }
@@ -818,6 +830,16 @@ function citationChip(key: string, c: Citation | undefined, words: string | unde
   return { label, kind: 'cite', target: key, title, ...(words ? { words } : {}) };
 }
 
+/** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
+function referenceChip(target: string, written: string, words: string | undefined, ctx?: ChipContext) {
+  const t = ctx?.targets.get(target);
+  const c = t ? undefined : ctx?.citations.get(target);
+  if (c) return citationChip(target, c, words);
+  if (!t) return { label: `@${target}`, kind: 'ref', target, title: `A cross-reference to ${target}. Nothing in the document has that name. Click to change it.` };
+  const what = WHAT[t.kind];
+  return { label: ctx?.printed.references.get(written) || t.text || target, kind: 'ref', target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : target}. Its number follows the page. Click to change it.` };
+}
+
 /** `target` is the label a reference points at, the address of a link or an equation in words, for the dialog that changes it; `words` are those after a citation. */
 function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string; title?: string; target?: string; words?: string; note?: string; drawn?: EquationDrawing; ownLine?: boolean } {
   switch (i.type) {
@@ -829,14 +851,8 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
     }
     case 'raw':
       return { label: i.text, kind: 'raw' };
-    case 'ref': {
-      const t = ctx?.targets.get(i.target);
-      const c = t ? undefined : ctx?.citations.get(i.target);
-      if (c) return citationChip(i.target, c, i.words);
-      if (!t) return { label: `@${i.target}`, kind: 'ref', target: i.target, title: `A cross-reference to ${i.target}. Nothing in the document has that name. Click to change it.` };
-      const what = WHAT[t.kind];
-      return { label: t.text || i.target, kind: 'ref', target: i.target, title: `A cross-reference to ${what ? `${what} ` : ''}${t.text ? `“${t.text}”` : i.target}. Its number follows the page. Click to change it.` };
-    }
+    case 'ref':
+      return referenceChip(i.target, i.words === undefined ? i.target : `${i.target}[${i.words}]`, i.words, ctx);
     case 'label':
       return { label: i.name, kind: 'label', title: `Cross-references point here as @${i.name}.` };
     case 'link':
@@ -865,7 +881,11 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
       // How Quoin writes a reference that touches a word.
       const after = i.args?.find((a) => a.name === 'supplement');
       const words = after?.type === 'content' ? wordsOf(after.inlines) : after?.type === 'value' ? (stringValue(after.source) ?? '') : '';
-      if (i.name === 'ref' && key) return chipLabel({ type: 'ref', target: key, ...(words ? { words } : {}), range: i.range }, ctx);
+      if (i.name === 'ref' && key) {
+        const page = i.args?.some((a) => a.type === 'value' && a.name === 'form' && stringValue(a.source) === 'page');
+        const own = after && !(after.type === 'value' && after.source.trim() === 'auto');
+        return referenceChip(key, page ? `${key}(page)` : own ? `${key}[${words}]` : key, words, ctx);
+      }
       if (i.name === 'cite' && key) return citationChip(key, ctx?.citations.get(key), words);
       // A link with no words of its own shows its address.
       const url = i.name === 'link' ? linkUrl(i) : null;
@@ -1143,6 +1163,7 @@ const NO_DRAWINGS: ReadonlyMap<string, DataDrawing> = new Map();
 export type Equations = ReadonlyMap<string, EquationDrawing | null>;
 export const NO_EQUATIONS: Equations = new Map();
 export const NO_CHAPTERS: ReadonlyMap<string, string> = new Map();
+export const NOTHING_PRINTED: Printed = { references: new Map() };
 export const NO_TARGETS: readonly RefTarget[] = [];
 
 const NUMERALS: readonly (readonly [number, string])[] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
@@ -1211,7 +1232,7 @@ export function countingOf(view: EditorView, index: number): string | null {
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */
-export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS, equations: Equations = NO_EQUATIONS): Built {
+export function build(view: EditorView, citations: readonly Citation[] = [], drawings: ReadonlyMap<string, DataDrawing> = NO_DRAWINGS, chapters: ReadonlyMap<string, string> = NO_CHAPTERS, /** What other files of the document name. */ elsewhere: readonly RefTarget[] = NO_TARGETS, equations: Equations = NO_EQUATIONS, printed: Printed = NOTHING_PRINTED): Built {
   const nodes: PMNode[] = [];
   const blocks: BlockMap[] = [];
   const pictures: Picture[] = [];
@@ -1219,7 +1240,10 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
   const sourceBytes = encoder.encode(view.source);
   const numbers = itemNumbers(view, sourceBytes);
   const pageFrame = pageFrameName(view.source);
-  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, footnotes: 0 };
+  const ctx: ChipContext = { targets: new Map([...elsewhere, ...(view.targets ?? [])].map((t) => [t.name, t])), citations: new Map(citations.map((c) => [c.key, c])), data: new Map((view.data ?? []).map((u) => [u.range.start, u])), entries: new Map((view.entries ?? []).map((u) => [u.range.start, u])), drawings, equations, printed, footnotes: 0 };
+  /** What the pages print before each heading and caption, by where it begins. */
+  const before = new Map<number, string>();
+  for (const what of ['headings', 'figures'] as const) view.counted?.[what].forEach((at, i) => before.set(at, printed[what]?.[i] ?? ''));
   const characterStyles = new Set((view.styles?.character ?? []).map((s) => s.name));
 
   /**
@@ -1447,7 +1471,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       if (fig.caption && fig.caption.type === 'content') {
         const { content, runs, end } = inline(fig.caption.inlines, at + 1);
         blocks.push({ index: b.index, kind: b.kind, role: 'caption', pmFrom: at + 1, pmTo: end, src: fig.caption.range, empty: fig.caption.range.start + 1, runs, editable: true });
-        children.push(schema.nodes['caption']!.create({ from: fig.caption.range.start, to: fig.caption.range.end }, content));
+        children.push(schema.nodes['caption']!.create({ from: fig.caption.range.start, to: fig.caption.range.end, before: before.get(fig.call.start + 1) || null }, content));
         at = end + 1;
       }
       nodes.push(schema.nodes['figure']!.create({ ...attrs, label: fig.label }, children));
@@ -1480,7 +1504,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const styled = b.style ? paragraphBody(b) : null;
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: b.kind.type === 'enum_item' ? 'enum' : b.kind.type === 'term_item' ? 'term' : 'bullet', number: numbers.get(b.index)?.shown ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,

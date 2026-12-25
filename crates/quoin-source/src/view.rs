@@ -97,7 +97,8 @@ pub enum Inline {
     Ref {
         target: String,
         /// What it says after the work it cites, such as `p. 14`, or in
-        /// place of the usual word for what it points at.
+        /// place of the usual word for what it points at. Empty when that
+        /// word is left out, as by `@days[]`.
         #[serde(skip_serializing_if = "Option::is_none")]
         words: Option<String>,
         range: Range<usize>,
@@ -609,8 +610,10 @@ impl Walker<'_> {
                     .to_string();
                 let mut inlines = Vec::new();
                 let mut at = o;
+                let mut own = false;
                 for c in n.children() {
                     if c.kind() == SyntaxKind::ContentBlock {
+                        own = true;
                         self.structural(c, at, range.end, &mut inlines);
                     }
                     at += c.len();
@@ -620,7 +623,7 @@ impl Walker<'_> {
                 let words: String = read.iter().map(|c| c.ch).collect();
                 out.push(Inline::Ref {
                     target,
-                    words: (!words.is_empty()).then_some(words),
+                    words: own.then_some(words),
                     range,
                 })
             }

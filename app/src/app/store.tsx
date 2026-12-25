@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { ExportFailed } from './backend.ts';
 import { useSearch } from './useSearch.ts';
 import type { Search } from './useSearch.ts';
-import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, ParcelContents, ParcelWith, Remark } from './backend.ts';
+import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, ParcelContents, ParcelWith, PrintedNumbers, Remark } from './backend.ts';
 import { readComments, remarksOf } from '../comments/comments.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
 import { sidecar } from '../comments/useComments.ts';
@@ -58,6 +58,8 @@ export interface Toast {
 /** Typst that Quoin puts in a document for its frames and live data, not for writing in. */
 export const OWN_FILE = /^quoin-(data|frames)\.typ$/;
 const NO_CHAPTERS: readonly Chapter[] = [];
+const NOTHING_PRINTED: PrintedNumbers = { references: {}, before: {} };
+
 /** What Basic calls each file: the document by its name, and a chapter by its heading, or its file's name where it has none (#173, #212). */
 export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {
   const plain = (f: string) => f.replace(/\.typ$/, '');
@@ -99,6 +101,8 @@ interface Store {
   frames: PlacedFrame[];
   /** What the accessibility check found, or null before the first pages and where there is no compiler. */
   findings: Finding[] | null;
+  /** The numbers on the pages. The same object until one changes. */
+  printed: PrintedNumbers;
   diagnostics: Diagnostic[];
   millis: number | null;
   /** The pages are taking long to draw. */
@@ -221,6 +225,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [pages, setPages] = useState<Page[]>([]);
   const [frames, setFrames] = useState<PlacedFrame[]>([]);
   const [findings, setFindings] = useState<Finding[] | null>(null);
+  const [printed, setPrinted] = useState(NOTHING_PRINTED);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
   const [slow, setSlow] = useState(false);
@@ -323,6 +328,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
             // The same empty list each time, so a document without frames draws no more than before.
             setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
             setFindings(out.findings ?? null);
+            const numbers = out.printed ?? NOTHING_PRINTED;
+            // Most letters change none, and then nothing is drawn anew for them.
+            setPrinted((old) => (JSON.stringify(old) === JSON.stringify(numbers) ? old : numbers));
           }
           setStale(false);
         } else {
@@ -394,6 +402,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       last.current = { pages: [], stopped: null };
       setPages([]);
       setFindings(null);
+      setPrinted(NOTHING_PRINTED);
       setFrames([]);
       setDiagnostics([]);
       markUnsaved();
@@ -906,8 +915,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
