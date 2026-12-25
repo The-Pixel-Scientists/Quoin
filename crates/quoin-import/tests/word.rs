@@ -718,6 +718,9 @@ fn the_title_is_found_by_its_words() {
         text.contains("\n#title[Harbours in winter]\n\n= What we found"),
         "{text}"
     );
+    // With none there, the first heading is the best guess.
+    let text = start("", &body);
+    assert!(text.contains("document(title: \"What we found\""), "{text}");
     // Words that are not the title stay words, and the settings have the
     // file's own.
     let text = start("Winter report", &body);

@@ -27,9 +27,10 @@ pub fn write(doc: &Doc) -> String {
         .or_else(|| first_heading(&doc.blocks, true))
         .map(plain)
         .filter(|t| !t.trim().is_empty())
-        .or_else(|| doc.name.clone())
+        .or_else(|| doc.detail.clone())
         .or_else(|| first_heading(&doc.blocks, false).map(plain))
         .filter(|t| !t.trim().is_empty())
+        .or_else(|| doc.name.clone())
         .unwrap_or_else(|| "Untitled".into());
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let _ = write!(out, "#set document(title: {}", string(title.trim()));

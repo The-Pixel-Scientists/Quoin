@@ -150,7 +150,7 @@ fn read_with(
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty())
         };
-        doc.name = get("title");
+        doc.detail = get("title");
         doc.authors = get("creator")
             .map(|c| c.split(';').map(|a| a.trim().to_string()).collect())
             .unwrap_or_default();
@@ -524,7 +524,7 @@ impl Word<'_> {
 /// whatever they look like.
 fn title_by_its_words(doc: &mut Doc) {
     let is_title = |b: &Block| matches!(b, Block::Heading { level: 0, .. });
-    let Some(name) = doc.name.as_deref() else {
+    let Some(name) = doc.detail.as_deref() else {
         return;
     };
     if doc.blocks.iter().any(is_title) {
