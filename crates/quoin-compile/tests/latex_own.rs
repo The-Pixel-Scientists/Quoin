@@ -366,3 +366,18 @@ fn a_work_or_an_author_in_other_letters_needs_a_newer_latex() {
     let work = "One @greek.\n#bibliography(\"works.bib\")\n";
     has(&made(work).0, &["need LuaLaTeX or XeLaTeX"]);
 }
+
+#[test]
+fn a_bare_first_page_leaves_code_as_it_is() {
+    let page = "#set page(numbering: \"1\", footer: context if here().page() > 1 { align(center, context counter(page).display()) })\n";
+    let code = "```tex\n\\maketitle\n```\n";
+    let (untitled, _) = made(&format!("{page}\n{code}"));
+    assert!(
+        untitled.contains("\\begin{document}\n\n\\thispagestyle{empty}\n"),
+        "{untitled}"
+    );
+    assert_eq!(untitled.matches("\\thispagestyle").count(), 1);
+    let (titled, _) = made(&format!("{page}\n#title[Tides]\n\n{code}"));
+    assert!(titled.contains("\\maketitle\n\\thispagestyle{empty}\n"));
+    assert_eq!(titled.matches("\\thispagestyle").count(), 1, "{titled}");
+}

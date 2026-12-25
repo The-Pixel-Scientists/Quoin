@@ -140,11 +140,16 @@ function formOf(s: DocSettings, r: Running): Form {
   return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
-/** Whether the pages have a header, a footer or a number from this form. */
-const anyRuns = (f: Form) => Boolean(f.numbers || f.header.trim() || f.footer.trim());
+type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
+
+/** Whether the pages have a header, a footer or a number that this form writes. */
+const anyRuns = (f: Form, own: ByHand) => {
+  const top = f.place.startsWith('top');
+  return Boolean((!own.headerByHand && (f.header.trim() || (f.numbers && top))) || (!own.footerByHand && (f.footer.trim() || (f.numbers && !top))));
+};
 
 /** The edits that turn `was` into `now`, one argument each. */
-export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string): Edit[] {
+export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string, /** What the document has in Typst of its own. */ own: ByHand = {}): Edit[] {
   const out: Edit[] = [];
   const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
@@ -175,7 +180,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   }
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
   /** Nothing on the pages is nothing to leave off the first. */
-  const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f);
+  const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
   if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark) {
     const [edge, side] = now.place.split(' ');
     out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), bareFirst: bare(now) });
@@ -286,8 +291,11 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
         <AcrossPages form={form} put={put} running={running} />
       </div>
-      {(anyRuns(form) || running.bareFirst) && (
-        <Tick label="Leave the header, footer and number off the first page" on={form.bareFirst !== ''} onChange={(on) => put('bareFirst')(on ? 'true' : '')} />
+      {(anyRuns(form, running) || running.bareFirst) && (
+        <>
+          <Tick label="Leave the header, footer and number off the first page" on={form.bareFirst !== ''} onChange={(on) => put('bareFirst')(on ? 'true' : '')} />
+          {(running.headerByHand || running.footerByHand) && <p className="text-sm text-muted">This document’s {running.headerByHand ? 'header' : 'footer'} stays on the first page, unless its own Typst leaves it off.</p>}
+        </>
       )}
       {running.later && <p className="mt-3 text-sm text-muted">A part of this document further down sets some of these for itself, and keeps them.</p>}
       {running.look && (
@@ -335,7 +343,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    for (const edit of settingEdits(formOf(settings, running), form, settings.spacing)) {
+    for (const edit of settingEdits(formOf(settings, running), form, settings.spacing, running)) {
       const why = await apply(edit);
       if (why) {
         setRefused(why);

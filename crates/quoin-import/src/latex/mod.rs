@@ -79,6 +79,7 @@ pub fn read(
         words: Default::default(),
         scopes: vec![Scope::default()],
         depth: 0,
+        before: 0,
         numbers: Vec::new(),
         targets: Vec::new(),
         labels: HashMap::new(),
@@ -179,6 +180,8 @@ struct Reader<'a> {
     words: (String, Scope),
     scopes: Vec<Scope>,
     depth: usize,
+    /// How many blocks came before those being read, in what they are in.
+    before: usize,
     /// The number of the item being read in each numbered list, outermost first.
     numbers: Vec<String>,
     /// Blocks carry their place in this as their label until the end.
@@ -433,6 +436,7 @@ impl Reader<'_> {
         let inner = self.input.within(text);
         let mut input = std::mem::replace(&mut self.input, inner);
         let out = std::mem::take(&mut self.out);
+        self.before += out.len();
         let line = std::mem::take(&mut self.line);
         let scope = self.scope().clone();
         let scopes = std::mem::replace(&mut self.scopes, vec![scope]);
@@ -442,6 +446,7 @@ impl Reader<'_> {
         input.count_from(&self.input);
         self.input = input;
         self.depth -= 1;
+        self.before -= out.len();
         std::mem::replace(&mut self.out, out)
     }
 
@@ -1197,13 +1202,20 @@ impl Reader<'_> {
             // On a page further on it is about that page alone.
             "thispagestyle" => {
                 let empty = self.input.group().trim() == "empty";
-                self.running.bare_first |= empty && self.out.len() < 6;
+                self.running.bare_first |= empty && self.before + self.out.len() < 6;
             }
             "twocolumn" => {
-                self.input.option();
                 self.doc.page.columns = 2;
+                // What goes across both, such as the title and the abstract.
+                if let Some(across) = self.input.option() {
+                    self.input.push(&format!("{across}\\par "));
+                }
             }
-            "linenumbers" => self.doc.page.lines = true,
+            "linenumbers" => {
+                self.input.take('*');
+                self.input.option();
+                self.doc.page.lines = true;
+            }
             "SetWatermarkText" => self.running.mark = self.input.group(),
             "DraftwatermarkOptions" => {
                 let options = settings(&self.input.group());

@@ -260,6 +260,39 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
 }
 
 #[test]
+fn a_twocolumn_article_keeps_what_is_across_both() {
+    let across =
+        "\\twocolumn[\\maketitle\\begin{abstract}Boats at night.\\end{abstract}]\nThe tide turns.";
+    let imported = with("\\title{Tides}", across);
+    assert_eq!(imported.main.matches("Boats at night.").count(), 1);
+    assert!(imported.main.contains("\n\nThe tide turns."));
+    assert!(imported.main.contains("columns: 2"), "{}", imported.main);
+}
+
+#[test]
+fn line_numbers_leave_no_words() {
+    for command in ["\\linenumbers", "\\linenumbers[1]", "\\linenumbers*"] {
+        let (text, notes) = body("\\usepackage{lineno}", &format!("{command}\n\nWords."));
+        assert_eq!((text.trim(), notes), ("Words.", vec![]), "{command}");
+    }
+}
+
+#[test]
+fn only_the_first_page_can_be_bare() {
+    let bare = |body: &str| {
+        let imported = with("\\usepackage{pdflscape}", body);
+        imported.main.contains("here().page() > 1")
+    };
+    let page = "\\begin{landscape}\\thispagestyle{empty}Wide.\\end{landscape}";
+    assert!(bare("\\thispagestyle{empty}Words."));
+    assert!(bare(page));
+    // Past the first page, in something or not.
+    let words = "Words.\n\n".repeat(8);
+    assert!(!bare(&format!("{words}{page}")));
+    assert!(!bare(&format!("{words}\\thispagestyle{{empty}}More.")));
+}
+
+#[test]
 fn words_across_the_pages_come_as_they_print() {
     let marked = |setup: &str| {
         let imported = with(setup, "Words.");

@@ -549,7 +549,12 @@ impl<'a> Writer<'a> {
                 self.in_title = false;
                 self.title = Some(closed(&std::mem::replace(&mut self.out, out)));
                 self.paragraph_break();
-                self.out.push_str("\\maketitle\n\n");
+                self.out.push_str("\\maketitle\n");
+                // The title has the first page start as the others.
+                if self.running.bare_first {
+                    self.out.push_str(BARE);
+                }
+                self.out.push('\n');
             }
             "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.heading(el, docx_contents::level(el).unwrap_or(1));
@@ -1294,22 +1299,10 @@ impl<'a> Writer<'a> {
         for (float, name) in self.counts.names() {
             let _ = writeln!(tex, "\\renewcommand{{\\{float}name}}{{{}}}", escape(name));
         }
-        // The title has the first page start as the others.
-        const TITLE: &str = "\\maketitle";
-        const BARE: &str = "\\thispagestyle{empty}\n";
-        let text = self.out.trim();
-        match text.find(TITLE).filter(|_| self.running.bare_first) {
-            Some(at) => {
-                let at = at + TITLE.len();
-                let _ = write!(tex, "{}\n{BARE}{}", &text[..at], &text[at..]);
-            }
-            None => {
-                if self.running.bare_first {
-                    tex.push_str(BARE);
-                }
-                tex.push_str(text);
-            }
+        if self.running.bare_first && self.title.is_none() {
+            tex.push_str(BARE);
         }
+        tex.push_str(self.out.trim());
         tex.push_str("\n\n\\end{document}\n");
 
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -1351,6 +1344,8 @@ fn babel_language(lang: &str) -> Option<&'static str> {
     })
 }
 
+/// The page it is on has no header, footer or number.
+const BARE: &str = "\\thispagestyle{empty}\n";
 const ANY_LATEX: &str = "Any LaTeX can build it.";
 const UNICODE_LATEX: &str =
     "It has letters that need LuaLaTeX or XeLaTeX (Overleaf: Menu > Compiler).";

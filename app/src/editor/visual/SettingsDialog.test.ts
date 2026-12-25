@@ -100,6 +100,8 @@ describe('document settings as a form (#124)', () => {
     expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' })).toEqual([{ op: 'setRunning', numbers: '"1"', top: false, side: 'center', header: '', footer: '', mark: '', bareFirst: true }]);
     // There is nothing to leave off.
     expect(settingEdits(was, { ...was, bareFirst: 'true' })).toEqual([]);
+    // Nor what the document writes in Typst of its own.
+    expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' }, undefined, { footerByHand: true })).toEqual([]);
     // Where a number would go is nothing when there is none.
     expect(settingEdits(was, { ...was, place: 'top right' })).toEqual([]);
   });
