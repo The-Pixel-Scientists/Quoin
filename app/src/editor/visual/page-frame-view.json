@@ -348,6 +348,12 @@
       }
     }
   ],
+  "counted": {
+    "figures": [],
+    "headings": [
+      146
+    ]
+  },
   "counts": {
     "blocks": 3,
     "characters": 41,

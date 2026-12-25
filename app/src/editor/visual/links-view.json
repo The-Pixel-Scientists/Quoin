@@ -499,6 +499,12 @@
       }
     }
   ],
+  "counted": {
+    "figures": [],
+    "headings": [
+      0
+    ]
+  },
   "counts": {
     "blocks": 4,
     "characters": 109,

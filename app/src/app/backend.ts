@@ -118,6 +118,14 @@ export interface Finding {
   range?: [number, number];
 }
 
+/** The numbers on the pages, for the writing to say the same. */
+export interface PrintedNumbers {
+  /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. */
+  references: Record<string, string>;
+  /** What stands before the headings and captions of each file, in the order of the view's `counted`. */
+  before: Record<string, { headings: string[]; figures: string[] }>;
+}
+
 export interface Compiled {
   /** Missing when the document has errors: keep showing the last good pages. */
   pages?: PageOut[];
@@ -131,8 +139,8 @@ export interface Compiled {
   frames?: PlacedFrame[];
   /** What the accessibility check found on the pages. Missing in the same cases. */
   findings?: Finding[];
-  /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. Missing in the same cases (issue #325). */
-  references?: Record<string, string>;
+  /** The numbers they print. Missing in the same cases (issue #325). */
+  printed?: PrintedNumbers;
 }
 
 /** A point on a page: the page from 0, and points from its top left. */

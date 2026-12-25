@@ -92,6 +92,12 @@
       }
     }
   ],
+  "counted": {
+    "figures": [],
+    "headings": [
+      15
+    ]
+  },
   "counts": {
     "blocks": 0,
     "characters": 0,

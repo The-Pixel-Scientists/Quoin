@@ -78,7 +78,8 @@ they will in the finished document.
 - For an appendix, tick **It is an appendix** when you add the chapter. It is
   Appendix A, and the chapters after it are B, C and so on.
 - **Cross-reference** lists every heading, figure, table and equation in the whole
-  document. Choose one, and the page shows its number, which follows any change.
+  document. Choose one, and it reads as on the page, such as "Table 1". The number
+  follows any change, and stands before the table's caption as well.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
 - To change or remove a footnote, cross-reference or citation, click it. For a

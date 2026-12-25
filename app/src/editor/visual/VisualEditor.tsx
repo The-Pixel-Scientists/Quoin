@@ -30,7 +30,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Link, Picture, RefTarget, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Link, Picture, Printed, RefTarget, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -202,8 +202,8 @@ interface Props {
   chapters?: ReadonlyMap<string, string>;
   /** What the document's other files name, for cross-references to read as words (#212). */
   elsewhere?: readonly RefTarget[];
-  /** What each cross-reference prints on the page, such as "Table 1", by how it is written without its `@` (issue #325). */
-  printed?: ReadonlyMap<string, string>;
+  /** The numbers that the pages print (issue #325). */
+  printed?: Printed;
   /** The pictures, by the path each is written with (#169). */
   pictures?: Looks;
   /** The person asked to change a number, table or chart from a data file. */

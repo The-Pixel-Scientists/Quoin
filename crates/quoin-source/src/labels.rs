@@ -34,6 +34,14 @@ pub struct Nameless {
     pub start: usize,
 }
 
+/// Where the things that can have a number begin, in source order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Counted {
+    pub headings: Vec<usize>,
+    /// The calls of figures, without a `#`.
+    pub figures: Vec<usize>,
+}
+
 /// Whether `name` can be a label that `@name` refers to.
 pub(crate) fn label_name_ok(name: &str) -> bool {
     let ok = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
@@ -157,6 +165,24 @@ impl Document {
             let mut kids: Vec<_> = node.children().collect();
             kids.reverse();
             stack.extend(kids);
+        }
+        out
+    }
+
+    /// Every heading and figure. How far along one is stays the same while
+    /// words are written before it, unlike where it is.
+    pub fn counted(&self) -> Counted {
+        let mut out = Counted::default();
+        let mut stack = vec![LinkedNode::new(self.src.root())];
+        while let Some(node) = stack.pop() {
+            match node.kind() {
+                SyntaxKind::Heading => out.headings.push(node.range().start),
+                SyntaxKind::FuncCall if callee(&node).as_deref() == Some("figure") => {
+                    out.figures.push(node.range().start);
+                }
+                _ => {}
+            }
+            stack.extend(node.children().rev());
         }
         out
     }

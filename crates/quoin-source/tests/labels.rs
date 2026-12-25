@@ -125,3 +125,24 @@ fn what_has_no_name_yet_can_be_pointed_at() {
         assert_eq!(doc.nameless().len(), found.len() - 1);
     }
 }
+
+#[test]
+fn headings_and_figures_are_counted_wherever_they_are() {
+    let text = "= One <a>\n#figure(table[= Two])\n- #figure(rect(), caption: [#figure[x]])\n\
+                #let f = figure(rect())\n#box[\n== Three\n]\nfigure(no)\n";
+    let doc = Document::open(text, Default::default());
+    let counted = doc.counted();
+    let words = |at: &Vec<usize>| -> Vec<String> {
+        at.iter()
+            .map(|&at| text[at..].chars().take(9).collect())
+            .collect()
+    };
+    assert_eq!(
+        words(&counted.headings),
+        ["= One <a>", "= Two])\n-", "== Three\n"]
+    );
+    assert_eq!(
+        words(&counted.figures),
+        ["figure(ta", "figure(re", "figure[x]", "figure(re"]
+    );
+}

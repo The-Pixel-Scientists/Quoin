@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { ExportFailed } from './backend.ts';
 import { useSearch } from './useSearch.ts';
 import type { Search } from './useSearch.ts';
-import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, ParcelContents, ParcelWith, Remark } from './backend.ts';
+import type { Backend, Chapter, Diagnostic, DocumentInfo, ExportFormat, Finding, PlacedFrame, ParcelContents, ParcelWith, PrintedNumbers, Remark } from './backend.ts';
 import { readComments, remarksOf } from '../comments/comments.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
 import { sidecar } from '../comments/useComments.ts';
@@ -58,13 +58,7 @@ export interface Toast {
 /** Typst that Quoin puts in a document for its frames and live data, not for writing in. */
 export const OWN_FILE = /^quoin-(data|frames)\.typ$/;
 const NO_CHAPTERS: readonly Chapter[] = [];
-const NOTHING_PRINTED: ReadonlyMap<string, string> = new Map();
-
-/** `next`, or `old` where it says the same, so that nothing is drawn anew for it. */
-function sameWords(old: ReadonlyMap<string, string>, next: Record<string, string>): ReadonlyMap<string, string> {
-  const words = Object.entries(next);
-  return words.length === old.size && words.every(([name, text]) => old.get(name) === text) ? old : new Map(words);
-}
+const NOTHING_PRINTED: PrintedNumbers = { references: {}, before: {} };
 
 /** What Basic calls each file: the document by its name, and a chapter by its heading, or its file's name where it has none (#173, #212). */
 export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {
@@ -107,8 +101,8 @@ interface Store {
   frames: PlacedFrame[];
   /** What the accessibility check found, or null before the first pages and where there is no compiler. */
   findings: Finding[] | null;
-  /** What each cross-reference prints, by how it is written. The same map until one changes. */
-  printed: ReadonlyMap<string, string>;
+  /** The numbers on the pages. The same object until one changes. */
+  printed: PrintedNumbers;
   diagnostics: Diagnostic[];
   millis: number | null;
   /** The pages are taking long to draw. */
@@ -231,7 +225,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [pages, setPages] = useState<Page[]>([]);
   const [frames, setFrames] = useState<PlacedFrame[]>([]);
   const [findings, setFindings] = useState<Finding[] | null>(null);
-  const [printed, setPrinted] = useState<ReadonlyMap<string, string>>(NOTHING_PRINTED);
+  const [printed, setPrinted] = useState(NOTHING_PRINTED);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
   const [slow, setSlow] = useState(false);
@@ -334,7 +328,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
             // The same empty list each time, so a document without frames draws no more than before.
             setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
             setFindings(out.findings ?? null);
-            setPrinted((old) => sameWords(old, out.references ?? {}));
+            const numbers = out.printed ?? NOTHING_PRINTED;
+            // Most letters change none, and then nothing is drawn anew for them.
+            setPrinted((old) => (JSON.stringify(old) === JSON.stringify(numbers) ? old : numbers));
           }
           setStale(false);
         } else {

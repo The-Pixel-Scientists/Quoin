@@ -14,7 +14,7 @@ use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::page_pictures::{PagePicture, lift};
 use quoin_compile::{Compiled, Compiler, Finished};
-use quoin_source::{BlockKind, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
+use quoin_source::{BlockKind, Counted, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
 
@@ -76,11 +76,66 @@ pub struct Drawn {
     /// Missing in the same cases.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<Finding>>,
+    /// The numbers they print. Missing in the same cases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printed: Option<Printed>,
+}
+
+/// The numbers on the pages, as the writing shows them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Printed {
     /// What each cross-reference prints, such as "Table 1", by how it is
     /// written: `days`, `days[Tab.]` with a word of its own, or
-    /// `days(page)` for its page. Missing in the same cases.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub references: Option<BTreeMap<String, String>>,
+    /// `days(page)` for its page.
+    pub references: BTreeMap<String, String>,
+    /// What stands before the headings and captions of each file.
+    pub before: BTreeMap<String, Numbers>,
+}
+
+/// What stands before each heading and each caption of a file, in the order
+/// of [`quoin_source::Counted`]. Empty where nothing does.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Numbers {
+    pub headings: Vec<String>,
+    pub figures: Vec<String>,
+}
+
+/// The numbers of the last compile.
+fn printed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Printed {
+    let drawn = compiler.printed();
+    let mut places: HashMap<String, Counted> = HashMap::new();
+    let mut before: BTreeMap<String, Numbers> = BTreeMap::new();
+    for one in drawn.before {
+        let Some(text) = compiler.source(&one.file) else {
+            continue;
+        };
+        let counted =
+            places
+                .entry(one.file.clone())
+                .or_insert_with(|| match editors.get(&one.file) {
+                    Some(open) if open.source() == text => open.document().counted(),
+                    _ => Document::open(text, Default::default()).counted(),
+                });
+        let numbers = before.entry(one.file).or_insert_with(|| Numbers {
+            headings: vec![String::new(); counted.headings.len()],
+            figures: vec![String::new(); counted.figures.len()],
+        });
+        let (all, words) = if one.heading {
+            (&counted.headings, &mut numbers.headings)
+        } else {
+            (&counted.figures, &mut numbers.figures)
+        };
+        // The first, where a loop or a file read twice draws it again.
+        if let Ok(which) = all.binary_search(&one.at)
+            && words[which].is_empty()
+        {
+            words[which] = one.words;
+        }
+    }
+    Printed {
+        references: drawn.references,
+        before,
+    }
 }
 
 /// The frames of the last compile with their calls. `source` gives the text
@@ -408,7 +463,7 @@ pub(crate) fn draw(open: &mut Open, done: Finished, known: &HashSet<String>) -> 
             .unwrap_or_default(),
         frames: drew.then(|| placed(&open.compiler, &open.editors)),
         findings: drew.then(|| open.compiler.findings()),
-        references: drew.then(|| open.compiler.references()),
+        printed: drew.then(|| printed(&open.compiler, &open.editors)),
         behind: !current,
         compiled,
     }
@@ -531,6 +586,27 @@ mod tests {
             folder.edit(Edit::Undo);
         }
         assert_eq!(folder.open.editors["main.typ"].source(), PAGES);
+    }
+
+    /// Each number goes to the heading or figure it is printed before, in the
+    /// file that has it, whether that is open or not (#325).
+    #[test]
+    fn the_numbers_on_the_pages_are_given_file_by_file() {
+        let main = "#set heading(numbering: \"1.\")\n= One\n#heading(numbering: none)[Odd]\n\
+                    #figure(rect(), caption: [A], numbering: none)\n#figure(rect(), caption: [B])\n\
+                    #include \"two.typ\"\nSee @c.\n";
+        let mut folder = Folder::new("numbers", main);
+        let two =
+            "= Two\n#heading(numbering: none, level: 1)[x]\n#figure(rect(), caption: [C]) <c>\n";
+        folder.open.compiler.set_source("two.typ", two).unwrap();
+        folder.draw();
+        let printed = printed(&folder.open.compiler, &folder.open.editors);
+        let of = |file: &str| printed.before[file].clone();
+        assert_eq!(of("main.typ").headings, ["1."]);
+        assert_eq!(of("main.typ").figures, ["", "Figure 1:"]);
+        assert_eq!(of("two.typ").headings, ["2."]);
+        assert_eq!(of("two.typ").figures, ["Figure 2:"]);
+        assert_eq!(printed.references["c"], "Figure 2");
     }
 
     #[test]

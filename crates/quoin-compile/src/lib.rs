@@ -41,6 +41,7 @@ mod pptx;
 mod print;
 mod references;
 mod remarks;
+pub use references::{Before, Printed};
 pub use remarks::{Remark, Said};
 mod sizes;
 pub mod sources;

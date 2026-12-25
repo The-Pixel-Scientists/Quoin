@@ -124,6 +124,13 @@
   line-height: 1.25;
   margin-block: 1em 0.5em;
 }
+/* The number that the pages print before a heading or a caption (#325). */
+.q-visual .q-heading[data-before]::before,
+.q-visual .q-caption[data-before]::before {
+  content: attr(data-before) ' ';
+  color: var(--color-muted);
+  font-weight: inherit;
+}
 .q-visual h1.q-heading {
   font-size: 1.6em;
 }
