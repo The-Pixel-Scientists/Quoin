@@ -75,6 +75,14 @@ describe('marks and quotations (issue #198)', () => {
     await waitFor(() => expect(edits).toEqual([{ op: 'changeCase', from: word, to: word + 5, case: 'next', word: word + 2 }]));
   });
 
+  it('takes the formatting off the word the cursor is in with Ctrl+Space', async () => {
+    const { edits, editor, box } = open();
+    const word = at('words here');
+    act(() => editor.reveal(word + 2));
+    fireEvent.keyDown(box, { key: ' ', code: 'Space', ctrlKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'makePlain', from: word, to: word + 5, word: word + 2 }]));
+  });
+
   it('makes a paragraph a quotation, and a quotation a paragraph', async () => {
     const { edits, editor, box } = open();
     act(() => editor.reveal(at('words here')));

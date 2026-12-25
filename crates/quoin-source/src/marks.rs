@@ -360,13 +360,21 @@ impl Document {
             return false;
         }
         let at = self.text_in(range);
-        let has = |at: usize| {
-            let around = self.dress_around(at + 1);
-            around
-                .iter()
-                .any(|(whole, open, _)| mark.opens(open) && whole.start + open.len() <= at)
-        };
-        !at.is_empty() && at.into_iter().all(has)
+        !at.is_empty() && at.into_iter().all(|at| self.has_mark(at, mark))
+    }
+
+    /// Whether any of the text in `range` has `mark`.
+    pub(crate) fn any_marked(&self, range: &Range<usize>, mark: Dressing) -> bool {
+        let at = self.text_in(range);
+        at.into_iter().any(|at| self.has_mark(at, mark))
+    }
+
+    /// Whether the text that starts at `at` has `mark`.
+    fn has_mark(&self, at: usize, mark: Dressing) -> bool {
+        let around = self.dress_around(at + 1);
+        around
+            .iter()
+            .any(|(whole, open, _)| mark.opens(open) && whole.start + open.len() <= at)
     }
 
     /// Whether a call in the text ends at `at`, where a bracket or a full

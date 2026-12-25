@@ -3,9 +3,9 @@
 
 use std::ops::Range;
 
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::{LinkedNode, Side, SyntaxKind};
 
-use crate::marks::Dressing;
+use crate::marks::{Dressing, between};
 use crate::{Document, EditError, Patch, callee_name, is_block_code};
 
 /// Calls that make a block of their own. A mark goes on the words in them.
@@ -93,6 +93,52 @@ impl Document {
         self.same_words((Patch { range, text }, selected))
     }
 
+    /// Patch to take every mark and colour off the text in `range`, and where
+    /// the text then is. Its links and the styles of its paragraphs stay.
+    /// `None` when it has none.
+    pub fn make_plain(
+        &self,
+        range: Range<usize>,
+    ) -> Result<Option<(Patch, Range<usize>)>, EditError> {
+        let mut doc = self.clone();
+        let mut at = range;
+        for mark in [
+            Dressing::Strong,
+            Dressing::Emph,
+            Dressing::Underline,
+            Dressing::Sub,
+            Dressing::Super,
+            Dressing::Highlight,
+            Dressing::Strike,
+            Dressing::Colour(None),
+        ] {
+            // Where some of it has the mark, the first turn gives it to the rest.
+            for _ in 0..2 {
+                if !doc.any_marked(&at, mark) {
+                    break;
+                }
+                let (patch, now) = doc.make_marked(at, mark)?;
+                doc.apply(&patch)?;
+                at = now;
+            }
+        }
+        if doc.source() == self.source() {
+            return Ok(None);
+        }
+        let patch = between(self.source(), doc.source());
+        Ok(Some((patch, at)))
+    }
+
+    /// How many bytes of `range` are text, not the markup that dresses it.
+    pub fn text_len(&self, range: Range<usize>) -> usize {
+        let within = |at: usize| {
+            let leaf = LinkedNode::new(self.syntax()).leaf_at(at, Side::After);
+            leaf.map_or(0, |n| n.range().end.min(range.end) - at.min(range.end))
+        };
+        let from = |at: usize| at.max(range.start);
+        self.text_in(&range).into_iter().map(from).map(within).sum()
+    }
+
     /// The paragraphs, headings, items and cells that `range` has words of.
     fn words_in(&self, range: &Range<usize>) -> Vec<Words> {
         let mut out = Vec::new();
@@ -167,7 +213,7 @@ impl Document {
 }
 
 /// Whether the call or other code is not of the words around it.
-fn stands_apart(code: &LinkedNode) -> bool {
+pub(crate) fn stands_apart(code: &LinkedNode) -> bool {
     match code.kind() {
         SyntaxKind::FuncCall => {
             let name = code.children().next().and_then(|c| callee_name(c.get()));

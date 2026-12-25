@@ -127,6 +127,15 @@ pub enum Edit {
         block: usize,
         kind: Kind,
     },
+    /// The same for all the blocks from `first` to `last`, which have
+    /// `from..to` selected in them.
+    SetBlockKinds {
+        first: usize,
+        last: usize,
+        kind: Kind,
+        from: usize,
+        to: usize,
+    },
     /// Writes the heading that is a call to `heading` at `at` with signs,
     /// so that it can be written in.
     SignHeading {
@@ -148,6 +157,13 @@ pub enum Edit {
         from: usize,
         to: usize,
         case: Case,
+        #[serde(default)]
+        word: Option<usize>,
+    },
+    /// Takes every mark and colour off the text. `word` is as in `ChangeCase`.
+    MakePlain {
+        from: usize,
+        to: usize,
         #[serde(default)]
         word: Option<usize>,
     },
@@ -1260,6 +1276,13 @@ impl EditorDoc {
             })
     }
 
+    /// The document as it was before an edit that has nothing to change.
+    /// `before` undoes what was changed for it already.
+    fn unchanged(&mut self, before: &[Change]) -> Result<View, String> {
+        put_back(&mut self.doc, before).map_err(describe)?;
+        Ok(self.view(None))
+    }
+
     /// An edit, once no prompt is in its way. `before` undoes what was
     /// changed for it already.
     fn edit_words(
@@ -1456,6 +1479,16 @@ impl EditorDoc {
                 Some(kind) => d.set_block_kind(*block, kind),
                 None => d.set_title(*block),
             },
+            Edit::SetBlockKinds {
+                first,
+                last,
+                kind,
+                from,
+                to,
+            } => {
+                let kind = kind.of_block().ok_or(EditError::WrongKind).map_err(describe)?;
+                selecting(d.set_block_kinds(*first, *last, &kind, *from..*to), &mut marked)
+            }
             Edit::SignHeading { at } => d.sign_heading(*at).map(|(patch, end)| {
                 set_caret = Some(end);
                 moved = Some((*at, end));
@@ -1477,7 +1510,17 @@ impl EditorDoc {
                         marked = word.is_none().then_some([now.start, now.end]);
                         Ok(patch)
                     }
-                    None => return Ok(self.view(None)),
+                    None => return self.unchanged(&before),
+                }
+            }
+            Edit::MakePlain { from, to, word } => {
+                match d.make_plain(range(*from, *to)).map_err(describe)? {
+                    Some((patch, now)) => {
+                        set_caret = word.map(|at| now.start + d.text_len(*from..at.max(*from)));
+                        marked = word.is_none().then_some([now.start, now.end]);
+                        Ok(patch)
+                    }
+                    None => return self.unchanged(&before),
                 }
             }
             Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
@@ -3387,6 +3430,36 @@ mod tests {
         assert_eq!(v.source, "One #text(fill: rgb(\"#b00020\"))[two] three.\n");
         assert_eq!(v.selection, Some([32, 35]));
         edit(&mut doc, Edit::Undo);
+        // The word the cursor is in is made plain round it.
+        for (source, now) in [
+            ("One t#strong[w#underline[o]] three.\n", "One two three.\n"),
+            ("One *two* three.\n", "One two three.\n"),
+            (
+                "One *a two b* three.\n",
+                "One #strong[a ]two#strong[ b] three.\n",
+            ),
+        ] {
+            let mut doc = EditorDoc::open(source, None);
+            let from = source.find("t#").or(source.find("two")).unwrap();
+            let at = source.find("w#").or(source.find("wo")).unwrap() + 1;
+            let to = source
+                .find("o]")
+                .or(source.find("o*"))
+                .or(source.find("o "))
+                .unwrap()
+                + 1;
+            let v = edit(
+                &mut doc,
+                Edit::MakePlain {
+                    from,
+                    to,
+                    word: Some(at),
+                },
+            );
+            assert_eq!(v.source, now);
+            assert_eq!(v.caret, now.find("o three").or(now.find("o#strong")));
+            assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+        }
         // In Turkish a small ı has one byte more than its capital.
         let mut turkish = EditorDoc::open("#set text(lang: \"tr\")\n\nbir ılık su\n", None);
         let word = turkish.view(None).source.find("ılık").unwrap();

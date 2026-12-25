@@ -37,6 +37,7 @@ mod held;
 pub use held::{Named, files_named, named_in, names_used};
 mod highlight;
 pub use highlight::{Token, highlight};
+mod kinds;
 mod labels;
 pub use labels::{Counted, Nameless, Target};
 mod insert;

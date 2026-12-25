@@ -139,6 +139,8 @@ export interface VisualEditorHandle {
   toggleMark: (mark: Dressing) => void;
   /** Capitals or small letters, for the selection or the word the cursor is in (issue #385). */
   changeCase: (how: Case) => void;
+  /** Takes bold, colours and the like off the selection, or the word the cursor is in. */
+  makePlain: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
@@ -1099,18 +1101,25 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run, tellCaret],
   );
 
-  const changeCase = useCallback(
-    (how: Case) =>
+  /** Changes the selection, or the word the cursor is in, which the cursor stays in. */
+  const changeWords = useCallback(
+    (edit: { op: 'changeCase'; case: Case } | { op: 'makePlain' }) =>
       void run((bb, state) => {
         const { empty, from, to, head } = state.selection;
         const range = empty ? wordAt(state.doc, head) : { from, to };
         const r = range && toSourceRange(bb, range.from, range.to);
         if (!r || r.to <= r.from) return [];
         const word = empty ? toSource(bb, head) : null;
-        return [{ op: 'changeCase', ...r, case: how, ...(word === null ? {} : { word }) }];
+        return [{ ...edit, ...r, ...(word === null ? {} : { word }) }];
       }),
     [run],
   );
+  const changeCase = useCallback((how: Case) => changeWords({ op: 'changeCase', case: how }), [changeWords]);
+  const makePlain = useCallback(() => {
+    // What was to be bold from here on is not.
+    pendingMark.current = null;
+    changeWords({ op: 'makePlain' });
+  }, [changeWords]);
 
   /** The paragraphs of the selection as one quotation, or the one the cursor is in as plain paragraphs (issue #198). */
   const toggleQuotation = useCallback(
@@ -1162,10 +1171,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  /** Makes the block the cursor is in another kind. */
+  /** Makes the block the cursor is in another kind, or all that are selected. */
   const setKind = useCallback(
     (kind: ChosenKind) =>
       void run((bb, state) => {
+        const { from, to } = state.selection;
+        // One that the selection only touches the edge of has nothing in it.
+        const chosen = bb.blocks.filter((b) => b.pmTo > from && b.pmFrom < to && b.index >= 0 && b.role === 'block' && b.editable);
+        const several = chosen.length > 1 && kind.type !== 'title' ? toSourceRange(bb, from, to) : null;
+        if (several) return [{ op: 'setBlockKinds', first: chosen[0]!.index, last: chosen.at(-1)!.index, kind, ...several }];
         const block = blockAt(bb, state.selection.head);
         if (!block || !block.editable || block.role !== 'block') return [];
         // The empty line Return leaves becomes the heading or item (#122).
@@ -1782,6 +1796,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.superscript)) return toggleMark('super'), true;
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
         if (matches(e, keys.capitals)) return changeCase('next'), true;
+        // Word's keys for it, on a Mac too, where Cmd+Space is the system's.
+        if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === ' ') return makePlain(), true;
         if (matches(e, keys.quotation)) return toggleQuotation(), true;
         const level = ([1, 2, 3] as const).find((n) => matches(e, keys[`heading-${n}`]));
         if (level) return setKind({ type: 'heading', level }), true;
@@ -1996,6 +2012,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       changeCase: (how) => {
         changeCase(how);
+        pm.current?.focus();
+      },
+      makePlain: () => {
+        makePlain();
         pm.current?.focus();
       },
       toggleQuotation: () => {
