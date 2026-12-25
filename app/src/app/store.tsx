@@ -58,6 +58,14 @@ export interface Toast {
 /** Typst that Quoin puts in a document for its frames and live data, not for writing in. */
 export const OWN_FILE = /^quoin-(data|frames)\.typ$/;
 const NO_CHAPTERS: readonly Chapter[] = [];
+const NOTHING_PRINTED: ReadonlyMap<string, string> = new Map();
+
+/** `next`, or `old` where it says the same, so that nothing is drawn anew for it. */
+function sameWords(old: ReadonlyMap<string, string>, next: Record<string, string>): ReadonlyMap<string, string> {
+  const words = Object.entries(next);
+  return words.length === old.size && words.every(([name, text]) => old.get(name) === text) ? old : new Map(words);
+}
+
 /** What Basic calls each file: the document by its name, and a chapter by its heading, or its file's name where it has none (#173, #212). */
 export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {
   const plain = (f: string) => f.replace(/\.typ$/, '');
@@ -99,6 +107,8 @@ interface Store {
   frames: PlacedFrame[];
   /** What the accessibility check found, or null before the first pages and where there is no compiler. */
   findings: Finding[] | null;
+  /** What each cross-reference prints, by how it is written. The same map until one changes. */
+  printed: ReadonlyMap<string, string>;
   diagnostics: Diagnostic[];
   millis: number | null;
   /** The pages are taking long to draw. */
@@ -221,6 +231,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const [pages, setPages] = useState<Page[]>([]);
   const [frames, setFrames] = useState<PlacedFrame[]>([]);
   const [findings, setFindings] = useState<Finding[] | null>(null);
+  const [printed, setPrinted] = useState<ReadonlyMap<string, string>>(NOTHING_PRINTED);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [millis, setMillis] = useState<number | null>(null);
   const [slow, setSlow] = useState(false);
@@ -323,6 +334,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
             // The same empty list each time, so a document without frames draws no more than before.
             setFrames((old) => (old.length === 0 && !out.frames?.length ? old : (out.frames ?? [])));
             setFindings(out.findings ?? null);
+            setPrinted((old) => sameWords(old, out.references ?? {}));
           }
           setStale(false);
         } else {
@@ -394,6 +406,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
       last.current = { pages: [], stopped: null };
       setPages([]);
       setFindings(null);
+      setPrinted(NOTHING_PRINTED);
       setFrames([]);
       setDiagnostics([]);
       markUnsaved();
@@ -906,7 +919,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
     [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

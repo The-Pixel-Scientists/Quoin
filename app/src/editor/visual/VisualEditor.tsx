@@ -19,7 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { DRESSINGS, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, chipText, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -202,6 +202,8 @@ interface Props {
   chapters?: ReadonlyMap<string, string>;
   /** What the document's other files name, for cross-references to read as words (#212). */
   elsewhere?: readonly RefTarget[];
+  /** What each cross-reference prints on the page, such as "Table 1", by how it is written without its `@` (issue #325). */
+  printed?: ReadonlyMap<string, string>;
   /** The pictures, by the path each is written with (#169). */
   pictures?: Looks;
   /** The person asked to change a number, table or chart from a data file. */
@@ -479,7 +481,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -492,11 +494,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   names.current = chapters;
   const others = useRef(elsewhere);
   others.current = elsewhere;
+  const numbers = useRef(printed);
+  numbers.current = printed;
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
   // Made once here, not at every render: in a long document it is work.
-  const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations));
+  const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations, printed));
   const built = useRef<Built>(first);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** How much of the queue is still to be done, and how much of that is keys and clicks held until it is. */
@@ -610,7 +614,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     (next: EditorView, keep?: Spot) => {
       const v = pm.current;
       if (!v) return;
-      const b = build(next, cites.current, looks.current, names.current, others.current, sums.current);
+      const b = build(next, cites.current, looks.current, names.current, others.current, sums.current, numbers.current);
       built.current = b;
       shownSource.current = next.source;
       shownView.current = next;
@@ -908,7 +912,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
 
   useEffect(() => {
     if (!host.current) return;
-    const b = build(view, cites.current, looks.current, names.current, others.current, sums.current);
+    const b = build(view, cites.current, looks.current, names.current, others.current, sums.current, numbers.current);
     built.current = b;
     shownSource.current = view.source;
     const dropLine = new DropLine(host.current);
@@ -1495,15 +1499,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   useEffect(() => shownPictures.current.forEach((p) => p.draw()), [pictures]);
 
   // New bibliography entries change how citations read, and new drawings
-  // what comes from data files and the equations, as new names do chapters; the cursor stays.
-  const drawn = useRef([citations, drawings, chapters, elsewhere, equations]);
+  // what comes from data files and the equations, as new names do chapters
+  // and new numbers the cross-references; the cursor stays.
+  const drawn = useRef([citations, drawings, chapters, elsewhere, equations, printed]);
   useEffect(() => {
     const v = pm.current;
-    const now = [citations, drawings, chapters, elsewhere, equations];
+    const now = [citations, drawings, chapters, elsewhere, equations, printed];
     if (!v || drawn.current.every((d, i) => d === now[i])) return;
     drawn.current = now;
-    show(shownView.current, spotIn(built.current, v.state.selection));
-  }, [citations, drawings, chapters, elsewhere, equations, show]);
+    // Drawing over what an input method composes would break it off. Its word is drawn with all this.
+    if (v.composing || composing.current) return;
+    // The cursor may have moved since the last edit, which says where it was then.
+    const { caret: _caret, selection: _selection, ...still } = shownView.current;
+    show(still, spotIn(built.current, v.state.selection));
+  }, [citations, drawings, chapters, elsewhere, equations, printed, show]);
 
   // Undo and Redo from the Edit menu land here while this editor is on screen.
   useEffect(() => {

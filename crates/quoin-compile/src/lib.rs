@@ -39,6 +39,7 @@ mod pdf_comments;
 mod pdf_update;
 mod pptx;
 mod print;
+mod references;
 mod remarks;
 pub use remarks::{Remark, Said};
 mod sizes;

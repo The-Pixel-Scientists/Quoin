@@ -260,6 +260,16 @@ describe('the visual editor (issue #12)', () => {
     expect(views).toHaveLength(1);
   });
 
+  it('says in a cross-reference what the page prints (issue #325)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    const compile = backend.compile;
+    backend.compile = async (...of) => ({ ...(await compile(...of)), references: { intro: 'Section 1' } });
+    render(<App backend={backend} />);
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await waitFor(() => expect(box.querySelector('.q-chip-ref')?.textContent).toContain('Section 1'));
+  });
+
   it('saves, and shows in Typst, what was typed a moment before (issue #323)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend, calls } = visualBackend();

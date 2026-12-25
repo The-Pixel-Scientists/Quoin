@@ -6,7 +6,7 @@
 //! change it. This joins the two, and finds a place in the source for a new
 //! frame, so that it lands on the page the person drew it on.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -76,6 +76,11 @@ pub struct Drawn {
     /// Missing in the same cases.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub findings: Option<Vec<Finding>>,
+    /// What each cross-reference prints, such as "Table 1", by how it is
+    /// written: `days`, `days[Tab.]` with a word of its own, or
+    /// `days(page)` for its page. Missing in the same cases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub references: Option<BTreeMap<String, String>>,
 }
 
 /// The frames of the last compile with their calls. `source` gives the text
@@ -403,6 +408,7 @@ pub(crate) fn draw(open: &mut Open, done: Finished, known: &HashSet<String>) -> 
             .unwrap_or_default(),
         frames: drew.then(|| placed(&open.compiler, &open.editors)),
         findings: drew.then(|| open.compiler.findings()),
+        references: drew.then(|| open.compiler.references()),
         behind: !current,
         compiled,
     }

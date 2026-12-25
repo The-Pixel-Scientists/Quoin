@@ -66,6 +66,56 @@ describe('links and dressed words in the writing', () => {
   });
 });
 
+describe('what a cross-reference says (issue #325)', () => {
+  const pages = (words: string) => new Map([['start', words]]);
+  const shown = () => [...document.querySelectorAll('.q-chip-ref')].map((c) => c.textContent);
+
+  it('is what the page prints, once there is a page, and what it points at until then', () => {
+    const chip = (v: EditorView, printed?: ReadonlyMap<string, string>) => {
+      const found: Record<string, unknown>[] = [];
+      build(v, undefined, undefined, undefined, undefined, undefined, printed).doc.descendants((n) => void (n.attrs['kind'] === 'ref' && found.push(n.attrs)));
+      return found[0];
+    };
+    expect(chip(view)).toMatchObject({ label: 'Start' });
+    expect(chip(view, pages('Section 1'))).toMatchObject({ label: 'Section 1', title: 'A cross-reference to the heading “Start”. Its number follows the page. Click to change it.' });
+    // One with a word of its own prints that word, not the usual one.
+    const both = new Map([['start', 'Section 1'], ['start[Part]', 'Part 1']]);
+    const own = JSON.parse(JSON.stringify(view, (_, v: unknown) => ((v as { type?: string } | null)?.type === 'ref' ? { ...(v as object), words: 'Part' } : v))) as EditorView;
+    expect(chip(own, both)).toMatchObject({ label: 'Part 1' });
+    expect(chip(own, pages('Section 1'))).toMatchObject({ label: 'Start' });
+    // The longer way to write one, as Quoin does where it touches a word.
+    const range = { start: 0, end: 1 };
+    const called = (...args: object[]) => ({ source: '', targets: view.targets, blocks: [{ index: 0, depth: 0, kind: { type: 'paragraph' }, range, inlines: [{ type: 'call', name: 'ref', marks: [], range, args: [{ type: 'value', name: null, source: '<start>', range }, ...args] }] }] }) as unknown as EditorView;
+    const every = new Map([...both, ['start[]', '1'], ['start(page)', 'page 3']]);
+    expect(chip(called(), every)).toMatchObject({ label: 'Section 1' });
+    expect(chip(called({ type: 'value', name: 'supplement', source: 'auto', range }), every)).toMatchObject({ label: 'Section 1' });
+    expect(chip(called({ type: 'value', name: 'supplement', source: 'none', range }), every)).toMatchObject({ label: '1' });
+    expect(chip(called({ type: 'content', name: 'supplement', range, inlines: [{ type: 'text', text: 'Part', range, exact: true, marks: [] }] }), every)).toMatchObject({ label: 'Part 1' });
+    expect(chip(called({ type: 'value', name: 'form', source: '"page"', range }), every)).toMatchObject({ label: 'page 3' });
+  });
+
+  it('follows new numbers without moving the cursor back to the last edit', async () => {
+    const ref = createRef<VisualEditorHandle>();
+    const props = { ref, file: 'main.typ', view, onView: () => {}, onRefused: () => {}, send: async () => ({ ...view, caret: at('See') }) };
+    const { rerender } = render(<VisualEditor {...props} printed={pages('Section 1')} />);
+    expect(shown()[0]).toContain('Section 1');
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Visual editor for main.typ' }), { key: 'Enter' });
+    await waitFor(() => expect(ref.current!.selection()).toMatchObject({ from: at('See') }));
+    act(() => ref.current!.reveal(at('today')));
+    rerender(<VisualEditor {...props} printed={pages('Section 2')} />);
+    expect(shown()[0]).toContain('Section 2');
+    expect(ref.current!.selection()).toMatchObject({ from: at('today') });
+  });
+
+  it('leaves alone a word that an input method is composing', () => {
+    const props = { file: 'main.typ', view, onView: () => {}, onRefused: () => {}, send: async () => view };
+    const { rerender } = render(<VisualEditor {...props} printed={pages('Section 1')} />);
+    fireEvent.compositionStart(screen.getByRole('textbox', { name: 'Visual editor for main.typ' }));
+    rerender(<VisualEditor {...props} printed={pages('Section 2')} />);
+    expect(shown()[0]).toContain('Section 1');
+  });
+});
+
 describe('opening what is there to change it', () => {
   function setup(answer: EditorView = view) {
     const edits: Edit[] = [];

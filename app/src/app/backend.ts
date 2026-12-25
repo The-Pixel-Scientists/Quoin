@@ -131,6 +131,8 @@ export interface Compiled {
   frames?: PlacedFrame[];
   /** What the accessibility check found on the pages. Missing in the same cases. */
   findings?: Finding[];
+  /** What each cross-reference prints, such as "Table 1", by how it is written: `days`, `days[Tab.]` with a word of its own, or `days(page)` for its page. Missing in the same cases (issue #325). */
+  references?: Record<string, string>;
 }
 
 /** A point on a page: the page from 0, and points from its top left. */
