@@ -390,7 +390,7 @@ describe('the visual editor', () => {
 
   it('is not put back by its own answer coming round late, as in fast typing (issue #231)', async () => {
     const { ref, rerender, send, onView, onRefused } = setup((edit) => {
-      const n = 'at' in edit ? edit.at : 0;
+      const n = 'at' in edit ? (edit.at ?? 0) : 0;
       return Promise.resolve({ ...view, source: `${view.source}${'x'.repeat(n - 30)}`, caret: n + 1 });
     });
     const shows = (v: EditorView) => rerender(<VisualEditor ref={ref} file="main.typ" view={v} send={send} onView={onView} onRefused={onRefused} />);

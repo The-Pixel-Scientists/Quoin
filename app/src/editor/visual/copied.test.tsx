@@ -16,6 +16,7 @@ import type { Edit, EditorView } from './model.ts';
 import { build } from './model.ts';
 import links from './links-view.json';
 import quotes from './quotes-view.json';
+import rows from './rows-view.json';
 import sample from './sample-view.json';
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,8 +59,8 @@ it('has a line for each item in plain words, and none for one item alone', () =>
   expect(copiedText(doc.slice(at.pmFrom, at.pmTo))).toBe('one');
 });
 
-function open() {
-  const view = { ...(sample as EditorView) };
+function open(shown: unknown = sample) {
+  const view = { ...(shown as EditorView) };
   let pm!: PMView;
   const edits: Edit[] = [];
   const said = vi.fn();
@@ -86,6 +87,21 @@ function open() {
   };
   return { state: () => pm.state, apply: (e: Edit) => act(async () => void (await ref.current!.apply(e))), refuse: (op: string) => (no = op), edits, said, box, clip, view, choose: (pos: number) => act(() => pm.dispatch(pm.state.tr.setSelection(NodeSelection.create(pm.state.doc, pos)))) };
 }
+
+it('takes only the chosen picture out of a row (issue #370)', async () => {
+  const at = open(rows);
+  let high = 0;
+  at.state().doc.descendants((node, pos) => void (node.attrs['path'] === 'high.png' && (high = pos)));
+  at.choose(high);
+  const data = at.clip('cut');
+  const from = at.view.source.indexOf('image("high.png")');
+  await waitFor(() => expect(at.edits.at(-1)).toEqual({ op: 'changeRow', from, to: from + 'image("high.png")'.length, change: 'remove' }));
+  at.clip('paste', data);
+  // It goes under the row, and is all there.
+  await waitFor(() => expect(at.edits.at(-1)).toMatchObject({ op: 'pasteHeld', at: at.view.source.indexOf('\n\n#figure(image("tide') }));
+  const last = at.edits.at(-1)!;
+  expect(last.op === 'pasteHeld' && last.held.source).toMatch(/^#figure\([^<]*caption: \[High \*water\*\],\s+\)$/);
+});
 
 it('still has the picture chosen once its size has changed, or stays near where it was', async () => {
   const at = open();

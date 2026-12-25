@@ -74,6 +74,7 @@ pub(crate) fn latex(
             .map(|title: String| escape(&title)),
         world: Some(world),
         running: docx_edges::running(world, None),
+        sure_room: SURE_ROOM,
         ..Writer::default()
     };
     w.look_for_notes(root, false);
@@ -104,6 +105,8 @@ struct Writer<'a> {
     after_number: Option<char>,
     /// Inside a figure.
     in_figure: bool,
+    /// As many points as a picture can surely be wide where it goes.
+    sure_room: f64,
     /// Where the fonts are, for drawing pictures LaTeX can't take.
     world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
@@ -579,6 +582,45 @@ impl<'a> Writer<'a> {
         self.figure_alt = None;
     }
 
+    /// Pictures next to each other, `columns` in a row, all in one float:
+    /// LaTeX would let two of them go to different pages.
+    fn beside(&mut self, el: &HtmlElement, columns: usize) {
+        let inside = self.in_figure || self.in_cell;
+        self.paragraph_break();
+        let floating = std::mem::replace(&mut self.floating, true);
+        let outside = std::mem::replace(&mut self.in_figure, true);
+        if !inside {
+            self.out.push_str("\\begin{figure}[htbp]\n\\centering\n");
+        }
+        let outer_room = std::mem::replace(&mut self.sure_room, SURE_ROOM / columns as f64);
+        // With about the gaps they have on Quoin's pages.
+        let width = (1.0 - 0.02 * (columns - 1) as f64) / columns as f64;
+        for (n, picture) in crate::laid_out::pictures(el).enumerate() {
+            if n > 0 {
+                let gap = match n % columns {
+                    0 => "\n\n\\medskip\n",
+                    _ => "\\hfill\n",
+                };
+                self.out.push_str(gap);
+            }
+            let _ = writeln!(
+                self.out,
+                "\\begin{{minipage}}[t]{{{width:.3}\\linewidth}}\n\\centering"
+            );
+            self.children(picture);
+            let trimmed = self.out.trim_end().len();
+            self.out.truncate(trimmed);
+            self.out.push_str("\n\\end{minipage}");
+        }
+        if !inside {
+            self.out.push_str("\n\\end{figure}");
+        }
+        self.sure_room = outer_room;
+        self.in_figure = outside;
+        self.land(floating, "\n");
+        self.paragraph_break();
+    }
+
     /// The words of a caption without the mark after its number, which LaTeX
     /// puts there.
     fn without_mark(&mut self, words: &str) -> String {
@@ -849,6 +891,9 @@ impl<'a> Writer<'a> {
                     self.sideways[1] = main;
                     self.lie(side);
                 }
+            }
+            "div" if let Some(columns) = crate::laid_out::beside(el) => {
+                self.beside(el, columns);
             }
             "div" if crate::laid_out::side(el).is_some() => {
                 let env = match crate::laid_out::side(el) {
@@ -1202,7 +1247,11 @@ impl<'a> Writer<'a> {
         let file = format!("picture{n}.{}", if ext == "jpeg" { "jpg" } else { ext });
         let width = match wide {
             Wide::Share(share) if share < 1.0 => format!("{share:.2}\\linewidth"),
-            Wide::Points(points) if points < 400.0 => format!("{points:.1}pt"),
+            Wide::Points(points) if points < self.sure_room => format!("{points:.1}pt"),
+            // The class or a line's place decides how much room there is.
+            Wide::Points(points) if points < 400.0 => {
+                format!("\\ifdim{points:.1}pt<\\linewidth {points:.1}pt\\else\\linewidth\\fi")
+            }
             _ => "\\linewidth".to_owned(),
         };
         // The alt text goes in a comment: graphicx's own alt key is too new for many setups.
@@ -1455,6 +1504,8 @@ fn babel_language(lang: &str) -> Option<&'static str> {
 }
 
 /// The page it is on has no header, footer or number.
+/// How narrow the text of a page can be, in points.
+const SURE_ROOM: f64 = 330.0;
 const BARE: &str = "\\thispagestyle{empty}\n";
 const ANY_LATEX: &str = "Any LaTeX can build it.";
 const UNICODE_LATEX: &str =

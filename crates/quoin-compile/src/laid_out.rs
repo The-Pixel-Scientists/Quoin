@@ -10,15 +10,17 @@ use std::sync::LazyLock;
 use typst::Library;
 use typst::foundations::{
     CastInfo, Content, Element, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr,
-    Recipe, Scope, Selector, StyleChain, TargetElem, Transformation, Value, dict,
+    Recipe, Scope, Selector, SequenceElem, StyleChain, StyledElem, TargetElem, Transformation,
+    Value, dict,
 };
 use typst::layout::{
     Abs, AlignElem, ColumnsElem, GridChild, GridElem, GridItem, HAlignment, LayoutElem, MoveElem,
     PadElem, PlaceElem, RotateElem, ScaleElem, SkewElem, StackChild, StackElem,
 };
-use typst::model::TableCell;
+use typst::model::{FigureElem, ParbreakElem, TableCell};
 use typst::syntax::Span;
-use typst::visualize::{CircleElem, EllipseElem, RectElem, SquareElem};
+use typst::text::SpaceElem;
+use typst::visualize::{CircleElem, EllipseElem, ImageElem, RectElem, SquareElem};
 use typst_html::{HtmlDocument, HtmlElem, HtmlElement, HtmlNode};
 
 use crate::dom::{attr, tag};
@@ -64,6 +66,42 @@ pub(crate) fn side(el: &HtmlElement) -> Option<&'static str> {
         LEFT => Some("left"),
         _ => None,
     }
+}
+
+/// How many pictures stand next to each other in a block that [`keep_words`]
+/// made of a grid of them (issue #370). Each is in a block of its own.
+pub(crate) fn beside(el: &HtmlElement) -> Option<usize> {
+    attr(el, "class")?.strip_prefix(BESIDE)?.parse().ok()
+}
+
+/// The pictures of such a block.
+pub(crate) fn pictures(el: &HtmlElement) -> impl Iterator<Item = &HtmlElement> {
+    el.children.iter().filter_map(|c| match c {
+        HtmlNode::Element(e) => Some(e),
+        _ => None,
+    })
+}
+
+const BESIDE: &str = "beside-";
+
+/// Whether all there is in `body` is one picture or figure.
+fn is_picture(body: &Content) -> bool {
+    fn count(body: &Content, pictures: &mut usize) -> bool {
+        if let Some(all) = body.to_packed::<SequenceElem>() {
+            all.children.iter().all(|c| count(c, pictures))
+        } else if let Some(styled) = body.to_packed::<StyledElem>() {
+            count(&styled.child, pictures)
+        } else if let Some(align) = body.to_packed::<AlignElem>() {
+            count(&align.body, pictures)
+        } else if body.is::<FigureElem>() || body.is::<ImageElem>() {
+            *pictures += 1;
+            true
+        } else {
+            body.is::<SpaceElem>() || body.is::<ParbreakElem>()
+        }
+    }
+    let mut pictures = 0;
+    count(body, &mut pictures) && pictures == 1
 }
 
 static WORDS: NativeFuncData = NativeFuncData {
@@ -154,6 +192,19 @@ fn held_by(it: &Content) -> Option<Content> {
                 GridChild::Footer(f) => cells.extend(f.children.iter().filter_map(cell)),
                 GridChild::Item(item) => cells.extend(cell(item)),
             }
+        }
+        let columns = grid.columns.get_ref(StyleChain::default()).0.len();
+        if columns > 1 && cells.len() > 1 && cells.iter().all(is_picture) {
+            let across = columns.min(cells.len());
+            // As many as fit where there is little room, such as on a phone.
+            let gaps = across - 1;
+            let look = format!(
+                "display: grid; gap: 1em; grid-template-columns: repeat(auto-fit, minmax(max(8em, (100% - {gaps}em) / {across}), 1fr))"
+            );
+            let made = block(row(cells))
+                .with_attr(typst_html::attr::class, format!("{BESIDE}{across}"))
+                .with_attr(typst_html::attr::style, look);
+            return Some(made.pack());
         }
         return Some(row(cells));
     }

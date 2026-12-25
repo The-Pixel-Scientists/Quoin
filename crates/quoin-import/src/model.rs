@@ -220,6 +220,8 @@ pub struct Table {
     /// Shares of the text's width, or empty for columns that fit what is
     /// in them.
     pub widths: Vec<f64>,
+    /// It only sets what is in it side by side, and has no lines.
+    pub beside: bool,
     /// Rows repeated at the top of each page.
     pub header: Vec<Vec<Cell>>,
     /// A row lists the cells that start in it. A cell that spans rows or

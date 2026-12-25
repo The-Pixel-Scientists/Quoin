@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{Arg, Config, Document, Inline, Place};
+use quoin_source::{Arg, Config, Document, Inline, Place, RowChange};
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, View};
 
@@ -17,7 +17,9 @@ const DOCUMENTS: &[&str] = &[
     "Start.\n\n- One *b*\n- Two\n  - Three\n\n  - Loose\n- Four\n\n+ A\n+ B\n\n= Head <h>\n\nSee @h.\n",
     "Before.\n\n#figure(table(columns: 2, table.header[Name][Age], [Ann *b*], [32], table.cell(colspan: 2)[Both]), caption: [Who])\n\nAfter.\n",
     "Before.\n\n#align(right, image(\"a.png\", width: 50%))\n\n#table(columns: 2, [a], [b]) <t>\n\nAfter.\n",
+    "Before.\n\n#figure(\n  grid(\n    columns: (1fr, 1fr),\n    [#image(\"a.png\")],\n    [#image(\"b.png\")],\n  ),\n  caption: [(a) Low, (b) High],\n) <both>\n\nAfter.\n",
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
+    "Before.\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.png\"),\n    caption: [Low *w*],\n  ) <low>],\n  [#figure(image(\"b.png\"), caption: [High])],\n)\n\n#figure(image(\"c.png\"), caption: [Slack])\n\n#image(\"d.png\")\n\nSee @low.\n",
 ];
 
 /// A template's prompts (#363). They have no letters, which a key may take.
@@ -283,6 +285,27 @@ fn write(source: &str, seed: u64, config: Config) {
             edits = vec![Edit::SetAcross { from, to, across }];
             keeps = true;
         }
+        if !calls.is_empty() && dice.upto(8) == 0 {
+            let (from, to) = *dice.of(&calls);
+            let beside = view.blocks.iter().rfind(|b| b.range.start <= from);
+            let change = *dice.of(&[RowChange::Left, RowChange::Right, RowChange::Out]);
+            let on = dice.upto(2) == 0;
+            edits = vec![match beside {
+                Some(b) if dice.upto(2) == 0 => Edit::PutBeside { block: b.index },
+                Some(b) if dice.upto(3) == 0 => Edit::OneCaption { block: b.index, on },
+                _ => Edit::ChangeRow { from, to, change },
+            }];
+            // The letters of its parts come and go with one.
+            keeps = !matches!(edits[0], Edit::OneCaption { .. });
+        }
+        if !calls.is_empty() && dice.upto(8) == 0 {
+            let (from, to) = *dice.of(&calls);
+            keeps = dice.upto(3) > 0;
+            edits = vec![match keeps {
+                true => Edit::AddCaption { from, to },
+                false => Edit::TakeCaption { from, to },
+            }];
+        }
         let mut caret = at;
         for mut edit in edits {
             // What goes in place of a selection goes where the cursor is.
@@ -304,7 +327,7 @@ fn write(source: &str, seed: u64, config: Config) {
                     if keeps {
                         let mut all =
                             [letters(&doc), before.1].map(|l| l.chars().collect::<Vec<_>>());
-                        if matches!(edit, Edit::MoveSection { .. }) {
+                        if matches!(edit, Edit::MoveSection { .. } | Edit::ChangeRow { .. }) {
                             all.iter_mut().for_each(|l| l.sort_unstable());
                         }
                         assert_eq!(all[0], all[1], "{done:#?}");

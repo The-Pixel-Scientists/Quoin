@@ -185,7 +185,7 @@ export interface ChipToChange {
 const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link', 'entry'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'style' | 'title' | 'promptLevel'> & {
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'picture' | 'shared' | 'style' | 'title' | 'promptLevel'> & {
   /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
@@ -354,7 +354,7 @@ const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before)
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, style: block.style, title: block.title, promptLevel: block.promptLevel } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, picture: block.picture, shared: block.shared, style: block.style, title: block.title, promptLevel: block.promptLevel } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -636,8 +636,15 @@ function losesInPaste(state: EditorState, view: EditorView): boolean {
 /** The picture, table or drawing that a selection of one thing is, or is part of. */
 function cardOf(sel: Selection): PMNode | null {
   if (!(sel instanceof NodeSelection)) return null;
-  const top = sel.$from.depth > 0 ? sel.$from.node(1) : sel.node;
-  return top.type.name === 'figure' ? top : null;
+  if (sel.node.type.name === 'figure') return sel.node;
+  for (let depth = sel.$from.depth; depth > 0; depth -= 1) if (sel.$from.node(depth).type.name === 'figure') return sel.$from.node(depth);
+  return null;
+}
+
+/** The picture or chart in a card that is in a row with others, or null. */
+function inRow(card: PMNode): PMNode | null {
+  const shown = card.firstChild;
+  return shown && (shown.attrs['of'] as number) > 1 ? shown : null;
 }
 
 /** What is selected as Typst, when a paste would lose something of it and Quoin can keep it whole. */
@@ -648,6 +655,7 @@ function toHold(file: string, built: Built, view: EditorView, state: EditorState
   // From the middle of a caption or a cell it is not whole.
   if (!card && [sel.from, sel.to].some((at) => (blockAt(built, at)?.role ?? 'block') !== 'block')) return null;
   const range = card ? { from: card.attrs['from'] as number, to: card.attrs['to'] as number } : toSourceRange(built, sel.from, sel.to);
+  if (range && card && inRow(card)) return { file, source: new TextDecoder().decode(new TextEncoder().encode(view.source).subarray(range.from, range.to)), from: 0, to: range.to - range.from };
   const on = range ? view.blocks.filter((b) => b.range.start < range.to && b.range.end > range.from) : [];
   if (!range || on.length === 0) return null;
   const raw = new TextEncoder().encode(view.source);
@@ -854,7 +862,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
         // It has no words that the cursor could stay on.
         const type = sel instanceof NodeSelection && from === undefined ? sel.node.type.name : null;
-        const chosen = type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
+        let chosen = type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
+        // Without its caption, the picture or table itself is what is left to be on.
+        const card = sel.$from.depth - 1;
+        if (edits[0]?.op === 'takeCaption' && card > 0 && sel.$from.node(card).type.name === 'figure') {
+          const at = sel.$from.before(card);
+          chosen = { chosen: { type: 'figure', nth: alike(v.state.doc, 'figure').indexOf(at), at } };
+        }
         // What is chosen as one thing still is after it has moved.
         const whole = edits.some((e) => ['moveBlocks', 'undo', 'redo'].includes(e.op));
         const before = shownSource.current;
@@ -975,7 +989,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       (b, state) => {
         // A paste with a picture selected goes under it.
         const card = paste ? cardOf(state.selection) : null;
-        const r = card ? { from: card.attrs['to'] as number, to: card.attrs['to'] as number } : toSourceRange(b, state.selection.from, state.selection.to);
+        // One in a row has the whole row above what is pasted.
+        const above = card && inRow(card) ? state.doc.resolve(state.selection.from).node(1) : card;
+        const r = above ? { from: above.attrs['to'] as number, to: above.attrs['to'] as number } : toSourceRange(b, state.selection.from, state.selection.to);
         if (!r) return [];
         const { from: start, to: end } = r;
         const edits: Edit[] = [];
@@ -1006,6 +1022,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(b, state);
         if (sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
         const card = cardOf(sel);
+        const one = card && inRow(card);
+        if (one) return [{ op: 'changeRow', from: one.attrs['from'] as number, to: one.attrs['to'] as number, change: 'remove' }];
         if (card) return [{ op: 'removePiece', block: card.attrs['index'] as number }];
         latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
         return [];
@@ -1450,6 +1468,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (use) latest.current.onData?.(use);
             return true;
           }
+          const does = button.dataset['action'];
+          if (does === 'caption' || does === 'beside' || does === 'left' || does === 'out') {
+            view.state.doc.descendants((card) => {
+              const shown = card.type.name === 'figure' ? card.firstChild! : null;
+              if (shown && String(shown.attrs['from']) === button.dataset['from'])
+                run(() => {
+                  const its = { from: shown.attrs['from'] as number, to: shown.attrs['to'] as number };
+                  if (does === 'caption') return [{ op: 'addCaption', ...its }];
+                  return [does === 'beside' ? { op: 'putBeside', block: card.attrs['index'] as number } : { op: 'changeRow', ...its, change: does }];
+                });
+              return card.type.name === 'pictures';
+            });
+            return true;
+          }
           const slot = button.dataset['name'];
           if (button.dataset['action'] === 'fill' && slot) {
             void run(() => [{ op: 'openSlot', name: slot }]).then((refused) => refused === null && latest.current.onAddPicture?.());
@@ -1595,6 +1627,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (key === 'Backspace' || key === 'Delete') {
           // Option on a Mac, Ctrl elsewhere (issue #235).
           const byWord = isMac ? e.altKey : e.ctrlKey;
+          const held = e.repeat;
           const last = waiting.current;
           if (last && 'key' in last && last.key === key && !byWord) {
             last.times += 1;
@@ -1606,6 +1639,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             pressed.times -= 1;
             pressed.together = 1;
             const sel = state.selection;
+            // A key held down stops at a picture or a table, which it only selects.
+            if (sel instanceof NodeSelection && held) return [];
             if (!sel.empty) return takeSelection(bb, state);
             const block = blockAt(bb, sel.head);
             if (!block) return [];
@@ -1615,6 +1650,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // The start of a quotation's words, or of those in the middle: they are plain again.
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.side) return [{ op: 'setSide', first: block.index, last: block.index, side: null, at: block.runs[0]?.src.start ?? block.empty }];
             if (key === 'Backspace' && sel.head === block.pmFrom && block.frame?.callee === 'quote' && !block.source) return [{ op: 'setQuotation', first: block.index, last: block.index, on: false, at: block.runs[0]?.src.start ?? block.empty }];
+            // A caption with no words left goes in one more press (issue #372).
+            if (block.role === 'caption' && block.captions && key === 'Backspace' && !held && block.pmFrom === block.pmTo) return [{ op: 'takeCaption', from: block.captions.start, to: block.captions.end }];
             if (block.role !== 'block' && ((key === 'Backspace' && sel.head === block.pmFrom) || (key === 'Delete' && sel.head === block.pmTo))) return [];
             // A heading with no words prints its number over nothing. With no
             // paragraph before it to join, it becomes an empty paragraph.
@@ -1627,7 +1664,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (beside?.piece === 'pagebreak') return [{ op: 'removePiece', block: beside.index }];
             // So is a picture, a table or a chart.
             const card = beside && !block.blank ? state.doc.resolve(beside.pmFrom) : null;
-            const figure = card?.nodeAfter?.type.name === 'figure' ? card.pos : card && card.depth > 0 && card.node(1).type.name === 'figure' ? card.before(1) : null;
+            let figure = card?.nodeAfter?.type.name === 'figure' ? card.pos : null;
+            for (let depth = card?.depth ?? 0; card && figure === null && depth > 0; depth -= 1) if (card.node(depth).type.name === 'figure') figure = card.before(depth);
             if (figure !== null && block.role === 'block') {
               v.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, figure)).scrollIntoView());
               return [];

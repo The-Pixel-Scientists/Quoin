@@ -10,6 +10,9 @@ use std::ops::Range;
 
 use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 
+mod beside;
+mod captions;
+pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
 mod clip;

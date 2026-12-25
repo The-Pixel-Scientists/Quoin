@@ -29,6 +29,7 @@ use crate::dom::{
     attr, collapse, collect_rows, dividing_level, figure_alt, has_blocks, is_block, tag, text_of,
 };
 use crate::drawn::{self, Picture};
+use crate::laid_out;
 use crate::maths;
 use crate::numbers::Form;
 use layout::{CODE_ACROSS, lay_out};
@@ -230,6 +231,16 @@ enum Piece {
     Text(Para),
     Picture(Picture, String, Option<Para>),
     Table(Table, Option<Para>),
+    /// Pictures side by side, so many in a row, and what they have for a
+    /// caption together.
+    Row(Vec<Beside>, usize, Option<Para>),
+}
+
+/// One of the pictures side by side, with its alt text and its caption.
+struct Beside {
+    picture: Picture,
+    alt: String,
+    caption: Option<Para>,
 }
 
 /// A heading and what stands under it. Level 0 is the title.
@@ -387,6 +398,31 @@ impl Reader<'_> {
                 self.figure(el);
                 self.figure_alt = None;
             }
+            ("div", _) if let Some(columns) = laid_out::beside(el) => {
+                let from = self.sections.last().unwrap().pieces.len();
+                self.blocks(&el.children, Kind::Body, false);
+                let pieces = &mut self.sections.last_mut().unwrap().pieces;
+                // Together on one slide, unless one of them is something else.
+                if pieces[from..]
+                    .iter()
+                    .all(|p| matches!(p, Piece::Picture(..)))
+                {
+                    let row: Vec<Beside> = pieces
+                        .drain(from..)
+                        .filter_map(|piece| match piece {
+                            Piece::Picture(picture, alt, caption) => Some(Beside {
+                                picture,
+                                alt,
+                                caption,
+                            }),
+                            _ => None,
+                        })
+                        .collect();
+                    if !row.is_empty() {
+                        self.push(Piece::Row(row, columns, None));
+                    }
+                }
+            }
             ("blockquote", _) => self.blocks(&el.children, Kind::Quote, false),
             ("pre", _) => {
                 let mut para = Para::new(Kind::Code);
@@ -524,7 +560,9 @@ impl Reader<'_> {
             .rev()
             .find(|p| !matches!(p, Piece::Text(_)));
         match last {
-            Some(Piece::Picture(_, _, place) | Piece::Table(_, place)) => *place = Some(caption),
+            Some(
+                Piece::Picture(_, _, place) | Piece::Table(_, place) | Piece::Row(_, _, place),
+            ) => *place = Some(caption),
             _ => self.push(Piece::Text(caption)),
         }
     }
@@ -567,6 +605,9 @@ impl Reader<'_> {
             match piece {
                 Piece::Text(para) => out.push(para),
                 Piece::Picture(_, alt, _) => out.push(Para::plain(Kind::Body, &alt)),
+                Piece::Row(row, ..) => {
+                    out.extend(row.iter().map(|b| Para::plain(Kind::Body, &b.alt)));
+                }
                 Piece::Table(table, _) => {
                     for cell in table.rows.into_iter().flatten() {
                         out.extend(cell.paras);

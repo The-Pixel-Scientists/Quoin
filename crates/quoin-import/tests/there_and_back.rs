@@ -20,6 +20,8 @@ fn by_way_of(format: &ExportFormat, text: &str) -> Imported {
     let folder = Folder::new();
     folder.write("main.typ", text.as_bytes());
     folder.write("works.bib", WORKS.as_bytes());
+    let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>";
+    folder.write("a.svg", picture.as_bytes());
     let place = Location::find(&folder.path("main.typ")).unwrap();
     let mut document = Compiler::open(&place).unwrap();
     document.compile(&Default::default());
@@ -229,5 +231,19 @@ fn an_article_from_a_template_keeps_its_shape() {
         ] {
             assert!(main.contains(part), "{part} in {main}");
         }
+    }
+}
+
+#[test]
+fn pictures_side_by_side_still_are() {
+    let row = "#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.svg\", alt: \"Low\"),\n    caption: [Low water],\n  ) <low>],\n  [#figure(\n    image(\"a.svg\", alt: \"High\"),\n    caption: [High water],\n  ) <high>],\n)";
+    let text = format!("Look at @low and @high.\n\n{row}\n\nThe end.\n");
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, &text).main;
+        let grid = main.find("#grid(").unwrap_or_else(|| panic!("{main}"));
+        let back = &main[grid..];
+        assert!(back.starts_with("#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n"));
+        assert_eq!(back.matches("  ) <").count(), 2, "{main}");
+        assert!(!back.contains("width:"), "{main}");
     }
 }

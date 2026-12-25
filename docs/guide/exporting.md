@@ -139,7 +139,8 @@ Table** on it there to put them right. An [index](index-glossary.md) is Word's o
 too: click in it and press F9.
 The paper and its margins are the document's, and pages on their side are so in
 Word too. A page break starts a new page there, though not always a right-hand or
-left-hand one. Drawings and diagrams arrive as pictures.
+left-hand one. Drawings and diagrams arrive as pictures. Pictures side by side are in a
+table with no lines, each over its caption.
 
 Citations are ones that Zotero can work with. Someone who has it can add to them in
 Word, choose another style and have the list of works made again. Without it
@@ -172,7 +173,8 @@ the same file back twice: what the document has already is not offered again.
   is only one and no title.
 - Each heading below that starts a slide.
 - Text, lists, pictures, tables and equations go on the slide of the heading
-  they come under. What does not fit carries on to another slide.
+  they come under. What does not fit carries on to another slide. Pictures side by
+  side stay together on one.
 - Footnotes go in the speaker notes.
 
 Slides suit short text. The sample **A garden behind the library** is written
@@ -200,7 +202,8 @@ first heading if there is none.
 You get one file with the pictures inside it. It has the fonts, colours and table
 lines of the document and its template, and fits a phone as well as a large screen.
 A font that is not on the reader's computer gives way to one like it. A wide table
-scrolls by itself. If you write a `style` of your own in Typst, the page has that and
+scrolls by itself, and pictures side by side go one under the other where there is no
+room. If you write a `style` of your own in Typst, the page has that and
 none of Quoin's.
 
 It is laid out for people using a

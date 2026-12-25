@@ -146,9 +146,21 @@ they will in the finished document.
 - When you add a picture, say what it shows. A screen reader reads that out to
   people who cannot see it. The words stay under the picture as you write, and
   **Change alt text** beside them changes them.
+- A picture that was dropped or pasted has no caption. **Add a caption** beside its
+  alt text puts one under it to write in, and gives the picture a number. In a
+  table it is in the table's tools. To take a caption off again, delete its words
+  and press Backspace once more.
 - **Size** beside that makes the picture a share of the width of the text, or an
   exact width. A picture with no caption can also go to the left or right. Word
   files, web pages and the rest keep the size.
+- Two to four pictures or charts can stand side by side, each with its own caption
+  and number. Add them one under the other, then choose **Put beside the one above**
+  on the lower one. **Move left** changes the order and **Take out of the row** puts
+  one on its own again. The same commands are under Ctrl+K while you are in its
+  caption.
+- Pictures in a row can share one caption, with (a) and (b) in it for each. While
+  you are in a caption, press Ctrl+K and choose **Give the row of pictures one
+  caption**, or **Give each picture its own caption** to go back.
 - To write on after a picture or a table, press Enter in its caption, or click the
   page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or

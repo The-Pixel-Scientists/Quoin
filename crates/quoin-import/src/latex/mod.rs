@@ -10,6 +10,7 @@
 
 mod cite;
 pub(crate) mod names;
+mod parts;
 mod source;
 mod table;
 
@@ -36,6 +37,7 @@ use crate::works::Works;
 use names::{
     ACCENTS, BEFORE_REFERENCE, COLOURS, HEADINGS, LANGUAGES, SYMBOLS, UNITS, ignored, lookup,
 };
+use parts::Part;
 use source::{END, Files, Input, label_form, settings, short_label, split};
 
 /// Groups in groups, nested deeper than this, are left out, so a file made
@@ -145,6 +147,8 @@ enum Target {
     },
     /// With what its caption calls it, when Typst would not.
     Figure(Option<String>),
+    /// A part of the figure that this one is, by its letter.
+    Part(usize, String),
     Equation {
         numbered: bool,
     },
@@ -2146,11 +2150,130 @@ impl Reader<'_> {
             return;
         }
         let inside = self.input.environment(name);
+        let across = name.ends_with('*') && self.doc.page.columns > 1;
+        let (around, parts) = parts::split(&inside);
+        let mut blocks = if parts.len() > 1 && parts.iter().all(Part::shows) {
+            self.side_by_side(whole, &around, parts, across)
+        } else {
+            self.captioned(whole, &inside, across)
+        };
+        if blocks.is_empty() {
+            return;
+        }
+        let rest = blocks.split_off(1);
+        for block in blocks {
+            self.block(block);
+        }
+        if self.body {
+            self.out.extend(rest);
+        }
+    }
+
+    /// What is in part of a float, with its own setting left out: Typst
+    /// centres figures.
+    fn unset(&mut self, text: &str) -> Vec<Block> {
+        let scope = std::mem::take(self.scope());
+        let blocks = self.blocks(text);
+        *self.scope() = scope;
+        blocks.into_iter().flat_map(unaligned).collect()
+    }
+
+    /// Several of them next to each other, each with a caption of its own or
+    /// all under one.
+    fn side_by_side(
+        &mut self,
+        whole: &str,
+        around: &str,
+        mut parts: Vec<Part>,
+        across: bool,
+    ) -> Vec<Block> {
+        let before = self.anchor;
+        let (around, captions) = take_captions(around);
+        let mut after = Vec::new();
+        let mut shown = Vec::new();
+        let mut caption = Vec::new();
+        let kind = self.float_name(whole);
+        let shared = !captions.is_empty();
+        let label = shared.then(|| self.target(Target::Figure(kind.clone())));
+        let all = self.anchor;
+        for text in captions {
+            caption.extend(self.runs(&text));
+        }
+        for (i, part) in parts.iter_mut().enumerate() {
+            let (kind, inside) = part.kind();
+            let kind = kind.unwrap_or_else(|| whole.to_string());
+            let mut blocks = match all.filter(|_| shared) {
+                None => self.captioned(&kind, &inside, false),
+                Some(all) => {
+                    let letter = letter(i);
+                    let (rest, captions) = take_captions(&inside);
+                    self.target(Target::Part(all, letter.clone()));
+                    for (n, text) in captions.iter().enumerate() {
+                        let ended = plain(&caption)
+                            .trim_end()
+                            .ends_with(['.', ':', ';', '?', '!']);
+                        let before = match (n, i) {
+                            (0, _) if ended => format!(" ({letter}) "),
+                            (0, 0) => format!(": ({letter}) "),
+                            (0, _) => format!(", ({letter}) "),
+                            _ => " ".into(),
+                        };
+                        caption.push(Inline::Text(before));
+                        caption.extend(self.runs(text));
+                    }
+                    self.unset(&rest)
+                }
+            };
+            blocks.retain(|b| !is_blank(b));
+            if blocks.is_empty() {
+                continue;
+            }
+            // The figure or the picture, and any notes on it.
+            let mut first = lone_picture(blocks.remove(0));
+            after.extend(blocks);
+            if let Some(share) = share_of(&mut first).filter(|_| part.width.is_none()) {
+                part.width = Some(share);
+            }
+            shown.push(Cell::new(vec![first]));
+        }
+        // A label may stand after them all.
+        self.anchor = all.or(self.anchor);
+        let around = self.unset(&around);
+        after.splice(0..0, around.into_iter().filter(|b| !is_blank(b)));
+        self.anchor = before;
+        if shown.is_empty() {
+            return after;
+        }
+        let widths: Vec<f64> = parts.iter().filter_map(|p| p.width).collect();
+        let columns = parts::in_a_row(shown.len(), &widths);
+        let mut out = Vec::new();
+        if columns == 1 && !shared {
+            out.extend(shown.into_iter().flat_map(|c| c.blocks));
+        } else {
+            let row = Block::Table(row_of(shown, columns, widths));
+            out.push(if shared || across {
+                Block::Figure {
+                    content: Box::new(row),
+                    caption: shared.then_some(caption),
+                    label,
+                    kind: kind.filter(|_| shared),
+                    across,
+                }
+            } else {
+                row
+            });
+        }
+        out.extend(after);
+        out
+    }
+
+    /// `inside` as one figure, and what stands after it.
+    fn captioned(&mut self, whole: &str, inside: &str, across: bool) -> Vec<Block> {
         let before = self.anchor;
         let kind = self.float_name(whole);
         let label = self.target(Target::Figure(kind.clone()));
         let target = self.anchor;
-        let (rest, captions) = take_captions(&inside);
+        let (rest, captions) = take_captions(inside);
         let mut caption = None;
         for text in captions {
             let runs = self.runs(&text);
@@ -2164,12 +2287,8 @@ impl Reader<'_> {
                 }
             }
         }
-        // Its own setting does not matter: Typst centres figures.
-        let scope = std::mem::take(self.scope());
-        let blocks = self.blocks(&rest);
-        *self.scope() = scope;
+        let mut blocks = self.unset(&rest);
         self.anchor = before;
-        let mut blocks: Vec<Block> = blocks.into_iter().flat_map(unaligned).collect();
         let pictures = |b: &Block| match b {
             Block::Picture(_) => true,
             Block::Paragraph(runs) => runs.iter().all(|r| match r {
@@ -2180,21 +2299,43 @@ impl Reader<'_> {
             _ => false,
         };
         if blocks.is_empty() && caption.is_none() {
-            return;
+            return blocks;
         }
         // Several pictures share the caption, side by side.
-        if blocks.len() > 1 && blocks.iter().all(pictures) {
-            let runs = blocks
+        let count = |b: &Block| match b {
+            Block::Picture(_) => 1,
+            Block::Paragraph(runs) => {
+                let held = runs.iter().filter(|r| matches!(r, Inline::Picture(_)));
+                held.count()
+            }
+            _ => 0,
+        };
+        if blocks.iter().map(count).sum::<usize>() > 1 && blocks.iter().all(pictures) {
+            let mut shown: Vec<Block> = blocks
                 .drain(..)
                 .flat_map(|b| match b {
-                    Block::Picture(p) => vec![Inline::Picture(p)],
-                    Block::Paragraph(runs) => runs,
-                    _ => Vec::new(),
+                    Block::Paragraph(runs) => runs
+                        .into_iter()
+                        .filter_map(|r| match r {
+                            Inline::Picture(p) => Some(Block::Picture(p)),
+                            _ => None,
+                        })
+                        .collect(),
+                    other => vec![other],
                 })
-                .filter(|r| matches!(r, Inline::Picture(_)))
-                .flat_map(|r| [r, Inline::Text(" ".into())])
                 .collect();
-            blocks = vec![Block::Paragraph(runs)];
+            let widths: Vec<f64> = shown.iter_mut().filter_map(share_of).collect();
+            let columns = parts::in_a_row(shown.len(), &widths);
+            if widths.len() == shown.len() {
+                for (block, share) in shown.iter_mut().zip(&widths) {
+                    // As wide as it was, now as a share of its column.
+                    if let Block::Picture(p) = block {
+                        p.width = Some(Width::Percent((share * columns as f64 * 100.0).round()));
+                    }
+                }
+            }
+            let cells: Vec<Cell> = shown.into_iter().map(|b| Cell::new(vec![b])).collect();
+            blocks = vec![Block::Table(row_of(cells, columns, widths))];
         }
         // What is not the picture or the table, such as notes on it,
         // stands after the figure.
@@ -2208,16 +2349,15 @@ impl Reader<'_> {
         } else {
             blocks.remove(at)
         };
-        self.block(Block::Figure {
+        let figure = Block::Figure {
             content: Box::new(content),
             caption,
             label: Some(label),
             kind,
-            across: name.ends_with('*') && self.doc.page.columns > 1,
-        });
-        if self.body {
-            self.out.extend(blocks);
-        }
+            across,
+        };
+        blocks.insert(0, figure);
+        blocks
     }
 
     fn picture(&mut self) {
@@ -2528,7 +2668,14 @@ impl Reader<'_> {
         let mut taken: HashSet<String> = self.works.keys().map(str::to_string).collect();
         let mut labels: Vec<(&String, &usize)> = self.labels.iter().collect();
         labels.sort();
+        let whole = |at: &usize| match self.targets[*at] {
+            Target::Part(of, _) => of,
+            _ => *at,
+        };
+        // A figure's own label before those of its parts.
+        labels.sort_by_key(|(_, at)| whole(at) != **at);
         for (label, at) in labels {
+            let at = &whole(at);
             if names.contains_key(at) || matches!(self.targets[*at], Target::Written(_)) {
                 continue;
             }
@@ -2588,13 +2735,22 @@ impl Reader<'_> {
         let labels = &self.labels;
         let notes = &mut *self.notes;
         let mut settle = |runs: &mut Vec<Inline>| {
-            for i in 0..runs.len() {
+            let mut next = 0;
+            while next < runs.len() {
+                let i = next;
+                next += 1;
                 let (label, how) = match &runs[i] {
                     Inline::Reference(label, how) => (label.clone(), Some(*how)),
                     Inline::Jump { label, .. } => (label.clone(), None),
                     _ => continue,
                 };
-                let at = labels.get(label.trim());
+                let mut at = labels.get(label.trim());
+                let mut part = None;
+                if let Some(Target::Part(of, letter)) = at.and_then(|a| targets.get(*a)) {
+                    at = Some(of);
+                    let shows = matches!(how, Some(Reference::Full | Reference::Number));
+                    part = shows.then_some(letter);
+                }
                 let name = at.and_then(|a| names.get(a)).filter(|n| used.contains(*n));
                 let target = at.and_then(|a| targets.get(*a));
                 let run = match (target, name, how) {
@@ -2649,6 +2805,10 @@ impl Reader<'_> {
                     if *how == Reference::Number {
                         *how = Reference::Full;
                     }
+                }
+                if let (Some(letter), Inline::Reference(..)) = (part, &runs[i]) {
+                    runs.insert(next, Inline::Text(letter.clone()));
+                    next += 1;
                 }
             }
         };
@@ -2813,6 +2973,75 @@ fn count_set(text: &str, level: usize) -> Option<u64> {
 fn heading_level(command: &str) -> Option<usize> {
     let name = command.strip_prefix("the")?;
     HEADINGS.iter().position(|h| *h == name)
+}
+
+/// The letter of a figure's part: a, b, c.
+fn letter(i: usize) -> String {
+    match u8::try_from(i).ok().filter(|i| *i < 26) {
+        Some(i) => char::from(b'a' + i).to_string(),
+        None => (i + 1).to_string(),
+    }
+}
+
+/// A paragraph with nothing in it but space.
+fn is_blank(block: &Block) -> bool {
+    matches!(block, Block::Paragraph(runs) if runs.iter().all(|r| match r {
+        Inline::LineBreak => true,
+        Inline::Text(t) => t.trim().is_empty(),
+        _ => false,
+    }))
+}
+
+/// A picture alone in its paragraph or with no caption, as a picture.
+fn lone_picture(block: Block) -> Block {
+    match block {
+        Block::Paragraph(runs) => {
+            let mut shown = runs.iter().filter(|r| match r {
+                Inline::Text(t) => !t.trim().is_empty(),
+                Inline::LineBreak => false,
+                _ => true,
+            });
+            match (shown.next(), shown.next()) {
+                (Some(Inline::Picture(p)), None) => Block::Picture(p.clone()),
+                _ => Block::Paragraph(runs),
+            }
+        }
+        Block::Figure {
+            content,
+            caption: None,
+            ..
+        } => lone_picture(*content),
+        other => other,
+    }
+}
+
+/// Things side by side, `columns` in a row.
+fn row_of(cells: Vec<Cell>, columns: usize, widths: Vec<f64>) -> Table {
+    let one_row = columns == cells.len() && widths.len() == columns;
+    Table {
+        widths: if one_row { widths } else { Vec::new() },
+        align: vec![Align::Auto; columns],
+        rows: cells.chunks(columns).map(<[Cell]>::to_vec).collect(),
+        beside: true,
+        ..Table::default()
+    }
+}
+
+/// The share of the text's width that a picture has, which its place in a
+/// row then gives it.
+fn share_of(block: &mut Block) -> Option<f64> {
+    let picture = match block {
+        Block::Picture(p) => p,
+        Block::Figure { content, .. } => return share_of(content),
+        _ => return None,
+    };
+    match picture.width {
+        Some(Width::Percent(w)) => {
+            picture.width = None;
+            Some(w / 100.0)
+        }
+        _ => None,
+    }
 }
 
 fn unaligned(block: Block) -> Vec<Block> {

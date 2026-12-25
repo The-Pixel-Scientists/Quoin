@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use typst_syntax::ast::{self, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
+use crate::wide::UNCOUNTED;
 use crate::{
     BlockKind, Document, EditError, Patch, callee_name, escape_text, joins_call, mark_at_start,
     string_literal,
@@ -519,7 +520,9 @@ impl Document {
         if item.is_block() {
             let mut figure = format!("#figure(\n  {}", item.to_call());
             let caption = caption.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !caption.is_empty() {
+            if caption.is_empty() {
+                figure.push_str(&format!(",\n  {UNCOUNTED}"));
+            } else {
                 let words = escape_text(&caption, Some('['), Some(']'));
                 figure.push_str(&format!(",\n  caption: [{words}]"));
             }

@@ -1,0 +1,642 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 17,
+            "start": 0
+          },
+          "text": "Look at the quay.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 17,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 19,
+        "start": 17
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 36,
+                "start": 26
+              },
+              "source": "\"quay.png\"",
+              "type": "value"
+            },
+            {
+              "name": "alt",
+              "range": {
+                "end": 53,
+                "start": 43
+              },
+              "source": "\"The quay\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "image",
+          "range": {
+            "end": 54,
+            "start": 19
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 54,
+        "start": 19
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 56,
+        "start": 54
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 79,
+                    "start": 70
+                  },
+                  "source": "\"low.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 80,
+                "start": 64
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [],
+              "name": "caption",
+              "range": {
+                "end": 93,
+                "start": 91
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 94,
+            "start": 56
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 94,
+        "start": 56
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 96,
+        "start": 94
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 113,
+                "start": 112
+              },
+              "source": "2",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 120,
+                    "start": 116
+                  },
+                  "text": "Port",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 121,
+                "start": 115
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 130,
+                    "start": 124
+                  },
+                  "text": "Height",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 131,
+                "start": 123
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "table",
+          "range": {
+            "end": 132,
+            "start": 96
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 132,
+        "start": 96
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 134,
+        "start": 132
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "columns",
+                  "range": {
+                    "end": 158,
+                    "start": 157
+                  },
+                  "source": "1",
+                  "type": "value"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 165,
+                        "start": 161
+                      },
+                      "text": "Tide",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 166,
+                    "start": 160
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "table",
+              "name": null,
+              "range": {
+                "end": 167,
+                "start": 142
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 184,
+                    "start": 179
+                  },
+                  "text": "Tides",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 185,
+                "start": 178
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 186,
+            "start": 134
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 186,
+        "start": 134
+      }
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 188,
+        "start": 186
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 215,
+                    "start": 205
+                  },
+                  "source": "\"hull.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 216,
+                "start": 199
+              },
+              "type": "call"
+            },
+            {
+              "name": "numbering",
+              "range": {
+                "end": 235,
+                "start": 231
+              },
+              "source": "none",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 238,
+            "start": 188
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 238,
+        "start": 188
+      }
+    },
+    {
+      "depth": 0,
+      "index": 11,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 240,
+        "start": 238
+      }
+    },
+    {
+      "depth": 0,
+      "index": 12,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "columns",
+                  "range": {
+                    "end": 280,
+                    "start": 270
+                  },
+                  "source": "(1fr, 1fr)",
+                  "type": "value"
+                },
+                {
+                  "inlines": [
+                    {
+                      "args": [
+                        {
+                          "name": null,
+                          "range": {
+                            "end": 304,
+                            "start": 294
+                          },
+                          "source": "\"dawn.png\"",
+                          "type": "value"
+                        },
+                        {
+                          "name": "alt",
+                          "range": {
+                            "end": 317,
+                            "start": 311
+                          },
+                          "source": "\"Dawn\"",
+                          "type": "value"
+                        }
+                      ],
+                      "marks": [],
+                      "name": "image",
+                      "range": {
+                        "end": 318,
+                        "start": 287
+                      },
+                      "type": "call"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 319,
+                    "start": 286
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "args": [
+                        {
+                          "name": null,
+                          "range": {
+                            "end": 343,
+                            "start": 333
+                          },
+                          "source": "\"dusk.png\"",
+                          "type": "value"
+                        }
+                      ],
+                      "marks": [],
+                      "name": "image",
+                      "range": {
+                        "end": 344,
+                        "start": 326
+                      },
+                      "type": "call"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 345,
+                    "start": 325
+                  },
+                  "type": "content"
+                }
+              ],
+              "callee": "grid",
+              "name": null,
+              "range": {
+                "end": 350,
+                "start": 251
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 369,
+                    "start": 364
+                  },
+                  "text": "A day",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 370,
+                "start": 363
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 373,
+            "start": 240
+          },
+          "type": "call"
+        },
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 374,
+            "start": 373
+          },
+          "text": " ",
+          "type": "text"
+        },
+        {
+          "name": "day",
+          "range": {
+            "end": 379,
+            "start": 374
+          },
+          "type": "label"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 379,
+        "start": 240
+      }
+    },
+    {
+      "depth": 0,
+      "index": 13,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 381,
+        "start": 379
+      }
+    },
+    {
+      "depth": 0,
+      "index": 14,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 389,
+            "start": 381
+          },
+          "text": "The end.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 390,
+            "start": 389
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 390,
+        "start": 381
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [
+      57,
+      135,
+      189,
+      241
+    ],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 8,
+    "characters": 47,
+    "words": 11
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Look at the quay.\n\n#image(\"quay.png\", alt: \"The quay\")\n\n#figure(image(\"low.png\"), caption: [])\n\n#table(columns: 2, [Port], [Height])\n\n#figure(table(columns: 1, [Tide]), caption: [Tides])\n\n#figure(\n  image(\"hull.png\"),\n  numbering: none,\n)\n\n#figure(\n  grid(\n    columns: (1fr, 1fr),\n    [#image(\"dawn.png\", alt: \"Dawn\")],\n    [#image(\"dusk.png\")],\n  ),\n  caption: [A day],\n) <day>\n\nThe end.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": [
+    {
+      "kind": "figure",
+      "name": "day",
+      "nth": 3,
+      "range": {
+        "end": 379,
+        "start": 374
+      },
+      "text": "A day"
+    }
+  ]
+}

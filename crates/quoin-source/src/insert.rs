@@ -4,6 +4,7 @@
 // piece a person typed is quoted or escaped here, so what they write is
 // always words, never Typst.
 
+use crate::wide::UNCOUNTED;
 use crate::{DataItem, escape_markup, quote};
 
 /// Most rows or columns a new table may start with.
@@ -62,7 +63,7 @@ pub fn table_markup(rows: usize, columns: usize, header: bool, caption: &str) ->
 fn figure(body: &str, caption: &str) -> String {
     let caption = caption.trim();
     if caption.is_empty() {
-        format!("#figure(\n  {body},\n)")
+        format!("#figure(\n  {body},\n  {UNCOUNTED},\n)")
     } else {
         format!(
             "#figure(\n  {body},\n  caption: [{}],\n)",
@@ -83,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             picture_markup("a.png", " ", ""),
-            "#figure(\n  image(\"/a.png\"),\n)"
+            "#figure(\n  image(\"/a.png\"),\n  numbering: none,\n)"
         );
         let alt = DataItem::Value {
             file: "tally/a.json".into(),
@@ -100,7 +101,7 @@ mod tests {
     fn a_table_starts_empty_with_a_header() {
         assert_eq!(
             table_markup(3, 2, true, "").unwrap(),
-            "#figure(\n  table(\n    columns: 2,\n    table.header([Heading 1], [Heading 2]),\n    [], [],\n    [], [],\n  ),\n)"
+            "#figure(\n  table(\n    columns: 2,\n    table.header([Heading 1], [Heading 2]),\n    [], [],\n    [], [],\n  ),\n  numbering: none,\n)"
         );
         assert!(table_markup(0, 2, false, "").is_none());
         assert!(table_markup(2, MOST_CELLS + 1, false, "").is_none());

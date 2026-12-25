@@ -129,6 +129,7 @@ function namingFor(view: EditorView, place: Place | null): At['naming'] {
   if (!place) return null;
   const b = view.blocks[place.index];
   if (!b) return null;
+  if (place.picture && place.picture.of > 1) return place.picture.label ? null : { kind: 'figure', text: place.picture.words, at: place.picture.figure };
   if ((view.targets ?? []).some((t) => t.range.start >= b.range.start && t.range.end <= b.range.end)) return null;
   if (place.role === 'block' && b.kind.type === 'heading') return { kind: 'heading', text: wordsOf(b.inlines.filter((i) => i.type !== 'label')) };
   if (place.role === 'cell') return { kind: 'table', text: '' };
@@ -410,13 +411,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   };
   /** Sends an edit to the writing on screen. */
   const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
+  const rowEdit = (e: Edit) => void pane.current?.apply(e);
   /** The same, with what Typst needs to print a reference to a heading or an equation that has no number (#215). */
   const applyReference = async (asked: Edit, names?: Unnamed) => {
     let e = asked;
     if (names && (e.op === 'insertReference' || e.op === 'pointReference')) {
-      if (names.file === file) e = { ...e, names: names.block };
+      if (names.file === file) e = { ...e, names: names.block, ...(names.at === undefined ? {} : { namesAt: names.at }) };
       else {
-        const why = await editIn(names.file, { op: 'addLabel', block: names.block, name: e.label });
+        const why = await editIn(names.file, { op: 'addLabel', block: names.block, name: e.label, ...(names.at === undefined ? {} : { at: names.at }) });
         if (why !== null) return why;
       }
     }
@@ -1579,6 +1581,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
       ['Set the paragraph on the right', 'align', () => pane.current?.toggleSide('right')],
       backend.addPicture && ['Add a picture…', 'image photo figure insert', () => add('picture')],
+      place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
+      place?.picture && place.picture.nth > 0 && ['Move the picture left in its row', 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
+      place?.picture && place.picture.of > 1 && ['Take the picture out of its row', 'side by side apart alone separate images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'out' })],
+      place?.picture && place.picture.of > 1 && ['Give the row of pictures one caption', 'share together subfigures parts letters a b under', () => rowEdit({ op: 'oneCaption', block: place.picture!.block, on: true })],
+      place?.shared && ['Give each picture its own caption', 'separate apart subfigures parts letters number', () => rowEdit({ op: 'oneCaption', block: place.index, on: false })],
+      place?.cell?.bare && ['Add a caption to the table', 'words number figure title under', () => rowEdit({ op: 'addCaption', from: place.cell!.table.start, to: place.cell!.table.end })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Add a table of contents…', 'list of figures tables insert', addContents],
       expert && ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],

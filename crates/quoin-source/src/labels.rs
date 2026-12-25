@@ -6,6 +6,7 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
+use crate::pictures::labelled;
 use crate::{Block, BlockKind, Document, EditError, Patch};
 
 /// A label and the thing it names, for a reference picker.
@@ -39,6 +40,10 @@ pub struct Nameless {
     /// As for [`Target`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nth: Option<usize>,
+    /// Which one of the block it is, by where it starts, for a figure that
+    /// is beside others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
 }
 
 /// Where the things that can have a number begin, in source order.
@@ -294,6 +299,29 @@ impl Document {
         for node in root.children() {
             let bare_table =
                 || node.kind() == SyntaxKind::FuncCall && callee(&node).as_deref() == Some("table");
+            let row = match node.kind() {
+                SyntaxKind::FuncCall => self.figures_beside(&node),
+                _ => Vec::new(),
+            };
+            if !row.is_empty() {
+                let b = node.range().start;
+                let Some(block) = self.blocks.iter().position(|x| x.range.contains(&b)) else {
+                    continue;
+                };
+                for figure in row.iter().filter(|f| !labelled(f)) {
+                    let (kind, text) = self.said_of(figure);
+                    let start = figure.range().start;
+                    out.push(Nameless {
+                        block,
+                        kind,
+                        text: short(&text),
+                        start,
+                        nth: counted.nth(kind, start),
+                        at: Some(start),
+                    });
+                }
+                continue;
+            }
             if !matches!(
                 node.kind(),
                 SyntaxKind::Heading | SyntaxKind::FuncCall | SyntaxKind::Equation
@@ -321,6 +349,7 @@ impl Document {
                 text: short(&text),
                 start: b.range.start,
                 nth: counted.nth(kind, node.range().start),
+                at: None,
             });
         }
         out
@@ -389,8 +418,14 @@ impl Document {
 
     /// Patch to name block `block` `name`, so that `@name` refers to it.
     /// Only a heading, or a block that is one figure, table or display
-    /// equation, can take a name, and only one it does not have yet.
-    pub fn add_label(&self, block: usize, name: &str) -> Result<Patch, EditError> {
+    /// equation, can take a name, and only one it does not have yet. One of
+    /// the figures side by side in a block is the one that starts at `at`.
+    pub fn add_label(
+        &self,
+        block: usize,
+        at: Option<usize>,
+        name: &str,
+    ) -> Result<Patch, EditError> {
         if !label_name_ok(name) {
             return Err(EditError::BadName);
         }
@@ -398,6 +433,23 @@ impl Document {
             return Err(EditError::NameTaken);
         }
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if let Some(at) = at {
+            let root = LinkedNode::new(self.src.root());
+            let figure = root
+                .children()
+                .filter(|n| b.range.contains(&n.range().start))
+                .flat_map(|n| self.figures_beside(&n))
+                .find(|f| f.range().start == at)
+                .ok_or(EditError::WrongKind)?;
+            if labelled(&figure) {
+                return Err(EditError::NameTaken);
+            }
+            let end = figure.range().end;
+            return Ok(Patch {
+                range: end..end,
+                text: format!(" <{name}>"),
+            });
+        }
         let end = b.range.start + self.src.text()[b.range.clone()].trim_end().len();
         // The top-level piece the block ends with.
         let root = LinkedNode::new(self.src.root());

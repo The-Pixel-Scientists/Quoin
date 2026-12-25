@@ -61,6 +61,10 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
     return () => {
       clearTimeout(soon);
       setPointing(false);
+      // Afresh the next time, whichever way it closes: its own keys, a
+      // choice, or the shortcut that opened it.
+      setQuery('');
+      setActive(0);
     };
   }, [open]);
   const listId = useId();
@@ -111,9 +115,6 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
 
   const choose = (c: Command | undefined) => {
     if (!c) return;
-    // Closing from here bypasses the dialog's own handler, so start afresh too.
-    setQuery('');
-    setActive(0);
     onOpenChange(false);
     c.run();
   };
@@ -129,13 +130,7 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) {
-          setQuery('');
-          setActive(0);
-        }
-      }}
+      onOpenChange={onOpenChange}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-[rgb(10_11_13/0.35)]" />
