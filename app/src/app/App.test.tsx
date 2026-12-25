@@ -301,6 +301,8 @@ describe('the visual editor (issue #12)', () => {
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     await user.click(await waitFor(() => document.querySelector<HTMLElement>('[data-page="0"]')!));
+    // The cursor starts in the heading. The keyboard goes to the paragraph with it, which closes a menu.
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('value', 'paragraph'));
     await user.click(await screen.findByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('button', { name: 'Styles' }));
     const dialog = await screen.findByRole('dialog', { name: 'Styles of your own' });
@@ -533,7 +535,12 @@ describe('the visual editor (issue #12)', () => {
     render(<App backend={visualBackend().backend} />);
     const user = userEvent.setup();
     await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
-    await user.keyboard('{Control>}k{/Control}landscape');
+    await user.keyboard('{Control>}k{/Control}');
+    // Orca is silent about a box that points at a choice as it opens (#318).
+    const find = () => screen.getByRole('combobox', { name: 'Find a file or an action' });
+    expect(find().getAttribute('aria-activedescendant')).toBeNull();
+    await user.keyboard('landscape');
+    expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Add a page break');
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Document settings…']);
     await user.keyboard('{Control>}a{/Control}reference{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Add a cross-reference' })).toBeTruthy();
@@ -543,6 +550,9 @@ describe('the visual editor (issue #12)', () => {
     await user.click(screen.getByRole('button', { name: 'Pages' }));
     await user.keyboard('{Control>}k{/Control}footnote');
     expect(screen.queryAllByRole('option')).toEqual([]);
+    // Said beside the list, which holds only what can be chosen.
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Nothing matches “footnote”.');
+    expect(within(screen.getByRole('listbox')).queryByText(/Nothing matches/)).toBeNull();
   });
 
   it('holds an assistant’s change while a dialog remembers a place in the text, and makes it when only the pages show (issue #50)', async () => {

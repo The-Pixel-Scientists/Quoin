@@ -838,7 +838,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const v = new PMView(host.current, {
       state: (() => {
         const first = EditorState.create({ doc: b.doc });
-        const skip = pastHidden(first, latest.current.hideSettings === true);
+        // The settings a file begins with are not writing, so nothing could go in there.
+        const skip = pastHidden(first, true);
         return skip ? first.apply(first.tr.setSelection(skip)) : first;
       })(),
       // Quoin checks spelling itself, with the dictionary the person chose.

@@ -452,9 +452,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const naming = useMemo(() => (shown ? namingFor(shown.view, place) : null), [shown, place]);
   const numberedAt = block?.type === 'enum_item' ? place!.index : -1;
   const counting = useMemo(() => (shown && numberedAt >= 0 ? countingOf(shown.view, numberedAt) : null), [shown, numberedAt]);
+  /** Where the cursor is, or nothing when it is on something that takes no writing, which is said. */
+  const cursor = useCallback(() => {
+    const sel = pane.current?.selection() ?? null;
+    if (!sel && pane.current) say('Click in the writing first, where it should go.', 'neutral');
+    return sel;
+  }, [say]);
   const ask = useCallback(
     (what: Asking) => {
-      const sel = pane.current?.selection();
+      const sel = cursor();
       if (!sel || !shown) return;
       // A dialog gives the focus back to whatever had it. That has to be the
       // writing, not the button that was clicked, or the next words typed go
@@ -501,7 +507,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       void askRest();
       setAsking(what);
     },
-    [shown, readBibliography, say, text, textOf, doc?.files],
+    [shown, readBibliography, say, text, textOf, doc?.files, cursor],
   );
   /** Asks for a change to a footnote, reference, citation or address in the writing (#186). */
   const changeChip = useCallback(
@@ -529,30 +535,30 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** Where a chapter is to go (#207). */
   const [chapterAt, setChapterAt] = useState<number | null>(null);
   const addChapter = useCallback(() => {
-    const sel = pane.current?.selection();
+    const sel = cursor();
     if (!sel) return;
     setAddRefused(null);
     pane.current?.focus();
     setChapterAt(sel.to);
-  }, []);
+  }, [cursor]);
   const addContents = useCallback(() => {
-    const sel = pane.current?.selection();
+    const sel = cursor();
     if (!sel) return;
     setAddRefused(null);
     pane.current?.focus();
     setPieceAt({ piece: null, at: sel.to });
-  }, []);
+  }, [cursor]);
   const addPageBreak = useCallback(() => {
-    const sel = pane.current?.selection();
+    const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertPageBreak', at: sel.to });
     pane.current?.focus();
-  }, []);
+  }, [cursor]);
   const [addRefused, setAddRefused] = useState<string | null>(null);
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
   const add = useCallback(
     async (kind: 'picture' | 'table') => {
-      const sel = pane.current?.selection();
+      const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
       if (kind === 'table') {
@@ -574,7 +580,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         choosing.current = false;
       }
     },
-    [backend, say],
+    [backend, say, cursor],
   );
   /** Someone who thinks better of a picture does not find it in the folder later (#219). */
   const takeBack = useCallback((path: string | null | undefined) => void (path && backend.takeBack?.(path).catch(() => {})), [backend]);
@@ -1440,7 +1446,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
-      ['Document settings…', 'title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
+      ['Document settings…', 'page setup title paper size margins landscape side portrait font fonts text size line spacing justify language header footer page numbers columns', () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)
@@ -1480,7 +1486,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ← {doc.name}
                 </button>
               ) : (
-                title !== doc.name && <span className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
+                title !== doc.name && <span data-part="of" className="truncate font-semibold tracking-wide uppercase">{doc.name}</span>
               )}
               {unsaved.includes(file) ? <span className="shrink-0">Not saved</span> : prefs.bySelf ? <span className="shrink-0">Saved</span> : <span aria-hidden className="invisible shrink-0 after:content-['Not_saved']" />}
             </p>
@@ -1710,7 +1716,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         open={choosingSnippet}
         snippets={snippets.filter((sn) => sn.text)}
         onChoose={(sn) => {
-          const sel = pane.current?.selection();
+          const sel = cursor();
           if (sel) void pane.current?.apply({ op: 'pasteText', at: sel.to, text: sn.text });
         }}
         onClose={() => {

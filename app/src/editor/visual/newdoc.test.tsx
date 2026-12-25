@@ -41,6 +41,13 @@ describe('a new document', () => {
     ]);
   });
 
+  it('starts with the cursor in the writing, not on the settings above it', () => {
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onCaret={() => {}} onPlace={() => {}} />);
+    const start = view.source.lastIndexOf('Untitled');
+    expect(ref.current!.selection()).toMatchObject({ from: start, to: start });
+  });
+
   it.each([
     ['Enter', { key: 'Enter' }, { op: 'splitBlock', at: end }],
     ['Backspace', { key: 'Backspace' }, { op: 'deleteRange', from: end - 1, to: end }],

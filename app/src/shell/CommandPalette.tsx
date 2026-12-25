@@ -53,6 +53,8 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
   const expert = prefs.mode === 'expert';
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  /** The arrow keys have been used since it opened. */
+  const [moved, setMoved] = useState(false);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
   // Where focus was, such as the text being written, to go back to on
@@ -104,11 +106,13 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
     // Closing from here bypasses the dialog's own handler, so start afresh too.
     setQuery('');
     setActive(0);
+    setMoved(false);
     onOpenChange(false);
     c.run();
   };
 
   const moveTo = (i: number) => {
+    setMoved(true);
     setActive(i);
     list.current?.querySelector(`[data-index="${i}"]`)?.scrollIntoView({ block: 'nearest' });
   };
@@ -123,6 +127,7 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
         if (!next) {
           setQuery('');
           setActive(0);
+          setMoved(false);
         }
       }}
     >
@@ -150,7 +155,9 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
               role="combobox"
               aria-expanded="true"
               aria-controls={listId}
-              aria-activedescendant={shown[active] ? `${listId}-${shown[active].id}` : undefined}
+              // Not until someone types or moves: on Linux, Orca says nothing of
+              // a box that already points at a choice when it opens.
+              aria-activedescendant={(moved || query) && shown[active] ? `${listId}-${shown[active].id}` : undefined}
               aria-label="Find a file or an action"
               placeholder="Find a file or an action"
               value={query}
@@ -211,8 +218,11 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
                 </li>
               );
             })}
-            {shown.length === 0 && <li className="px-3 py-8 text-center text-muted">Nothing matches “{query}”.</li>}
           </ul>
+          {/* Beside the list, which may hold only what can be chosen. Read out as it appears. */}
+          <p role="status" className={cx(shown.length === 0 && 'px-3 pt-4 pb-10 text-center text-muted')}>
+            {shown.length === 0 && `Nothing matches “${query}”.`}
+          </p>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

@@ -891,3 +891,73 @@
     position: static;
   }
 }
+
+/* A small window, or a large scale on a small screen, leaves little height.
+   What is round the writing closes up, so that the writing keeps the most,
+   and the side bar scrolls as one so that its list of files stays in reach. */
+@media (max-height: 32rem) {
+  :has(> main) {
+    padding-block: --spacing(1);
+  }
+  [data-part='files'] {
+    overflow-y: auto;
+  }
+  [data-part='files'] > section {
+    flex: none;
+  }
+  [data-part='document'] {
+    padding: --spacing(1) --spacing(3);
+  }
+  [data-part='document'] > div {
+    justify-content: flex-start;
+    gap: --spacing(1) --spacing(2);
+  }
+  /* The name and the buttons share their lines. */
+  [data-part='document'] > div > div:first-child {
+    flex: 1 1 --spacing(24);
+    flex-direction: row;
+    align-items: baseline;
+    gap: --spacing(2);
+  }
+  [data-part='document'] > div > div:last-child {
+    display: contents;
+  }
+  [data-part='document'] h1 {
+    order: -1;
+    flex: 1;
+    font-size: var(--text-base);
+  }
+  [data-part='document'] [data-part='of'] {
+    display: none;
+  }
+  [data-part='tools'] {
+    padding: 0 --spacing(1);
+  }
+  [data-part='status'] {
+    min-height: 0;
+    max-height: --spacing(16);
+    padding: --spacing(1) --spacing(3);
+  }
+}
+
+/* A contrast theme in Windows sets every colour, so a choice shown by its
+   shade alone looks like the others. What is chosen takes the theme's own
+   colours for that. In this layer it wins over what a control asks for
+   itself. */
+@layer base {
+  @media (forced-colors: active) {
+    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)) {
+      forced-color-adjust: none;
+      border-color: Highlight !important;
+      background: Highlight !important;
+      color: HighlightText !important;
+    }
+    :is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false']), label:has(> input.sr-only:checked)) * {
+      border-color: currentColor !important;
+      color: inherit !important;
+    }
+    [aria-checked='true'] > * > [aria-hidden] > * {
+      background: currentColor !important;
+    }
+  }
+}
