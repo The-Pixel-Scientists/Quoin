@@ -482,6 +482,19 @@
   border: 1px solid var(--color-divider);
   border-radius: 0.5em;
 }
+/* Side by side as on the pages, each in the share of the width it has there. */
+.q-visual .q-pictures {
+  display: grid;
+  gap: 0.75em;
+  margin: 1em 0 1.25em;
+}
+.q-visual .q-several {
+  display: grid;
+  gap: 0.75em;
+}
+.q-visual .q-pictures > .q-figure {
+  margin: 0;
+}
 .q-visual .q-picture {
   display: flex;
   flex-wrap: wrap;

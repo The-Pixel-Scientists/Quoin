@@ -439,6 +439,8 @@ fn block(b: &Block) -> String {
             }
             let _ = writeln!(out, "  {inside},");
             if alone {
+                // Typst would count it, though it shows no number.
+                out.push_str("  numbering: none,\n");
                 out.push_str(ACROSS);
             }
             if let Some(caption) = caption {
@@ -598,7 +600,87 @@ fn indent_all(text: &str) -> String {
     format!("  {}", indent(text))
 }
 
+/// The most pictures next to each other that are taken for a row of them,
+/// and not for a table with pictures in it.
+const MOST_BESIDE: usize = 6;
+
+/// A picture in a row fills its place when it is this much of it.
+const FILLS: f64 = 80.0;
+
+/// Pictures this wide together, in centimetres, fill the page's width.
+const ROW_FILLS: f64 = 10.0;
+
+fn picture_in(block: &Block) -> Option<&Picture> {
+    match block {
+        Block::Picture(p) => Some(p),
+        Block::Figure { content, .. } => picture_in(content),
+        _ => None,
+    }
+}
+
+/// Whether a table is there only to stand pictures side by side, which is
+/// how Word documents do it.
+fn is_row(t: &Table) -> bool {
+    let columns = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+    let mut cells = t.rows.iter().flatten();
+    t.beside
+        || t.header.is_empty()
+            && (2..=MOST_BESIDE).contains(&columns)
+            && cells.all(|c| {
+                let one = matches!(&c.blocks[..], [b] if picture_in(b).is_some());
+                one && c.columns == 1 && c.rows == 1
+            })
+}
+
+/// Things side by side, as Quoin's editor writes them.
+fn beside(t: &Table) -> String {
+    let cells = || t.rows.iter().flatten();
+    let columns = t.rows.iter().map(Vec::len).max().unwrap_or(1);
+    let widths = match t.widths.iter().copied().reduce(f64::max) {
+        Some(most) if t.widths.len() == columns && t.widths.iter().any(|w| *w < most * 0.9) => {
+            let widths = t.widths.iter().map(|w| format!("{}fr", number(*w)));
+            widths.collect()
+        }
+        _ => vec!["1fr".to_string(); columns],
+    };
+    let wide = |row: &Vec<Cell>| {
+        let pictures = row.iter().flat_map(|c| &c.blocks).filter_map(picture_in);
+        let widths = pictures.map(|p| match p.width {
+            Some(Width::Cm(w)) => w,
+            _ => 0.0,
+        });
+        widths.sum::<f64>()
+    };
+    let fill = t.rows.iter().any(|row| wide(row) >= ROW_FILLS);
+    let comma = if columns == 1 { "," } else { "" };
+    let mut out = format!(
+        "#grid(\n  columns: ({}{comma}),\n  gutter: 1em,\n",
+        widths.join(", ")
+    );
+    for cell in cells() {
+        let mut held = cell.blocks.clone();
+        for block in &mut held {
+            let mut block = block;
+            while let Block::Figure { content, .. } = block {
+                block = content;
+            }
+            if let Block::Picture(p) = block {
+                p.width = p.width.filter(|w| match w {
+                    Width::Cm(_) => !fill,
+                    Width::Percent(w) => *w < FILLS,
+                });
+            }
+        }
+        let _ = writeln!(out, "  [{}],", indent(&blocks(&held)));
+    }
+    out.push(')');
+    out
+}
+
 fn table(t: &Table) -> String {
+    if is_row(t) {
+        return beside(t);
+    }
     let width = |row: &Vec<Cell>| row.iter().map(|c| c.columns).sum::<usize>();
     let columns = t
         .rows

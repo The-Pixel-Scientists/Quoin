@@ -145,6 +145,8 @@ export interface Unnamed {
   start: number;
   /** As for a `RefTarget`. */
   nth?: number;
+  /** Where it starts, when it is a figure beside others in that block. */
+  at?: number;
 }
 
 /** A bibliography entry a citation can point at (issue #21). */
@@ -411,13 +413,15 @@ export type Edit =
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }
-  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation'; /** The block of this file that becomes `label`, having no name yet. */ names?: number }
+  | { op: 'insertReference'; at: number; label: string; /** What a citation says after the work, such as `p. 14`. */ words?: string; file?: string; /** What it points at, for this file to have what that needs. */ ready?: 'heading' | 'equation'; /** The block of this file that becomes `label`, having no name yet. */ names?: number; /** As for `addLabel`'s `at`. */ namesAt?: number }
   | { op: 'makeLink'; from: number; to: number; url: string; typed?: number }
   | { op: 'setNote'; from: number; to: number; text: string }
-  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation'; names?: number }
+  | { op: 'pointReference'; from: number; to: number; label: string; /** Left out, the words after it stay. */ words?: string; file?: string; ready?: 'heading' | 'equation'; names?: number; namesAt?: number }
   | { op: 'setLink'; from: number; to: number; url: string }
   | { op: 'removeLink'; from: number; to: number }
-  | { op: 'addLabel'; block: number; name: string }
+  | { op: 'putBeside'; block: number }
+  | { op: 'changeRow'; from: number; to: number; change: RowChange }
+  | { op: 'addLabel'; block: number; name: string; /** Where the figure starts, for one beside others. */ at?: number }
   | { op: 'setParagraphStyle'; block: number; style: string | null }
   | { op: 'setCharacterStyle'; from: number; to: number; style: string }
   | { op: 'clearCharacterStyle'; at: number }
@@ -429,6 +433,9 @@ export type Edit =
   /** Changes a picture's alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
   | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands; across?: boolean }
   /** Has the table at `from..to` run across all the columns of the page, or stay in one (issue #354). */
+  | { op: 'addCaption'; from: number; to: number }
+  | { op: 'takeCaption'; from: number; to: number }
+  | { op: 'oneCaption'; block: number; on: boolean }
   | { op: 'setAcross'; from: number; to: number; across: boolean }
   /** Makes changes from a reviewed Word file, as the shell gave them (issue #278). */
   | { op: 'takeChanges'; takes: unknown[] }
@@ -459,7 +466,33 @@ export interface PictureLook {
   fixed: boolean;
   /** Whether it runs across all the columns of the page; missing where there is one. */
   across?: boolean;
+  /** It is next to others, and as wide as they leave it. */
+  beside?: boolean;
 }
+
+/** Where a picture is among those side by side (issue #370). One alone is the first of one. */
+export interface RowPlace {
+  nth: number;
+  of: number;
+  /** The picture above it could have it at its side. */
+  joins: boolean;
+}
+
+/** The picture whose caption the cursor is in. */
+export interface PicturePlace extends RowPlace {
+  block: number;
+  /** The `image(...)` or `data-chart(...)`. */
+  call: SourceRange;
+  /** Where its `figure(...)` starts. */
+  figure: number;
+  /** Its name, for references to it. */
+  label: string | null;
+  /** What its caption says. */
+  words: string;
+}
+
+/** What to do with one picture of a row. */
+export type RowChange = 'left' | 'right' | 'out' | 'remove';
 
 /** What can be done to a table from the cell the cursor is in. */
 export type TableChange =
@@ -505,6 +538,8 @@ export interface CellPlace {
   side: Side | null;
   /** Whether the table has a header row. */
   hasHeader: boolean;
+  /** It has no caption, and could have one (issue #372). */
+  bare: boolean;
   /** Whether it runs across all the columns of the page; missing where there is one. */
   across?: boolean;
 }
@@ -543,6 +578,16 @@ export const FRAME_CALLS = ['block', 'box', 'grid', 'columns', 'place', 'stack',
 
 /** Calls that only change how their words look, and the element each is drawn as. */
 const DRESS: Record<string, string> = { underline: 'u', strike: 's', highlight: 'mark', smallcaps: 'span', sub: 'sub', super: 'sup' };
+
+/** Where a picture is among others, as attributes that compare as they are. */
+const rowAttrs = { nth: { default: 0 }, of: { default: 1 }, joins: { default: false }, /** It has no caption (issue #372). */ bare: { default: false }, /** It shares one with those next to it (issue #373). */ shares: { default: false } };
+
+/** What the card of a picture or a chart offers to do with it and those next to it, each with its words. */
+export function cardActions(n: PMNode): [action: 'caption' | 'beside' | 'left' | 'out', words: string][] {
+  const { nth, of, joins, bare, shares } = n.attrs as RowPlace & { bare: boolean; shares: boolean };
+  if (shares) return [];
+  return [...(bare ? [['caption', 'Add a caption'] as const] : []), ...(joins ? [['beside', 'Put beside the one above'] as const] : []), ...(nth > 0 ? [['left', 'Move left'] as const] : []), ...(of > 1 ? [['out', 'Take out of the row'] as const] : [])].map(([a, w]) => [a, w]);
+}
 
 const blockAttrs = { index: { default: 0 }, from: { default: 0 }, to: { default: 0 } };
 
@@ -666,14 +711,27 @@ export const schema = new Schema({
     // body and, for a figure, its caption.
     figure: {
       group: 'block',
-      content: '(picture | table | data) caption?',
+      content: '(picture | table | data | several) caption?',
       attrs: { ...blockAttrs, label: { default: null } },
       toDOM: (n) => ['figure', { class: 'q-block q-figure', 'data-label': (n.attrs['label'] as string | null) ?? undefined }, 0],
+    },
+    // Pictures side by side, each a card of its own (issue #370).
+    pictures: {
+      group: 'block',
+      content: 'figure+',
+      attrs: { ...blockAttrs, columns: { default: 2 } },
+      toDOM: (n) => ['div', { class: 'q-block q-pictures', role: 'group', 'aria-label': 'Pictures side by side', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(0, 1fr))` }, 0],
+    },
+    // Pictures under one caption (issue #373).
+    several: {
+      content: 'picture+',
+      attrs: { columns: { default: 2 } },
+      toDOM: (n) => ['div', { class: 'q-several', role: 'group', 'aria-label': 'Pictures under one caption', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(0, 1fr))` }, 0],
     },
     picture: {
       atom: true,
       selectable: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, path: { default: '' }, alt: { default: null }, width: { default: null }, stands: { default: 'middle' }, ...rowAttrs },
       toDOM: (n) => {
         const alt = n.attrs['alt'] as string | null;
         return [
@@ -709,7 +767,7 @@ export const schema = new Schema({
     data: {
       atom: true,
       selectable: true,
-      attrs: { from: { default: 0 }, to: { default: 0 }, chart: { default: false }, file: { default: '' }, svg: { default: null }, words: { default: '' }, problem: { default: null }, altOn: { default: null }, alt: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, chart: { default: false }, file: { default: '' }, svg: { default: null }, words: { default: '' }, problem: { default: null }, altOn: { default: null }, alt: { default: null }, ...rowAttrs },
       toDOM: (n) => {
         const chart = n.attrs['chart'] as boolean;
         const svg = n.attrs['svg'] as string | null;
@@ -749,6 +807,7 @@ export const schema = new Schema({
         button(chart ? 'Change chart' : 'Change table', 'data', n.attrs['from'] as number);
         const altOn = n.attrs['altOn'] as number | null;
         if (altOn !== null) button(alt ? 'Change alt text' : 'Add alt text', 'alt', altOn);
+        for (const [action, words] of cardActions(n)) button(words, action, n.attrs['from'] as number);
         card.append(foot);
         return card;
       },
@@ -852,6 +911,12 @@ export interface BlockMap {
   editable: boolean;
   cell?: CellPlace;
   frame?: FramePlace;
+  /** The picture that a caption is for. */
+  picture?: PicturePlace;
+  /** What a caption is for: the call that shows the picture, table or chart. */
+  captions?: SourceRange;
+  /** It is for several pictures (issue #373). */
+  shared?: true;
   /** A paragraph's style (issue #17). */
   style?: string;
   /** It is the title of the document, on the page. */
@@ -1068,35 +1133,89 @@ const BY_HAND = 'Live data written by hand in Typst.';
 
 const DATA_BLOCKS = ['data-table', 'data-chart'];
 
-/** A block that is one figure, picture or table call, with perhaps a label after it. */
-function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceRange; label: string | null; stands: Stands; fixed: boolean; across: boolean } | null {
-  if (b.kind.type !== 'paragraph') return null;
-  const parts = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+/** A picture, table or chart with what is said of it. */
+interface Shown {
+  /** What the call itself is told, such as a figure's `alt`. */
+  args: Arg[];
+  body: Arg;
+  caption: Arg | null;
+  call: SourceRange;
+  /** The call and its name. */
+  range: SourceRange;
+  label: string | null;
+  stands: Stands;
+  fixed: boolean;
+  across: boolean;
+  /** It has no caption of any kind. */
+  bare: boolean;
+}
+
+/** The pictures in a grid that has nothing else in it, and how many are in a row. */
+function severalIn(grid: Arg): { pictures: Picture[]; columns: number } | null {
+  if (grid.type !== 'call' || grid.callee !== 'grid') return null;
+  const pictures = positional(grid.args).map((a) => {
+    if (a.type !== 'content') return picture(a);
+    const [one, ...rest] = a.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+    if (one?.type !== 'call' || rest.length > 0) return null;
+    return picture({ type: 'call', name: null, callee: one.name, args: one.args ?? [], range: { start: one.range.start + 1, end: one.range.end } });
+  });
+  if (pictures.length < 2 || !pictures.every((p) => p !== null)) return null;
+  const columns = named(grid.args, 'columns');
+  return { pictures, columns: Math.min(columns?.type === 'value' ? columnCount(columns.source) : 1, pictures.length) };
+}
+
+/** What is in `inlines` when that is one figure, picture or table call, with perhaps a label after it. */
+function figureIn(inlines: Inline[]): Shown | null {
+  const parts = inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
   const [first, second, ...rest] = parts;
   if (!first || first.type !== 'call' || rest.length > 0) return null;
   if (second && second.type !== 'label') return null;
   const label = second?.type === 'label' ? second.name : null;
+  const range = { start: first.range.start, end: (second ?? first).range.end };
   const args = first.args ?? [];
   if (first.name === 'figure') {
     const given = positional(args)[0];
     const aside = given?.type === 'call' ? putAside(given.callee, given.args) : null;
     const body = aside?.body ?? given;
     const caption = named(args, 'caption');
-    if (!body || body.type !== 'call' || !(picture(body) || body.callee === 'table' || DATA_BLOCKS.includes(body.callee))) return null;
+    if (!body || body.type !== 'call' || !(picture(body) || severalIn(body) || body.callee === 'table' || DATA_BLOCKS.includes(body.callee))) return null;
     const scope = named(args, 'scope');
     const across = scope?.type === 'value' && stringValue(scope.source) === 'parent';
-    const others = across ? args.filter((a) => a.name !== 'scope' && a.name !== 'placement') : args;
-    return { body, caption: caption?.type === 'content' ? caption : null, call: first.range, label, stands: 'middle', fixed: others.length > 1 || label !== null, across };
+    // Without what a figure has only for the columns, or to go without a number.
+    const others = args.filter((a) => !(across && ['scope', 'placement'].includes(a.name ?? '')) && !(a.name === 'numbering' && a.type === 'value' && a.source.trim() === 'none'));
+    return { args, body, caption: caption?.type === 'content' ? caption : null, call: first.range, range, label, stands: 'middle', fixed: others.length > 1 || label !== null, across, bare: caption === undefined };
   }
   const aside = putAside(first.name, args);
-  if (aside) return { body: aside.body, caption: null, call: first.range, label, stands: aside.stands, fixed: false, across: false };
+  if (aside) return { args, body: aside.body, caption: null, call: first.range, range, label, stands: aside.stands, fixed: false, across: false, bare: true };
   // A picture or table on its own: the call itself, without its `#`.
   if (first.name === 'image' || first.name === 'table' || DATA_BLOCKS.includes(first.name)) {
     const body: Arg = { type: 'call', name: null, callee: first.name, args, range: { start: first.range.start + 1, end: first.range.end } };
     if (first.name === 'image' && !picture(body)) return null;
-    return { body, caption: null, call: first.range, label, stands: 'left', fixed: false, across: false };
+    return { args, body, caption: null, call: first.range, range, label, stands: 'left', fixed: false, across: false, bare: true };
   }
   return null;
+}
+
+const isPicture = (fig: Shown) => fig.body.type === 'call' && (fig.body.callee === 'image' || fig.body.callee === 'data-chart');
+
+/** The most pictures there can be next to each other, as in the shell. */
+const MOST_BESIDE = 4;
+
+/** The pictures side by side that are all of a block (issue #370), or null. */
+function rowOf(b: BlockView): { shown: Shown[]; columns: number } | null {
+  if (b.kind.type !== 'paragraph') return null;
+  const [grid, name, ...rest] = b.inlines.filter((i) => !(i.type === 'text' && i.text.trim() === ''));
+  if (grid?.type !== 'call' || grid.name !== 'grid' || rest.length > 0 || (name && name.type !== 'label')) return null;
+  const args = grid.args ?? [];
+  const shown = positional(args).map((a) => {
+    // One without content of its own, as in `grid(image(...))`.
+    const call: Inline[] = a.type === 'call' ? [{ type: 'call', name: a.callee, args: a.args, range: { start: a.range.start - 1, end: a.range.end }, marks: [] }] : [];
+    const fig = figureIn(a.type === 'content' ? a.inlines : call);
+    return fig && isPicture(fig) ? fig : null;
+  });
+  const columns = named(args, 'columns');
+  if (shown.length < 2 || !shown.every((s) => s !== null)) return null;
+  return { shown, columns: Math.min(columns?.type === 'value' ? columnCount(columns.source) : 1, shown.length) };
 }
 
 /** A cell of a table, with where Typst puts it. */
@@ -1488,6 +1607,112 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     return { content, runs, end: at };
   };
 
+  /**
+   * The card of a figure, a picture, a table or a chart in `b`, and where it
+   * ends. `row` is its place among pictures side by side.
+   */
+  const card = (b: BlockView, fig: Shown, open: number, row: RowPlace): [PMNode, number] => {
+    const beside = row.of > 1;
+    const across = !beside && (view.columns || fig.across) ? { across: fig.across } : {};
+    // <figure> opens at `open`; its first child starts after that.
+    let at = open + 1;
+    const children: PMNode[] = [];
+    /** The node of a picture, which can then be asked about too. */
+    const shows = (pic: Picture, look: PictureLook, attrs: object) => {
+      if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
+      pictures.push({ ...pic, look });
+      return schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands, ...attrs });
+    };
+    const pic = picture(fig.body);
+    const several = severalIn(fig.body);
+    if (several) {
+      const all = several.pictures.map((one, nth) => shows(one, { width: null, stands: 'middle', fixed: true, beside: true }, { nth, of: several.pictures.length, shares: true }));
+      children.push(schema.nodes['several']!.create({ columns: several.columns }, all));
+      at += all.length + 2;
+    } else if (pic && fig.body.type === 'call') {
+      const width = named(fig.body.args, 'width');
+      const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed, ...across, ...(beside ? { beside } : {}) };
+      children.push(shows(pic, look, { ...row, bare: fig.bare }));
+      at += 1;
+    } else if (fig.body.type === 'call' && DATA_BLOCKS.includes(fig.body.callee)) {
+      const { range, callee, args } = fig.body;
+      const use = ctx.data.get(range.start);
+      const drawing = use ? drawings.get(use.source) : undefined;
+      const first = positional(args)[0];
+      const file = use?.item?.file ?? (first?.type === 'value' ? stringValue(first.source)?.replace(/^\//, '') : null) ?? 'a data file';
+      const chart = callee === 'data-chart';
+      // A chart has no words of its own, so the figure around it carries them.
+      let alt: string | null = null;
+      const inFigure = chart && fig.call.start !== range.start - 1;
+      if (inFigure) {
+        const given = named(fig.args, 'alt');
+        alt = given?.type === 'value' ? stringValue(given.source) : null;
+        pictures.push({ call: fig.call, path: `the chart from ${file}`, alt });
+      }
+      children.push(schema.nodes['data']!.create({ from: range.start, to: range.end, chart, file, svg: drawing?.svg ?? null, words: drawing?.text ?? '', problem: drawing?.problem && !use?.item ? `${BY_HAND} The pages show it.` : (drawing?.problem ?? null), altOn: inFigure ? fig.call.start : null, alt, ...row, bare: fig.bare }));
+      at += 1;
+    } else if (fig.body.type === 'call') {
+      const table = fig.body;
+      const widthsArg = named(table.args, 'columns');
+      const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
+      const columns = columnCount(widths);
+      const laid = layCells(table.args, columns);
+      const rows: PMNode[][] = [];
+      let cellAt = at + 1;
+      /** The row the cells now go in. */
+      let filling = -1;
+      for (const { arg, content, row, column, span, deep, part, side } of laid.cells) {
+        if (row !== filling) {
+          // Past the end of the last row and into the next.
+          cellAt += rows.length > 0 ? 2 : 1;
+          rows.push([]);
+          filling = row;
+        }
+        const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side };
+        if (!content) {
+          // Typst that gives a cell of its own, which stays as it is.
+          const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
+          const chip = schema.nodes['chip']!.create({ from: arg.range.start, to: arg.range.end, label, kind: 'raw', title: 'Typst that makes this cell. Change it in the Typst view.' });
+          rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, chip));
+          cellAt += 3;
+          continue;
+        }
+        const { content: kids, runs, end } = inline(content.inlines, cellAt + 1);
+        blocks.push({
+          index: b.index,
+          kind: b.kind,
+          role: 'cell',
+          pmFrom: cellAt + 1,
+          pmTo: end,
+          src: content.range,
+          empty: content.range.start + 1,
+          runs,
+          editable: true,
+          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, bare: fig.bare, ...across },
+        });
+        rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
+        cellAt = end + 1;
+      }
+      if (rows.length === 0) {
+        rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
+        cellAt += 3;
+      }
+      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
+      // Past the ends of the last row and the table.
+      at = cellAt + 2;
+    }
+    if (fig.caption && fig.caption.type === 'content') {
+      const { content, runs, end } = inline(fig.caption.inlines, at + 1);
+      blocks.push({ index: b.index, kind: b.kind, role: 'caption', pmFrom: at + 1, pmTo: end, src: fig.caption.range, empty: fig.caption.range.start + 1, runs, editable: true, captions: fig.body.range, ...(several ? { shared: true } : {}), ...(isPicture(fig) ? { picture: { block: b.index, call: fig.body.range, figure: fig.call.start + 1, label: fig.label, words: wordsOf(fig.caption.inlines), ...row } } : {}) });
+      children.push(schema.nodes['caption']!.create({ from: fig.caption.range.start, to: fig.caption.range.end, before: before.get(fig.call.start + 1) || null }, content));
+      at = end + 1;
+    }
+    const { start: from, end: to } = beside ? fig.range : b.range;
+    return [schema.nodes['figure']!.create({ index: b.index, from, to, label: fig.label }, children), at + 1];
+  };
+
+  /** How many pictures the block just drawn has next to each other. */
+  let together = 0;
   for (const b of view.blocks) {
     if (b.kind.type === 'break') {
       // Two line breaks end a paragraph; a third is a blank line that
@@ -1509,6 +1734,8 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       }
       continue;
     }
+    const above = together;
+    together = 0;
     const attrs = { index: b.index, from: b.range.start, to: b.range.end };
     const slot = b.slot === undefined ? undefined : slots.get(b.slot);
     emptySlot = slot?.empty ?? false;
@@ -1554,95 +1781,27 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       continue;
     }
 
-    const fig = figureOf(b);
+    const fig = b.kind.type === 'paragraph' ? figureIn(b.inlines) : null;
     if (fig) {
-      const across = view.columns || fig.across ? { across: fig.across } : {};
-      // <figure> opens at pos; its first child starts at pos + 1.
+      const [node, end] = card(b, fig, pos, { nth: 0, of: 1, joins: isPicture(fig) && above > 0 && above < MOST_BESIDE });
+      nodes.push(node);
+      pos = end;
+      together = isPicture(fig) ? 1 : 0;
+      continue;
+    }
+
+    const row = rowOf(b);
+    if (row) {
+      const cards: PMNode[] = [];
       let at = pos + 1;
-      const children: PMNode[] = [];
-      const pic = picture(fig.body);
-      if (pic && fig.body.type === 'call') {
-        const width = named(fig.body.args, 'width');
-        if (pic.altFrom) pic.alt = drawings.get(ctx.data.get(pic.altFrom.start)?.source ?? '')?.text || null;
-        const look = { width: width?.type === 'value' ? width.source.trim() : null, stands: fig.stands, fixed: fig.fixed, ...across };
-        pictures.push({ ...pic, look });
-        children.push(schema.nodes['picture']!.create({ from: pic.call.start, to: pic.call.end, path: pic.path, alt: pic.alt ?? (pic.altFrom ? FOLLOWS : null), width: look.width, stands: look.stands }));
-        at += 1;
-      } else if (fig.body.type === 'call' && DATA_BLOCKS.includes(fig.body.callee)) {
-        const { range, callee, args } = fig.body;
-        const use = ctx.data.get(range.start);
-        const drawing = use ? drawings.get(use.source) : undefined;
-        const first = positional(args)[0];
-        const file = use?.item?.file ?? (first?.type === 'value' ? stringValue(first.source)?.replace(/^\//, '') : null) ?? 'a data file';
-        const chart = callee === 'data-chart';
-        // A chart has no words of its own, so the figure around it carries them.
-        let alt: string | null = null;
-        const inFigure = chart && fig.call.start !== range.start - 1;
-        if (inFigure) {
-          const given = b.inlines.flatMap((i) => (i.type === 'call' && i.name === 'figure' ? (i.args ?? []) : [])).find((a) => a.name === 'alt');
-          alt = given?.type === 'value' ? stringValue(given.source) : null;
-          pictures.push({ call: fig.call, path: `the chart from ${file}`, alt });
-        }
-        children.push(schema.nodes['data']!.create({ from: range.start, to: range.end, chart, file, svg: drawing?.svg ?? null, words: drawing?.text ?? '', problem: drawing?.problem && !use?.item ? `${BY_HAND} The pages show it.` : (drawing?.problem ?? null), altOn: inFigure ? fig.call.start : null, alt }));
-        at += 1;
-      } else if (fig.body.type === 'call') {
-        const table = fig.body;
-        const widthsArg = named(table.args, 'columns');
-        const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
-        const columns = columnCount(widths);
-        const laid = layCells(table.args, columns);
-        const rows: PMNode[][] = [];
-        let cellAt = at + 1;
-        /** The row the cells now go in. */
-        let filling = -1;
-        for (const { arg, content, row, column, span, deep, part, side } of laid.cells) {
-          if (row !== filling) {
-            // Past the end of the last row and into the next.
-            cellAt += rows.length > 0 ? 2 : 1;
-            rows.push([]);
-            filling = row;
-          }
-          const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side };
-          if (!content) {
-            // Typst that gives a cell of its own, which stays as it is.
-            const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
-            const chip = schema.nodes['chip']!.create({ from: arg.range.start, to: arg.range.end, label, kind: 'raw', title: 'Typst that makes this cell. Change it in the Typst view.' });
-            rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, chip));
-            cellAt += 3;
-            continue;
-          }
-          const { content: kids, runs, end } = inline(content.inlines, cellAt + 1);
-          blocks.push({
-            index: b.index,
-            kind: b.kind,
-            role: 'cell',
-            pmFrom: cellAt + 1,
-            pmTo: end,
-            src: content.range,
-            empty: content.range.start + 1,
-            runs,
-            editable: true,
-            cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, ...across },
-          });
-          rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
-          cellAt = end + 1;
-        }
-        if (rows.length === 0) {
-          rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
-          cellAt += 3;
-        }
-        children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
-        // Past the ends of the last row and the table.
-        at = cellAt + 2;
+      for (const [nth, one] of row.shown.entries()) {
+        const [node, end] = card(b, one, at, { nth, of: row.shown.length, joins: nth === 0 && above > 0 && above + row.shown.length <= MOST_BESIDE });
+        cards.push(node);
+        at = end;
       }
-      if (fig.caption && fig.caption.type === 'content') {
-        const { content, runs, end } = inline(fig.caption.inlines, at + 1);
-        blocks.push({ index: b.index, kind: b.kind, role: 'caption', pmFrom: at + 1, pmTo: end, src: fig.caption.range, empty: fig.caption.range.start + 1, runs, editable: true });
-        children.push(schema.nodes['caption']!.create({ from: fig.caption.range.start, to: fig.caption.range.end, before: before.get(fig.call.start + 1) || null }, content));
-        at = end + 1;
-      }
-      nodes.push(schema.nodes['figure']!.create({ ...attrs, label: fig.label }, children));
+      nodes.push(schema.nodes['pictures']!.create({ ...attrs, columns: row.columns }, cards));
       pos = at + 1;
+      together = row.shown.length;
       continue;
     }
 
@@ -1896,7 +2055,7 @@ export function describeLocked(source: string): string | undefined {
  */
 export function lastFigure(doc: PMNode): number | null {
   const last = doc.lastChild;
-  return last && ['figure', 'frame', 'piece'].includes(last.type.name) ? (last.attrs['index'] as number) : null;
+  return last && ['figure', 'pictures', 'frame', 'piece'].includes(last.type.name) ? (last.attrs['index'] as number) : null;
 }
 
 /** Is this position in the last thing of the document's last block: its caption, its last row of cells, or its only picture? */

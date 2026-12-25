@@ -23,7 +23,8 @@ These come across:
 
 - the title, headings, lists, tables, captions, cross-references and links.
   Captions can have names of their own, such as "Map 1"
-- pictures, with their alt text
+- pictures, with their alt text, and those that stand side by side in a table of
+  their own
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - heading numbers, also when they were typed by hand, and words such as
   "Section 2.1" or "Figure 3" that point to one. They keep up from then on
@@ -60,11 +61,12 @@ it. Quoin also reads the chapters, bibliography and pictures it brings in.
 
 These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
-equations, theorems, tables, figures, footnotes, lists, code, page size, margins,
-two columns and what runs across them, numbered lines, wide pages, text size, and headers and footers set with `fancyhdr` or
-`scrlayer-scrpage`. So do words across the pages set with `draftwatermark`, and kinds of figure the document makes for itself, such as
-maps. Commands the document defines for itself are worked out as
-they are read.
+equations, theorems, tables, figures, figures side by side and in parts,
+footnotes, lists, code, page size, margins, two columns and what runs across
+them, numbered lines, wide pages, text size, and headers and footers set with
+`fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with
+`draftwatermark`, and kinds of figure the document makes for itself, such as
+maps. Commands the document defines for itself are worked out as they are read.
 
 Words marked with `\index` come across too, and so does the
 [index](index-glossary.md) made from them.

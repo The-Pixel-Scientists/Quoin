@@ -435,7 +435,7 @@ impl Deck {
                 &mut sheet,
             ));
         }
-        let mut picture = None;
+        let mut pictures: Vec<(Picture, String, Place)> = Vec::new();
         match slide.shape {
             Shape::Title => {
                 if !slide.text.is_empty() {
@@ -462,7 +462,7 @@ impl Deck {
             Shape::Content => {
                 let over = slide.lines(ACROSS) * LINE;
                 let place = match &slide.thing {
-                    Some(Thing::Table(_)) => Some((BODY.0, BODY.1, BODY.2, over)),
+                    Some(Thing::Table(_) | Thing::Row(..)) => Some((BODY.0, BODY.1, BODY.2, over)),
                     _ => None,
                 };
                 if !slide.text.is_empty() {
@@ -509,7 +509,7 @@ impl Deck {
                         let (w, h) = (shown.width * scale, shown.height * scale);
                         let place = (room.0 + (room.2 - w) / 2.0, room.1 + 6.0, w, h);
                         let under = place.1 + h + 6.0;
-                        picture = Some((shown.clone(), alt.clone(), place));
+                        pictures.push((shown.clone(), alt.clone(), place));
                         if let Some(caption) = caption {
                             let wide = room.0 + room.2 - place.0;
                             let place = (place.0, under, wide, 26.0);
@@ -524,15 +524,65 @@ impl Deck {
                             ));
                         }
                     }
+                    Some(Thing::Row(row, columns)) => {
+                        let top = BODY.1 + over;
+                        let under = if caption.is_some() { CAPTION } else { 0.0 };
+                        let lines = row.len().div_ceil(*columns) as f64;
+                        let high = (BODY.3 - over - under) / lines;
+                        let wide = (BODY.2 - APART * (*columns as f64 - 1.0)) / *columns as f64;
+                        // The captions of a row are all at one height.
+                        let words = match row.iter().any(|b| b.caption.is_some()) {
+                            true => CAPTION + 18.0,
+                            false => 6.0,
+                        };
+                        for (n, one) in row.iter().enumerate() {
+                            let left = BODY.0 + (n % columns) as f64 * (wide + APART);
+                            let from = top + (n / columns) as f64 * high;
+                            let shown = &one.picture;
+                            let fits = |p: &Picture| {
+                                (wide / p.width).min((high - words) / p.height).min(2.0)
+                            };
+                            let scale = fits(shown);
+                            let (w, h) = (shown.width * scale, shown.height * scale);
+                            let place = (left + (wide - w) / 2.0, from + 6.0, w, h);
+                            pictures.push((shown.clone(), one.alt.clone(), place));
+                            if let Some(caption) = one.caption.as_ref().filter(|c| !c.is_empty()) {
+                                let beside = row.chunks(*columns).nth(n / columns).unwrap_or(row);
+                                let tallest = beside
+                                    .iter()
+                                    .map(|b| b.picture.height * fits(&b.picture))
+                                    .fold(0.0, f64::max);
+                                let place = (left, from + tallest + 12.0, wide, words - 12.0);
+                                shapes.push_str(&self.words(
+                                    5 + 10 * n,
+                                    "Caption",
+                                    None,
+                                    Some(place),
+                                    std::slice::from_ref(caption),
+                                    Some(14),
+                                    &mut sheet,
+                                ));
+                            }
+                        }
+                        if let Some(caption) = caption {
+                            let place = (BODY.0, BODY.1 + BODY.3 - 26.0, BODY.2, 26.0);
+                            shapes.push_str(&self.words(
+                                6,
+                                "Caption",
+                                None,
+                                Some(place),
+                                std::slice::from_ref(caption),
+                                Some(14),
+                                &mut sheet,
+                            ));
+                        }
+                    }
                     None => {}
                 }
             }
         }
         let mut notes: Vec<String> = Vec::new();
-        let cells = match &slide.thing {
-            Some(Thing::Table(t)) => t.rows.iter().flatten().flat_map(|c| &c.paras).collect(),
-            _ => Vec::new(),
-        };
+        let cells = slide.thing.as_ref().map(Thing::paras).unwrap_or_default();
         for para in slide
             .title
             .iter()
@@ -548,12 +598,13 @@ impl Deck {
                 }
             }
         }
-        if let Some((shown, alt, place)) = picture {
+        for (n, (shown, alt, place)) in pictures.into_iter().enumerate() {
             let name = self.media(shown);
             let id = sheet.rel("image", format!("../media/{name}"), false);
             let _ = write!(
                 shapes,
-                "<p:pic><p:nvPicPr><p:cNvPr id=\"4\" name=\"Picture\" descr=\"{}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId{id}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+                "<p:pic><p:nvPicPr><p:cNvPr id=\"{}\" name=\"Picture\" descr=\"{}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId{id}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+                4 + 10 * n,
                 escape(&alt),
                 frame(place, "a:xfrm")
             );
@@ -576,10 +627,7 @@ impl Deck {
     pub(super) fn package(mut self, title: &str, look: &Theme) -> Result<Vec<u8>, String> {
         use zip::write::SimpleFileOptions;
         for (i, slide) in self.slides.iter().enumerate() {
-            let cells: Vec<&Para> = match &slide.thing {
-                Some(Thing::Table(t)) => t.rows.iter().flatten().flat_map(|c| &c.paras).collect(),
-                _ => Vec::new(),
-            };
+            let cells = slide.thing.as_ref().map(Thing::paras).unwrap_or_default();
             for para in slide
                 .title
                 .iter()

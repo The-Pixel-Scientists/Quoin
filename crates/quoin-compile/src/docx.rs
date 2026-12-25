@@ -118,6 +118,7 @@ pub(crate) fn docx(
         look,
         side: None,
         pictures: 0,
+        room: None,
         figure_alt: None,
         cites: Cites::of(document, world),
         numbers: Numbers::of(document),
@@ -400,6 +401,8 @@ pub(crate) struct Writer<'a> {
     /// The marks of comments on a footnote's words. Word takes none in
     /// there, so they go on its number.
     remarks_in_note: String,
+    /// How wide the place is that a picture beside another has.
+    room: Option<usize>,
     /// The alt text of the figure being written, for what is drawn in it.
     figure_alt: Option<String>,
     /// The bookmark for each id a link leads to.
@@ -521,7 +524,9 @@ impl Writer<'_> {
     /// Between the margins of the page, or across a column, in twentieths of
     /// a point.
     fn text_width(&self) -> usize {
-        if self.across {
+        if let Some(room) = self.room {
+            room
+        } else if self.across {
             self.paper.text_width(self.sideways[0])
         } else {
             self.paper.column(self.sideways[0])[0]
@@ -960,6 +965,10 @@ impl Writer<'_> {
                 self.children(el);
                 self.finish_paragraph();
                 self.side = before;
+            }
+            "div" if let Some(columns) = laid_out::beside(el) => {
+                self.finish_paragraph();
+                self.beside(el, columns);
             }
             "div" if own_styles::of(el, &self.look.own).is_some() => {
                 self.finish_paragraph();
@@ -1506,6 +1515,45 @@ impl Writer<'_> {
         self.body.push_str("<w:p/>");
     }
 
+    /// Pictures next to each other, `columns` in a row: a table with no
+    /// lines, as Word has nothing else that keeps each with its caption.
+    fn beside(&mut self, el: &HtmlElement, columns: usize) {
+        let width = self.text_width() / columns;
+        self.body.push_str(
+            "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>",
+        );
+        for _ in 0..columns {
+            let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
+        }
+        self.body.push_str("</w:tblGrid>");
+        let outside = self.room.replace(width.saturating_sub(2 * CELL_EDGE));
+        let lists = std::mem::take(&mut self.lists);
+        let pictures: Vec<_> = laid_out::pictures(el).collect();
+        for row in pictures.chunks(columns) {
+            self.body.push_str("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
+            for at in 0..columns {
+                let _ = write!(
+                    self.body,
+                    "<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/></w:tcPr>"
+                );
+                let start = self.body.len();
+                if let Some(picture) = row.get(at) {
+                    self.children(picture);
+                    self.finish_paragraph();
+                }
+                // A cell must end with a paragraph.
+                if self.body.len() == start {
+                    self.body.push_str("<w:p/>");
+                }
+                self.body.push_str("</w:tc>");
+            }
+            self.body.push_str("</w:tr>");
+        }
+        self.lists = lists;
+        self.room = outside;
+        self.body.push_str("</w:tbl><w:p/>");
+    }
+
     /// What the file says of itself.
     fn core(&self) -> String {
         let mut out = String::from(CORE);
@@ -1860,6 +1908,8 @@ const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/w
 const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 /// The most rows a table has that is kept on one page.
 const ON_ONE_PAGE: usize = 30;
+/// The room Word leaves at each side of a cell, as the styles say.
+const CELL_EDGE: usize = 108;
 /// The least room a table's column has, in letters.
 const LEAST: usize = 4;
 

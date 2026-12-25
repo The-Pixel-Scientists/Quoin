@@ -2,7 +2,7 @@
 //
 //! Which slide each piece of the document goes on.
 
-use super::{Cell, Kind, Para, Piece, Run, Section, Table, width};
+use super::{Beside, Cell, Kind, Para, Piece, Run, Section, Table, width};
 use crate::drawn::Picture;
 
 // Places on the slide in points, 960 by 540: left, top, width, height.
@@ -20,6 +20,9 @@ pub(super) const LETTER: f64 = 7.4;
 pub(super) const ROW_LINE: f64 = 17.5;
 pub(super) const PAD: f64 = 15.0;
 
+/// Between pictures side by side.
+pub(super) const APART: f64 = 24.0;
+
 /// Lines of text a slide holds under its title, and letters to a line.
 pub(super) const LINES: f64 = 14.5;
 pub(super) const ACROSS: f64 = 82.0;
@@ -34,6 +37,19 @@ pub(super) enum Thing {
     Picture(Picture, String),
     /// The table, and how much of the height is left for it.
     Table(Table),
+    /// Pictures side by side, so many in a row.
+    Row(Vec<Beside>, usize),
+}
+
+impl Thing {
+    /// The words in it.
+    pub(super) fn paras(&self) -> Vec<&Para> {
+        match self {
+            Thing::Picture(..) => Vec::new(),
+            Thing::Table(t) => t.rows.iter().flatten().flat_map(|c| &c.paras).collect(),
+            Thing::Row(row, _) => row.iter().filter_map(|b| b.caption.as_ref()).collect(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -188,6 +204,15 @@ pub(super) fn fill(title: Option<Para>, pieces: Vec<Piece>) -> Vec<Slide> {
                 }
                 let slide = slides.last_mut().unwrap();
                 slide.thing = Some(Thing::Picture(picture, alt));
+                slide.caption = caption;
+            }
+            Piece::Row(row, columns, caption) => {
+                let slide = slides.last().unwrap();
+                if slide.thing.is_some() || slide.lines(ACROSS) > OVER {
+                    more(&mut slides);
+                }
+                let slide = slides.last_mut().unwrap();
+                slide.thing = Some(Thing::Row(row, columns));
                 slide.caption = caption;
             }
             Piece::Table(table, caption) => {

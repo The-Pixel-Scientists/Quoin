@@ -554,3 +554,99 @@ fn numbers_made_of_very_many_numbers_are_left_at_once() {
     let (text, _) = body(&setup, "\\section{A}\\subsection{B}\\subsubsection{C}");
     assert_eq!(text, "= A\n\n== B\n\n=== C");
 }
+
+const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"/>";
+
+/// `floats` with a picture for them, past the settings.
+fn pictured(class: &str, floats: &str) -> String {
+    let folder = Folder::new();
+    folder.write("a.svg", SVG.as_bytes());
+    let text = format!(
+        "\\documentclass{class}\n\\usepackage{{subcaption,svg}}\n\\begin{{document}}\n{floats}\n\\end{{document}}\n"
+    );
+    folder.write("paper.tex", text.as_bytes());
+    let imported = import(&folder.path("paper.tex")).unwrap();
+    check(&imported);
+    assert_eq!(imported.notes, Vec::<String>::new());
+    let main = imported.main.split("\n\n");
+    let main: Vec<&str> = main.skip_while(|b| b.starts_with("#set ")).collect();
+    main.join("\n\n").trim_end().to_string()
+}
+
+#[test]
+fn pictures_side_by_side_each_keep_their_own_caption_and_label() {
+    let text = pictured(
+        "{article}",
+        "See \\ref{low} and \\ref{high}.\n\n\\begin{figure}[ht]\\centering\n\\begin{minipage}[t]{0.49\\linewidth}\\centering\\includegraphics[width=\\linewidth]{a.svg}\\caption{Low water}\\label{low}\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.49\\linewidth}\\centering\\includegraphics[width=\\linewidth]{a.svg}\\captionof{figure}{High water}\\label{high}\\end{minipage}\n\\end{figure}",
+    );
+    assert_eq!(
+        text,
+        "See #ref(<low>, supplement: none) and #ref(<high>, supplement: none).\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"assets/a.svg\"),\n    caption: [Low water],\n  ) <low>],\n  [#figure(\n    image(\"assets/a.svg\"),\n    caption: [High water],\n  ) <high>],\n)"
+    );
+}
+
+#[test]
+fn the_parts_of_a_figure_have_letters() {
+    let text = pictured(
+        "{article}",
+        "See Figure~\\ref{b}, page~\\pageref{b}.\n\n\\begin{figure}\n\\begin{subfigure}{0.6\\textwidth}\\includegraphics[width=\\textwidth]{a.svg}\\caption{Morning}\\label{a}\\end{subfigure}\n\\begin{subfigure}{0.38\\textwidth}\\includegraphics[width=\\textwidth]{a.svg}\\caption{Evening}\\label{b}\\end{subfigure}\n\\caption{A day}\\label{day}\n\\end{figure}",
+    );
+    assert_eq!(
+        text,
+        "See #ref(<day>)b, #ref(<day>, form: \"page\").\n\n#figure(\n  grid(\n    columns: (0.6fr, 0.38fr),\n    gutter: 1em,\n    [#image(\"assets/a.svg\")],\n    [#image(\"assets/a.svg\")],\n  ),\n  caption: [A day: (a) Morning, (b) Evening],\n) <day>"
+    );
+}
+
+#[test]
+fn a_row_across_the_columns_takes_no_number() {
+    let text = pictured(
+        "[twocolumn]{article}",
+        "\\begin{figure*}\n\\begin{minipage}{0.5\\textwidth}\\includegraphics{a.svg}\\caption{One}\\end{minipage}%\n\\begin{minipage}{0.5\\textwidth}\\includegraphics{a.svg}\\caption{Two}\\end{minipage}\n\\end{figure*}",
+    );
+    assert!(text.starts_with("#figure(\n  grid(\n"), "{text}");
+    assert!(
+        text.ends_with("  ),\n  numbering: none,\n  placement: auto,\n  scope: \"parent\",\n)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_note_beside_a_picture_is_no_part_of_it() {
+    let text = pictured(
+        "{article}",
+        "\\begin{figure}\n\\begin{minipage}{\\linewidth}\\includegraphics{a.svg}\\end{minipage}\n\\begin{minipage}{0.9\\linewidth}Note: a thing.\\end{minipage}\n\\caption{With a note}\n\\end{figure}",
+    );
+    assert_eq!(
+        text,
+        "#figure(\n  image(\"assets/a.svg\"),\n  caption: [With a note],\n)\n\nNote: a thing."
+    );
+}
+
+#[test]
+fn parts_in_parts_without_end_are_safe() {
+    let deep = "\\begin{center}".repeat(3000);
+    let nested = "\\begin{minipage}{1cm}\\caption{a}\\end{minipage}".repeat(300);
+    with(
+        "",
+        &format!("\\begin{{figure}}{deep}{nested}\\end{{figure}}"),
+    );
+    let parts = "\\begin{minipage}{1cm}\\caption{a}\\begin{figure}".repeat(500);
+    with(
+        "",
+        &format!("\\begin{{figure}}{parts}{parts}\\end{{figure}}"),
+    );
+}
+
+#[test]
+fn pictures_that_share_a_caption_stand_side_by_side() {
+    let two = |width: &str| {
+        let one = format!("\\includegraphics[width={width}\\textwidth]{{a.svg}}");
+        let floats = format!("\\begin{{figure}}\n{one}\n{one}\n\\caption{{Two}}\n\\end{{figure}}");
+        pictured("{article}", &floats)
+    };
+    let row = "#figure(\n  grid(\n    columns: (1fr, 1fr),\n    gutter: 1em,\n    [#image(\"assets/a.svg\")],\n    [#image(\"assets/a.svg\")],\n  ),\n  caption: [Two],\n)";
+    assert_eq!(two("0.48"), row);
+    // Small ones stay small.
+    assert_eq!(two("0.2"), row.replace("a.svg\"", "a.svg\", width: 40%"));
+    assert!(two("0.9").contains("columns: (1fr,)"));
+}

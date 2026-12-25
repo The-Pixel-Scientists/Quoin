@@ -13,6 +13,10 @@ use typst_syntax::{LinkedNode, SyntaxKind};
 use crate::pictures::{arguments, call_of, find};
 use crate::{DocSettings, Document, EditError, Patch};
 
+/// Typst counts a figure that has no caption too, and the next one would be
+/// Figure 2 with no Figure 1 before it.
+pub(crate) const UNCOUNTED: &str = "numbering: none";
+
 /// Has the title stand over all the columns, and not in the first alone.
 pub const TITLE_ACROSS: &str =
     "#show title: place.with(top, scope: \"parent\", float: true, clearance: 2em)\n";
@@ -28,7 +32,7 @@ const CALLS: [&str; 2] = ["image", "table"];
 
 /// What goes when `argument` does: its comma and the space after it. A
 /// comment beside it stays. The last one takes the comma before it.
-fn without(argument: &LinkedNode, is_last: bool) -> Vec<Range<usize>> {
+pub(crate) fn without(argument: &LinkedNode, is_last: bool) -> Vec<Range<usize>> {
     let Some(parent) = argument.parent() else {
         return vec![argument.range()];
     };
@@ -92,7 +96,7 @@ impl Document {
                 self.alone(&held)?;
                 self.fits_a_page(&inner)?;
                 let made = format!(
-                    "figure({}, placement: auto, scope: {WIDE})",
+                    "figure({}, {UNCOUNTED}, placement: auto, scope: {WIDE})",
                     &s[inner.range()]
                 );
                 text.replace_range(held.range(), &made);
@@ -147,7 +151,13 @@ impl Document {
             changes.push((first..first, added));
         } else if wide {
             let ours = floats && placement.map(|i| i + 1) == scope;
-            if ours && args.len() == 3 && args[0].1.range() == held.range() && scope == Some(2) {
+            // Those made before had no `numbering`.
+            let uncounted = args.len() == 4 && &s[args[1].1.range()] == UNCOUNTED;
+            if ours
+                && (args.len() == 3 || uncounted)
+                && args[0].1.range() == held.range()
+                && scope == Some(args.len() - 1)
+            {
                 // The figure is there for this alone.
                 text.replace_range(figure.range(), &s[held.range()]);
                 return Ok(Patch::between(s, &text));
@@ -236,7 +246,7 @@ impl Document {
     }
 
     /// Whether `call` is all there is in its paragraph, but for its name.
-    fn alone(&self, call: &LinkedNode) -> Result<(), EditError> {
+    pub(crate) fn alone(&self, call: &LinkedNode) -> Result<(), EditError> {
         let block = self.owned_block_for(&call.range())?;
         let s = self.source();
         let before = s[block.range.start..call.range().start].trim();
@@ -358,7 +368,8 @@ mod tests {
 
     #[test]
     fn one_without_a_figure_gets_one() {
-        let made = "#figure(image(\"a.png\"), placement: auto, scope: \"parent\")\n";
+        let made =
+            "#figure(image(\"a.png\"), numbering: none, placement: auto, scope: \"parent\")\n";
         for plain in ["#align(right, image(\"a.png\"))\n", "#image(\"a.png\")\n"] {
             assert_eq!(across(plain, true).unwrap(), made);
         }
@@ -368,7 +379,7 @@ mod tests {
         let wide = across(table, true).unwrap();
         assert_eq!(
             wide,
-            "#figure(table(columns: 2, [a], [b]), placement: auto, scope: \"parent\") <t>\n"
+            "#figure(table(columns: 2, [a], [b]), numbering: none, placement: auto, scope: \"parent\") <t>\n"
         );
         assert_eq!(across(&wide, false).unwrap(), table);
         // One in a line of words would leave them.
@@ -418,7 +429,7 @@ mod tests {
             across: Some(true),
             ..PictureLook::default()
         };
-        let made = "#figure(image(\"é.png\", width: 100%), placement: auto, scope: \"parent\")\n";
+        let made = "#figure(image(\"é.png\", width: 100%), numbering: none, placement: auto, scope: \"parent\")\n";
         assert_eq!(set("#image(\"é.png\")\n", &wide).unwrap(), made);
         let back = PictureLook {
             width: Some(String::new()),

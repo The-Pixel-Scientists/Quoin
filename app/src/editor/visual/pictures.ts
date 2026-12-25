@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Backend } from '../../app/backend.ts';
 import type { EditorView, Stands } from './model.ts';
-import { picturesIn } from './model.ts';
+import { cardActions, picturesIn } from './model.ts';
 import { looksTheSame } from './stay.ts';
 
 /** A picture to show, or why there is none. */
@@ -93,6 +93,8 @@ export class PictureView implements NodeView {
   private readonly alt = document.createElement('span');
   private readonly action = document.createElement('button');
   private readonly size = document.createElement('button');
+  /** What else there is to do with it and the pictures next to it. */
+  private row: HTMLButtonElement[] = [];
   private image: HTMLImageElement | null = null;
   node: PMNode;
   private readonly look: (path: string) => Look | undefined;
@@ -121,7 +123,7 @@ export class PictureView implements NodeView {
 
   /** Tells the buttons where in the source the picture is. */
   private place() {
-    for (const button of [this.action, this.size]) {
+    for (const button of [this.action, this.size, ...this.row]) {
       button.dataset['from'] = String(this.node.attrs['from']);
       button.dataset['to'] = String(this.node.attrs['to']);
     }
@@ -179,11 +181,24 @@ export class PictureView implements NodeView {
       tag.className = 'q-picture-tag';
       tag.textContent = 'Alt text';
       this.alt.replaceChildren(tag, ` ${alt}`);
-    } else this.alt.textContent = 'No alt text. Readers who cannot see the picture get nothing.';
+    } else this.alt.textContent = (this.node.attrs['of'] as number) > 1 ? 'No alt text.' : 'No alt text. Readers who cannot see the picture get nothing.';
     this.alt.className = alt ? 'q-picture-alt' : 'q-picture-alt q-picture-missing';
     this.action.textContent = alt ? 'Change alt text' : 'Add alt text';
+    // One beside others is as wide as they leave it.
+    this.size.hidden = (this.node.attrs['of'] as number) > 1;
+    for (const button of this.row) button.remove();
+    this.row = cardActions(this.node).map(([does, words]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'q-picture-action';
+      button.dataset['action'] = does;
+      button.textContent = words;
+      return button;
+    });
+    this.dom.append(...this.row);
+    this.place();
     // Someone going from button to button hears which picture each is for.
-    for (const button of [this.action, this.size]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
+    for (const button of [this.action, this.size, ...this.row]) button.setAttribute('aria-label', `${button.textContent}: ${path}`);
   }
 
   /** The picture as it is shown, to go on the clipboard. */

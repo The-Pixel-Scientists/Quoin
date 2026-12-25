@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counted, Counting, Counts, DataItem,
     DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed,
-    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place, Running, Section,
-    Side, Slot, Stands, Styles, TableChange, Take, Target,
+    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place, RowChange,
+    Running, Section, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -228,6 +228,34 @@ pub enum Edit {
         #[serde(default)]
         across: Option<bool>,
     },
+    /// Puts the picture in `block` beside the one right above it (issue #370).
+    PutBeside {
+        block: usize,
+    },
+    /// Moves the picture whose call is at `from..to` in the row it is in, or
+    /// takes it out of there.
+    ChangeRow {
+        from: usize,
+        to: usize,
+        change: RowChange,
+    },
+    /// Gives the picture, table or chart whose call is at `from..to` a caption
+    /// to write (issue #372).
+    AddCaption {
+        from: usize,
+        to: usize,
+    },
+    /// Takes that caption off again.
+    TakeCaption {
+        from: usize,
+        to: usize,
+    },
+    /// Has the pictures side by side in `block` share one caption, or gives
+    /// each its own again (issue #373).
+    OneCaption {
+        block: usize,
+        on: bool,
+    },
     /// Has the table at `from..to` run across all the columns, or stay in
     /// its own.
     SetAcross {
@@ -316,6 +344,9 @@ pub enum Edit {
         /// As for `InsertReference`.
         #[serde(default)]
         names: Option<usize>,
+        /// As for `AddLabel`'s `at`.
+        #[serde(default)]
+        names_at: Option<usize>,
     },
     /// Sends the link at `from..to` to `url`.
     SetLink {
@@ -347,6 +378,9 @@ pub enum Edit {
         /// becomes `label`.
         #[serde(default)]
         names: Option<usize>,
+        /// As for `AddLabel`'s `at`.
+        #[serde(default)]
+        names_at: Option<usize>,
     },
     /// Has the document ready for references to a `kind` of thing in its
     /// other files (#215).
@@ -373,6 +407,9 @@ pub enum Edit {
     AddLabel {
         block: usize,
         name: String,
+        /// Where the figure starts, for one that is beside others.
+        #[serde(default)]
+        at: Option<usize>,
     },
     /// Gives paragraph `block` a paragraph style, or takes it away when
     /// `style` is missing (#17).
@@ -1556,7 +1593,7 @@ impl EditorDoc {
             } => d.point_reference(range(*from, *to), label, words.as_deref()),
             Edit::SetLink { from, to, url } => d.set_link(range(*from, *to), url),
             Edit::RemoveLink { from, to } => d.remove_link(range(*from, *to)),
-            Edit::AddLabel { block, name } => d.add_label(*block, name),
+            Edit::AddLabel { block, name, at } => d.add_label(*block, *at, name),
             Edit::SetParagraphStyle { block, style } => {
                 d.set_paragraph_style(*block, style.as_deref())
             }
@@ -1602,6 +1639,46 @@ impl EditorDoc {
                 };
                 d.set_picture(range(*from, *to), &look)
             }
+            Edit::PutBeside { block } => match d.put_beside(*block) {
+                Err(EditError::NoNeighbour) => {
+                    return Err("There is no picture right above it to put it beside.".into());
+                }
+                Err(EditError::OutOfBounds) => {
+                    return Err(format!(
+                        "A row holds up to {} pictures.",
+                        quoin_source::MOST_BESIDE
+                    ));
+                }
+                made => made.map(|(patch, caret)| {
+                    set_caret = caret;
+                    patch
+                }),
+            },
+            Edit::ChangeRow { from, to, change } => {
+                d.change_row(range(*from, *to), *change)
+                    .map(|(patch, caret)| {
+                        set_caret = caret;
+                        patch
+                    })
+            }
+            Edit::AddCaption { from, to } => {
+                with_caret(d.add_caption(range(*from, *to)), &mut set_caret)
+            }
+            Edit::TakeCaption { from, to } => match d.take_caption(range(*from, *to)) {
+                Err(EditError::Referred) => {
+                    return Err("Something in the text points at this by its number, so it needs its caption. Take that reference out first.".into());
+                }
+                made => made,
+            },
+            Edit::OneCaption { block, on } => match d.one_caption(*block, *on) {
+                Err(EditError::Referred) => {
+                    return Err("The text points at more than one of these by number, so each keeps its own. Take one of those references out first.".into());
+                }
+                made => made.map(|(patch, caret)| {
+                    set_caret = caret;
+                    patch
+                }),
+            },
             Edit::SetAcross { from, to, across } => d.set_across(range(*from, *to), *across),
             Edit::SetArg {
                 from,
@@ -1917,6 +1994,11 @@ impl EditorDoc {
                 | Edit::MoveBlocks { .. }
                 | Edit::MoveSection { .. }
                 | Edit::ChangeTable { .. }
+                | Edit::PutBeside { .. }
+                | Edit::ChangeRow { .. }
+                | Edit::AddCaption { .. }
+                | Edit::TakeCaption { .. }
+                | Edit::OneCaption { .. }
         );
         let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
@@ -1929,13 +2011,19 @@ impl EditorDoc {
             Edit::InsertReference {
                 label,
                 names: Some(block),
+                names_at,
                 ..
             }
             | Edit::PointReference {
                 label,
                 names: Some(block),
+                names_at,
                 ..
-            } => Some(self.doc.add_label(*block, label).map_err(describe)?),
+            } => Some(
+                self.doc
+                    .add_label(*block, *names_at, label)
+                    .map_err(describe)?,
+            ),
             _ => None,
         };
         let titled = self.doc.title_in_both();
@@ -2994,13 +3082,36 @@ mod tests {
         let v = doc.edit(&e).unwrap();
         assert!(
             v.source.contains(
-                "#figure(table(columns: 2, [a], [b]), placement: auto, scope: \"parent\")"
+                "#figure(table(columns: 2, [a], [b]), numbering: none, placement: auto, scope: \"parent\")"
             ),
             "{}",
             v.source
         );
         assert_eq!(doc.edit(&Edit::Undo).unwrap().source, src);
         assert!(!EditorDoc::open("Words.\n", None).view(None).columns);
+    }
+
+    #[test]
+    fn a_caption_is_put_on_and_written_and_taken_off() {
+        let src = "#table(columns: 2, [a], [b])\n";
+        let mut doc = EditorDoc::open(src, None);
+        let edit = |op: &str| -> Edit {
+            serde_json::from_value(serde_json::json!({"op": op, "from": 1, "to": 28})).unwrap()
+        };
+        let v = doc.edit(&edit("addCaption")).unwrap();
+        let at = v.caret.unwrap();
+        assert!(v.source[..at].ends_with("caption: ["), "{}", v.source);
+        let text = "Two".to_string();
+        let v = doc.edit(&Edit::InsertText { at, text }).unwrap();
+        assert!(v.source.contains("caption: [Two]"), "{}", v.source);
+        let from = v.source.find("table(").unwrap();
+        let to = from + "table(columns: 2, [a], [b])".len();
+        let v = doc.edit(&Edit::TakeCaption { from, to }).unwrap();
+        assert!(v.source.contains("numbering: none"), "{}", v.source);
+        for _ in 0..3 {
+            doc.edit(&Edit::Undo).unwrap();
+        }
+        assert_eq!(doc.source(), src);
     }
 
     #[test]
@@ -3294,6 +3405,7 @@ mod tests {
                 file: Some("zotero.bib".into()),
                 ready: None,
                 names: None,
+                names_at: None,
             },
         );
         assert_eq!(
@@ -3314,6 +3426,7 @@ mod tests {
                 file: Some("zotero.bib".into()),
                 ready: None,
                 names: None,
+                names_at: None,
             })
             .unwrap_err();
         assert!(why.contains("Add \"/zotero.bib\" to that list"), "{why}");
@@ -3329,6 +3442,7 @@ mod tests {
             file: None,
             ready: Some("heading".into()),
             names: None,
+            names_at: None,
         };
         let source = "= Tides <tides>\n\nSee.\n";
         let mut doc = EditorDoc::open(source, None);
@@ -3364,6 +3478,7 @@ mod tests {
             file: None,
             ready: Some("heading".into()),
             names: Some(names),
+            names_at: None,
         };
         // Before the words that point at it, and after them.
         for (source, now) in [
@@ -3432,6 +3547,7 @@ mod tests {
                 file: None,
                 ready: None,
                 names: None,
+                names_at: None,
             },
         );
         assert!(v.source.contains("and @b.#foot"));
@@ -3463,6 +3579,7 @@ mod tests {
             Edit::AddLabel {
                 block: 0,
                 name: "method".into(),
+                at: None,
             },
         );
         assert_eq!(v.targets.len(), 1);
@@ -3478,6 +3595,7 @@ mod tests {
                 file: None,
                 ready: None,
                 names: None,
+                names_at: None,
             },
         );
         assert!(
@@ -3550,6 +3668,7 @@ mod tests {
         let taken = doc.edit(&Edit::AddLabel {
             block: 0,
             name: "other".into(),
+            at: None,
         });
         assert_eq!(
             taken.unwrap_err(),

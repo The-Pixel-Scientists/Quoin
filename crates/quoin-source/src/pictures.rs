@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use typst_syntax::{LinkedNode, SyntaxKind, ast};
 
+use crate::wide::UNCOUNTED;
 use crate::{Document, EditError, Patch, callee_name, string_literal};
 
 /// What to change about a picture. What is `None` stays as it is.
@@ -86,8 +87,15 @@ pub(crate) fn arguments<'a>(call: &LinkedNode<'a>) -> Vec<(Option<String>, Linke
         .collect()
 }
 
+/// Whether a figure says more than what is in it, such as a caption.
+fn says_more(figure: &LinkedNode, source: &str) -> bool {
+    let args = arguments(figure);
+    let said = args.iter().filter(|(_, a)| &source[a.range()] != UNCOUNTED);
+    said.count() != 1
+}
+
 /// Whether a label follows `call`, which gives it a name.
-fn labelled(call: &LinkedNode) -> bool {
+pub(crate) fn labelled(call: &LinkedNode) -> bool {
     let mut next = call.next_sibling();
     // Only a space may stand between, which `next_sibling` steps over.
     while let Some(node) = next {
@@ -227,7 +235,7 @@ impl Document {
             // with a caption or a name needs its figure.
             if stands != Stands::Middle
                 && let Some(figure) = &figure
-                && (arguments(figure).len() != 1 || labelled(figure))
+                && (says_more(figure, s) || labelled(figure))
             {
                 return Err(EditError::WrongKind);
             }

@@ -115,7 +115,7 @@ export function ChangePictureDialog({ picture, at = 'alt', apply, onClose }: { p
             className={field}
           />
         </div>
-        {look && (
+        {look && !look.beside && (
           <>
             <div className="flex flex-wrap items-end gap-3 text-sm font-semibold">
               <label className="flex flex-1 flex-col gap-1.5">
@@ -262,6 +262,20 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
     },
     under('Columns', 'deleteColumn', 'Delete column', cell.columns < 2),
     under('Cells', 'mergeDown', 'Merge with cell below', row + deep >= part.to),
+    ...(cell.bare
+      ? [
+          {
+            id: 'caption',
+            group: 'Table',
+            fold: 6,
+            node: (
+              <Button variant="quiet" onClick={() => apply({ op: 'addCaption', ...t })} title="Words over or under the table, with a number that the text can point at">
+                Add a caption
+              </Button>
+            ),
+          },
+        ]
+      : []),
     ...(cell.across === undefined
       ? []
       : [

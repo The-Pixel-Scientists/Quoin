@@ -657,6 +657,11 @@ describe('the visual editor (issue #12)', () => {
     // Said beside the list, which holds only what can be chosen.
     expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Nothing matches “footnote”.');
     expect(within(screen.getByRole('listbox')).queryByText(/Nothing matches/)).toBeNull();
+    // Closed by the keys that opened it, it starts afresh as well.
+    await user.keyboard('{Control>}k{/Control}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.keyboard('{Control>}k{/Control}');
+    expect((find() as HTMLInputElement).value).toBe('');
   });
 
   it('holds an assistant’s change while a dialog remembers a place in the text, and makes it when only the pages show (issue #50)', async () => {

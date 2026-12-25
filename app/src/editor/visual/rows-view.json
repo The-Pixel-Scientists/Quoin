@@ -1,0 +1,458 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 7,
+            "start": 0
+          },
+          "text": "Before.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 7,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 9,
+        "start": 7
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": null,
+              "range": {
+                "end": 26,
+                "start": 16
+              },
+              "source": "\"quay.png\"",
+              "type": "value"
+            },
+            {
+              "name": "alt",
+              "range": {
+                "end": 43,
+                "start": 33
+              },
+              "source": "\"The quay\"",
+              "type": "value"
+            }
+          ],
+          "marks": [],
+          "name": "image",
+          "range": {
+            "end": 44,
+            "start": 9
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 44,
+        "start": 9
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 46,
+        "start": 44
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "args": [
+            {
+              "name": "columns",
+              "range": {
+                "end": 74,
+                "start": 64
+              },
+              "source": "(1fr, 1fr)",
+              "type": "value"
+            },
+            {
+              "name": "gutter",
+              "range": {
+                "end": 89,
+                "start": 86
+              },
+              "source": "1em",
+              "type": "value"
+            },
+            {
+              "inlines": [
+                {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "name": null,
+                          "range": {
+                            "end": 122,
+                            "start": 113
+                          },
+                          "source": "\"low.png\"",
+                          "type": "value"
+                        },
+                        {
+                          "name": "alt",
+                          "range": {
+                            "end": 134,
+                            "start": 129
+                          },
+                          "source": "\"Low\"",
+                          "type": "value"
+                        }
+                      ],
+                      "callee": "image",
+                      "name": null,
+                      "range": {
+                        "end": 135,
+                        "start": 107
+                      },
+                      "type": "call"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 160,
+                            "start": 151
+                          },
+                          "text": "Low water",
+                          "type": "text"
+                        }
+                      ],
+                      "name": "caption",
+                      "range": {
+                        "end": 161,
+                        "start": 150
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "marks": [],
+                  "name": "figure",
+                  "range": {
+                    "end": 166,
+                    "start": 94
+                  },
+                  "type": "call"
+                },
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 167,
+                    "start": 166
+                  },
+                  "text": " ",
+                  "type": "text"
+                },
+                {
+                  "name": "low",
+                  "range": {
+                    "end": 172,
+                    "start": 167
+                  },
+                  "type": "label"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 173,
+                "start": 93
+              },
+              "type": "content"
+            },
+            {
+              "inlines": [
+                {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "name": null,
+                          "range": {
+                            "end": 207,
+                            "start": 197
+                          },
+                          "source": "\"high.png\"",
+                          "type": "value"
+                        }
+                      ],
+                      "callee": "image",
+                      "name": null,
+                      "range": {
+                        "end": 208,
+                        "start": 191
+                      },
+                      "type": "call"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 229,
+                            "start": 224
+                          },
+                          "text": "High ",
+                          "type": "text"
+                        },
+                        {
+                          "exact": true,
+                          "marks": [
+                            "strong"
+                          ],
+                          "range": {
+                            "end": 235,
+                            "start": 230
+                          },
+                          "text": "water",
+                          "type": "text"
+                        }
+                      ],
+                      "name": "caption",
+                      "range": {
+                        "end": 237,
+                        "start": 223
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "marks": [],
+                  "name": "figure",
+                  "range": {
+                    "end": 242,
+                    "start": 178
+                  },
+                  "type": "call"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 243,
+                "start": 177
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "grid",
+          "range": {
+            "end": 246,
+            "start": 46
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 246,
+        "start": 46
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 248,
+        "start": 246
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": null,
+                  "range": {
+                    "end": 272,
+                    "start": 262
+                  },
+                  "source": "\"tide.png\"",
+                  "type": "value"
+                }
+              ],
+              "callee": "image",
+              "name": null,
+              "range": {
+                "end": 273,
+                "start": 256
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 293,
+                    "start": 285
+                  },
+                  "text": "The tide",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 294,
+                "start": 284
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 295,
+            "start": 248
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 295,
+        "start": 248
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 297,
+        "start": 295
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 303,
+            "start": 297
+          },
+          "text": "After.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 304,
+            "start": 303
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 304,
+        "start": 297
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [
+      95,
+      179,
+      249
+    ],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 5,
+    "characters": 45,
+    "words": 8
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "Before.\n\n#image(\"quay.png\", alt: \"The quay\")\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"low.png\", alt: \"Low\"),\n    caption: [Low water],\n  ) <low>],\n  [#figure(\n    image(\"high.png\"),\n    caption: [High *water*],\n  )],\n)\n\n#figure(image(\"tide.png\"), caption: [The tide])\n\nAfter.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": [
+    {
+      "kind": "figure",
+      "name": "low",
+      "nth": 0,
+      "range": {
+        "end": 172,
+        "start": 167
+      },
+      "text": "Low water"
+    }
+  ]
+}

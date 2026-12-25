@@ -22,7 +22,7 @@ export interface At {
   /** The block to name, for `name`. */
   block: number | null;
   /** What naming would name, for `name`, and the words it would start from. */
-  naming?: { kind: RefTarget['kind']; text: string } | null;
+  naming?: { kind: RefTarget['kind']; text: string; /** Where it starts, for a figure beside others. */ at?: number } | null;
   /** What is changed, when it is in the writing already (issue #186). */
   change?: Changing | null;
 }
@@ -217,7 +217,7 @@ function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, f
     const order = (f: string | null | undefined) => (f && files.includes(f) ? files.indexOf(f) : files.length);
     const all: Point[] = [
       ...targets.map((t): Point => ({ key: t.name, kind: t.kind, said: said(t.file ?? file, t.kind, t.nth), text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
-      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}`, kind: n.kind, said: said(n.file, n.kind, n.nth), text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
+      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}#${n.at ?? ''}`, kind: n.kind, said: said(n.file, n.kind, n.nth), text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
     ];
     return all.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
   }, [targets, nameless, beside, files, file]);
@@ -353,7 +353,7 @@ function NameDialog({ open, at, taken, refused, send, onClose }: DialogBits & { 
   }, [open]);
   const clash = taken.includes(name);
   const ready = naming !== null && at?.block != null && nameOk(name) && !clash;
-  const go = () => ready && at?.block != null && void send({ op: 'addLabel', block: at.block, name });
+  const go = () => ready && at?.block != null && void send({ op: 'addLabel', block: at.block, name, ...(naming.at === undefined ? {} : { at: naming.at }) });
   const what = naming ? KIND_WORD[naming.kind].toLowerCase() : 'part';
   return (
     <Dialog

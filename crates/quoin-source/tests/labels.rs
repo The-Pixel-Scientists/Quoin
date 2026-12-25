@@ -53,7 +53,7 @@ fn headings_figures_and_equations_take_a_name() {
     for (source, needle, want) in cases {
         let mut doc = open(source);
         let block = block_of(&doc, needle);
-        let patch = doc.add_label(block, "method").unwrap();
+        let patch = doc.add_label(block, None, "method").unwrap();
         doc.apply(&patch).unwrap();
         assert_eq!(doc.source(), want);
         assert_eq!(doc.targets().len(), 1);
@@ -64,15 +64,21 @@ fn headings_figures_and_equations_take_a_name() {
 fn names_are_checked() {
     let doc = open("= One <one>\n\n= Two\n\nJust words.\n");
     let two = block_of(&doc, "Two");
-    assert_eq!(doc.add_label(two, "one"), Err(EditError::NameTaken));
-    assert_eq!(doc.add_label(two, "has space"), Err(EditError::BadName));
-    assert_eq!(doc.add_label(two, "1st"), Err(EditError::BadName));
-    assert_eq!(doc.add_label(two, "sec:"), Err(EditError::BadName));
+    assert_eq!(doc.add_label(two, None, "one"), Err(EditError::NameTaken));
+    assert_eq!(
+        doc.add_label(two, None, "has space"),
+        Err(EditError::BadName)
+    );
+    assert_eq!(doc.add_label(two, None, "1st"), Err(EditError::BadName));
+    assert_eq!(doc.add_label(two, None, "sec:"), Err(EditError::BadName));
     let one = block_of(&doc, "One");
-    assert_eq!(doc.add_label(one, "first"), Err(EditError::NameTaken));
+    assert_eq!(doc.add_label(one, None, "first"), Err(EditError::NameTaken));
     let words = block_of(&doc, "Just");
-    assert_eq!(doc.add_label(words, "words"), Err(EditError::WrongKind));
-    assert!(doc.add_label(two, "sec:two").is_ok());
+    assert_eq!(
+        doc.add_label(words, None, "words"),
+        Err(EditError::WrongKind)
+    );
+    assert!(doc.add_label(two, None, "sec:two").is_ok());
 }
 
 #[test]
@@ -119,11 +125,32 @@ fn what_has_no_name_yet_can_be_pointed_at() {
     // Each can take a name, and is found by it.
     for (i, n) in found.iter().enumerate() {
         let mut doc = doc.clone();
-        doc.apply(&doc.add_label(n.block, "it").unwrap()).unwrap();
+        doc.apply(&doc.add_label(n.block, n.at, "it").unwrap())
+            .unwrap();
         let named = doc.targets().into_iter().find(|t| t.name == "it").unwrap();
         assert_eq!((named.kind, named.text), (n.kind, n.text.clone()), "{i}");
         assert_eq!(doc.nameless().len(), found.len() - 1);
     }
+}
+
+#[test]
+fn each_picture_in_a_row_has_a_name_of_its_own() {
+    let doc = open(
+        "#grid(\n  columns: (1fr, 1fr),\n  [#figure(image(\"a.png\"), caption: [A])],\n  [#figure(image(\"b.png\"), caption: [B]) <b>],\n)\n",
+    );
+    let targets = doc.targets();
+    assert_eq!((targets[0].kind, &targets[0].text[..]), ("figure", "B"));
+    let found = doc.nameless();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].kind, &found[0].text[..]), ("figure", "A"));
+    assert_eq!(found[0].nth, Some(0));
+    let named = |at| doc.add_label(0, at, "a");
+    let patch = named(found[0].at).unwrap();
+    let mut made = doc.clone();
+    made.apply(&patch).unwrap();
+    assert!(made.source().contains("caption: [A]) <a>],"));
+    let b = doc.source().find("figure(image(\"b").unwrap();
+    assert_eq!(named(Some(b)), Err(EditError::NameTaken));
 }
 
 #[test]
