@@ -260,6 +260,31 @@ describe('the visual editor (issue #12)', () => {
     expect(views).toHaveLength(1);
   });
 
+  it('saves, and shows in Typst, what was typed a moment before (issue #323)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, calls } = visualBackend();
+    let answer = () => {};
+    const editorEdit = backend.editorEdit;
+    backend.editorEdit = async (...edit) => {
+      await new Promise<void>((done) => (answer = done));
+      return editorEdit(...edit);
+    };
+    render(<App backend={backend} />);
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 's', code: 'KeyS', ctrlKey: true });
+    await act(() => new Promise((then) => setTimeout(then, 20)));
+    expect(calls.write).toEqual([]);
+    answer();
+    await waitFor(() => expect(calls.write).toEqual([['main.typ', `${sample.source}// edited\n`]]));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Typst' }));
+    await act(() => new Promise((then) => setTimeout(then, 20)));
+    expect(screen.queryByRole('textbox', { name: 'Text of main.typ' })).toBeNull();
+    answer();
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' })).value).toBe(`${sample.source}// edited\n// edited\n`);
+  });
+
   it('switches to Typst and back, and remembers the choice', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();

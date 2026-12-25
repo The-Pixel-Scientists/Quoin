@@ -180,7 +180,7 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, diagnostics, millis, slow, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
@@ -695,8 +695,19 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
 
   const choose = useCallback((next: EditorMode) => {
     localStorage.setItem(EDITOR_KEY, next);
-    setMode(next);
+    // The Typst is of all that was typed, so it waits for the last letters.
+    void (pane.current?.settled() ?? Promise.resolve()).then(() => setMode(next));
   }, []);
+  // Saving, exporting and closing wait for them too (issue #323).
+  const typed = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    // With the pages in its place, the last of its letters may still be on their way.
+    if (pane.current) typed.current = pane.current.settled;
+  });
+  useEffect(() => {
+    followTyping(async () => typed.current?.());
+    return () => followTyping(null);
+  }, [followTyping]);
 
   // The visual editor draws from the shell's view of the text. A view that
   // no longer matches (a file switch, a Typst edit, a change on disk) is
@@ -837,10 +848,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   }, [opened, file, caretAt]);
   const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
 
+  const onScreen = useRef<string | null>(file);
+  useEffect(() => {
+    onScreen.current = file;
+    return () => void (onScreen.current = null);
+  }, [file]);
   const onView = useCallback(
     (view: EditorView) => {
-      if (!file) return;
-      setShown({ file, view });
+      // Another document may have taken this one's place.
+      if (!file || onScreen.current === null) return;
+      // The last letters typed may come in once another file is on screen.
+      if (onScreen.current === file) setShown({ file, view });
       edit(view.source, true);
       if (view.assistant) say('That step was your assistant’s change.');
     },
