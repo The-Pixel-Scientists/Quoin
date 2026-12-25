@@ -145,6 +145,13 @@ describe('writing left behind (#165)', () => {
     const { backend, done } = shell(left(true));
     const store = await open(backend);
     expect((await screen.findByRole('dialog')).textContent).toMatch(/saved version of two has changed/);
+    // Enter leaves the newer version as it is.
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(store().unsaved).toEqual([]);
+    expect(done).toEqual([]);
+    await act(() => store().openPath('/a'));
+    await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(done).toEqual([]);

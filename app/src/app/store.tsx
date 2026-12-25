@@ -161,6 +161,10 @@ interface Store {
   followTyping: (wait: (() => Promise<void>) | null) => void;
   /** Has `then` run as part of each write of the document, by hand or not. It must not throw. */
   followWrites: (then: (() => Promise<void>) | null) => void;
+  /** Opens a file someone chose by its name, ready to go on writing in. */
+  visit: (file: string) => void;
+  /** Has `go` open the files chosen by name, while the writing is on screen. */
+  followVisits: (go: ((file: string) => void) | null) => void;
   exportAs: (path: string, format: ExportFormat) => Promise<void>;
   /** The document's comments, as a Word file takes them (#278). */
   remarks: () => Promise<Remark[]>;
@@ -286,7 +290,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
 
   /** What the person knows a file as: its path in Expert, and its name in the list of files in Basic. */
   const calls = useRef<(file: string) => string>((f) => f);
-  calls.current = !doc || prefs.mode === 'expert' ? (f) => f : fileNames(doc, chapters);
+  const named = doc && prefs.mode !== 'expert' ? fileNames(doc, chapters) : null;
+  // One that is not there has no name but the one the document gives it.
+  calls.current = (f) => (named && doc?.files.includes(f) ? named(f) : f);
   const nameOf = useCallback((f: string) => calls.current(f), []);
   const say = useCallback((words: string, tone: Toast['tone'] = 'neutral', urgent = tone === 'danger', action?: Toast['action']) => {
     const id = nextToast.current++;
@@ -492,11 +498,11 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         present(next, (await load(next)).text);
         return true;
       } catch (e) {
-        say(`${next} could not be opened: ${message(e)}`, 'danger');
+        say(`${nameOf(next)} could not be opened: ${message(e)}`, 'danger');
         return false;
       }
     },
-    [load, present, say],
+    [load, present, say, nameOf],
   );
 
   /** Keeps new, unsaved text for a file, and shows it if the file is on screen. */
@@ -581,6 +587,9 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   const follow = useRef<(() => Promise<void>) | null>(null);
   const beside = useRef<(() => Promise<void>) | null>(null);
   const followTyping = useCallback((wait: (() => Promise<void>) | null) => void (typed.current = wait), []);
+  const visitor = useRef<((file: string) => void) | null>(null);
+  const followVisits = useCallback((go: ((file: string) => void) | null) => void (visitor.current = go), []);
+  const visit = useCallback((f: string) => (visitor.current ?? openFile)(f), [openFile]);
   const followWrites = useCallback((then: (() => Promise<void>) | null) => void (beside.current = then), []);
   const followSaves = useCallback((then: (() => Promise<void>) | null) => {
     follow.current = then;
@@ -929,8 +938,8 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
   }, [backend, root, files, file, diskChanges]);
 
   const value = useMemo<Store>(
-    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
-    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
+    () => ({ backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, redraw: compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss }),
+    [backend, prefs, setPrefs, doc, chapters, loading, changing, file, text, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, drawnPages, compile, openPath, createAt, importAt, openSample, askBeforeReplacing, left, answerLeft, made, stopped, answerStopped, saveAsAt, openFile, edit, textOf, amend, editIn, search, save, saveQuietly, owed, followSaves, followTyping, followWrites, followVisits, visit, exportAs, remarks, parcelContents, sendAs, readReviewed, changedOnDisk, replaceOnDisk, diskChanges, differing, setDiffering, removeKept, toasts, say, dismiss],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

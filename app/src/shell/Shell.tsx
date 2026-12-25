@@ -26,7 +26,7 @@ import { QuoinMark } from '../ui/QuoinMark.tsx';
 export const MAIN_ID = 'workspace';
 
 export function Shell({ children, workspace, focus = false, onLeaveFocus, onPalette, onNew, onOpen, onShortcuts, onPreferences }: { children: ReactNode; workspace?: Workspace | undefined; focus?: boolean; onLeaveFocus?: () => void; onPalette: () => void; onNew?: (() => void) | undefined; onOpen?: (() => void) | undefined; onShortcuts: () => void; onPreferences: () => void }) {
-  const { doc, chapters, file, openFile, unsaved, prefs } = useStore();
+  const { doc, chapters, file, visit, unsaved, prefs } = useStore();
   const expert = prefs.mode === 'expert';
   const files = !doc ? [] : expert ? doc.files : basicFiles(doc, chapters);
   const nameOf = doc && !expert ? fileNames(doc, chapters) : (f: string) => f;
@@ -101,7 +101,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
                       disabled={!text}
                       title={expert ? undefined : f}
                       aria-current={current ? 'page' : undefined}
-                      onClick={() => void openFile(f)}
+                      onClick={() => visit(f)}
                       className={cx(
                         'flex min-h-control w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors duration-(--motion-fast)',
                         current ? 'bg-accent-soft font-semibold text-ink' : 'text-muted enabled:hover:bg-sunken enabled:hover:text-ink',

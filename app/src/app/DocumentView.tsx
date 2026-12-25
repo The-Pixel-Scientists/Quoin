@@ -180,11 +180,13 @@ function selectionInWriting(): boolean {
 }
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
-  const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
+  const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, followVisits, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
   /** Where the caret last was, as source bytes. */
   const caretWas = useRef<{ file: string; offset: number } | null>(null);
+  /** Where the cursor was last in each file, and the text it is a place in. */
+  const places = useRef(new Map<string, { offset: number; text: string }>());
   /** Only the newest caret question counts; older answers are dropped. */
   const asked = useRef(0);
   const expert = prefs.mode === 'expert';
@@ -722,7 +724,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       (view) => live && setShown({ file, view }),
       (e: unknown) => {
         if (!live) return;
-        say(`The visual editor could not read ${file}, so it is open as Typst: ${e instanceof Error ? e.message : String(e)}`, 'danger');
+        say(`The visual editor could not read ${nameOf(file)}, so it is open as Typst: ${e instanceof Error ? e.message : String(e)}`, 'danger');
         setMode('typst');
       },
     );
@@ -848,7 +850,21 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const words = opened.blocks.flatMap((b) => b.inlines).find((i) => i.type === 'text');
     if (words) caretAt(words.range.start);
   }, [opened, file, caretAt]);
-  const onCaret = useCallback((index: number) => caretAt(byteOffset(text, index)), [caretAt, text]);
+  const onCaret = useCallback(
+    (index: number) => {
+      const offset = byteOffset(text, index);
+      if (file) places.current.set(file, { offset, text });
+      caretAt(offset);
+    },
+    [caretAt, file, text],
+  );
+  const onVisualCaret = useCallback(
+    (offset: number) => {
+      if (file) places.current.set(file, { offset, text: pane.current?.source() ?? '' });
+      caretAt(offset);
+    },
+    [caretAt, file],
+  );
 
   const onScreen = useRef<string | null>(file);
   useEffect(() => {
@@ -1173,6 +1189,22 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     });
     return () => clearTimeout(wait);
   }, [ready]);
+
+  useEffect(() => places.current.clear(), [root]);
+  // A file chosen by its name opens where it was left, ready to go on in.
+  useEffect(() => {
+    followVisits((target) => {
+      if (target === file) return pagesOnly ? undefined : pane.current ? pane.current.focus() : editor.current?.focus();
+      const was = places.current.get(target);
+      // The writing is behind the pages, and opens without them being left.
+      if (pagesOnly) return void openFile(target);
+      if (!was) return void openChapter(target);
+      void textOf(target)
+        .then((source) => movedWith(was.text, source, { from: was.offset, to: was.offset }).from, () => 0)
+        .then((at) => select(target, at, at));
+    });
+    return () => followVisits(null);
+  }, [followVisits, file, pagesOnly, openFile, openChapter, textOf, select]);
 
   // Tab leaves the writing, as it leaves any box, so nobody is stuck in it.
   // Someone who pressed it out of habit and types on finds the words go
@@ -1888,7 +1920,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={caretAt} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
@@ -1916,7 +1948,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   actions={slotActions}
                   elsewhere={
                     file !== doc.main && doc.files.includes('template/typst.toml')
-                      ? { why: `The template’s slots are in ${doc.main}.`, label: `Open ${doc.main}`, go: () => void openFile(doc.main) }
+                      ? { why: `The template’s slots are in ${nameOf(doc.main)}.`, label: `Open ${nameOf(doc.main)}`, go: () => void openFile(doc.main) }
                       : !visual && backend.visual
                         ? { why: 'Slots are filled in the visual editor.', label: 'Switch to Visual', go: () => choose('visual') }
                         : undefined

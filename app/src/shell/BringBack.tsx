@@ -24,7 +24,13 @@ export function BringBack() {
       actions={
         <>
           <Button onClick={() => answerLeft('drop')}>Delete the copy</Button>
-          <Button variant="primary" data-autofocus onClick={() => answerLeft('back')}>
+          {/* A copy older than the saved version is most likely not wanted, and Enter must not put it in its place. */}
+          {changed.length > 0 && (
+            <Button data-autofocus onClick={() => answerLeft('later')}>
+              Not now
+            </Button>
+          )}
+          <Button variant={changed.length > 0 ? undefined : 'primary'} data-autofocus={changed.length === 0 || undefined} onClick={() => answerLeft('back')}>
             Bring it back
           </Button>
         </>
