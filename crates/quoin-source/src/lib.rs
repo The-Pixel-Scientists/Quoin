@@ -778,6 +778,9 @@ impl Document {
         if block.kind == BlockKind::Break {
             return self.write_in_blank(block.range.clone(), at, written);
         }
+        if self.in_title(block) {
+            return self.insert_block(at, &written);
+        }
         if matches!(block.kind, BlockKind::Comment | BlockKind::TermItem) {
             return Err(EditError::WrongKind);
         }
@@ -929,6 +932,19 @@ impl Document {
                 .filter(|p| !p.is_empty())
                 .collect();
             return self.write_in_blank(block.range.clone(), at, written.join("\n\n"));
+        }
+        // A title is one line: what follows the first goes under it.
+        if self.in_title(block) {
+            let end = block.range.start + self.src.text()[block.range.clone()].trim_end().len();
+            let mut patch = self.insert_text(at, paragraphs[0].trim())?;
+            let rest = self.src.text().get(patch.range.end..end);
+            patch.text.push_str(rest.ok_or(EditError::OutOfBounds)?);
+            patch.range.end = end;
+            for p in paragraphs[1..].iter().filter(|p| !p.trim().is_empty()) {
+                let p = escape_text(p.trim(), Some('\n'), Some('\n'));
+                patch.text.push_str(&format!("\n\n{p}"));
+            }
+            return Ok(patch);
         }
         let separator = match block.kind {
             BlockKind::Paragraph | BlockKind::Heading(_) => "\n\n".to_string(),

@@ -7,6 +7,7 @@
 //! text and view. So the visual editor can only ever write Typst the mapper
 //! vouches for. Each edit can be undone and redone here too.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -42,6 +43,14 @@ pub enum Edit {
     /// Something copied with its formatting; `text` is the plain words.
     PasteRich {
         at: usize,
+        blocks: Vec<crate::clip::Rich>,
+        text: String,
+    },
+    /// What was copied in Quoin itself, which keeps what `blocks` cannot
+    /// say: pictures, live data, tables as they are and other Typst.
+    PasteHeld {
+        at: usize,
+        held: Held,
         blocks: Vec<crate::clip::Rich>,
         text: String,
     },
@@ -574,6 +583,7 @@ impl Edit {
             | Self::InsertMarked { at, .. }
             | Self::PasteText { at, .. }
             | Self::PasteRich { at, .. }
+            | Self::PasteHeld { at, .. }
             | Self::SplitBlock { at }
             | Self::BreakLine { at } => vec![at],
             Self::DeleteRange { from, to, .. } | Self::ReplaceText { from, to, .. } => {
@@ -594,7 +604,11 @@ impl Edit {
     /// What is pasted, if it refers to anything by its label or key.
     pub fn pasted_references(&mut self) -> Option<&mut [crate::clip::Rich]> {
         match self {
-            Self::PasteRich { blocks, .. } if crate::clip::refers(blocks) => Some(blocks),
+            Self::PasteRich { blocks, .. } | Self::PasteHeld { blocks, .. }
+                if crate::clip::refers(blocks) =>
+            {
+                Some(blocks)
+            }
             _ => None,
         }
     }
@@ -623,7 +637,35 @@ impl Edit {
                 })
             }
             Self::PasteRich { blocks, .. } if crate::clip::marks(blocks) => Needs::Index(&MARKS),
+            Self::PasteHeld { held, .. } => held.needs(),
             _ => Needs::Nothing,
+        }
+    }
+}
+
+/// What was copied in Quoin itself: the blocks it is in, as they were then,
+/// and which part of them it is.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Held {
+    source: String,
+    from: usize,
+    to: usize,
+    /// The names in the document now.
+    #[serde(skip)]
+    pub known: HashSet<String>,
+}
+
+impl Held {
+    fn needs(&self) -> Needs {
+        let uses = |names: &[&str]| names.iter().any(|n| self.source.contains(&format!("{n}(")));
+        if uses(&[quoin_source::EACH_FUNCTION]) {
+            Needs::Each
+        } else if uses(&["data-value", "data-table", "data-chart"]) {
+            Needs::Data
+        } else if uses(&MARKS) {
+            Needs::Index(&MARKS)
+        } else {
+            Needs::Nothing
         }
     }
 }
@@ -1172,6 +1214,23 @@ impl EditorDoc {
                     patch
                 })
             }
+            Edit::PasteHeld {
+                at,
+                held,
+                blocks,
+                text,
+            } => {
+                let whole = d.paste_held(*at, &held.source, held.from..held.to, &held.known);
+                let made = match whole {
+                    Ok((patch, caret)) => Ok((patch, Some(caret))),
+                    // Where it does not fit, such as a cell, its words go.
+                    Err(_) => crate::clip::paste(d, *at, blocks, text),
+                };
+                made.map(|(patch, caret)| {
+                    set_caret = caret;
+                    patch
+                })
+            }
             Edit::ReplaceText { from, to, text } => d.replace_text(range(*from, *to), text),
             Edit::SetDocSetting { rule, name, value } => {
                 d.set_doc_setting(rule, name, value.as_deref())
@@ -1608,7 +1667,10 @@ impl EditorDoc {
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on
             // the text.
-            Edit::InsertText { .. } | Edit::PasteRich { .. } | Edit::StartBlock { .. } => {
+            Edit::InsertText { .. }
+            | Edit::PasteRich { .. }
+            | Edit::PasteHeld { .. }
+            | Edit::StartBlock { .. } => {
                 Some(patch.range.start + patch.text.trim_end_matches('\n').len())
             }
             // Joined: the cursor goes to where the second block's text starts.

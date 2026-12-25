@@ -23,7 +23,8 @@ import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
-import { copiedAs, copiedText } from './copied.ts';
+import { Copier, copiedText, heldCopy, hold } from './copied.ts';
+import type { HeldCopy } from './copied.ts';
 import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
@@ -482,6 +483,30 @@ function losesInPaste(state: EditorState, view: EditorView): boolean {
   return lost;
 }
 
+/** The picture, table or drawing that a selection of one thing is, or is part of. */
+function cardOf(sel: Selection): PMNode | null {
+  if (!(sel instanceof NodeSelection)) return null;
+  const top = sel.$from.depth > 0 ? sel.$from.node(1) : sel.node;
+  return top.type.name === 'figure' ? top : null;
+}
+
+/** What is selected as Typst, when a paste would lose something of it and Quoin can keep it whole. */
+function toHold(built: Built, view: EditorView, state: EditorState): HeldCopy | null {
+  const sel = state.selection;
+  if (!losesInPaste(state, view)) return null;
+  const card = cardOf(sel);
+  // From the middle of a caption or a cell it is not whole.
+  if (!card && [sel.from, sel.to].some((at) => (blockAt(built, at)?.role ?? 'block') !== 'block')) return null;
+  const range = card ? { from: card.attrs['from'] as number, to: card.attrs['to'] as number } : toSourceRange(built, sel.from, sel.to);
+  const on = range ? view.blocks.filter((b) => b.range.start < range.to && b.range.end > range.from) : [];
+  if (!range || on.length === 0) return null;
+  const raw = new TextEncoder().encode(view.source);
+  let start = Math.min(on[0]!.range.start, range.from);
+  // With the spaces before an item in a list.
+  while (start > 0 && raw[start - 1] === 0x20) start -= 1;
+  return { source: new TextDecoder().decode(raw.subarray(start, Math.max(on.at(-1)!.range.end, range.to))), from: range.from - start, to: range.to - start };
+}
+
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
 function lockedOf(node: PMNode): SourceRange | null {
   const locked = (node.type.name === 'fixed' && !node.attrs['comment']) || (node.type.name === 'chip' && node.attrs['kind'] === 'chip');
@@ -506,6 +531,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
+  /** Whether what was copied last can be pasted whole. */
+  const keeps = useRef(false);
   // Made once here, not at every render: in a long document it is work.
   const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations, printed));
   const built = useRef<Built>(first);
@@ -785,7 +812,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const replaceSelection = useCallback(
     (text: string | null, paste: boolean | Rich[] = false): Intent =>
       (b, state) => {
-        const r = toSourceRange(b, state.selection.from, state.selection.to);
+        // A paste with a picture selected goes under it.
+        const card = paste ? cardOf(state.selection) : null;
+        const r = card ? { from: card.attrs['to'] as number, to: card.attrs['to'] as number } : toSourceRange(b, state.selection.from, state.selection.to);
         if (!r) return [];
         const { from: start, to: end } = r;
         const edits: Edit[] = [];
@@ -797,6 +826,17 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [],
   );
 
+  const remember = useCallback(
+    ({ state }: PMView): boolean => {
+      if (state.selection.empty) return false;
+      const held = toHold(built.current, shownView.current, state);
+      hold(file, held);
+      keeps.current = held !== null;
+      return false;
+    },
+    [file],
+  );
+
   // Takes away what is selected: Backspace, Delete and Cut.
   const takeSelection = useCallback<Intent>(
     (b, state) => {
@@ -805,6 +845,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // A piece the editor can write anew can also go.
         if (sel.node.type.name === 'chip' && !LEFT_ALONE.includes(sel.node.attrs['kind'] as string)) return replaceSelection(null)(b, state);
         if (sel.node.type.name === 'piece') return [{ op: 'removePiece', block: sel.node.attrs['index'] as number }];
+        const card = cardOf(sel);
+        if (card) return [{ op: 'removePiece', block: card.attrs['index'] as number }];
         latest.current.onRefused(lockedOf(sel.node) ? 'That part is Typst the visual editor leaves alone. Press Enter to edit it.' : 'That part is edited on its own. Edit it in the Typst view.');
         return [];
       }
@@ -959,7 +1001,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // By now the browser holds what was cut.
           if (tr.getMeta('uiEvent') !== 'cut') return;
           void run((b, state) => {
-            if (!losesInPaste(state, shownView.current)) return takeSelection(b, state);
+            if (keeps.current || !losesInPaste(state, shownView.current)) return takeSelection(b, state);
             latest.current.onRefused('Nothing was cut. Something you selected cannot be pasted, such as a picture, live data or a piece of Typst. The rest is copied, and it is all still here.');
             return [];
           });
@@ -1034,7 +1076,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!first) waiting.current = typed;
         return true;
       },
-      clipboardSerializer: copiedAs,
+      clipboardSerializer: new Copier((node) => [...shownPictures.current].find((p) => p.node.eq(node))?.asData() ?? null),
       clipboardTextSerializer: copiedText,
       handlePaste(view, event) {
         const data = event.clipboardData;
@@ -1047,7 +1089,16 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           picture(data);
           return true;
         }
-        const { blocks, pictures: left } = readCopied(data?.getData('text/html') ?? '', plain);
+        const { blocks, pictures: left, id } = readCopied(data?.getData('text/html') ?? '', plain);
+        const held = plain ? null : heldCopy(id, file);
+        if (held) {
+          const pictures = () => shownView.current.source.split('image(').length;
+          const before = pictures();
+          void run((bb, state) => replaceSelection(text, blocks ?? [])(bb, state).map((e) => (e.op === 'pasteRich' ? { ...e, op: 'pasteHeld', held } : e))).then((refused) => {
+            if (refused === null && left > 0 && pictures() <= before) latest.current.onRefused('Only the words went in. A picture goes between paragraphs, not in a heading, a list or a table.');
+          });
+          return true;
+        }
         // An address on its own is a link, unless it goes into another's words.
         const alone = text.trim();
         const address = plain || blocks || /\s/.test(alone) ? null : addressIn(alone);
@@ -1121,6 +1172,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (!clicking.current) queueMicrotask(() => !view.isDestroyed && view.hasFocus() && view.focus());
           return false;
         },
+        // Before any of it goes on the clipboard.
+        copy: remember,
+        cut: remember,
         dragstart(view) {
           latest.current.onDrag?.(pressedOn.current ?? selectedIn(built.current, view.state));
           return false;
@@ -1382,6 +1436,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // is selected first, and the next press takes it out.
             const beside = key === 'Backspace' && sel.head === block.pmFrom ? bb.blocks[bb.blocks.indexOf(block) - 1] : key === 'Delete' && sel.head === block.pmTo && !block.blank ? bb.blocks[bb.blocks.indexOf(block) + 1] : undefined;
             if (beside?.piece === 'pagebreak') return [{ op: 'removePiece', block: beside.index }];
+            // So is a picture, a table or a chart.
+            const card = beside && !block.blank ? state.doc.resolve(beside.pmFrom) : null;
+            const figure = card?.nodeAfter?.type.name === 'figure' ? card.pos : card && card.depth > 0 && card.node(1).type.name === 'figure' ? card.before(1) : null;
+            if (figure !== null && block.role === 'block') {
+              v.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, figure)).scrollIntoView());
+              return [];
+            }
             if (beside?.piece && !block.blank) {
               v.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, beside.pmFrom)));
               return [];

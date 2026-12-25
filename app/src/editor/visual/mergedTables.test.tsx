@@ -9,7 +9,7 @@ import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { readClipboard } from './clipboard.ts';
-import { copiedAs, copiedText } from './copied.ts';
+import { Copier, copiedText } from './copied.ts';
 import { TableTools } from './FigureTools.tsx';
 import { VisualEditor } from './VisualEditor.tsx';
 import type { VisualEditorHandle } from './VisualEditor.tsx';
@@ -77,7 +77,7 @@ it('is copied as a table, which a spreadsheet and Quoin itself can read', () => 
   const { doc } = build(view);
   const all = doc.slice(0, doc.content.size);
   const html = document.createElement('div');
-  html.append(copiedAs.serializeFragment(all.content));
+  html.append(new Copier().serializeFragment(all.content));
   const [table] = readClipboard(html.innerHTML)!;
   const spans = table!.type === 'table' ? table!.rows.map((row) => row.map((c) => [c.columns, c.rows])) : [];
   expect(table).toMatchObject({ type: 'table', header: 2 });
@@ -103,7 +103,10 @@ it('keeps the tools used most in sight and the rest under More', async () => {
   expect(within(more).getByRole('button', { name: 'Move row up' })).toHaveProperty('disabled', true);
   await user.click(within(more).getByRole('button', { name: 'Move row down' }));
   const { start: from, end: to } = cellOf('North').cell!.table;
-  expect(apply.mock.calls.map(([e]) => e)).toEqual(['alignRight', 'split', 'rowDown'].map((change) => ({ op: 'changeTable', from, to, row: 2, column: 0, change })));
+  expect(apply.mock.calls.slice(0, 3).map(([e]) => e)).toEqual(['alignRight', 'split', 'rowDown'].map((change) => ({ op: 'changeTable', from, to, row: 2, column: 0, change })));
+  await user.click(within(bar).getByRole('button', { name: 'More' }));
+  await user.click(screen.getByRole('button', { name: 'Delete table' }));
+  expect(apply).toHaveBeenLastCalledWith({ op: 'removePiece', block: 0 });
   // A cell of its own that ends its row has nothing to split or to merge with.
   rerender(show('6'));
   expect(within(bar).queryByRole('button', { name: 'Split cell' })).toBeNull();

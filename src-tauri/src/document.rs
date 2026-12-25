@@ -1450,6 +1450,9 @@ pub fn editor_edit<R: Runtime>(
         let known = known_names(open, &path);
         crate::clip::settle(blocks, &|name| known.contains(name));
     }
+    if let Edit::PasteHeld { held, .. } = &mut edit {
+        held.known = known_names(open, &path);
+    }
     if let Edit::AddChapter {
         at,
         chapter,

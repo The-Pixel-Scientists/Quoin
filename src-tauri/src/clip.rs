@@ -601,6 +601,112 @@ mod tests {
         );
     }
 
+    /// What is copied in Quoin from the first `<<` to `>>` in `src`, with
+    /// `known` in the document it is pasted in.
+    fn held(src: &str, known: &[&str]) -> Result<String, EditError> {
+        let from = src.find("<<").unwrap();
+        let to = src.find(">>").unwrap() - 2;
+        let doc = Document::open(src.replace("<<", "").replace(">>", ""), Config::default());
+        doc.held(from..to, &known.iter().map(|k| k.to_string()).collect())
+    }
+
+    #[test]
+    fn a_copy_in_quoin_keeps_pictures_names_and_other_typst() {
+        let figure = "#figure(image(\"a.png\", alt: \"A\"), caption: [Cap]) <fig:a>";
+        let all = format!(
+            "One *two <<three* x.\n\n{figure}\n\n#let y = 3\n\n#lorem(5)\n\nSee @fig:a _more>> words_.\n"
+        );
+        assert_eq!(
+            held(&all, &[]).unwrap(),
+            format!("*three* x.\n\n{figure}\n\n\n\n#lorem(5)\n\nSee @fig:a _more_")
+        );
+        // The name stays with the one that has it.
+        let again = held(&all, &["fig:a"]).unwrap();
+        assert!(again.contains("caption: [Cap])\n"), "{again}");
+        // A heading and an item stay what they are, taken from their start.
+        assert_eq!(
+            held("= <<Head\n\n- a\n- b>> c\n", &[]).unwrap(),
+            "= Head\n\n- a\n- b"
+        );
+        assert_eq!(
+            held("= He<<ad\n\n- a\n- b>> c\n", &[]).unwrap(),
+            "ad\n\n- a\n- b"
+        );
+        // So does a title, and a paragraph set in the middle.
+        let title = "#title[<<A *b*]\n\n#align(center)[Mid>>]\n";
+        assert_eq!(
+            held(title, &[]).unwrap(),
+            "#title[A *b*]\n\n#align(center)[Mid]"
+        );
+        assert!(held("#title[A <<b]\n\n#lorem(5)>>\n", &[]).is_err());
+        // Part of a caption, or a name that is nowhere, is not whole.
+        assert!(
+            held(
+                "#figure(image(\"a.png\"), caption: [C<<ap])\n\nMore>>.\n",
+                &[]
+            )
+            .is_err()
+        );
+        assert!(held("<<See @gone.>>\n", &[]).is_err());
+        assert!(held("<<See @gone.>>\n", &["gone"]).is_ok());
+    }
+
+    #[test]
+    fn all_of_a_document_goes_back_after_a_cut() {
+        let start = "#set page(paper: \"a4\")\n\n";
+        let words = "#title[Tides]\n\n#set page(flipped: true)\n\n#outline()\n\n= One\n\nWords.\n\n#set page(flipped: false)\n\nLast.\n";
+        let src = format!("{start}{words}");
+        let mut doc = Document::open(src.as_str(), Config::default());
+        let (from, to) = (src.find("Tides").unwrap(), src.rfind('\n').unwrap());
+        doc.apply(&doc.delete_range(from..to).unwrap()).unwrap();
+        assert_eq!(doc.source(), format!("{start}#title[]\n"));
+        let held = (start.len()..src.len(), from - start.len()..to - start.len());
+        let at = doc.source().find(']').unwrap();
+        let (patch, _) = doc
+            .paste_held(at, &src[held.0], held.1, &HashSet::new())
+            .unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), src);
+        // Plain words of many lines do not all go in the title.
+        let text = "One\n\nTwo\n\nThree";
+        assert_eq!(
+            pasted("#title[A |b]\n\nC.\n", serde_json::json!([]), text),
+            "#title[A Oneb]\n\nTwo\n\nThree\n\nC.\n"
+        );
+        assert_eq!(
+            pasted("#title[|]\n", serde_json::json!([]), text),
+            "#title[One]\n\nTwo\n\nThree\n"
+        );
+        assert_eq!(
+            pasted("#title[|]\n", serde_json::json!([]), "- a\n- b"),
+            "#title[]\n\n- a\n- b\n"
+        );
+    }
+
+    #[test]
+    fn a_pasted_picture_has_the_cursor_under_it_and_a_deleted_one_leaves_no_gap() {
+        let figure = "#figure(image(\"a.png\"), caption: [Cap]) <fig:a>";
+        let paste = |src: &str, at: usize| {
+            let mut doc = Document::open(src, Config::default());
+            let made = doc.paste_held(at, figure, 0..figure.len(), &HashSet::new());
+            let (patch, caret) = made.unwrap();
+            doc.apply(&patch).unwrap();
+            let mut now = doc.source().to_string();
+            now.insert(caret, '|');
+            now
+        };
+        assert_eq!(
+            paste("One.\n\nTwo.\n", 4),
+            format!("One.\n\n{figure}\n\n|Two.\n")
+        );
+        assert_eq!(paste("One.\n", 4), format!("One.\n\n{figure}\n\n|\n"));
+        let src = format!("One.\n\n{figure}\n\nTwo.\n");
+        let mut doc = Document::open(src, Config::default());
+        let (patch, _) = doc.remove_piece(2).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), "One.\n\nTwo.\n");
+    }
+
     #[test]
     fn highlighted_and_coloured_words_keep_what_they_have() {
         let words = serde_json::json!([{"type": "paragraph", "runs": [
