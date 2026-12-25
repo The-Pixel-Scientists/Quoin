@@ -82,6 +82,7 @@ pub fn check(imported: &Imported) {
                 && !t.starts_with("#show title: set align(")
                 && *t != quoin_source::TITLE_ACROSS.trim_end()
                 && !t.starts_with("#show math.equation")
+                && *t != quoin_source::LONG_TABLES.trim_end()
                 && !t.starts_with("#show link: ")
                 && !t.starts_with("#show table: ")
                 && !t.starts_with("#line(")

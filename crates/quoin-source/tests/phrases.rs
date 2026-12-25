@@ -260,3 +260,16 @@ fn corpus_edits_round_trip() {
     }
     assert!(edits > 50, "only {edits} edits tried");
 }
+
+#[test]
+fn words_written_over_a_prompt_are_the_documents_own() {
+    let mut config = Config::default();
+    config
+        .add_declarations("[tool.quoin]\nprompts = [\"prompt\"]\n")
+        .unwrap();
+    let mut d = Document::open("#prompt[Dear name,]\n\nYours,\n", config);
+    let p = d.replace_phrase(None, "Dear name,", "Dear Maria,").unwrap();
+    d.apply(&p).unwrap();
+    assert_eq!(d.source(), "Dear Maria,\n\nYours,\n");
+    assert!(!d.view().iter().any(|b| b.prompt));
+}

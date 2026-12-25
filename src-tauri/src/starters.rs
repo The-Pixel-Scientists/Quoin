@@ -982,6 +982,7 @@ mod tests {
                         "#show: ",
                         "#show link: ",
                         "#show table: ",
+                        "#show figure.where(kind: table): ",
                         "#import \"template/",
                     ]
                     .iter()
@@ -989,6 +990,36 @@ mod tests {
                 })
                 .collect();
             assert!(locked.is_empty(), "{}: {locked:?}", s.id);
+        }
+    }
+
+    #[test]
+    fn a_long_table_goes_on_over_the_pages_of_every_starter() {
+        let cells: String = (0..150).map(|n| format!("[{n}], [Hull], ")).collect();
+        let table = format!(
+            "\n#figure(table(columns: 2, table.header([No], [Port]), {cells}), caption: [Ports])\n"
+        );
+        for s in SHIPPED {
+            let tmp = tempfile::tempdir().unwrap();
+            let doc = tmp.path().join("doc");
+            create(&doc, s.id, tmp.path()).unwrap();
+            // Among the writing, and not in a part that stays whole.
+            let main = mapped(s).slots().into_iter().find(|x| x.main);
+            let marker = main.map(|x| format!("#slot(\"{}\")\n", x.name));
+            let text = match marker {
+                Some(m) => s.main.replacen(&m, &format!("{m}{table}"), 1),
+                None => format!("{}{table}", s.main),
+            };
+            assert!(text.contains(&table));
+            fs::write(doc.join(MAIN_FILE), text).unwrap();
+            let mut compiler = Compiler::open(&Location::find(&doc).unwrap()).unwrap();
+            let drawn = compiler.compile(&Default::default());
+            assert!(
+                drawn.diagnostics.is_empty(),
+                "{}: {:?}",
+                s.id,
+                drawn.diagnostics
+            );
         }
     }
 
@@ -1064,7 +1095,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_slots_show_in_the_preview_and_never_in_an_export() {
+    fn empty_slots_and_prompts_show_in_the_preview_and_never_in_an_export() {
         let dir = temp("slots");
         for s in SHIPPED.iter().filter(|s| s.template.is_some()) {
             let doc = dir.join(s.id);
@@ -1077,6 +1108,12 @@ mod tests {
                 .map(|x| x.hint.clone())
                 .collect();
             assert!(!hints.is_empty(), "{}", s.id);
+            let new = mapped(s);
+            let prompts: Vec<String> = (0..new.blocks().len())
+                .filter_map(|b| new.prompt(b))
+                .map(|(_, words)| new.source()[words].to_string())
+                .collect();
+            assert!(!prompts.is_empty(), "{}", s.id);
             let sizes: Vec<(f64, f64)> = compiler
                 .compile(&Default::default())
                 .pages
@@ -1084,15 +1121,21 @@ mod tests {
                 .iter()
                 .map(|p| (p.width, p.height))
                 .collect();
-            // Compared without spaces: a line may break inside a hint.
-            let bare = |t: &str| t.replace(char::is_whitespace, "");
+            // Compared without spaces and hyphens: a line may break inside a
+            // hint, and in a word of a prompt.
+            let bare = |t: &str| {
+                t.replace(
+                    |c: char| c.is_whitespace() || "-\u{ad}\u{2010}".contains(c),
+                    "",
+                )
+            };
             let page: String = (0..sizes.len())
                 .filter_map(|n| compiler.page_text(n))
                 .map(|t| bare(&t))
                 .collect();
             let web = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
             let web = String::from_utf8(web[0].clone()).unwrap();
-            for hint in &hints {
+            for hint in hints.iter().chain(&prompts) {
                 assert!(page.contains(&bare(hint)), "{}: {hint} not shown", s.id);
                 assert!(!web.contains(hint.as_str()), "{}: {hint} exported", s.id);
             }

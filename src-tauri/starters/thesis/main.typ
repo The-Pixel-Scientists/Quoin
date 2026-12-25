@@ -30,24 +30,24 @@
 
 = Introduction
 
-The question, why it matters and how the thesis answers it.
+#prompt[The question, why it matters and how the thesis answers it.]
 
 = Literature review
 
-What is already known, and what is missing.
+#prompt[What is already known, and what is missing.]
 
 = Methods
 
-What you did, in enough detail that someone else could do it again.
+#prompt[What you did, in enough detail that someone else could do it again.]
 
 = Results
 
-What you found.
+#prompt[What you found.]
 
 = Discussion
 
-What the results mean and where they fall short.
+#prompt[What the results mean and where they fall short.]
 
 = Conclusion
 
-What the thesis adds, and what should come next.
+#prompt[What the thesis adds, and what should come next.]

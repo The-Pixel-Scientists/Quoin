@@ -35,6 +35,7 @@ impl Document {
         let named = |list: &[String]| list.iter().any(|n| n == TITLE);
         !named(&self.config.template_functions)
             && !named(&self.config.paragraph_styles)
+            && !named(&self.config.prompts)
             && !named(&local_names(self.syntax()))
     }
 

@@ -25,6 +25,9 @@ pub struct BlockView {
     /// paragraph style the template declares (#17).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// A template's words that say what to write here (#363).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prompt: bool,
     /// The slot this block starts, when it is one of the template's slot
     /// markers, `#slot("...")` (#30).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -279,6 +282,7 @@ impl Document {
                 depth: b.depth,
                 inlines,
                 style: self.paragraph_style(index),
+                prompt: self.is_prompt(index),
                 slot: self.slot_marker(index),
             });
         }

@@ -20,6 +20,13 @@ const DOCUMENTS: &[&str] = &[
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
 ];
 
+/// A template's prompts (#363). They have no letters, which a key may take.
+const PROMPTS: &[&str] = &[
+    "#prompt[12 34.]",
+    "#slot(\"body\")\n\n= Head\n\n#prompt[12 34.]\n\n= Next\n\nWords.\n\n#prompt[56 *78*]\n\n#prompt[90]\n",
+    "- One\n\n#prompt[12.]\n- Two\n#prompt[34.]\nThree\n",
+];
+
 const TYPED: &[&str] = &[
     "a",
     "two words",
@@ -225,9 +232,9 @@ fn copied(view: &View, at: usize, to: usize, place: usize) -> Edit {
     edit
 }
 
-fn write(source: &str, seed: u64) {
+fn write(source: &str, seed: u64, config: Config) {
     let mut dice = Dice(seed * 0x9E37_79B9 + 1);
-    let mut doc = EditorDoc::with(source, Config::default());
+    let mut doc = EditorDoc::with(source, config);
     let mut done = Vec::new();
     for _ in 0..12 {
         let view = doc.view(None);
@@ -327,7 +334,15 @@ fn write(source: &str, seed: u64) {
 fn random_keys_lose_no_words() {
     for seed in 1..=100 {
         for source in DOCUMENTS {
-            write(source, seed);
+            write(source, seed, Config::default());
+        }
+        for source in PROMPTS {
+            let config = Config {
+                prompts: vec!["prompt".into()],
+                template_functions: vec!["prompt".into(), "slot".into()],
+                ..Config::default()
+            };
+            write(source, seed, config);
         }
     }
 }

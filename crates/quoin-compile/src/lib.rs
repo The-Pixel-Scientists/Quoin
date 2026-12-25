@@ -42,6 +42,7 @@ mod latex_numbers;
 mod letterhead;
 mod links;
 mod look;
+mod lost;
 mod math_lines;
 mod maths;
 mod numbers;
@@ -53,6 +54,7 @@ mod pptx;
 mod print;
 mod references;
 mod remarks;
+pub use lost::Fix;
 pub use references::{Beside, Numbered, Printed};
 pub use remarks::{Remark, Said};
 mod rules;
@@ -61,6 +63,7 @@ pub mod sources;
 mod stories;
 mod turns;
 mod web;
+mod web_look;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -409,6 +412,9 @@ pub struct Diagnostic {
     /// is not on this computer (#190).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
+    /// What Quoin can do about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
 }
 
 /// What Typst says when a package is not in its folders, up to the name.
@@ -567,7 +573,10 @@ impl Started {
         let warned = self.world.typeset(self.again);
         let mut diagnostics = self.world.warnings(&warned.warnings);
         let (pages, document) = match warned.output {
-            Ok(document) => (Some(draw(&document, known)), Some(document)),
+            Ok(document) => {
+                diagnostics.extend(lost::lost(&document, &self.world));
+                (Some(draw(&document, known)), Some(document))
+            }
             Err(errors) => {
                 diagnostics.splice(0..0, errors.iter().map(|d| self.world.diagnostic(d)));
                 (None, None)
@@ -762,7 +771,10 @@ impl Compiler {
         self.set = Some(self.changes);
         let mut diagnostics = self.world.warnings(&warned.warnings);
         match warned.output {
-            Ok(document) => (Some(Pages(document)), diagnostics),
+            Ok(document) => {
+                diagnostics.extend(lost::lost(&document, &self.world));
+                (Some(Pages(document)), diagnostics)
+            }
             Err(errors) => {
                 diagnostics.splice(0..0, errors.iter().map(|d| self.world.diagnostic(d)));
                 (None, diagnostics)
@@ -898,36 +910,48 @@ impl Compiler {
     }
 
     /// The formats that take the text and not the pages, each written from
-    /// Typst's HTML document. `None` for one drawn page by page.
+    /// Typst's HTML document. `None` for one drawn page by page. `drawn` is
+    /// the pages to go by, or those last shown.
     fn export_text(
         &self,
         format: &ExportFormat,
         remarks: &[Remark],
+        drawn: Option<&PagedDocument>,
     ) -> Option<Result<Vec<u8>, Vec<Diagnostic>>> {
+        let drawn = drawn.or(self.last.as_ref());
         type Writer<'a> =
             &'a dyn Fn(&typst_html::HtmlDocument, &dyn World) -> Result<Vec<u8>, String>;
         let word = |document: &typst_html::HtmlDocument, world: &dyn World| {
-            let running = docx_edges::running(world, self.last.as_ref());
-            let pages = docx_contents::pages(self.last.as_ref());
-            let mut look = look::Look::of(world, self.last.as_ref());
+            let running = docx_edges::running(world, drawn);
+            let pages = docx_contents::pages(drawn);
+            let mut look = look::Look::of(world, drawn);
             look.own = self.own_styles();
             let mut document = document.clone();
             remarks::mark(&mut document, world, remarks)?;
-            let paper = turns::Paper::of(world, document.root(), self.last.as_ref(), &look);
-            let indexes = index::lines(self.last.as_ref());
+            let paper = turns::Paper::of(world, document.root(), drawn, &look);
+            let indexes = index::lines(drawn);
             let marked = (pages, indexes);
             let template = look.is_dressed();
-            let letterhead = letterhead::of(&self.world, self.last.as_ref(), &running, template);
+            let letterhead = letterhead::of(&self.on_paper(), drawn, &running, template);
             let running = (&running, letterhead.as_ref());
             docx::docx(&document, world, running, marked, &look, paper, remarks)
         };
         let (what, write): (&str, Writer) = match format {
-            ExportFormat::Html => ("web page", &|document, _| web::web_page(document)),
+            ExportFormat::Html => ("web page", &|document, world| {
+                let look = look::Look::of(world, drawn);
+                web::web_page(document, &look, world)
+            }),
             ExportFormat::Docx => ("Word document", &word),
-            ExportFormat::Pptx => ("slides", &pptx::pptx),
-            ExportFormat::Epub => ("EPUB", &|document, _| epub::epub(document, now_utc())),
+            ExportFormat::Pptx => ("slides", &|document, world| {
+                let look = look::Look::of(world, drawn);
+                pptx::pptx(document, &look, world)
+            }),
+            ExportFormat::Epub => ("EPUB", &|document, world| {
+                let look = look::Look::of(world, drawn);
+                epub::epub(document, &look, now_utc())
+            }),
             ExportFormat::Latex => ("LaTeX", &|document, world| {
-                let look = look::Look::of(world, self.last.as_ref());
+                let look = look::Look::of(world, drawn);
                 latex::latex(document, &look, world)
             }),
             ExportFormat::Pdf { .. }
@@ -947,7 +971,7 @@ impl Compiler {
             styles: Some(own_styles::StandIn::new(match format {
                 ExportFormat::Docx => own_styles::As::Name,
                 _ => {
-                    let look = look::Look::of(&self.world, self.last.as_ref());
+                    let look = look::Look::of(&self.world, drawn);
                     own_styles::As::Look(look.points())
                 }
             })),
@@ -969,7 +993,7 @@ impl Compiler {
                     if look.columns > 1 {
                         across::settle(&mut document);
                     }
-                    if let (Some(sheet), Some(drawn)) = (look.sheet(), &self.last) {
+                    if let (Some(sheet), Some(drawn)) = (look.sheet(), drawn) {
                         sizes::as_drawn(&mut document, drawn, sheet.by);
                     }
                 }
@@ -985,6 +1009,7 @@ impl Compiler {
                         range: None,
                         hints: Vec::new(),
                         package: None,
+                        fix: None,
                     }]
                 })
             });
@@ -997,19 +1022,42 @@ impl Compiler {
         source.map_or(Vec::new(), |s| quoin_source::own_styles(&s))
     }
 
-    /// Draws the pages, where they never were and `format` takes something
-    /// from how they look.
-    fn draw_for(&mut self, format: &ExportFormat) {
-        let takes = matches!(format, ExportFormat::Docx | ExportFormat::Latex);
+    /// The document as it is printed.
+    fn on_paper(&self) -> ExportWorld<'_> {
+        ExportWorld {
+            document: &self.world,
+            library: &self.world.libraries.pages,
+            marked: None,
+            styles: None,
+            read: None,
+        }
+    }
+
+    /// The pages, where `format` takes something from how they look: drawn
+    /// if they never were, and in a document made with a template as they
+    /// are printed. Its preview also says what goes in each empty slot.
+    fn draw_for(&mut self, format: &ExportFormat) -> Option<PagedDocument> {
+        let takes = matches!(
+            format,
+            ExportFormat::Docx
+                | ExportFormat::Latex
+                | ExportFormat::Html
+                | ExportFormat::Epub
+                | ExportFormat::Pptx
+        );
         if takes && self.last.is_none() {
             self.compile(&HashSet::new());
         }
+        if !takes || dress::file(&self.world, "lib.typ").is_none() {
+            return None;
+        }
+        typst::compile(&self.on_paper()).output.ok()
     }
 
     /// Writes the document as a Word file with `remarks` as its comments.
     pub fn export_with_remarks(&mut self, remarks: &[Remark]) -> Result<Vec<u8>, Vec<Diagnostic>> {
-        self.draw_for(&ExportFormat::Docx);
-        self.export_text(&ExportFormat::Docx, remarks)
+        let drawn = self.draw_for(&ExportFormat::Docx);
+        self.export_text(&ExportFormat::Docx, remarks, drawn.as_ref())
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 
@@ -1027,17 +1075,11 @@ impl Compiler {
         format: &ExportFormat,
         remarks: &[Remark],
     ) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
-        self.draw_for(format);
-        if let Some(written) = self.export_text(format, remarks) {
+        let drawn = self.draw_for(format);
+        if let Some(written) = self.export_text(format, remarks, drawn.as_ref()) {
             return written.map(|file| vec![file]);
         }
-        let world = ExportWorld {
-            document: &self.world,
-            library: &self.world.libraries.pages,
-            marked: None,
-            styles: None,
-            read: None,
-        };
+        let world = self.on_paper();
         let warned = typst::compile::<PagedDocument>(&world);
         let document = warned.output.map_err(|e| {
             e.iter()
@@ -1056,6 +1098,7 @@ impl Compiler {
                         range: None,
                         hints: e.hints().iter().map(|h| h.to_string()).collect(),
                         package: None,
+                        fix: None,
                     }]
                 })?;
                 let options = typst_pdf::PdfOptions {
@@ -1081,6 +1124,7 @@ impl Compiler {
                             range: None,
                             hints: Vec::new(),
                             package: None,
+                            fix: None,
                         }]
                     })
             }
@@ -1102,6 +1146,7 @@ impl Compiler {
                         range: None,
                         hints: Vec::new(),
                         package: None,
+                        fix: None,
                     }]
                 })?;
                 Ok(vec![marked])
@@ -1118,6 +1163,7 @@ impl Compiler {
                             range: None,
                             hints: vec![],
                             package: None,
+                            fix: None,
                         }]
                     })
                 })
@@ -1471,6 +1517,7 @@ impl QuoinWorld {
             range,
             hints: d.hints.iter().map(|h| h.v.to_string()).collect(),
             package: missing_package(&d.message),
+            fix: None,
         }
     }
 }

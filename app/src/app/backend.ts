@@ -48,6 +48,8 @@ export interface Diagnostic {
   hints?: string[];
   /** A package of Typst Universe that is not on this computer (issue #190). */
   package?: string;
+  /** What Quoin can do about it: let long tables go on over the pages (issue #359). */
+  fix?: 'longTables';
 }
 
 /** A frame on a page and its call in the source (issue #34). Lengths are points from the page's top left corner. */

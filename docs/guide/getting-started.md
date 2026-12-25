@@ -69,6 +69,10 @@ they will in the finished document.
 - For a wide table, put a page break before it, click the break and tick **Turn the
   pages after it on their side**. Do the same after the table to turn them upright
   again. To have the whole document on its side, choose that in **Settings**.
+- A long table goes on over the pages, with its header row at the top of each. A short
+  one stays in one piece. In a document from before this, Quoin says when rows are
+  lost at the foot of a page, and **Let it go on over the pages** puts it right. It
+  also says when words run off the paper.
 - With the cursor in a table, its tools show above the page: add a row or a column,
   merge a cell with the next one, and have a column stand on the left, in the middle
   or on the right. **More** has the rest: move, sort and delete rows and columns, the

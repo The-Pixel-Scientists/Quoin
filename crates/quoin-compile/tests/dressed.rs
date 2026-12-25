@@ -198,3 +198,40 @@ fn no_word_is_broken_in_a_narrow_column() {
     assert!(widths[2] >= 700, "{widths:?}");
     assert!(widths[0] > widths[2], "{widths:?}");
 }
+
+#[test]
+fn what_only_the_preview_says_has_no_part_in_the_look() {
+    let root = tempfile::tempdir().unwrap();
+    let all = common::templates(root.path());
+    let (_, folder, _) = all.iter().find(|(n, ..)| n == "letter").unwrap();
+    // Nothing is written yet but a word, under a long prompt in grey.
+    let start = "#import \"template/lib.typ\": *\n#show: letter\n\n#slot(\"sender\")\n\n#slot(\"body\")\n\n";
+    let prompt = "#prompt[Say why you are writing, in as many words as that takes.]\n\n";
+    std::fs::write(folder.join("main.typ"), format!("{start}{prompt}Yes.\n")).unwrap();
+    let files = export(folder, &ExportFormat::Docx);
+    let styles = text(&files, "word/styles.xml");
+    let words = styles.lines().find(|l| l.starts_with("<w:docDefaults>"));
+    let words = words.unwrap();
+    assert!(words.contains("w:ascii=\"Source Serif 4\""), "{words}");
+    assert!(!words.contains("<w:color"), "{words}");
+    let body = text(&files, "word/document.xml");
+    assert!(body.contains("Yes.") && !body.contains("Say why"), "{body}");
+}
+
+#[test]
+fn an_abstract_of_a_heading_alone_ends_too() {
+    let root = tempfile::tempdir().unwrap();
+    let all = common::templates(root.path());
+    let (_, folder, _) = all.iter().find(|(n, ..)| n == "article").unwrap();
+    let source = "#import \"template/lib.typ\": *\n#show: article\n\n#slot(\"title\")\n\nTides\n\n#slot(\"abstract\")\n\n== In short\n\n#slot(\"body\")\n\n= Start\n\nWords.\n";
+    std::fs::write(folder.join("main.typ"), source).unwrap();
+    let files = export(folder, &ExportFormat::Latex);
+    let tex = files.keys().find(|n| n.ends_with(".tex")).unwrap();
+    let tex = text(&files, tex);
+    let count = |what: &str| tex.matches(what).count();
+    assert_eq!(
+        (count("\\begin{abstract}"), count("\\end{abstract}")),
+        (1, 1),
+        "{tex}"
+    );
+}

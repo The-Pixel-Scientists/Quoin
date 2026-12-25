@@ -299,7 +299,7 @@ function spellingMarks(doc: PMNode, misspelt: ReadonlySet<string>, words: WordRe
   if (misspelt.size === 0) return marks;
   words.next();
   doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
+    if (!node.isTextblock || node.attrs['prompt']) return !node.isTextblock;
     // Atoms count as one character, so offsets match positions.
     for (const w of words.read(node.textBetween(0, node.content.size, undefined, '\ufffc'))) {
       if (misspelt.has(w.word)) marks.push(Decoration.inline(pos + 1 + w.index, pos + 1 + w.index + w.word.length, { class: 'q-misspelt' }));
@@ -370,20 +370,55 @@ function pastHidden(state: EditorState, hide: boolean, back = false): Selection 
   return null;
 }
 
+/** Whether what is selected is one of the template's prompts, all of it (issue #363). */
+const onPrompt = ({ $from, $to, empty }: Selection): boolean => !empty && $from.parent.attrs['prompt'] === true && $from.parentOffset === 0 && $to.pos === $from.end();
+
+/** A prompt is chosen as a whole when the cursor gets there, so that what is typed takes its place. */
+function wholePrompt({ doc, selection: sel }: EditorState): Selection | null {
+  if (!(sel instanceof TextSelection) || !sel.empty || !sel.$head.parent.attrs['prompt'] || sel.$head.parent.content.size === 0) return null;
+  return TextSelection.create(doc, sel.$head.start(), sel.$head.end());
+}
+
+/** The prompt after the one that is chosen, or before it, in what the same slot holds. */
+function besidePrompt({ doc, selection: sel }: EditorState, back: boolean): Selection | null {
+  const step = back ? -1 : 1;
+  for (let n = sel.$from.index(0) + step, at = back ? sel.$from.before(1) : sel.$from.after(1); n >= 0 && n < doc.childCount; n += step) {
+    const node = doc.child(n);
+    if (node.type.name === 'slot') return null;
+    if (back) at -= node.nodeSize;
+    if (node.attrs['prompt']) return Selection.near(doc.resolve(at + 1));
+    if (!back) at += node.nodeSize;
+  }
+  return null;
+}
+
+/**
+ * The prompt under the paragraph or heading that the cursor is at the end
+ * of. Enter goes on to it, so that none is left behind.
+ */
+function nextPrompt({ doc, selection: sel }: EditorState): Selection | null {
+  if (!(sel instanceof TextSelection) || !sel.empty || sel.$head.depth !== 1) return null;
+  const { parent } = sel.$head;
+  if (!['paragraph', 'heading'].includes(parent.type.name) || parent.content.size === 0 || sel.head !== sel.$head.end()) return null;
+  const after = sel.$head.after(1);
+  return doc.resolve(after).nodeAfter?.attrs['prompt'] ? Selection.near(doc.resolve(after + 1)) : null;
+}
+
 /**
  * Where an arrow key leads when the name of one of the template's slots is
- * in the way. The web view stops beside a name, where the next words would
- * go in the slot before it.
+ * in the way, or from a prompt. The web view stops beside a name, where the
+ * next words would go in the slot before it.
  */
 function pastSlot(view: PMView, key: string): Selection | null {
   const back = key === 'ArrowUp' || key === 'ArrowLeft';
   if (!back && key !== 'ArrowDown' && key !== 'ArrowRight') return null;
   const { doc, selection: sel } = view.state;
   const across = key === 'ArrowLeft' || key === 'ArrowRight';
-  if (sel instanceof TextSelection && (!sel.empty || !view.endOfTextblock(across ? (back ? 'backward' : 'forward') : back ? 'up' : 'down'))) return null;
+  const prompt = onPrompt(sel);
+  if (!prompt && sel instanceof TextSelection && (!sel.empty || !view.endOfTextblock(across ? (back ? 'backward' : 'forward') : back ? 'up' : 'down'))) return null;
   const $at = back ? sel.$from : sel.$to;
   const $edge = $at.depth > 0 ? doc.resolve(back ? $at.before(1) : $at.after(1)) : $at;
-  if ((back ? $edge.nodeBefore : $edge.nodeAfter)?.type.name !== 'slot') return null;
+  if (!prompt && (back ? $edge.nodeBefore : $edge.nodeAfter)?.type.name !== 'slot') return null;
   return Selection.findFrom($edge, back ? -1 : 1);
 }
 
@@ -394,7 +429,10 @@ function pastSlot(view: PMView, key: string): Selection | null {
  */
 export function besideSlot(state: EditorState, back: boolean): Selection | null {
   const { doc, selection: sel } = state;
-  if (!(sel instanceof TextSelection) || !sel.empty) return null;
+  const prompt = onPrompt(sel);
+  if (!(sel instanceof TextSelection) || !(sel.empty || prompt)) return null;
+  const beside = prompt && besidePrompt(state, back);
+  if (beside) return beside;
   const held: { from: number; to: number; blocks: number }[] = [];
   doc.forEach((node, offset) => {
     if (node.type.name === 'slot') held.push({ from: offset + node.nodeSize, to: offset + node.nodeSize, blocks: 0 });
@@ -409,10 +447,46 @@ export function besideSlot(state: EditorState, back: boolean): Selection | null 
   if (n < 0 || !to || to.blocks === 0) return null;
   const first = Selection.findFrom(doc.resolve(held[n]!.from), 1, true)?.from;
   const last = Selection.findFrom(doc.resolve(held[n]!.to), -1, true)?.to;
-  if (sel.head !== last && !(back && sel.head === first)) return null;
+  if (!prompt && sel.head !== last && !(back && sel.head === first)) return null;
   // After a line that is there already, or before several.
   const end = to.blocks === 1;
   return Selection.findFrom(doc.resolve(end ? to.to : to.from), end ? -1 : 1, true);
+}
+
+/** The slots with room for one line: a second would be as large as the title, say. */
+const ONE_LINE = ['title', 'subtitle', 'subject', 'date'];
+
+/**
+ * What Enter does at the end of a template's slot that takes a line or two:
+ * the cursor goes on to the next slot, as in a form, and the letter is not
+ * written in the title. An address has lines of its own, so there it takes
+ * Enter on an empty one, which goes.
+ */
+export function pastLine(state: EditorState, bb: Built): Edit[] | null {
+  const { slots } = bb;
+  const { doc, selection: sel } = state;
+  if (!(sel instanceof TextSelection) || !sel.empty) return null;
+  const block = blockAt(bb, sel.head);
+  if (block?.role !== 'block' || sel.head !== block.pmTo) return null;
+  const at = sel.$head.index(0);
+  // The last of what the slot holds.
+  if (doc.maybeChild(at + 1)?.type.name !== 'slot') return null;
+  let first = at;
+  while (first > 0 && doc.child(first - 1).type.name !== 'slot') first -= 1;
+  const here = slots.findIndex((s) => first > 0 && s.name === doc.child(first - 1).attrs['name']);
+  const slot = slots[here];
+  if (slot?.kind !== 'line') return null;
+  const empty = block.blank && !block.keep;
+  if (!empty && !ONE_LINE.includes(slot.name)) return null;
+  let to = at + 1;
+  while (slots.find((s) => s.name === doc.maybeChild(to)?.attrs['name'])?.kind === 'picture') {
+    to += 1;
+    while (to < doc.childCount && doc.child(to).type.name !== 'slot') to += 1;
+  }
+  const next = doc.maybeChild(to);
+  if (next?.type.name !== 'slot') return null;
+  const go: Edit = { op: 'openSlot', name: next.attrs['name'] as string };
+  return empty && at > first ? [{ op: 'deleteRange', from: block.blank!.start, to: block.blank!.end }, go] : [go];
 }
 
 /**
@@ -727,6 +801,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
       if (skip) drawn = drawn.apply(drawn.tr.setSelection(skip));
+      const prompt = wholePrompt(drawn);
+      if (prompt) drawn = drawn.apply(drawn.tr.setSelection(prompt));
       v.updateState(drawn);
       tellCaret(v.state);
     },
@@ -1094,6 +1170,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         let next = v.state.apply(tr);
         const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
         if (skip) next = next.apply(next.tr.setSelection(skip));
+        const prompt = wholePrompt(next);
+        if (prompt) next = next.apply(next.tr.setSelection(prompt));
         v.updateState(next);
         // What is typed next goes in the new place, not with what waits.
         if (tr.selectionSet) waiting.current = null;
@@ -1420,8 +1498,23 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }
           // A caption, a cell or a part of a frame is one paragraph of text.
           const here = blockAt(built.current, sel.head);
+          if (pastLine(v.state, built.current)) {
+            // Letters on their way go in before it.
+            void run((bb, state) => pastLine(state, bb) ?? []);
+            return true;
+          }
           // An empty paragraph is already the new line Enter would make.
           if (here?.blank) return true;
+          // It makes an empty line of a prompt.
+          if (onPrompt(sel)) {
+            void run(takeSelection);
+            return true;
+          }
+          const prompt = nextPrompt(v.state);
+          if (prompt) {
+            view.dispatch(view.state.tr.setSelection(prompt).scrollIntoView());
+            return true;
+          }
           // A frame on the page holds as many paragraphs as fit (issue #39).
           const onPage = here?.role === 'part' && here.frame?.callee === 'frame';
           // A quotation, or words in the middle, end where the words do; in the middle of them they get another paragraph.

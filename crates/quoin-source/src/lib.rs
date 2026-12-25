@@ -58,6 +58,7 @@ mod sections;
 pub use sections::{Place, Section};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
+mod prompts;
 mod reviewed;
 pub use reviewed::{
     Act, Found, LineKind, NOT_HERE, Paragraph, Proposal, Reviewed, Spot, THING, Take, Why, Written,
@@ -74,7 +75,7 @@ pub use marks::Dressing;
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Running, Side};
-pub use settings::{DocSettings, quote};
+pub use settings::{DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
 pub use table::TableChange;
@@ -175,6 +176,9 @@ pub struct Config {
     /// The template's character styles: functions that style a run of
     /// text inside a paragraph, such as `#term[...]`.
     pub character_styles: Vec<String>,
+    /// The template's prompts: functions that take one content block that
+    /// says what to write there, such as `#prompt[...]` (#363).
+    pub prompts: Vec<String>,
     /// Those of them the document made for itself, and how each looks.
     pub own_styles: Vec<OwnStyle>,
     /// The template's slots, in its order (#30).
@@ -192,6 +196,7 @@ impl Default for Config {
             infer_local: true,
             paragraph_styles: Vec::new(),
             character_styles: Vec::new(),
+            prompts: Vec::new(),
             own_styles: Vec::new(),
             slots: Vec::new(),
             counting: Counting::default(),
@@ -222,7 +227,8 @@ impl Config {
     /// list of names. A file with neither table adds nothing.
     ///
     /// `paragraph-styles` and `character-styles` name the template's styles
-    /// (#17). A style is a function too, so it is also owned. `slots`
+    /// (#17), and `prompts` those that say what to write (#363). Each is
+    /// a function too, so it is also owned. `slots`
     /// lists the template's slots (#30), which a document fills by calling
     /// `slot`, so that is owned with them.
     pub fn add_declarations(&mut self, toml_text: &str) -> Result<(), DeclarationError> {
@@ -249,6 +255,7 @@ impl Config {
             "values",
             "paragraph-styles",
             "character-styles",
+            "prompts",
         ] {
             let Some(v) = table.get(key) else { continue };
             let list = v
@@ -264,6 +271,7 @@ impl Config {
                 let styles = match key {
                     "paragraph-styles" => &mut self.paragraph_styles,
                     "character-styles" => &mut self.character_styles,
+                    "prompts" => &mut self.prompts,
                     _ => continue,
                 };
                 if !styles.iter().any(|f| f == name) {

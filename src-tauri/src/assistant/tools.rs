@@ -93,7 +93,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "read_text",
             "Read the text",
-            "A file's text as a reader sees it, as numbered blocks: headings, paragraphs and list items. Notes, maths and pictures stand in the text, in square brackets or as Typst. A locked block is code Quoin leaves alone; read_source shows it. One with a slot marks where that part of the template starts.",
+            "A file's text as a reader sees it, as numbered blocks: headings, paragraphs and list items. Notes, maths and pictures stand in the text, in square brackets or as Typst. A locked block is code Quoin leaves alone; read_source shows it. One with a slot marks where that part of the template starts. A prompt says what to write there and is never printed: replace all of its text.",
             json!({
                 "file": file,
                 "from": {"type": "integer", "minimum": 0, "description": "The block to start at. A long file is given in parts, each naming the next."},
@@ -667,6 +667,9 @@ pub fn block(b: &BlockView) -> Value {
     }
     if b.depth > 0 {
         out["depth"] = json!(b.depth);
+    }
+    if b.prompt {
+        out["prompt"] = json!(true);
     }
     if let Some(slot) = &b.slot {
         out["slot"] = json!(slot);

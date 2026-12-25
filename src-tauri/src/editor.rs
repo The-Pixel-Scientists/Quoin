@@ -353,6 +353,8 @@ pub enum Edit {
     ReadyReferences {
         kind: String,
     },
+    /// Lets long tables in figures go on over the pages (issue #359).
+    LongTables,
     /// Has the document's bibliography read `file`, adding one at the end
     /// when there is none (#212).
     ListBibliography {
@@ -1171,8 +1173,37 @@ impl EditorDoc {
     }
 
     fn edit_at(&mut self, edit: &Edit, now: Instant) -> Result<View, String> {
+        let Some(ready) = crate::prompts::ready(&self.doc, edit) else {
+            return self.edit_words(edit, now, Vec::new());
+        };
+        let changes: Vec<Change> = (ready.patches.into_iter())
+            .map(|patch| Change {
+                patch,
+                locked: false,
+            })
+            .collect();
+        let back = apply_all(&mut self.doc, &changes).map_err(describe)?;
+        let Some(next) = ready.edit else {
+            let joining = std::mem::take(&mut self.joining);
+            self.keep_run(back, edit, None, joining);
+            return Ok(self.view(Some(ready.caret)));
+        };
+        self.edit_words(&next, now, back.changes.clone())
+            .inspect_err(|_| {
+                let _ = put_back(&mut self.doc, &back.changes);
+            })
+    }
+
+    /// An edit, once no prompt is in its way. `before` undoes what was
+    /// changed for it already.
+    fn edit_words(
+        &mut self,
+        edit: &Edit,
+        now: Instant,
+        before: Vec<Change>,
+    ) -> Result<View, String> {
         let joining = self.joining;
-        let made = self.edit_after(edit, now, Vec::new());
+        let made = self.edit_after(edit, now, before.clone());
         let Err(why) = made else { return made };
         if why != describe(EditError::BreaksSyntax) {
             return Err(why);
@@ -1205,11 +1236,11 @@ impl EditorDoc {
                     false => at,
                 });
         }
-        self.edit_after(&edit, now, back.changes.clone())
-            .map_err(|_| {
-                let _ = put_back(&mut self.doc, &back.changes);
-                why
-            })
+        let first = [back.changes.clone(), before].concat();
+        self.edit_after(&edit, now, first).map_err(|_| {
+            let _ = put_back(&mut self.doc, &back.changes);
+            why
+        })
     }
 
     /// The edit itself. `before` undoes what was changed for it already.
@@ -1306,6 +1337,10 @@ impl EditorDoc {
                 };
             }
             Edit::ReadyReferences { kind } => match d.ready_references(kind) {
+                Some(patch) => Ok(patch),
+                None => return Ok(self.view(None)),
+            },
+            Edit::LongTables => match d.long_tables() {
                 Some(patch) => Ok(patch),
                 None => return Ok(self.view(None)),
             },
@@ -1764,6 +1799,14 @@ impl EditorDoc {
         };
         if patch.range.is_empty() && patch.text.is_empty() {
             // Room already, or in its place already: only the cursor moves.
+            if !before.is_empty() {
+                let back = Step {
+                    changes: before,
+                    assistant: false,
+                    moved: None,
+                };
+                self.keep_run(back, edit, None, joining);
+            }
             return Ok(self.view(set_caret));
         }
         let caret = set_caret.or(match edit {
@@ -1861,6 +1904,7 @@ impl EditorDoc {
                 | Edit::SetPageBreak { .. }
                 | Edit::ListBibliography { .. }
                 | Edit::ReadyReferences { .. }
+                | Edit::LongTables
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
                 | Edit::MoveSection { .. }
@@ -3288,6 +3332,17 @@ mod tests {
         let ready = |kind: &str| Edit::ReadyReferences { kind: kind.into() };
         let once = edit(&mut doc, ready("heading")).source;
         assert_eq!(edit(&mut doc, ready("heading")).source, once);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, source);
+    }
+
+    #[test]
+    fn long_tables_go_on_once_asked() {
+        let source = "#set page(paper: \"a4\")\n\nWords.\n";
+        let mut doc = EditorDoc::open(source, None);
+        let once = edit(&mut doc, Edit::LongTables).source;
+        let rule = quoin_source::LONG_TABLES;
+        assert_eq!(once, format!("#set page(paper: \"a4\")\n{rule}\nWords.\n"));
+        assert_eq!(edit(&mut doc, Edit::LongTables).source, once);
         assert_eq!(edit(&mut doc, Edit::Undo).source, source);
     }
 

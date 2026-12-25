@@ -450,6 +450,28 @@ impl Document {
             .ok_or(EditError::WrongKind)
     }
 
+    /// The brackets around `at`, innermost, of a call that does more than
+    /// dress the words in them, such as a note.
+    pub(crate) fn held_in(&self, at: usize) -> Option<Range<usize>> {
+        let mut found = None;
+        let mut node = LinkedNode::new(self.src.root());
+        let mut dresses = false;
+        loop {
+            match node.kind() {
+                SyntaxKind::FuncCall => dresses = self.call_dresses(&node),
+                SyntaxKind::ContentBlock if !dresses => found = Some(node.range()),
+                _ => {}
+            }
+            let next = node
+                .children()
+                .find(|c| c.range().start < at && at < c.range().end);
+            match next {
+                Some(child) => node = child,
+                None => return found,
+            }
+        }
+    }
+
     /// The bold and italic text, links and other calls that dress words
     /// around `at`, innermost first: the whole of each, what opens it and
     /// what closes it.

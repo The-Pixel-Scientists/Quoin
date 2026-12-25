@@ -48,6 +48,12 @@
 /// They are left out of every export.
 #let previewing = sys.inputs.at("quoin", default: none) == "preview"
 
+/// Says what to write in a paragraph of a new document, such as
+/// `#prompt[Say why you are writing.]`. Quoin puts what is typed there in its
+/// place. Like the names of empty slots it is only in the preview, and left
+/// out of every export.
+#let prompt(body) = if previewing { text(fill: rgb("#6b6b6b"), body) }
+
 /// Takes a document apart into the slots `manifest` (the template's
 /// typst.toml) declares. Anything before the first marker, and any slot the
 /// template does not have, goes into the main slot, so no words are lost.
@@ -172,6 +178,11 @@
   show link: it => if type(it.dest) == str { underline(it) } else { it }
   show figure.caption: set text(font: heads, size: 0.88em)
   show figure: set block(above: 1.6em, below: 1.6em)
+  // A long table goes on over the pages, and a short one stays whole.
+  show figure.where(kind: table): it => context {
+    set block(breakable: measure(width: 75% * page.width / page.columns, it).height > page.height / 2)
+    it
+  }
   set figure(gap: 0.9em)
   set table(stroke: (x, y) => (top: if y <= 1 { 0.7pt + colour(look, "headings") }, bottom: 0.4pt + colour(look, "rule")), inset: (x: 0.6em, y: 0.5em))
   show table: it => if it.children.any(c => c.func() == table.header) {

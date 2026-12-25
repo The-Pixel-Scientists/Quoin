@@ -421,6 +421,13 @@ impl Document {
         Some(self.rule_patch(&rules, line.to_string()))
     }
 
+    /// Patch that lets long tables in figures go on over the pages, or
+    /// nothing where the document says so already.
+    pub fn long_tables(&self) -> Option<Patch> {
+        let there = self.source().contains(LONG_TABLES.trim_end());
+        (!there).then(|| self.settings_patch(LONG_TABLES.to_string()))
+    }
+
     /// Patch that adds the rule `line` to the others.
     pub(crate) fn settings_patch(&self, line: String) -> Patch {
         self.rule_patch(&self.top_rules(), line)
@@ -452,6 +459,11 @@ impl Document {
         }
     }
 }
+
+/// Has a table in a figure go on over the pages when it is more than half
+/// a page high. Typst keeps every figure on one page, and a table too long
+/// for that would lose its last rows. A short one stays in one piece.
+pub const LONG_TABLES: &str = "#show figure.where(kind: table): it => context { set block(breakable: measure(width: 75% * page.width / page.columns, it).height > page.height / 2); it }\n";
 
 /// Every heading and the title, as a show rule names them.
 const HEADINGS: &str = "selector(heading).or(title)";

@@ -178,6 +178,10 @@ the same file back twice: what the document has already is not offered again.
 Slides suit short text. The sample **A garden behind the library** is written
 as a talk, and is a good one to copy from.
 
+The slides take their fonts and colours from the document, as the theme that
+**Design** in PowerPoint changes. The fonts that come with Quoin are not in
+PowerPoint, so Calibri and Cambria stand in for them.
+
 Equations show and can be edited in PowerPoint. Other apps may show them as a
 line of plain text.
 
@@ -185,14 +189,21 @@ line of plain text.
 
 Each top heading starts a chapter. If the document has no title and only one top
 heading, at its start, that is taken as the title and the headings below it start
-the chapters. Readers choose their own font and text size.
+the chapters. Readers choose their own font and text size. The headings have the
+colours of the document where the page is light.
 
 An EPUB needs a title. Quoin uses the one in the document's settings, or the
 first heading if there is none.
 
 ## Web page
 
-You get one file with the pictures inside it. It is laid out for people using a
+You get one file with the pictures inside it. It has the fonts, colours and table
+lines of the document and its template, and fits a phone as well as a large screen.
+A font that is not on the reader's computer gives way to one like it. A wide table
+scrolls by itself. If you write a `style` of your own in Typst, the page has that and
+none of Quoin's.
+
+It is laid out for people using a
 screen reader too: headings start at the first level and footnotes link both
 ways. The page takes its title from the document's settings, or the first
 heading if there is none.

@@ -101,6 +101,7 @@ entrypoint = "lib.typ"
 [tool.quoin]
 title = "My report"                  # the name people see
 look = "look.toml"
+prompts = ["prompt"]                 # calls that say what to write
 paragraph-styles = ["key-point"]     # see HOUSE-SUBSET.md
 character-styles = []
 
@@ -173,7 +174,7 @@ leaves the ones it does not know as they are.
 document apart with `pour`, then lays each slot out with `put`:
 
 ```typst
-#import "kit.typ": dress, held, lay-out, pour, put, sheet, shows, slot
+#import "kit.typ": dress, held, lay-out, pour, prompt, put, sheet, shows, slot
 #let look = toml("look.toml")
 
 #let my-report(body) = {
@@ -197,6 +198,7 @@ document apart with `pour`, then lays each slot out with `put`:
 | From `kit.typ` | What it does |
 | --- | --- |
 | `slot(name)` | The marker. `lib.typ` must import it so that the document gets it |
+| `prompt[Say why.]` | A paragraph of `main.typ` that says what to write there. Only the preview has it. `lib.typ` must import it too |
 | `pour(body, manifest)` | Takes the document apart into the manifest's slots |
 | `put(slots, name)` | The slot's content, or its outline when it is empty in the preview |
 | `held(slots, name)` | The slot's content, or `none` |
@@ -226,7 +228,7 @@ Every template Quoin ships passes these, and yours should too:
 Put `template/`, `main.typ` and `example.typ` in a folder under
 `src-tauri/starters/`, and list it in `SHIPPED` in `src-tauri/src/starters.rs`.
 `main.typ` is what a new document starts with: every slot marked, and the
-body sketched. `example.typ` is the same document filled in, for its picture
+body sketched, with a `#prompt[..]` under each heading. `example.typ` is the same document filled in, for its picture
 in **New from template**. Use only fonts that come with Quoin. The tests check
 the slots, the contrast, both PDF standards and the typing speed.
 

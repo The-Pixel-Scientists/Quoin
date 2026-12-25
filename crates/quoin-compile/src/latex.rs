@@ -412,7 +412,9 @@ impl<'a> Writer<'a> {
                 true
             }
             "abstract" => {
-                if heading && !self.in_abstract {
+                // The first heading in it is its name.
+                let name = heading && !self.in_abstract;
+                if name {
                     let name = self.short(el, 0);
                     if name != "Abstract" || !self.english {
                         let _ = writeln!(self.out, "\\renewcommand{{\\abstractname}}{{{name}}}");
@@ -422,15 +424,14 @@ impl<'a> Writer<'a> {
                     self.paragraph_break();
                     self.out.push_str("\\begin{abstract}\n");
                     self.in_abstract = true;
-                    if heading {
-                        return true;
-                    }
                 }
-                let start = self.out.len();
-                self.named(el);
-                if self.out[..start].ends_with("{abstract}\n") {
-                    let words = self.out.split_off(start);
-                    self.out.push_str(words.trim_start());
+                if !name {
+                    let start = self.out.len();
+                    self.named(el);
+                    if self.out[..start].ends_with("{abstract}\n") {
+                        let words = self.out.split_off(start);
+                        self.out.push_str(words.trim_start());
+                    }
                 }
                 if front::is_last(el) {
                     let end = self.out.trim_end().len();

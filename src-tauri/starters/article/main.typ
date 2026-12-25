@@ -22,16 +22,16 @@
 
 = Introduction
 
-Set out the question and why it matters.
+#prompt[Set out the question and why it matters.]
 
 = Method
 
-How the work was done, in enough detail that someone else could do it again.
+#prompt[How the work was done, in enough detail that someone else could do it again.]
 
 = Results
 
-What was found.
+#prompt[What was found.]
 
 = Discussion
 
-What the results mean, and what they leave open.
+#prompt[What the results mean, and what they leave open.]

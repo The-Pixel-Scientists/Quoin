@@ -36,7 +36,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'html',
     label: 'Web page',
-    about: 'One HTML file with the pictures inside, for a website or an email. Text, headings, lists, tables and links carry over; page layout such as columns does not.',
+    about: 'One HTML file with the pictures inside, for a website or an email, in the fonts and colours of the document. It fits a phone as well as a large screen; page layout such as columns does not carry over.',
     format: { kind: 'html' },
     ext: 'html',
   },

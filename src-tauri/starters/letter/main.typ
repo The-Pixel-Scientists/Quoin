@@ -20,14 +20,14 @@
 
 #slot("body")
 
-Dear name,
+#prompt[Dear name,]
 
-Say why you are writing in the first paragraph.
+#prompt[Say why you are writing in the first paragraph.]
 
-Give the detail in the paragraphs after it.
+#prompt[Give the detail in the paragraphs after it.]
 
 #slot("sign-off")
 
 Yours sincerely,
 
-Your name
+#prompt[Your name]

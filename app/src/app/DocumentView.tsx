@@ -433,6 +433,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
+  /** Lets long tables go on over the pages, which the main file says for every chapter (#359). */
+  const letTablesGoOn = async () => {
+    const asked: Edit = { op: 'longTables' };
+    const why = await (visual || !doc ? applySetting(asked) : editIn(doc.main, asked));
+    say(why ?? 'Long tables now go on over the pages.');
+  };
   const inOrder = useMemo(() => titles.map((t) => t.file), [titles]);
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
@@ -2193,6 +2199,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                 {d.package && backend.packages && (
                   <button type="button" onClick={() => setPackageWanted(d.package!)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
                     Get the package
+                  </button>
+                )}
+                {d.fix === 'longTables' && (
+                  <button type="button" onClick={() => void letTablesGoOn()} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                    Let it go on over the pages
                   </button>
                 )}
                 {d.file && d.range && (

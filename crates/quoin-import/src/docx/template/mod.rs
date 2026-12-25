@@ -308,7 +308,7 @@ fn own_styles(text: Option<&str>, styles: &Styles) -> Vec<Own> {
         };
         let mut base = style_name(&style.shown);
         // The template's own functions, which a new document calls.
-        if ["house", "slot"].contains(&base.as_str()) {
+        if ["house", "prompt", "slot"].contains(&base.as_str()) {
             base.insert_str(0, "style-");
         }
         let mut name = base.clone();
@@ -340,7 +340,7 @@ fn manifest(title: &str) -> String {
     };
     format!(
         "[package]\nname = \"house\"\nversion = \"1.0.0\"\nentrypoint = \"lib.typ\"\n\n\
-         [tool.quoin]\ntitle = {}\nkit = \"kit.typ\"\nlook = \"look.toml\"\nfunctions = [\"slot\"]\n{}{}{}",
+         [tool.quoin]\ntitle = {}\nkit = \"kit.typ\"\nlook = \"look.toml\"\nfunctions = [\"slot\"]\nprompts = [\"prompt\"]\n{}{}{}",
         string(title),
         slot(
             "title",
@@ -379,7 +379,7 @@ fn main_file(language: &str, region: Option<&str>, own: &[Own]) -> String {
         "#set text(lang: {}{region})\n#show: house",
         string(language)
     );
-    out.push_str("\n#slot(\"title\")\n\n\n\n#slot(\"subtitle\")\n\n\n\n#slot(\"body\")\n\n= First heading\n\nWrite here.\n\n== A smaller heading\n\nAnd here.\n");
+    out.push_str("\n#slot(\"title\")\n\n\n\n#slot(\"subtitle\")\n\n\n\n#slot(\"body\")\n\n= First heading\n\n#prompt[Write here.]\n\n== A smaller heading\n\n#prompt[And here.]\n");
     out
 }
 
@@ -552,7 +552,7 @@ impl Written<'_> {
             "// Made by Quoin from {}. Colours, type and margins are in look.toml, and\n\
              // the slots in typst.toml. What Word sets out by hand, such as the header,\n\
              // is here, with its measures in points.\n\n\
-             #import \"kit.typ\": colour, dress, held, lay-out, pour, put, sheet, shows, slot\n\n\
+             #import \"kit.typ\": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot\n\n\
              #let look = toml(\"look.toml\")\n",
             one_line(self.from)
         );
