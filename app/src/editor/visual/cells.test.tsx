@@ -93,6 +93,21 @@ describe('several cells of a table (issue #396)', () => {
     expect(edits[0]!.op).toBe('breakLine');
   });
 
+  it('chooses whole rows, whole columns and all of the table', () => {
+    const { cells, drag, shown, editor } = open();
+    const words = cells.map((c) => c.textContent);
+    drag(cells[3]!, cells[3]!);
+    act(() => editor.selectCells('rows'));
+    expect(shown()).toEqual([words[2], words[3]]);
+    act(() => editor.selectCells('columns'));
+    expect(shown()).toEqual(words);
+    drag(cells[3]!, cells[3]!);
+    act(() => editor.selectCells('columns'));
+    expect(shown()).toEqual([words[1], words[3], words[5]]);
+    act(() => editor.selectCells('table'));
+    expect(shown()).toEqual(words);
+  });
+
   it('copies them as a table of their own', () => {
     const { box, cells, drag } = open();
     drag(cells[3]!, cells[5]!);

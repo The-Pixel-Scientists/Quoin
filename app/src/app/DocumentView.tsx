@@ -57,7 +57,7 @@ import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
 import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
 import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
-import { styleSheet } from '../editor/visual/styleLook.ts';
+import { PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
@@ -127,6 +127,9 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
   { id: 'numbered', label: 'Numbered item', kind: { type: 'enumItem' } },
   { id: 'tick', label: 'Item to tick off', kind: { type: 'tickItem' } },
 ];
+
+/** The style of a paragraph in a box. */
+const BOXED = { name: 'boxed', label: 'Boxed', fill: '#eef2f7' };
 
 /** What else people call them, for Find anything. */
 const KIND_WORDS: Readonly<Record<string, string>> = {
@@ -771,6 +774,20 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (why) say(`Made ${style.label}, but it could not go on what was selected. ${why}`, 'danger', true);
     else if (style.name === null && !use) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
     return null;
+  };
+  /** Puts the paragraph in a shaded box, by a style that the first one makes. */
+  const boxParagraph = async (block: number) => {
+    let style = shown?.view.styles?.paragraph.find((s) => s.name === BOXED.name)?.name;
+    let why: string | null = null;
+    if (!style)
+      try {
+        style = await backend.saveStyle!({ name: null, label: BOXED.label, paragraph: true, look: { ...PLAIN_LOOK, fill: BOXED.fill } });
+        void changedOnDisk(['quoin-styles.typ']);
+      } catch (e) {
+        why = e instanceof Error ? e.message : String(e);
+      }
+    if (style) why = await applyHere({ op: 'setParagraphStyle', block, style });
+    if (why) say(why, 'danger');
   };
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -1682,6 +1699,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
       inExpert(['Text colour…', 'color font red', () => ask('colour')]),
+      backend.saveStyle && styleable && place.style !== BOXED.name && ['Put the paragraph in a box', 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => boxParagraph(place.index)],
+      place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => rowEdit({ op: 'setParagraphStyle', block: place.index, style: null })],
       backend.saveStyle && inExpert(['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')]),
       ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
@@ -1697,6 +1716,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       place?.cell?.bare && ['Add a caption to the table', 'words number figure title under', () => rowEdit({ op: 'addCaption', from: place.cell!.table.start, to: place.cell!.table.end })],
       ...(cell && place?.cells ? cellsChanges(cell, place.cells).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table selected ${c.words}`, () => rowEdit({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block: place!.cells!, change: c.id })]),
       ...(cell && !place?.cells ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
+      cell && [`Select the whole ${place?.cells && place.cells.rows[1] > place.cells.rows[0] ? 'rows' : 'row'}`, 'table choose mark all cells in', () => pane.current?.selectCells('rows')],
+      cell && [`Select the whole ${place?.cells && place.cells.columns[1] > place.cells.columns[0] ? 'columns' : 'column'}`, 'table choose mark all cells in', () => pane.current?.selectCells('columns')],
+      cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       !place?.picture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
@@ -1705,6 +1727,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       inExpert(['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')]),
       inExpert(['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents]),
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
+      ['Delete a page', 'remove empty blank page take out', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],

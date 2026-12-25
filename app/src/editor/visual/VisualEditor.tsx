@@ -158,6 +158,8 @@ export interface VisualEditorHandle {
   changeCase: (how: Case) => void;
   /** Takes bold, colours and the like off the selection, or the word the cursor is in. */
   makePlain: () => void;
+  /** Selects all of the rows, or of the columns, of what is selected in a table, or the whole table. */
+  selectCells: (what: 'rows' | 'columns' | 'table') => void;
   /** Starts a new line in the same paragraph, as Shift+Enter does. */
   breakLine: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
@@ -2160,6 +2162,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       changeCase: (how) => {
         changeCase(how);
         pm.current?.focus();
+      },
+      selectCells: (what) => {
+        const view = pm.current;
+        const cells = view && CellsSelection.whole(view.state.doc, view.state.selection, what);
+        if (cells) view.dispatch(view.state.tr.setSelection(cells));
+        view?.focus();
       },
       breakLine: () => void run(newLine),
       makePlain: () => {

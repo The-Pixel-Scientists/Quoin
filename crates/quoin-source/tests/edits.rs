@@ -1631,3 +1631,58 @@ fn what_is_deleted_after_a_call_leaves_no_more_of_it() {
     assert_eq!(deleted(row, picture), "#grid(\n  [a ],\n)\n");
     assert_eq!(deleted(row, "a "), row.replace("[a ", "["));
 }
+
+#[test]
+fn words_typed_right_after_typst_start_a_paragraph() {
+    for (source, made) in [
+        ("#f[a]\n\n", "#f[a]\n\nWords\n\n"),
+        ("#f[a]\n\nNext", "#f[a]\n\nWords\n\nNext"),
+        (
+            "#set par()\n#f[a]\n\nNext",
+            "#set par()\n\nWords\n\n#f[a]\n\nNext",
+        ),
+    ] {
+        let mut doc = Document::open(source, Config::default());
+        let patch = doc
+            .insert_text(source.find('\n').unwrap(), "Words")
+            .unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), made);
+    }
+}
+
+#[test]
+fn any_sign_goes_right_after_typst_in_the_words() {
+    for source in ["One #f(1)", "One #f(1)b c", "One #f[a]\\- c", "#f(1) b"] {
+        for sign in [".", ";", "(", "[", "-", "a", " "] {
+            let mut doc = Document::open(source, Config::default());
+            let at = source.find([')', ']']).unwrap() + 1;
+            let patch = doc.insert_text(at, sign).unwrap();
+            doc.apply(&patch)
+                .unwrap_or_else(|why| panic!("{sign} in {source}: {why:?}"));
+            let locked = doc.locked_texts();
+            assert_eq!(
+                locked[0].trim_end_matches(';'),
+                &source[source.find('#').unwrap()..at]
+            );
+        }
+    }
+}
+
+#[test]
+fn what_has_lines_of_its_own_keeps_them_when_all_before_it_goes() {
+    for next in [
+        "#figure(image(\"a.png\"), caption: [x])",
+        "#table(columns: 1, [a])",
+        "#quote(block: true)[a]",
+        "```c\na\n```",
+        "$ a $",
+        "#f[a]",
+    ] {
+        let source = format!("= Head gone\n\nWords\n\n{next}\n\nEnd");
+        let mut doc = Document::open(source.as_str(), Config::default());
+        let patch = doc.delete_range(6..source.find(next).unwrap()).unwrap();
+        doc.apply(&patch).unwrap();
+        assert_eq!(doc.source(), format!("= Head\n\n{next}\n\nEnd"));
+    }
+}

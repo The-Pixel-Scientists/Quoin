@@ -715,6 +715,9 @@ impl Document {
         if text.contains(['\n', '\r']) {
             return Err(EditError::LineBreak);
         }
+        if let Some(patch) = self.below_locked(at, text) {
+            return Ok(patch);
+        }
         let block = self.owned_block_for(&(at..at))?;
         if block.kind == BlockKind::Break {
             return self.insert_in_blank(block.range.clone(), at, text);
@@ -902,6 +905,32 @@ impl Document {
         Ok(Patch {
             range: at..at,
             text: written,
+        })
+    }
+
+    /// A paragraph of `text` for one typed at the end of a block of Typst, as
+    /// the cursor is there once what came after it is deleted.
+    fn below_locked(&self, at: usize, text: &str) -> Option<Patch> {
+        let s = self.src.text();
+        let mut ends = self.blocks.iter().filter(|b| b.range.end == at);
+        let block = ends.next().filter(|b| b.kind == BlockKind::Locked)?;
+        let next = self.blocks.iter().any(|b| b.range.start == at);
+        let own_line = block.range.start == 0 || s[..block.range.start].ends_with('\n');
+        let gap = &s[at..s.len() - s[at..].trim_start().len()];
+        let last = at + gap.len() == s.len();
+        let after = gap.matches('\n').count();
+        if next && gap.is_empty() || !own_line || !last && after == 0 {
+            return None;
+        }
+        let words = escape_text(text, Some('\n'), Some('\n'));
+        let apart = if last {
+            0
+        } else {
+            2_usize.saturating_sub(after)
+        };
+        Some(Patch {
+            range: at..at,
+            text: format!("\n\n{words}{}", "\n".repeat(apart)),
         })
     }
 
@@ -2403,9 +2432,14 @@ fn collect_import_names(node: &SyntaxNode, out: &mut Vec<String>) {
     }
 }
 
+/// Whether the pieces of `needle` are in `hay`, in that order. A semicolon
+/// that ends a piece keeps it apart from the words typed after it.
 fn is_subsequence(needle: &[&str], hay: &[&str]) -> bool {
+    let bare = |s: &&str| s.trim_end_matches(';').len();
     let mut it = hay.iter();
-    needle.iter().all(|n| it.any(|h| h == n))
+    needle
+        .iter()
+        .all(|n| it.any(|h| h[..bare(h)] == n[..bare(n)]))
 }
 
 fn count_errors(node: &SyntaxNode) -> usize {
