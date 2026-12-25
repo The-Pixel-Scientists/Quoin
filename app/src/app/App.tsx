@@ -516,7 +516,7 @@ function Window() {
     if (desktop) {
       all.push(
         { id: 'new', group: 'Actions', title: 'New document…', icon: 'plus', words: 'create blank', run: create },
-        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter thesis briefing newsletter poster word letterhead organisation brand', run: chooseStarter },
+        { id: 'new-from-template', group: 'Actions', title: 'New document from a template…', icon: 'plus', words: 'create starter gallery report article letter cv résumé resume curriculum vitae job minutes meeting thesis briefing newsletter poster word letterhead organisation brand', run: chooseStarter },
         { id: 'open', group: 'Actions', title: expert ? 'Open a Typst file…' : 'Open a file…', icon: 'open', words: 'load', run: open },
         { id: 'open-folder', group: 'Actions', title: 'Open a document folder…', icon: 'open', words: 'load directory', run: openFolder },
         ...(backend.publishing ? [{ id: 'open-published', group: 'Actions', title: 'Open a published document…', icon: 'open' as const, words: 'address clone git repository shared folder join colleague', run: () => setOpeningPublished(true) }] : []),

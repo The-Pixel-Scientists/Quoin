@@ -1,0 +1,51 @@
+[package]
+name = "quoin-minutes"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "Minutes of a meeting, with numbered items and the actions in one place."
+
+[tool.quoin]
+title = "Minutes"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Meeting"
+hint = "the name of the group or the meeting"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "details"
+label = "When and where"
+hint = "the date, the time and the place"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "present"
+label = "Present"
+hint = "who was there, and who sent apologies"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "Items"
+hint = "a heading for each thing that was talked about"
+kind = "text"
+main = true
+
+[[tool.quoin.slots]]
+name = "actions"
+label = "Actions"
+hint = "what will be done, by whom and by when, as a list or a table"
+kind = "text"
+
+[[tool.quoin.slots]]
+name = "next"
+label = "Next meeting"
+hint = "when and where it is"
+kind = "line"

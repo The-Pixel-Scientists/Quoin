@@ -411,10 +411,12 @@ impl Document {
         let Some(put) = self.put_in(patch.clone()) else {
             return Ok(patch);
         };
-        let next = put.made.blocks()[put.block + 1..]
-            .iter()
-            .find(|b| b.kind != BlockKind::Break);
-        if next.is_some_and(|b| b.kind == BlockKind::Paragraph) {
+        let blocks = put.made.blocks();
+        let next = (put.block + 1..blocks.len()).find(|b| blocks[*b].kind != BlockKind::Break);
+        // The next slot's marker is a paragraph too, and not one to write in.
+        if next.is_some_and(|b| {
+            blocks[b].kind == BlockKind::Paragraph && put.made.slot_marker(b).is_none()
+        }) {
             return Ok(patch);
         }
         self.go_on(at, put).map(|(patch, _)| patch)

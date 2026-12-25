@@ -105,6 +105,22 @@ pub const SHIPPED: &[Shipped] = &[
         template: package!("letter"),
     },
     Shipped {
+        id: "cv",
+        name: "CV",
+        description: "Your work, study and skills in one column, easy to read and to sort.",
+        main: include_str!("../starters/cv/main.typ"),
+        example: include_str!("../starters/cv/example.typ"),
+        template: package!("cv"),
+    },
+    Shipped {
+        id: "minutes",
+        name: "Minutes",
+        description: "Who was there, numbered items, and the actions in one place.",
+        main: include_str!("../starters/minutes/main.typ"),
+        example: include_str!("../starters/minutes/example.typ"),
+        template: package!("minutes"),
+    },
+    Shipped {
         id: "thesis",
         name: "Thesis",
         description: "A title page, abstract, contents and numbered chapters, with room to bind.",

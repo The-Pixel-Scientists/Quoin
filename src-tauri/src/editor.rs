@@ -3693,8 +3693,17 @@ mod tests {
             ("One.\n\n= Two", 4, "\n\n\n\n= Two"),
             ("One.\n\nTwo.", 4, "\n\nTwo."),
             ("One. Two.", 5, "\n\nTwo."),
+            (
+                "#slot(\"a\")\n\n\n\n#slot(\"b\")\n",
+                12,
+                "\n\n\n\n#slot(\"b\")\n",
+            ),
         ] {
-            let mut doc = EditorDoc::open(source, None);
+            let mut config = Config::default();
+            config
+                .add_declarations("[tool.quoin]\nfunctions = [\"slot\"]\n")
+                .unwrap();
+            let mut doc = EditorDoc::with(source, config);
             let table = Edit::InsertTable {
                 at,
                 rows: 2,
@@ -3705,7 +3714,7 @@ mod tests {
             let v = doc.edit(&table).unwrap();
             let [from, to] = v.selection.unwrap();
             assert_eq!(&v.source[from..to], "Heading 1");
-            let (_, rest) = v.source.rsplit_once(')').unwrap();
+            let (_, rest) = v.source.split_once("\n)").unwrap();
             assert_eq!(rest, after, "{source:?}: {:?}", v.source);
         }
     }

@@ -1,0 +1,39 @@
+[package]
+name = "quoin-cv"
+version = "1.0.0"
+entrypoint = "lib.typ"
+authors = ["The Quoin contributors"]
+license = "MIT-0"
+description = "A CV that reads in one column from top to bottom, for people and for the software that sorts applications."
+
+[tool.quoin]
+title = "CV"
+kit = "kit.typ"
+look = "look.toml"
+functions = ["slot"]
+prompts = ["prompt"]
+
+[[tool.quoin.slots]]
+name = "title"
+label = "Your name"
+hint = "as you like it written"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "role"
+label = "What you do"
+hint = "your job in a few words"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "contact"
+label = "How to reach you"
+hint = "email, telephone and town"
+kind = "line"
+
+[[tool.quoin.slots]]
+name = "body"
+label = "CV"
+hint = "your work, what you studied and what you can do"
+kind = "text"
+main = true
