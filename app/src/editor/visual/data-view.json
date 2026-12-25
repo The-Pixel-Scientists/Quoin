@@ -501,6 +501,15 @@
     "side": "center",
     "top": false
   },
+  "sections": [
+    {
+      "block": 2,
+      "level": 1,
+      "nth": 0,
+      "start": 63,
+      "text": "Trust in 2026"
+    }
+  ],
   "settings": {},
   "source": "#import \"/quoin-data.typ\": data-value, data-table, data-chart\n\n= Trust in 2026\n\nIn Wales, #data-value(\"/data/survey.csv\", column: \"share\", row: \"Wales\", percent: true) of people agreed.\n\n#figure(\n  data-chart(\"/data/survey.csv\", kind: \"column\", x: \"nation\", y: (\"share\",)),\n  alt: \"Wales leads.\",\n  caption: [Trust by nation],\n)\n\n#data-table(\"/data/survey.csv\", columns: (\"nation\", \"share\"))\n\nBy hand, #data-value(\"/data/\" + \"survey.csv\", column: \"share\", row: 1).\n",
   "styles": {

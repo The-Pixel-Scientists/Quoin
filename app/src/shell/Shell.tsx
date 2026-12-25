@@ -18,6 +18,7 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { SkipLink } from '../fairfold/SkipLink.tsx';
 import { hintAfterClick } from '../app/hints.ts';
 import { TEXT_FILE, basicFiles, fileNames, useStore } from '../app/store.tsx';
+import { setHeadingsPlace } from '../layout/Outline.tsx';
 import type { Workspace } from '../layout/useWorkspace.ts';
 import { ShortcutHint } from './ShortcutHint.tsx';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
@@ -116,6 +117,7 @@ export function Shell({ children, workspace, focus = false, onLeaveFocus, onPale
                         </span>
                       )}
                     </button>
+                    {current && <div ref={setHeadingsPlace} className="pl-4 contain-content empty:hidden" />}
                   </li>
                 );
               })}

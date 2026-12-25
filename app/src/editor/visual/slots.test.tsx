@@ -90,6 +90,24 @@ describe('slots in the visual editor', () => {
     }
   });
 
+  it('goes from the end of one slot to the next with Tab, as in a form, and leaves the writing from the last (#351)', () => {
+    const { box, ref } = setup(view.source.indexOf('Harbour'));
+    const at = () => ref.current!.selection()!.from;
+    const tab = (shiftKey = false) => fireEvent.keyDown(box, { key: 'Tab', shiftKey });
+    const body = view.source.indexOf('Background');
+    // From the middle of the words it leaves them, as it does elsewhere.
+    act(() => ref.current!.reveal(view.source.indexOf('Harbour') + 3));
+    expect(tab()).toBe(true);
+    act(() => ref.current!.reveal(blank));
+    expect(tab()).toBe(false);
+    expect(at()).toBe(body);
+    expect(tab()).toBe(true);
+    expect(tab(true)).toBe(false);
+    expect(at()).toBe(blank);
+    tab(true);
+    expect(at()).toBeLessThan(blank);
+  });
+
   it('writes on the line of an empty slot', async () => {
     const { ref, edits } = setup(blank);
     expect(ref.current!.selection()).toMatchObject({ from: blank, to: blank });

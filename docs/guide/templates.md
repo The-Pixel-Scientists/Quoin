@@ -27,6 +27,7 @@ All of them but Plain have slots: named places such as the title, the
 summary and the byline. In the visual editor each slot starts with its name. An
 empty one says what goes there. Click it and write.
 
+- Press Tab at the end of one to go to the next, and Shift+Tab to go back.
 - A slot can hold as many paragraphs, lists, tables and pictures as you like.
 - The template decides where each slot goes on the page.
 - On the pages, an empty slot shows as a labelled outline. It is left out of

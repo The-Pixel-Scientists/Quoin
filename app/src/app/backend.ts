@@ -10,7 +10,7 @@ import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import type { Trouble } from './notSaved.ts';
 import sampleMain from '../sample/main.typ?raw';
 import samplePages from '../sample/pages.json';
-import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { DataDrawing, DataItem, DocSettings, Edit, EditorView, EquationDrawing, Heading, RefTarget, Running, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import type { PresetFile } from '../shell/desktop.ts';
 import { NotPublished } from '../versions/publishing.ts';
 import type { Reviewed } from '../comments/reviewed.ts';
@@ -367,6 +367,8 @@ export interface Rest {
   files: number;
   words: number;
   targets: RefTarget[];
+  /** The headings in its other files, in the order of the document. */
+  sections?: (Heading & { file: string })[];
   /** What a reference could point at, but for a name, in every file. */
   nameless?: Unnamed[];
   /** The other file that holds the list of references. */

@@ -16,8 +16,22 @@
     heading(level: 1, outlined: false, label)
     put(slots, name)
   }
+  // A list of what has a caption, once something has one.
+  let list(kind, name) = context {
+    let found = query(figure.where(kind: kind, outlined: true))
+    if found.any(it => it.caption != none) {
+      pagebreak(weak: true)
+      outline(title: name, target: figure.where(kind: kind))
+    }
+  }
+  let contents = {
+    outline(depth: 3)
+    list(image, [List of figures])
+    list(table, [List of tables])
+  }
   let chapters = {
     set heading(numbering: "1.1")
+    show heading.where(level: 1): it => pagebreak(weak: true) + it
     put(slots, "body")
   }
 
@@ -28,6 +42,7 @@
       for name in ("author", "degree", "date") { part(name) }
       section("abstract", [Abstract])
       section("acknowledgements", [Acknowledgements])
+      contents
       chapters
     },
     pages: {
@@ -59,21 +74,10 @@
       pagebreak(weak: true)
       show outline.entry.where(level: 1): set block(above: 1.3em)
       show outline.entry.where(level: 1): set text(weight: "bold")
-      outline(depth: 3)
-      // A list of what has a caption, once something has one.
-      let list(kind, name) = context {
-        let found = query(figure.where(kind: kind, outlined: true))
-        if found.any(it => it.caption != none) {
-          pagebreak(weak: true)
-          outline(title: name, target: figure.where(kind: kind))
-        }
-      }
-      list(image, [List of figures])
-      list(table, [List of tables])
+      contents
 
       set page(..sheet(look), columns: look.page.columns, numbering: numbered("1"))
       counter(page).update(1)
-      show heading.where(level: 1): it => pagebreak(weak: true) + it
       chapters
     },
   )

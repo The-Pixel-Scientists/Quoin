@@ -112,7 +112,24 @@ export interface RefTarget {
   range: SourceRange;
   /** Where it is, when that is not the file on screen. */
   file?: string;
+  /** Its place among the `counted` things of its kind, which the numbers go by. */
+  nth?: number;
 }
+
+/** A heading, as the outline lists it (issue #351). */
+export interface Heading {
+  level: number;
+  text: string;
+  /** Where its line begins, in source bytes. */
+  start: number;
+  /** The block it is. */
+  block: number;
+  /** Its place among `counted.headings`, which the numbers go by. */
+  nth: number;
+}
+
+/** Where a heading goes with all that is under it: past the one beside it, before the heading in a block, or after the rest. */
+export type SectionPlace = 'up' | 'down' | 'in' | 'out' | 'end' | { before: number };
 
 /** Something a cross-reference could point at, but for a name. */
 export interface Unnamed {
@@ -122,6 +139,8 @@ export interface Unnamed {
   kind: Exclude<RefTarget['kind'], 'other'>;
   text: string;
   start: number;
+  /** As for a `RefTarget`. */
+  nth?: number;
 }
 
 /** A bibliography entry a citation can point at (issue #21). */
@@ -282,6 +301,8 @@ export interface EditorView {
   targets?: RefTarget[];
   /** Where each heading and display equation begins, and each call of a figure or an equation without its `#`, as source bytes. */
   counted?: { headings: number[]; figures: number[]; equations?: number[] };
+  /** The headings that have words; missing where there are none. */
+  sections?: Heading[];
   /** Paragraph and character styles the document's settings declare. */
   styles?: { paragraph: Style[]; character: Style[] };
   /** Numbers, tables and charts taken from data files. */
@@ -378,6 +399,7 @@ export type Edit =
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
   | { op: 'moveBlocks'; first: number; last: number; up: boolean; from: number; to: number }
+  | { op: 'moveSection'; block: number; place: SectionPlace }
   | { op: 'removePiece'; block: number }
   | { op: 'replaceMath'; from: number; to: number; math: string; alt?: string }
   | { op: 'insertMath'; at: number; math: string; alt?: string }

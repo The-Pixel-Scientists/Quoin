@@ -19,6 +19,10 @@ pub struct Target {
     pub text: String,
     /// The label itself, `<name>` included.
     pub range: Range<usize>,
+    /// Its place in the list of its kind in [`Counted`], which the numbers
+    /// go by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nth: Option<usize>,
 }
 
 /// Something a cross-reference could point at once it has a name.
@@ -32,6 +36,9 @@ pub struct Nameless {
     pub text: String,
     /// Where it starts.
     pub start: usize,
+    /// As for [`Target`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nth: Option<usize>,
 }
 
 /// Where the things that can have a number begin, in source order.
@@ -43,6 +50,19 @@ pub struct Counted {
     /// Those on lines of their own. One in a call that says what it is, such
     /// as its words, begins where the call does.
     pub equations: Vec<usize>,
+}
+
+impl Counted {
+    /// Which of its kind the thing at `start` is.
+    fn nth(&self, kind: &str, start: usize) -> Option<usize> {
+        let all = match kind {
+            "heading" => &self.headings,
+            "figure" | "table" => &self.figures,
+            "equation" => &self.equations,
+            _ => return None,
+        };
+        all.binary_search(&start).ok()
+    }
 }
 
 /// Whether `name` can be a label that `@name` refers to.
@@ -158,12 +178,17 @@ impl Document {
     /// Every label with what it names, in source order, for a
     /// cross-reference picker.
     pub fn targets(&self) -> Vec<Target> {
+        self.targets_by(&self.counted())
+    }
+
+    /// [`Document::targets`] for what has been counted already.
+    pub fn targets_by(&self, counted: &Counted) -> Vec<Target> {
         let mut out = Vec::new();
         let root = LinkedNode::new(self.src.root());
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             if names(&node) {
-                out.push(self.target(&node));
+                out.push(self.target(&node, counted));
             }
             let mut kids: Vec<_> = node.children().collect();
             kids.reverse();
@@ -197,7 +222,7 @@ impl Document {
         out
     }
 
-    fn target(&self, label: &LinkedNode) -> Target {
+    fn target(&self, label: &LinkedNode, counted: &Counted) -> Target {
         let name = label
             .get()
             .leaf_text()
@@ -210,6 +235,7 @@ impl Document {
             .parent()
             .and_then(|m| m.parent())
             .filter(|h| h.kind() == SyntaxKind::Heading);
+        let named = heading.cloned().or_else(|| named_by(label));
         let (kind, text) = if let Some(h) = heading {
             let start = h
                 .children()
@@ -217,13 +243,14 @@ impl Document {
                 .map_or(h.range().start, |m| m.range().start);
             ("heading", self.plain_text(start..range.start))
         } else {
-            named_by(label).map_or(("other", String::new()), |p| self.said_of(&p))
+            (named.as_ref()).map_or(("other", String::new()), |p| self.said_of(p))
         };
         Target {
             name,
             kind,
             text: short(&text),
             range,
+            nth: named.and_then(|n| counted.nth(kind, n.range().start)),
         }
     }
 
@@ -231,13 +258,7 @@ impl Document {
     fn said_of(&self, node: &LinkedNode) -> (&'static str, String) {
         let source = self.src.text();
         match node.kind() {
-            SyntaxKind::Heading => {
-                let body = node
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::Markup)
-                    .map_or(node.range(), |m| m.range());
-                ("heading", self.plain_text(body))
-            }
+            SyntaxKind::Heading => ("heading", self.heading_words(node)),
             SyntaxKind::Equation => ("equation", source[node.range()].to_string()),
             SyntaxKind::FuncCall => match callee(node).as_deref() {
                 Some("figure") => {
@@ -256,10 +277,17 @@ impl Document {
         }
     }
 
+    pub(crate) fn heading_words(&self, node: &LinkedNode) -> String {
+        let markup = |c: &LinkedNode| c.kind() == SyntaxKind::Markup;
+        let body = node.children().find(markup);
+        self.plain_text(body.map_or(node.range(), |m| m.range()))
+    }
+
     /// Every heading with words, figure and display equation that has no
     /// name yet, in source order. A table outside a figure has no number
     /// for a reference to show, so it is left out.
     pub fn nameless(&self) -> Vec<Nameless> {
+        let counted = self.counted();
         let mut out = Vec::new();
         let root = LinkedNode::new(self.src.root());
         let mut blocks = self.blocks.iter().enumerate().peekable();
@@ -292,6 +320,7 @@ impl Document {
                 kind,
                 text: short(&text),
                 start: b.range.start,
+                nth: counted.nth(kind, node.range().start),
             });
         }
         out

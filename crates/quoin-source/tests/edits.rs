@@ -428,6 +428,8 @@ fn a_paragraph_after_a_list_does_not_start_with_a_space() {
 fn typed_words_stay_apart_from_the_signs_before_them() {
     for (source, at, text, made) in [
         ("= A\n\n=\n", 6, "x", "= A\n\n= x\n"),
+        // The space typed after a number is the one it needs.
+        ("A\n\n1.\n", 5, " ", "A\n\n1. \n"),
         ("a \\\nb\n", 3, "x", "a \\ x\nb\n"),
         (
             "#quote(block: true)[ ]\n",

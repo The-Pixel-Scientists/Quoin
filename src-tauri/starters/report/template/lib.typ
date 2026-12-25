@@ -32,11 +32,14 @@
     put(slots, "summary")
   }
 
+  let contents = outline(depth: 2)
+
   set document(title: held(slots, "title"))
   lay-out(
     flow: {
       front
       summary
+      contents
       put(slots, "body")
     },
     pages: {
@@ -51,7 +54,7 @@
         }
       })
       show outline.entry: set block(above: 0.75em)
-      outline(depth: 2)
+      contents
       put(slots, "body")
     },
   )

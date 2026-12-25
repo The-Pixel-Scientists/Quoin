@@ -106,8 +106,10 @@ const GROUPS: { title: string; commands: ShortcutCommand[] }[] = [
 
 /** What Tab and Shift+Enter do in the visual editor. These are not commands, so they are only listed. */
 const TAB_KEYS = [
-  { keys: ['Tab'], does: 'Go to the next cell or a new row, or put a list item under the one above' },
+  { keys: ['Tab'], does: 'Go to the next cell or a new row, the next part of a template, or put a list item under the one above' },
   { keys: ['Shift', 'Tab'], does: 'Go to the cell before, or bring a list item back out' },
+  { keys: ['Alt', '↑ or ↓'], does: 'In the list of headings, move the section' },
+  { keys: ['Alt', '→ or ←'], does: 'In the list of headings, put the section inside the one above, or bring it back out' },
   { keys: ['Shift', 'Enter'], does: 'Start a new line in the same paragraph' },
   { keys: ['Backspace'], does: 'At the start of a list item, bring it back out' },
 ];

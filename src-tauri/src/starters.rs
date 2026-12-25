@@ -918,6 +918,20 @@ mod tests {
     }
 
     #[test]
+    fn a_contents_list_is_in_the_other_formats_too() {
+        let dir = temp("contents");
+        let templates = dir.join("templates");
+        for id in ["report", "thesis"] {
+            let location = create(&dir.join(id), id, &templates).unwrap();
+            let mut compiler = Compiler::open(&location).unwrap();
+            let page = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
+            let page = String::from_utf8(page.concat()).unwrap();
+            assert!(page.contains(">Contents</h"), "{id}: {page}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_page_can_start_in_the_main_part_of_every_template() {
         let dir = temp("pages");
         let templates = dir.join("templates");
