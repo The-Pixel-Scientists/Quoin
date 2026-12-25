@@ -153,7 +153,7 @@ pub fn template(bytes: Vec<u8>, from: &str, title: &str) -> Result<Template, Str
         numbered,
     };
     let mut out = Template::default();
-    let (language, region) = language(styles.language.as_deref());
+    let (language, region) = language(styles.language(&super::words_in(body)).as_deref());
     let mut file = |name: &str, text: String| out.files.push((name.into(), text.into_bytes()));
     file("template/typst.toml", manifest(title));
     file("template/look.toml", written.look());

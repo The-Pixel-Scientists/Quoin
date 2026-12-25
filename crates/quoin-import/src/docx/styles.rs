@@ -8,6 +8,7 @@ use quoin_source::{StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
 use crate::headings::{Pattern, Shown};
+use crate::letters;
 use crate::model::{Align, Form, Mark};
 use crate::xml::{attr, child, elements, is_on};
 
@@ -36,6 +37,8 @@ pub(super) struct Look {
     /// How much further in the first line starts, in centimetres.
     pub(super) first: Option<f64>,
     pub(super) align: Option<Align>,
+    /// It runs from the right.
+    pub(super) from_right: Option<bool>,
 }
 
 pub(super) const MONO: &str = "consolas|courier|courier new|menlo|monaco|lucida console|source code pro|\
@@ -104,6 +107,7 @@ impl Look {
                         _ => Some(Align::Left),
                     }
                 }
+                "bidi" => out.from_right = Some(is_on(n)),
                 _ => {}
             }
         }
@@ -130,6 +134,7 @@ impl Look {
             indent: self.indent.or(under.indent),
             first: self.first.or(under.first),
             align: self.align.or(under.align),
+            from_right: self.from_right.or(under.from_right),
         }
     }
 
@@ -226,7 +231,11 @@ pub(super) struct Styles {
     pub(super) normal: Option<String>,
     pub(super) defaults: Look,
     pub(super) default_justified: bool,
-    pub(super) language: Option<String>,
+    /// Paragraphs run from the right unless they say otherwise.
+    pub(super) from_right: bool,
+    /// What Word checks the spelling in: ordinary text, text that runs from
+    /// the right, and that of East Asia. It says all three of any document.
+    spelling: [Option<String>; 3],
 }
 
 /// What a paragraph is, by its style.
@@ -258,10 +267,8 @@ impl Styles {
             let paragraph = child(defaults, "pPrDefault").and_then(|n| child(n, "pPr"));
             out.defaults = Look::read(run, None);
             out.default_justified = is_justified(paragraph);
-            out.language = run
-                .and_then(|r| child(r, "lang"))
-                .and_then(|l| attr(l, "val"))
-                .map(str::to_string);
+            out.from_right = paragraph.is_some_and(is_from_right);
+            out.spells(run);
         }
         for s in elements(tree.root_element()).filter(|n| n.tag_name().name() == "style") {
             let Some(id) = attr(s, "styleId") else {
@@ -273,6 +280,8 @@ impl Styles {
             {
                 out.normal = Some(id.to_string());
                 out.default_justified |= is_justified(paragraph);
+                out.from_right |= paragraph.is_some_and(is_from_right);
+                out.spells(child(s, "rPr"));
             }
             let shown = child(s, "name")
                 .and_then(|n| attr(n, "val"))
@@ -295,6 +304,20 @@ impl Styles {
             );
         }
         out
+    }
+
+    fn spells(&mut self, run: Option<Node>) {
+        let Some(said) = run.and_then(|r| child(r, "lang")) else {
+            return;
+        };
+        for (tag, name) in self.spelling.iter_mut().zip(["val", "bidi", "eastAsia"]) {
+            *tag = attr(said, name).map(str::to_string).or(tag.take());
+        }
+    }
+
+    /// The language of a document with these words in it.
+    pub(super) fn language(&self, words: &str) -> Option<String> {
+        letters::language(words, &self.spelling.each_ref().map(|s| s.as_deref()))
     }
 
     /// The style and those it is based on, nearest first.
@@ -380,6 +403,10 @@ impl Styles {
     pub(super) fn justified(&self) -> bool {
         self.default_justified
     }
+}
+
+fn is_from_right(paragraph: Node) -> bool {
+    child(paragraph, "bidi").is_some_and(is_on)
 }
 
 pub(super) fn is_justified(paragraph: Option<Node>) -> bool {

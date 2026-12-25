@@ -3,7 +3,7 @@
 // The Thesis template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -12,8 +12,8 @@
   show: dress.with(look)
 
   let part(name) = if shows(slots, name) { block(put(slots, name)) }
-  let section(name, label) = if shows(slots, name) {
-    heading(level: 1, numbering: none, outlined: false, label)
+  let section(name) = if shows(slots, name) {
+    context heading(level: 1, numbering: none, outlined: false, said(name))
     put(slots, name)
   }
   // A list of what has a caption, once something has one.
@@ -21,13 +21,13 @@
     let found = query(figure.where(kind: kind, outlined: true))
     if found.any(it => it.caption != none) {
       pagebreak(weak: true)
-      outline(title: name, target: figure.where(kind: kind))
+      outline(title: said(name), target: figure.where(kind: kind))
     }
   }
   let contents = {
     outline(depth: 3)
-    list(image, [List of figures])
-    list(table, [List of tables])
+    list(image, "figures")
+    list(table, "tables")
   }
   let chapters = {
     set heading(numbering: "1.1")
@@ -40,8 +40,8 @@
     flow: {
       title(put(slots, "title"))
       for name in ("author", "degree", "date") { part(name) }
-      section("abstract", [Abstract])
-      section("acknowledgements", [Acknowledgements])
+      section("abstract")
+      section("acknowledgements")
       contents
       chapters
     },
@@ -68,9 +68,9 @@
       show heading.where(level: 1): set block(below: 1.4em)
       set page(..sheet(look), columns: look.page.columns, numbering: numbered("i"))
       counter(page).update(1)
-      section("abstract", [Abstract])
+      section("abstract")
       if shows(slots, "acknowledgements") { pagebreak(weak: true) }
-      section("acknowledgements", [Acknowledgements])
+      section("acknowledgements")
       pagebreak(weak: true)
       show outline.entry.where(level: 1): set block(above: 1.3em)
       show outline.entry.where(level: 1): set text(weight: "bold")

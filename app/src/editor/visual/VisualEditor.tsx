@@ -19,6 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
+import { isFromRight } from './language.ts';
 import { DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
@@ -32,7 +33,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -141,7 +142,7 @@ export interface VisualEditorHandle {
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
   setCounting: (form: string) => void;
   /** Sets the paragraphs of the selection in the middle or on the right, or back. */
-  toggleSide: (side: 'center' | 'right') => void;
+  toggleSide: (side: Side) => void;
   /** Moves what the cursor is in, or all that is selected, past the block above or below it. */
   move: (up: boolean) => void;
   /** Puts the cursor in a slot of the template, making a line there if it is empty. */
@@ -213,6 +214,8 @@ interface Props {
   hideSettings?: boolean;
   /** Paragraphs start with an indented line, and have no space between them (issue #374). */
   indented?: boolean;
+  /** The document's language, or null when it does not say. */
+  language?: string | null;
   /** Sends one edit; answers the new view, or throws with why it was refused. */
   send: (edit: Edit) => Promise<EditorView>;
   /** The new view after an edit, for the store and the preview. */
@@ -681,7 +684,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, language = null, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -727,7 +730,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
   const pastePlain = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture });
+  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -760,7 +763,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture };
+  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -1106,9 +1109,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  /** The paragraphs of the selection in the middle or on the right, or back from there (issue #226). */
+  /** The paragraphs of the selection in the middle or on one side, or back from there (issue #226). */
   const toggleSide = useCallback(
-    (side: 'center' | 'right') =>
+    (side: Side) =>
       void run((bb, state) => {
         const { from, to, head } = state.selection;
         const first = blockAt(bb, from);
@@ -1116,7 +1119,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!first || !last) return [];
         if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
         if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
-          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to the right.');
+          latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to one side.');
           return [];
         }
         return [{ op: 'setSide', first: first.index, last: last.index, side: first.frame?.side === side ? null : side, at: toSource(bb, head) ?? first.src.start }];
@@ -1287,7 +1290,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           picture(data);
           return true;
         }
-        const { blocks, pictures: left, id } = readCopied(data?.getData('text/html') ?? '', plain);
+        const { blocks, pictures: left, id } = readCopied(data?.getData('text/html') ?? '', plain, isFromRight(latest.current.language));
         const held = plain ? null : heldCopy(id);
         if (held) {
           const words = replaceSelection(text, blocks ?? []);
@@ -2008,5 +2011,5 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  return <div ref={host} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
+  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
 });

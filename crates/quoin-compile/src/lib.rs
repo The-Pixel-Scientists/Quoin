@@ -23,7 +23,9 @@ mod docx_cites;
 mod docx_contents;
 mod docx_edges;
 mod docx_fonts;
+mod docx_language;
 mod docx_numbers;
+mod docx_sides;
 mod dom;
 mod drawn;
 mod dress;
@@ -37,8 +39,10 @@ mod index;
 mod laid_out;
 mod latex;
 mod latex_cites;
+mod latex_edges;
 mod latex_maths;
 mod latex_numbers;
+mod latex_scripts;
 mod letterhead;
 mod links;
 mod look;
@@ -952,7 +956,14 @@ impl Compiler {
             }),
             ExportFormat::Latex => ("LaTeX", &|document, world| {
                 let look = look::Look::of(world, drawn);
-                latex::latex(document, &look, world)
+                let running = docx_edges::running(world, drawn);
+                let paper = turns::Paper::of(world, document.root(), drawn, &look);
+                let template = look.is_dressed();
+                let letterhead = letterhead::of(&self.on_paper(), drawn, &running, template);
+                let text = (paper.sides(), look.points(), paper.top());
+                let mut edges = latex_edges::edges(&running, letterhead.as_ref(), text);
+                edges.preamble.insert_str(0, &paper.in_latex());
+                latex::latex(document, (&look, &running.mark, edges), world)
             }),
             ExportFormat::Pdf { .. }
             | ExportFormat::Print
@@ -982,6 +993,7 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
             .and_then(|mut document| {
                 links::sound(&mut document);
+                turns::settle(&mut document);
                 numbers::settle(&mut document);
                 rules::settle(&mut document);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);

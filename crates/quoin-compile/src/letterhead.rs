@@ -247,7 +247,7 @@ fn tokens(text: &str) -> Vec<&str> {
 }
 
 impl Line {
-    fn runs(&self) -> impl Iterator<Item = &Run> {
+    pub(crate) fn runs(&self) -> impl Iterator<Item = &Run> {
         self.parts.iter().flat_map(|p| &p.runs)
     }
 

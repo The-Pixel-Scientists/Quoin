@@ -29,10 +29,12 @@ interface Asked {
   /** The document: what is ignored belongs to it. */
   root: string | undefined;
   paragraphs: () => string[];
+  /** The document's language, when it is not English. Only LanguageTool knows others. */
+  language: string | null;
   say: (message: string) => void;
 }
 
-export function useGrammar({ backend, prefs, on, page, root, paragraphs, say }: Asked) {
+export function useGrammar({ backend, prefs, on, page, root, paragraphs, language, say }: Asked) {
   const [found, setFound] = useState<Findings>(NONE);
   const [ignored, setIgnored] = useState(0);
   /** What was answered for each paragraph, and those to ask about again; their answers stand until then. */
@@ -46,8 +48,8 @@ export function useGrammar({ backend, prefs, on, page, root, paragraphs, say }: 
 
   const english = prefs.spelling === 'en-US' ? 'en-US' : 'en-GB';
   const address = prefs.grammar === 'languagetool' ? prefs.languagetool : null;
-  const asking = on && prefs.grammar !== 'off' && backend.grammar !== undefined;
-  const key = JSON.stringify([root, english, prefs.grammar, address]);
+  const asking = on && prefs.grammar !== 'off' && backend.grammar !== undefined && (language === null || address !== null);
+  const key = JSON.stringify([root, english, prefs.grammar, address, language]);
 
   useEffect(() => {
     if (!asking || !page) {
@@ -68,7 +70,7 @@ export function useGrammar({ backend, prefs, on, page, root, paragraphs, say }: 
       try {
         for (let at = 0; at < fresh.length && live; at += AT_ONCE) {
           const some = fresh.slice(at, at + AT_ONCE);
-          const answers = await backend.grammar!.check(english, some, address);
+          const answers = await backend.grammar!.check(english, some, address, language);
           some.forEach((p, n) => {
             seen.set(p, answers[n] ?? []);
             again.delete(p);
@@ -93,7 +95,7 @@ export function useGrammar({ backend, prefs, on, page, root, paragraphs, say }: 
       live = false;
       clearTimeout(timer);
     };
-  }, [asking, page, key, ignored, english, address, backend, say]);
+  }, [asking, page, key, ignored, english, address, language, backend, say]);
 
   const ignore = useCallback(
     async (paragraph: string, finding: GrammarFinding) => {

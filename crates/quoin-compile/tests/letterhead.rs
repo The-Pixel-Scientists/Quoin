@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! What a template draws along its pages is in the Word file (issue #357).
+//! What a template draws along its pages is in the Word file (issue #357)
+//! and the LaTeX file (issue #381).
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -8,10 +9,23 @@ use quoin_compile::{Compiler, ExportFormat, Location};
 
 /// The parts of the Word file that are text, by name, and the names of all.
 fn word(text: &str) -> (HashMap<String, String>, Vec<String>) {
+    let (parts, names) = made(text, &ExportFormat::Docx);
+    for (name, text) in &parts {
+        roxmltree::Document::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    (parts, names)
+}
+
+fn latex(text: &str) -> (String, Vec<String>) {
+    let (parts, names) = made(text, &ExportFormat::Latex);
+    (parts["main.tex"].clone(), names)
+}
+
+fn made(text: &str, format: &ExportFormat) -> (HashMap<String, String>, Vec<String>) {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("main.typ"), text).unwrap();
     let mut compiler = Compiler::open(&Location::find(folder.path()).unwrap()).unwrap();
-    let file = compiler.export(&ExportFormat::Docx).unwrap().remove(0);
+    let file = compiler.export(format).unwrap().remove(0);
     let mut zip = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
     let mut out = HashMap::new();
     let mut names = Vec::new();
@@ -20,7 +34,6 @@ fn word(text: &str) -> (HashMap<String, String>, Vec<String>) {
         let name = part.name().unwrap().into_owned();
         let mut text = String::new();
         if part.read_to_string(&mut text).is_ok() {
-            roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
             out.insert(name.clone(), text);
         }
         names.push(name);
@@ -123,4 +136,67 @@ fn a_header_in_the_settings_is_as_it_was() {
     let (parts, _) = word(text);
     assert!(parts.contains_key("word/header1.xml"));
     assert!(!parts.contains_key("word/header-default.xml"));
+}
+
+fn has(tex: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(tex.contains(part), "{part} is not in\n{tex}");
+    }
+}
+
+#[test]
+fn latex_has_what_the_settings_say() {
+    let page = "#set page(paper: \"a5\", header: [Trust & Co], numbering: \"1 of 1\", number-align: right)\n\nOne.\n";
+    let (tex, _) = latex(page);
+    has(
+        &tex,
+        &[
+            "\\usepackage[a5paper,top=18mm,",
+            "\\fancyhead[L]{Trust \\& Co}\n\\fancyfoot[R]{\\thepage{} of \\pageref{LastPage}}\n",
+            "\\usepackage{lastpage}\n",
+        ],
+    );
+    // LaTeX does this by itself.
+    let (tex, _) = latex("#set page(numbering: \"1\")\n\nOne.\n");
+    assert!(
+        !tex.contains("fancy") && !tex.contains("\\pagestyle"),
+        "{tex}"
+    );
+    let (tex, _) = latex("#set page(numbering: \"i\")\n\nOne.\n");
+    has(&tex, &["\\pagenumbering{roman}\n"]);
+    assert!(!tex.contains("fancy"), "{tex}");
+    let (tex, _) = latex("One.\n");
+    has(&tex, &["\\pagestyle{empty}\n"]);
+}
+
+#[test]
+fn a_letterhead_in_latex_keeps_its_words_on_its_drawing() {
+    let (tex, names) = latex(LETTER);
+    has(
+        &tex,
+        &[
+            "\\fancyhead[L]{{\\itshape Harbour Trust}}\n\\fancyhead[R]{14 March 2026}\n",
+            "\\fancyfoot[R]{Page \\thepage{} of \\pageref{LastPage}}",
+            "\\ifnum\\value{page}=1\n",
+            "{pictures/edge1.png}",
+            "\\thispagestyle{first}\n",
+        ],
+    );
+    let (_, own) = tex.split_once("\\fancypagestyle{first}").unwrap();
+    let (own, drawn) = own.split_once("\\AddToShipoutPictureBG").unwrap();
+    assert!(!own.contains("Harbour Trust"), "{own}");
+    let white = drawn.find("\\color[HTML]{FFFFFF} Harbour Trust").unwrap();
+    assert!(drawn.find("edge1").unwrap() < white, "{drawn}");
+    assert!(
+        names.contains(&"pictures/edge1.png".to_owned()),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn even_pages_can_have_their_own_in_latex() {
+    let text = "#set page(header: context if calc.even(here().page()) [Left #h(1fr) #here().page()] else [#here().page() #h(1fr) Right])\n\nOne.\n";
+    let (tex, _) = latex(text);
+    let left = "\\fancyhead[L]{\\ifodd\\value{page}\\thepage{}\\else Left\\fi}\n";
+    has(&tex, &[left]);
 }

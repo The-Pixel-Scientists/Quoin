@@ -3,7 +3,7 @@
 // The Minutes template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -12,8 +12,8 @@
   show: dress.with(look)
 
   let part(name) = if shows(slots, name) { block(put(slots, name)) }
-  let section(name, label) = if shows(slots, name) {
-    heading(level: 1, numbering: none, label)
+  let section(name) = if shows(slots, name) {
+    context heading(level: 1, numbering: none, said(name))
     put(slots, name)
   }
   // The items are numbered, so that they can be named later.
@@ -27,9 +27,9 @@
     flow: {
       title(put(slots, "title"))
       part("details")
-      section("present", [Present])
+      section("present")
       items
-      section("actions", [Actions])
+      section("actions")
       part("next")
     },
     pages: {
@@ -37,12 +37,12 @@
       title(put(slots, "title"))
       part("details")
       block(above: 1em, below: 1.4em, line(length: 100%, stroke: 1.2pt + colour(look, "accent")))
-      section("present", [Present])
+      section("present")
       items
       if shows(slots, "actions") {
         block(width: 100%, above: 2em, fill: colour(look, "tint"), inset: 1.2em, {
           show heading: set block(above: 0pt)
-          section("actions", [Actions])
+          section("actions")
         })
       }
       if shows(slots, "next") { block(above: 1.6em, put(slots, "next")) }

@@ -1292,6 +1292,43 @@ mod tests {
     }
 
     #[test]
+    fn a_template_s_own_words_are_in_the_document_s_language() {
+        // Each language has a word for each name.
+        let rows = KIT.split_once("#let _words = (\n").unwrap().1;
+        let rows: Vec<&str> = rows.lines().take_while(|l| *l != ")").collect();
+        assert!(rows.len() > 45, "{}", rows.len());
+        for row in rows {
+            assert_eq!(row.matches("\", \"").count(), 11, "{row}");
+        }
+        let dir = temp("words");
+        for (id, own) in [
+            ("article", ["Résumé</h", "<strong>Mots-clés\u{a0}:"]),
+            ("briefing", ["Points clés</h", "Ce qui est attendu</h"]),
+            ("minutes", ["Présents</h", "Actions</h"]),
+            ("newsletter", ["Dates</h", "Contact</h"]),
+            ("report", ["Synthèse</h", "Table des matières</h"]),
+            ("thesis", ["Résumé</h", "Remerciements</h"]),
+        ] {
+            let location = create(&dir.join(id), id, &dir.join("templates")).unwrap();
+            let mut compiler = Compiler::open(&location).unwrap();
+            let starter = SHIPPED.iter().find(|s| s.id == id).unwrap();
+            let text = filled(starter);
+            let french = text.replace(
+                "#set text(lang: \"en\", region: \"gb\")",
+                "#set text(lang: \"fr\")",
+            );
+            assert_ne!(text, french, "{id}");
+            compiler.set_source(MAIN_FILE, &french).unwrap();
+            let page = compiler.export(&quoin_compile::ExportFormat::Html).unwrap();
+            let page = String::from_utf8(page.concat()).unwrap();
+            for words in own {
+                assert!(page.contains(words), "{id}: {words} is not in {page}");
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn every_starter_has_a_picture_with_its_slots_filled() {
         let dir = temp("gallery");
         let templates = dir.join("templates");

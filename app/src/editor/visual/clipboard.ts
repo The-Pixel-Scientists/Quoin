@@ -6,7 +6,7 @@
 // Only a colour given to words in Quoin comes along (issue #281).
 // The shell writes these as Typst (src-tauri/src/clip.rs).
 
-import type { Entry } from './model.ts';
+import type { Entry, Side } from './model.ts';
 
 export type RichMark = 'strong' | 'emph' | 'underline' | 'strike' | 'highlight' | 'super' | 'sub' | 'code';
 
@@ -26,7 +26,7 @@ export type Rich =
   | { type: 'list'; start?: number; items: Rich[][] }
   | { type: 'quote'; blocks: Rich[] }
   /** Paragraphs in the middle or on the right (issue #226). */
-  | { type: 'aligned'; side: 'center' | 'right'; blocks: Rich[] }
+  | { type: 'aligned'; side: Side; blocks: Rich[] }
   | { type: 'code'; text: string }
   | { type: 'table'; header: number; rows: RichCell[][] }
   | { type: 'rule' };
@@ -60,7 +60,9 @@ interface Around {
   /** In a heading, whose words are bold already. */
   heading?: boolean;
   /** The side its paragraphs are set to, where they can keep it. */
-  side?: 'center' | 'right' | undefined;
+  side?: Side | undefined;
+  /** The document runs from the right, where lines start of themselves. */
+  fromRight?: boolean;
   /** In a cell or an item, where a heading is only bold words and a table only its words. */
   small?: boolean;
 }
@@ -102,10 +104,11 @@ function marksOf(el: HTMLElement, around: Around): ReadonlySet<RichMark> {
 /** The side `el` sets its words to, from its own style, or from around it. */
 function sideOf(el: HTMLElement, around: Around): Around['side'] {
   if (around.small) return undefined;
-  if (el.classList.contains('q-side')) return el.classList.contains('q-side-center') ? 'center' : el.classList.contains('q-side-right') ? 'right' : undefined;
+  const far = around.fromRight ? 'left' : 'right';
+  if (el.classList.contains('q-side')) return el.classList.contains('q-side-center') ? 'center' : el.classList.contains(`q-side-${far}`) ? far : undefined;
   const set = el.style.textAlign || el.getAttribute('align') || (el.tagName === 'CENTER' ? 'center' : '');
   if (!set) return around.side;
-  return /center$/i.test(set) ? 'center' : /^(right|end)$/i.test(set) ? 'right' : undefined;
+  return /center$/i.test(set) ? 'center' : [far, 'end'].includes(set.toLowerCase()) ? far : undefined;
 }
 
 /** The mark in a copy, which anybody could have written. */
@@ -126,7 +129,7 @@ class Reader {
   runs: RichRun[] = [];
 
   /** Ends the paragraph being read, as `made` of its words. */
-  flush(made: (runs: RichRun[]) => Rich | Item = (runs) => ({ type: 'paragraph', runs }), side?: 'center' | 'right') {
+  flush(made: (runs: RichRun[]) => Rich | Item = (runs) => ({ type: 'paragraph', runs }), side?: Side) {
     const runs = trimmed(this.runs);
     this.runs = [];
     if (runs.length === 0) return;
@@ -477,7 +480,7 @@ export interface Copied {
 const isSeen = (img: Element) => !['width', 'height'].some((d) => /^[01](px)?$/.test(img.getAttribute(d) ?? ''));
 
 /** What is in some copied HTML; with `plain`, only how its words are set out. */
-export function readCopied(html: string, plain = false): Copied {
+export function readCopied(html: string, plain = false, fromRight = false): Copied {
   const id = /<[^>]*\sdata-quoin="([\w-]{1,40})"/.exec(html)?.[1] ?? null;
   // The pictures in it, which can be large, are only counted.
   html = html.replace(/(<img[^>]*\ssrc=")data:[^"]*"/gi, '$1data:,"');
@@ -490,7 +493,7 @@ export function readCopied(html: string, plain = false): Copied {
   if (plain && !several && !body.querySelector('li')) return { blocks: null, pictures, id };
   placeNotes(body);
   const reader = new Reader();
-  reader.within(body, { marks: new Set() });
+  reader.within(body, { marks: new Set(), fromRight });
   reader.flush();
   const blocks = reader.done();
   if (plain) return { blocks: body.querySelector('.q-block') ? null : unmarked(blocks), pictures, id };

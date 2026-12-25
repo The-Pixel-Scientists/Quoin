@@ -23,6 +23,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::edges::{Edge, PAGE, PAGES, settle};
 use crate::headings::Shown;
+use crate::letters;
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
@@ -231,6 +232,14 @@ struct Edges {
 
 impl Edges {
     fn set(&mut self, top: bool, side: Side, tex: &str) {
+        // Pages with an even number have their own.
+        let own = tex.trim().strip_prefix("\\ifodd\\value{page}");
+        let own = own.or(tex.trim().strip_prefix("\\ifodd\\thepage"));
+        let own = own.and_then(|t| t.strip_suffix("\\fi"));
+        let (tex, even) = own.map_or((tex, ""), |t| t.split_once("\\else").unwrap_or((t, "")));
+        if !even.trim().is_empty() {
+            self.left.push(even.trim().to_string());
+        }
         self.places.retain(|p| (p.0, p.1) != (top, side));
         self.places.push((top, side, tex.to_string()));
     }
@@ -1137,6 +1146,9 @@ impl Reader<'_> {
                         for (key, _) in &options {
                             self.language(key);
                         }
+                        for (_, value) in options.iter().filter(|(key, _)| key == "main") {
+                            self.language(value);
+                        }
                     }
                     "biblatex" => {
                         let said = ["style", "bibstyle", "citestyle"]
@@ -1157,6 +1169,13 @@ impl Reader<'_> {
             "geometry" => {
                 let options = settings(&self.input.group());
                 self.margins(&options);
+            }
+            "babelprovide" => {
+                let options = settings(&self.input.option().unwrap_or_default());
+                let name = self.input.group();
+                if options.iter().any(|(key, _)| key == "main") {
+                    self.language(&name);
+                }
             }
             "setdefaultlanguage" | "setmainlanguage" => {
                 let variant = self.input.option().unwrap_or_default();
@@ -1336,7 +1355,11 @@ impl Reader<'_> {
     }
 
     fn class_option(&mut self, key: &str, value: &str) {
-        let size = key.strip_suffix("pt").or(value.strip_suffix("pt"));
+        // A margin or the height of a header is in points too.
+        let size = match key {
+            "fontsize" => value.strip_suffix("pt"),
+            key => key.strip_suffix("pt"),
+        };
         if let Some(size) = size.and_then(|s| s.parse::<f64>().ok())
             && (6.0..=40.0).contains(&size)
         {
@@ -1367,7 +1390,7 @@ impl Reader<'_> {
     }
 
     fn language(&mut self, name: &str) {
-        if let Some(tag) = lookup(LANGUAGES, name.trim().trim_start_matches("main=")) {
+        if let Some(tag) = lookup(LANGUAGES, name.trim()) {
             self.doc.language = Some(tag.into());
         }
     }
@@ -1392,6 +1415,16 @@ impl Reader<'_> {
                 _ => continue,
             }
             any = true;
+        }
+        let long = |name: &str| {
+            let of = |(key, value): &(String, String)| (key == name).then(|| centimetres(value));
+            options.iter().find_map(of).flatten()
+        };
+        if let (Some(w), Some(h)) = (long("paperwidth"), long("paperheight"))
+            && w > 5.0
+            && h > 5.0
+        {
+            self.doc.page.size = PageSize::Custom(w, h);
         }
         if any {
             self.doc.page.margins = Some(sides);
@@ -2562,6 +2595,11 @@ impl Reader<'_> {
         self.level_headings(&mut doc);
         self.works.settle(&mut doc, self.pictures, self.notes);
         self.settle(&mut doc);
+        letters::settle(&mut doc);
+        // `\\raggedleft` leaves the start of a line ragged, wherever it is.
+        if letters::from_right(doc.language.as_deref()) {
+            letters::turn_sides(&mut doc.blocks);
+        }
         doc
     }
 

@@ -207,6 +207,7 @@ document apart with `pour`, then lays each slot out with `put`:
 | `put(slots, name)` | The slot's content, or its outline when it is empty in the preview |
 | `held(slots, name)` | The slot's content, or `none` |
 | `shows(slots, name)` | Whether to draw a heading or panel around the slot |
+| `said(name)` | A word the template prints itself, such as the heading over an abstract, in the document's language: `abstract`, `summary`, `points`, `ask`, `present`, `actions`, `dates`, `contact`, `figures`, `tables`, `acknowledgements` or `keywords`. Put `context` before the whole heading: `context heading(level: 1, said("summary"))` |
 | `dress.with(look)` | Fonts, colours, headings, tables and spacing from `look.toml` |
 | `sheet(look)` | Paper and margins, for `set page(..)` |
 | `colour(look, name)` | A colour from `look.toml` |

@@ -8,9 +8,11 @@ use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::{BlockKind, Document, EditError, Patch, joins_call};
 
-/// Where the lines of a paragraph are set, other than from the left.
+/// Where the lines of a paragraph are set, other than from where they start:
+/// the right, or the left in Arabic and Hebrew.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Across {
+    Left,
     Centre,
     Right,
 }
@@ -18,6 +20,7 @@ pub enum Across {
 impl Across {
     fn open(self) -> &'static str {
         match self {
+            Across::Left => "#align(left)[",
             Across::Centre => "#align(center)[",
             Across::Right => "#align(right)[",
         }
@@ -122,7 +125,7 @@ impl Document {
     }
 
     /// Patch to set the paragraphs from block `first` to block `last` in the
-    /// middle or to the right, or back from there, with where the place `at`
+    /// middle or to one side, or back from there, with where the place `at`
     /// in them is then.
     pub fn set_side(
         &self,

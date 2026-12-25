@@ -201,7 +201,7 @@ export function widthsOf(cell: CellPlace): string[] {
 }
 
 /** Row and column controls for the table the cursor is in. */
-export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edit) => void }) {
+export function TableTools({ cell, fromRight = false, apply }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void }) {
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
   const { row, column, span, deep, part } = cell;
@@ -246,8 +246,8 @@ export function TableTools({ cell, apply }: { cell: CellPlace; apply: (edit: Edi
     under('Rows', 'rowDown', 'Move row down', row + 1 >= part.to),
     under('Rows', 'deleteRow', 'Delete row', cell.rows < 2),
     under('Columns', 'columnBefore', 'Add column before'),
-    under('Columns', 'columnLeft', 'Move column left', column === 0),
-    under('Columns', 'columnRight', 'Move column right', last),
+    under('Columns', 'columnLeft', fromRight ? 'Move column right' : 'Move column left', column === 0),
+    under('Columns', 'columnRight', fromRight ? 'Move column left' : 'Move column right', last),
     under('Columns', 'sortUp', 'Sort rows by it, A to Z'),
     under('Columns', 'sortDown', 'Sort rows by it, Z to A'),
     {

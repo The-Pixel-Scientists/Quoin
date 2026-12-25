@@ -482,7 +482,8 @@ fn block(b: &Block) -> String {
             let side = match align {
                 Align::Centre => "center",
                 Align::Right => "right",
-                Align::Auto | Align::Left => return body,
+                Align::Left => "left",
+                Align::Auto => return body,
             };
             if body.is_empty() {
                 body

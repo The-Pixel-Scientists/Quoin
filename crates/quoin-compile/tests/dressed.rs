@@ -219,6 +219,22 @@ fn what_only_the_preview_says_has_no_part_in_the_look() {
 }
 
 #[test]
+fn a_letter_in_latex_has_its_subject_under_who_it_is_to() {
+    let root = tempfile::tempdir().unwrap();
+    let all = common::templates(root.path());
+    let (_, folder, _) = all.iter().find(|(n, ..)| n == "letter").unwrap();
+    let source = "#import \"template/lib.typ\": *\n#show: letter\n\n#slot(\"recipient\")\n\nHarbour Board\n\n#slot(\"date\")\n\n1 April\n\n#slot(\"subject\")\n\nThe wall\n\n#slot(\"body\")\n\nDear Pat,\n";
+    std::fs::write(folder.join("main.typ"), source).unwrap();
+    let files = export(folder, &ExportFormat::Latex);
+    let tex = files.keys().find(|n| n.ends_with(".tex")).unwrap();
+    let tex = text(&files, tex);
+    // LaTeX's own title would start another page, without the date.
+    let body = "Harbour Board\n\n1 April\n\n\\section*{The wall}\n\nDear Pat,";
+    assert!(tex.contains(body), "{tex}");
+    assert!(!tex.contains("\\maketitle"), "{tex}");
+}
+
+#[test]
 fn an_abstract_of_a_heading_alone_ends_too() {
     let root = tempfile::tempdir().unwrap();
     let all = common::templates(root.path());

@@ -9,7 +9,7 @@ use super::runs::{instruction, outermost};
 use super::styles::Styles;
 use crate::edges::{Edge, PAGE, PAGES};
 use crate::model::Align;
-use crate::xml::{attr, child, elements};
+use crate::xml::{attr, child, elements, is_on};
 
 /// Tables in boxes in tables, nested deeper than this, are left out.
 const MAX_DEPTH: usize = 40;
@@ -145,7 +145,20 @@ impl Reader<'_> {
         self.stops = stops.into_iter().map(|(_, side)| side).collect();
         self.tabs = 0;
         self.parts.push((side, String::new()));
+        let at = self.parts.len() - 1;
         self.runs(node, depth);
+        // Left is where a line starts, which may be on the right.
+        let own = settings.and_then(|s| child(s, "bidi")).map(is_on);
+        let styled = || self.styles.look(style.as_deref()?).from_right;
+        let from_right = own.or_else(styled).unwrap_or(self.styles.from_right);
+        if from_right && self.tabs == 0 && framed.is_none() && cell.is_none() {
+            let side = &mut self.parts[at].0;
+            *side = match *side {
+                Side::Left => Side::Right,
+                Side::Center => Side::Center,
+                Side::Right => Side::Left,
+            };
+        }
         (self.tabs, self.stops) = outer;
     }
 
@@ -302,7 +315,7 @@ impl Reader<'_> {
 fn is_hidden(run: Node) -> bool {
     child(run, "rPr")
         .and_then(|r| child(r, "vanish"))
-        .is_some_and(crate::xml::is_on)
+        .is_some_and(is_on)
 }
 
 #[cfg(test)]

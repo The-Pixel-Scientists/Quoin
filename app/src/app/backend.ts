@@ -542,7 +542,7 @@ export interface Backend {
   /** Slips of grammar, found on this computer (issue #288). */
   grammar?: {
     /** What to look at again in each paragraph, by Quoin's own rules or by LanguageTool at `address`. */
-    check(english: 'en-GB' | 'en-US', paragraphs: string[], address: string | null): Promise<GrammarFinding[][]>;
+    check(english: 'en-GB' | 'en-US', paragraphs: string[], address: string | null, /** The document's, when it is not English. */ language: string | null): Promise<GrammarFinding[][]>;
     /** Leaves one alone in this document from now on. */
     ignore(paragraph: string, finding: GrammarFinding): Promise<void>;
     /** Whether LanguageTool answers at `address`; throws why not. */
@@ -746,7 +746,7 @@ export const desktopBackend: Backend = {
   },
   drawEquations: (file, equations) => call('draw_equations', { file, equations }),
   grammar: {
-    check: (english, paragraphs, address) => call('check_grammar', { english, paragraphs, address }),
+    check: (english, paragraphs, address, language) => call('check_grammar', { english, paragraphs, address, language }),
     ignore: (paragraph, finding) => call('ignore_grammar', { paragraph, finding }),
     find: (address) => call('find_languagetool', { address }),
   },

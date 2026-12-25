@@ -209,3 +209,68 @@
   set list(marker: ([•], [–]))
   body
 }
+
+#let _names = ("abstract", "summary", "points", "ask", "present", "actions", "dates", "contact", "figures", "tables", "acknowledgements", "keywords")
+#let _words = (
+  en: ("Abstract", "Summary", "Key points", "What is needed", "Present", "Actions", "Dates", "Get in touch", "List of figures", "List of tables", "Acknowledgements", "Keywords:"),
+  en-us: ("Abstract", "Summary", "Key points", "What is needed", "Present", "Actions", "Dates", "Get in touch", "List of figures", "List of tables", "Acknowledgments", "Keywords:"),
+  ar: ("ملخص", "موجز", "النقاط الرئيسية", "المطلوب", "الحاضرون", "الإجراءات", "المواعيد", "اتصل بنا", "قائمة الأشكال", "قائمة الجداول", "شكر وتقدير", "الكلمات المفتاحية:"),
+  bg: ("Резюме", "Обобщение", "Основни точки", "Какво е необходимо", "Присъстващи", "Действия", "Дати", "Контакти", "Списък на фигурите", "Списък на таблиците", "Благодарности", "Ключови думи:"),
+  ca: ("Resum", "Resum", "Punts clau", "Què cal", "Assistents", "Accions", "Dates", "Contacte", "Índex de figures", "Índex de taules", "Agraïments", "Paraules clau:"),
+  cs: ("Abstrakt", "Shrnutí", "Hlavní body", "Co je potřeba", "Přítomni", "Úkoly", "Termíny", "Kontakt", "Seznam obrázků", "Seznam tabulek", "Poděkování", "Klíčová slova:"),
+  cy: ("Crynodeb", "Crynodeb", "Prif bwyntiau", "Beth sydd ei angen", "Yn bresennol", "Camau gweithredu", "Dyddiadau", "Cysylltu", "Rhestr ffigurau", "Rhestr tablau", "Diolchiadau", "Geiriau allweddol:"),
+  da: ("Resumé", "Sammenfatning", "Hovedpunkter", "Hvad der er brug for", "Til stede", "Opgaver", "Datoer", "Kontakt", "Figurliste", "Tabelliste", "Tak", "Nøgleord:"),
+  de: ("Zusammenfassung", "Zusammenfassung", "Das Wichtigste", "Was gebraucht wird", "Anwesend", "Aufgaben", "Termine", "Kontakt", "Abbildungsverzeichnis", "Tabellenverzeichnis", "Danksagung", "Schlagwörter:"),
+  el: ("Περίληψη", "Σύνοψη", "Βασικά σημεία", "Τι χρειάζεται", "Παρόντες", "Ενέργειες", "Ημερομηνίες", "Επικοινωνία", "Κατάλογος σχημάτων", "Κατάλογος πινάκων", "Ευχαριστίες", "Λέξεις-κλειδιά:"),
+  es: ("Resumen", "Resumen", "Puntos clave", "Qué se necesita", "Asistentes", "Acciones", "Fechas", "Contacto", "Índice de figuras", "Índice de tablas", "Agradecimientos", "Palabras clave:"),
+  et: ("Kokkuvõte", "Kokkuvõte", "Põhipunktid", "Mida on vaja", "Kohal", "Ülesanded", "Kuupäevad", "Kontakt", "Jooniste loetelu", "Tabelite loetelu", "Tänuavaldused", "Märksõnad:"),
+  eu: ("Laburpena", "Laburpena", "Puntu nagusiak", "Behar dena", "Bertaratuak", "Ekintzak", "Datak", "Harremanetarako", "Irudien zerrenda", "Taulen zerrenda", "Eskerrak", "Gako-hitzak:"),
+  fa: ("چکیده", "خلاصه", "نکات کلیدی", "آنچه لازم است", "حاضران", "اقدامات", "تاریخ‌ها", "تماس با ما", "فهرست شکل‌ها", "فهرست جدول‌ها", "سپاسگزاری", "کلیدواژه‌ها:"),
+  fi: ("Tiivistelmä", "Yhteenveto", "Pääkohdat", "Mitä tarvitaan", "Läsnä", "Tehtävät", "Päivämäärät", "Ota yhteyttä", "Kuvaluettelo", "Taulukkoluettelo", "Kiitokset", "Avainsanat:"),
+  fr: ("Résumé", "Synthèse", "Points clés", "Ce qui est attendu", "Présents", "Actions", "Dates", "Contact", "Table des figures", "Liste des tableaux", "Remerciements", "Mots-clés\u{a0}:"),
+  ga: ("Achoimre", "Achoimre", "Príomhphointí", "Cad atá de dhíth", "I láthair", "Gníomhartha", "Dátaí", "Déan teagmháil", "Liosta léaráidí", "Liosta táblaí", "Buíochas", "Eochairfhocail:"),
+  gd: ("Geàrr-chunntas", "Geàrr-chunntas", "Prìomh phuingean", "Na tha a dhìth", "An làthair", "Gnìomhan", "Cinn-là", "Cuir fios", "Liosta dhealbhan", "Liosta chlàran", "Taing", "Prìomh fhaclan:"),
+  gl: ("Resumo", "Resumo", "Puntos clave", "Que se necesita", "Asistentes", "Accións", "Datas", "Contacto", "Índice de figuras", "Índice de táboas", "Agradecementos", "Palabras clave:"),
+  he: ("תקציר", "סיכום", "עיקרי הדברים", "מה נדרש", "נוכחים", "משימות", "תאריכים", "יצירת קשר", "רשימת האיורים", "רשימת הטבלאות", "תודות", "מילות מפתח:"),
+  hi: ("सारांश", "सारांश", "मुख्य बिंदु", "क्या चाहिए", "उपस्थित", "कार्य", "तिथियाँ", "संपर्क करें", "चित्रों की सूची", "तालिकाओं की सूची", "आभार", "मुख्य शब्द:"),
+  hr: ("Sažetak", "Sažetak", "Ključne točke", "Što je potrebno", "Prisutni", "Zadaci", "Datumi", "Kontakt", "Popis slika", "Popis tablica", "Zahvale", "Ključne riječi:"),
+  hu: ("Kivonat", "Összefoglalás", "Főbb pontok", "Mire van szükség", "Jelen vannak", "Teendők", "Időpontok", "Kapcsolat", "Ábrák jegyzéke", "Táblázatok jegyzéke", "Köszönetnyilvánítás", "Kulcsszavak:"),
+  id: ("Abstrak", "Ringkasan", "Poin utama", "Yang diperlukan", "Hadir", "Tindak lanjut", "Tanggal penting", "Hubungi kami", "Daftar gambar", "Daftar tabel", "Ucapan terima kasih", "Kata kunci:"),
+  is: ("Útdráttur", "Samantekt", "Helstu atriði", "Hvað þarf", "Viðstödd", "Aðgerðir", "Dagsetningar", "Hafðu samband", "Myndaskrá", "Töfluskrá", "Þakkir", "Lykilorð:"),
+  it: ("Sommario", "Sintesi", "Punti chiave", "Che cosa serve", "Presenti", "Azioni", "Date", "Contatti", "Elenco delle figure", "Elenco delle tabelle", "Ringraziamenti", "Parole chiave:"),
+  ja: ("概要", "要約", "要点", "必要なこと", "出席者", "対応事項", "日程", "お問い合わせ", "図目次", "表目次", "謝辞", "キーワード："),
+  ko: ("초록", "요약", "핵심 사항", "필요한 사항", "참석자", "조치 사항", "일정", "문의", "그림 차례", "표 차례", "감사의 글", "주제어:"),
+  lt: ("Santrauka", "Santrauka", "Svarbiausia", "Ko reikia", "Dalyvavo", "Užduotys", "Datos", "Kontaktai", "Paveikslų sąrašas", "Lentelių sąrašas", "Padėka", "Raktiniai žodžiai:"),
+  lv: ("Anotācija", "Kopsavilkums", "Galvenie punkti", "Kas nepieciešams", "Klātesošie", "Uzdevumi", "Datumi", "Saziņa", "Attēlu saraksts", "Tabulu saraksts", "Pateicības", "Atslēgvārdi:"),
+  nb: ("Sammendrag", "Sammendrag", "Hovedpunkter", "Hva som trengs", "Til stede", "Oppgaver", "Datoer", "Kontakt", "Figurliste", "Tabelliste", "Takk", "Nøkkelord:"),
+  nl: ("Samenvatting", "Samenvatting", "Kernpunten", "Wat er nodig is", "Aanwezig", "Actiepunten", "Data", "Contact", "Lijst van figuren", "Lijst van tabellen", "Dankwoord", "Trefwoorden:"),
+  nn: ("Samandrag", "Samandrag", "Hovudpunkt", "Kva som trengst", "Til stades", "Oppgåver", "Datoar", "Kontakt", "Figurliste", "Tabelliste", "Takk", "Nøkkelord:"),
+  pl: ("Streszczenie", "Podsumowanie", "Najważniejsze punkty", "Co jest potrzebne", "Obecni", "Zadania", "Terminy", "Kontakt", "Spis rysunków", "Spis tabel", "Podziękowania", "Słowa kluczowe:"),
+  pt: ("Resumo", "Síntese", "Pontos principais", "O que é necessário", "Presentes", "Ações", "Datas", "Contactos", "Lista de figuras", "Lista de tabelas", "Agradecimentos", "Palavras-chave:"),
+  pt-br: ("Resumo", "Síntese", "Pontos principais", "O que é necessário", "Presentes", "Ações", "Datas", "Contato", "Lista de figuras", "Lista de tabelas", "Agradecimentos", "Palavras-chave:"),
+  ro: ("Rezumat", "Sinteză", "Puncte cheie", "Ce este necesar", "Prezenți", "Acțiuni", "Date", "Contact", "Listă de figuri", "Listă de tabele", "Mulțumiri", "Cuvinte-cheie:"),
+  ru: ("Аннотация", "Краткое содержание", "Главное", "Что требуется", "Присутствовали", "Задачи", "Даты", "Контакты", "Список иллюстраций", "Список таблиц", "Благодарности", "Ключевые слова:"),
+  sk: ("Abstrakt", "Zhrnutie", "Hlavné body", "Čo je potrebné", "Prítomní", "Úlohy", "Termíny", "Kontakt", "Zoznam obrázkov", "Zoznam tabuliek", "Poďakovanie", "Kľúčové slová:"),
+  sl: ("Povzetek", "Povzetek", "Ključne točke", "Kaj je potrebno", "Prisotni", "Naloge", "Datumi", "Kontakt", "Seznam slik", "Seznam tabel", "Zahvala", "Ključne besede:"),
+  sq: ("Abstrakt", "Përmbledhje", "Pikat kryesore", "Çfarë nevojitet", "Të pranishëm", "Veprimet", "Datat", "Na kontaktoni", "Lista e figurave", "Lista e tabelave", "Falënderime", "Fjalë kyçe:"),
+  sr: ("Сажетак", "Резиме", "Кључне тачке", "Шта је потребно", "Присутни", "Задаци", "Датуми", "Контакт", "Списак слика", "Списак табела", "Захвалност", "Кључне речи:"),
+  sv: ("Sammanfattning", "Sammanfattning", "Huvudpunkter", "Vad som behövs", "Närvarande", "Åtgärder", "Datum", "Kontakt", "Figurförteckning", "Tabellförteckning", "Tack", "Nyckelord:"),
+  tr: ("Özet", "Özet", "Önemli noktalar", "Ne gerekiyor", "Katılanlar", "Yapılacaklar", "Tarihler", "İletişim", "Şekil listesi", "Tablo listesi", "Teşekkür", "Anahtar kelimeler:"),
+  uk: ("Анотація", "Короткий зміст", "Головне", "Що потрібно", "Присутні", "Завдання", "Дати", "Контакти", "Перелік ілюстрацій", "Перелік таблиць", "Подяки", "Ключові слова:"),
+  ur: ("ملخص", "خلاصہ", "اہم نکات", "کیا درکار ہے", "حاضرین", "اقدامات", "تاریخیں", "رابطہ کریں", "فہرست اشکال", "فہرست جداول", "اظہار تشکر", "کلیدی الفاظ:"),
+  vi: ("Tóm tắt", "Tóm tắt", "Điểm chính", "Những gì cần thiết", "Có mặt", "Việc cần làm", "Ngày quan trọng", "Liên hệ", "Danh sách hình", "Danh sách bảng", "Lời cảm ơn", "Từ khóa:"),
+  zh: ("摘要", "概要", "要点", "所需事项", "出席人员", "行动事项", "日期", "联系我们", "插图目录", "表格目录", "致谢", "关键词："),
+  zh-tw: ("摘要", "概要", "重點", "所需事項", "出席人員", "行動事項", "日期", "聯絡我們", "圖目錄", "表目錄", "致謝", "關鍵詞："),
+)
+
+/// The words a template prints over a slot, or before it, by the slot's name:
+/// in the document's language, or in English where the kit has no others. It
+/// needs `context`, which goes round the whole heading so that a PDF knows it.
+#let said(name) = {
+  let region = if text.region == none { "" } else { lower(text.region) }
+  // Hong Kong and Macau write Chinese as Taiwan does.
+  if region in ("hk", "mo") { region = "tw" }
+  let lang = if text.lang == "no" { "nb" } else { text.lang }
+  let words = _words.at(lang + "-" + region, default: _words.at(lang, default: _words.en))
+  words.at(_names.position(n => n == name))
+}

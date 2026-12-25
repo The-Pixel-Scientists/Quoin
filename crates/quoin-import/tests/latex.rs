@@ -650,3 +650,24 @@ fn pictures_that_share_a_caption_stand_side_by_side() {
     assert_eq!(two("0.2"), row.replace("a.svg\"", "a.svg\", width: 40%"));
     assert!(two("0.9").contains("columns: (1fr,)"));
 }
+
+#[test]
+fn the_language_is_the_one_the_document_is_mostly_in() {
+    let of = |setup: &str, words: &str| {
+        let main = with(setup, words).main;
+        let start = main.find("lang: \"").unwrap() + 7;
+        main[start..start + 2].to_string()
+    };
+    for (setup, words, language) in [
+        ("\\usepackage[main=german, english]{babel}", "Worte.", "de"),
+        ("\\usepackage[english, vietnamese]{babel}", "Words.", "vi"),
+        (
+            "\\usepackage[bidi=basic]{babel}\n\\babelprovide[import, main]{hebrew}\n\\babelprovide[import]{french}",
+            "המעבורת",
+            "he",
+        ),
+        ("\\usepackage{ctex}", "夜间渡轮", "zh"),
+    ] {
+        assert_eq!(of(setup, words), language, "{setup}");
+    }
+}

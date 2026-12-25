@@ -3,7 +3,7 @@
 // The Report template. Colours, type, margins and the grid are in look.toml;
 // the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, held, lay-out, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -28,7 +28,7 @@
     if shows(slots, "byline") { block(put(slots, "byline")) }
   }
   let summary = if shows(slots, "summary") {
-    heading(level: 1, numbering: none, outlined: false, [Summary])
+    context heading(level: 1, numbering: none, outlined: false, said("summary"))
     put(slots, "summary")
   }
 

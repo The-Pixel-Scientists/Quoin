@@ -3,7 +3,7 @@
 // The Article template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot
+#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, said, sheet, shows, slot
 
 #let look = toml("look.toml")
 
@@ -16,10 +16,10 @@
     if shows(slots, "authors") { block(below: 1.6em, put(slots, "authors")) }
   }
   let abstract = if shows(slots, "abstract") {
-    heading(level: 1, numbering: none, outlined: false, [Abstract])
+    context heading(level: 1, numbering: none, outlined: false, said("abstract"))
     put(slots, "abstract")
   }
-  let keywords = if shows(slots, "keywords") { block(above: 1.2em)[*Keywords:* #put(slots, "keywords")] }
+  let keywords = if shows(slots, "keywords") { block(above: 1.2em)[*#context said("keywords")* #put(slots, "keywords")] }
 
   set document(title: held(slots, "title"))
   lay-out(

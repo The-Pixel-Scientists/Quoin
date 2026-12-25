@@ -12,6 +12,7 @@ mod edges;
 mod headings;
 mod html;
 mod latex;
+mod letters;
 mod markdown;
 pub mod model;
 mod notes;

@@ -21,6 +21,7 @@ use pulldown_cmark::{
 };
 
 use crate::html::{Piece, pieces};
+use crate::letters;
 use crate::model::{
     Align, Block, Cell, Doc, Equations, Form, Inline, Mark, Picture, Table, each_run, each_runs,
     plain,
@@ -124,6 +125,7 @@ pub fn read(
         blocks,
         ..Default::default()
     };
+    letters::settle(&mut doc);
     let above = settle_title(&mut doc);
     let titled = matches!(doc.blocks.first(), Some(Block::Heading { level: 0, .. }));
     let after = usize::from(titled);

@@ -130,7 +130,13 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("slovene", "sl"), ("croatian", "hr"), ("hungarian", "hu"), ("magyar", "hu"), ("danish", "da"),
     ("norsk", "nb"), ("nynorsk", "nn"), ("swedish", "sv"), ("finnish", "fi"), ("estonian", "et"),
     ("icelandic", "is"), ("greek", "el"), ("russian", "ru"), ("ukrainian", "uk"), ("bulgarian", "bg"),
-    ("turkish", "tr"), ("basque", "eu"),
+    ("turkish", "tr"), ("basque", "eu"), ("albanian", "sq"), ("indonesian", "id"), ("bahasai", "id"),
+    ("latvian", "lv"), ("lithuanian", "lt"), ("serbian", "sr"), ("serbianc", "sr"), ("vietnamese", "vi"),
+    ("arabic", "ar"), ("farsi", "fa"), ("persian", "fa"), ("urdu", "ur"), ("hebrew", "he"),
+    ("hindi", "hi"), ("marathi", "mr"), ("bengali", "bn"), ("tamil", "ta"), ("thai", "th"),
+    ("japanese", "ja"), ("korean", "ko"), ("chinese", "zh"), ("chinese-simplified", "zh-CN"),
+    ("chinese-hans", "zh-CN"), ("chinese-traditional", "zh-TW"), ("chinese-hant", "zh-TW"),
+    ("armenian", "hy"), ("georgian", "ka"), ("macedonian", "mk"), ("belarusian", "be"),
 ];
 
 /// Bibliography styles, by the nearest one Typst has.

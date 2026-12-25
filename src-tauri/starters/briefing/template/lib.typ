@@ -3,7 +3,7 @@
 // The Briefing template. Colours, type, margins and the grid are in
 // look.toml; the slots are listed in typst.toml.
 
-#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, sheet, shows, slot, spans
+#import "kit.typ": colour, dress, gutter, held, lay-out, pour, prompt, put, said, sheet, shows, slot, spans
 
 #let look = toml("look.toml")
 
@@ -12,8 +12,8 @@
   show: dress.with(look)
 
   let part(name) = if shows(slots, name) { block(put(slots, name)) }
-  let section(name, label) = if shows(slots, name) {
-    heading(level: 1, numbering: none, outlined: false, label)
+  let section(name) = if shows(slots, name) {
+    context heading(level: 1, numbering: none, outlined: false, said(name))
     put(slots, name)
   }
 
@@ -22,8 +22,8 @@
     flow: {
       title(put(slots, "title"))
       part("details")
-      section("points", [Key points])
-      section("ask", [What is needed])
+      section("points")
+      section("ask")
       put(slots, "body")
       part("contact")
     },
@@ -43,10 +43,10 @@
           part("details")
         })
         let points = if shows(slots, "points") {
-          panel(fill: colour(look, "tint"), section("points", [Key points]))
+          panel(fill: colour(look, "tint"), section("points"))
         }
         let ask = if shows(slots, "ask") {
-          panel(stroke: (top: 3pt + colour(look, "accent"), rest: 0.6pt + colour(look, "rule")), section("ask", [What is needed]))
+          panel(stroke: (top: 3pt + colour(look, "accent"), rest: 0.6pt + colour(look, "rule")), section("ask"))
         }
         if points != none and ask != none {
           grid(columns: spans(look, 7, 5), column-gutter: gutter(look), points, ask)

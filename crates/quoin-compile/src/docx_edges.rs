@@ -101,7 +101,8 @@ fn words(running: &Running, width: usize) -> [Option<String>; 2] {
             (false, None) => ("", run(words)),
             (true, Some(number)) => {
                 let align = match running.side {
-                    Side::Left => "",
+                    // Not where every language starts.
+                    Side::Left => "<w:jc w:val=\"left\"/>",
                     Side::Center => "<w:jc w:val=\"center\"/>",
                     Side::Right => "<w:jc w:val=\"right\"/>",
                 };

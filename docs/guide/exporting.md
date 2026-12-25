@@ -215,9 +215,9 @@ heading if there is none.
 
 You get a .zip with `main.tex`, the pictures and, if you cite anything,
 `references.bib`. In Overleaf, upload the .zip as a new project and it builds as
-it is. A document in Greek, Cyrillic or another script needs LuaLaTeX, which you
-choose as the compiler in the project's settings. The top of `main.tex` says so
-when it does. LaTeX can't take SVG pictures, so those go as PNG.
+it is. A document in Greek, Cyrillic, Arabic, Japanese or another script needs
+LuaLaTeX, which you choose as the compiler in the project's settings. The top of
+`main.tex` says so when it does. LaTeX can't take SVG pictures, so those go as PNG.
 
 The file is written the way people write LaTeX, so a journal or a co-author can
 work on it:
@@ -229,16 +229,19 @@ work on it:
   no others, without abstracts or notes. BibLaTeX makes the list, in its style
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
-- Pages you turned on their side stay that way, for wide tables.
+- Pages you turned on their side stay that way, for wide tables, and a page break
+  still starts a page.
 - In a document made from a template, the authors, the date and the abstract are
   where LaTeX has places for them, which is where a journal's own class looks. The
-  margins, the columns and the colour of the headings are the template's.
+  columns and the colour of the headings are the template's.
+- The paper, its margins, the header, the footer and the page numbers are yours or
+  the template's, with a letterhead where it has one.
 - Columns are kept, though LaTeX has no more than two, and so are numbered lines.
   What runs across the columns is a `figure*` or a `table*`.
 
 Some things LaTeX would do differently, and those are written out as words: a
 number you set by hand, and citations in a style that puts them in footnotes. The
-layout of the pages is LaTeX's own.
+place where each page ends is LaTeX's own.
 
 ## PNG and SVG pictures
 

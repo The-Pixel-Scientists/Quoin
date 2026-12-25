@@ -74,6 +74,22 @@ fn citations_are_still_citations() {
 }
 
 #[test]
+fn a_document_that_runs_from_the_right_keeps_its_language_and_sides() {
+    let text = "#set page(numbering: \"1\", number-align: left, header: [נמל הצפון])\n#set text(lang: \"he\")\n\n= מבוא\n\nהמעבורת מאחרת.\n\n#align(center)[במרכז]\n\n#align(left)[בצד שמאל]\n\n#align(left)[On the left]\n\nWhere all lines start\n\n#table(columns: 2, align: (auto, left), [גאות], [4])\n";
+    let after = &text[text.find("= ").unwrap()..text.find("#table").unwrap()];
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, text);
+        let main = &imported.main;
+        assert!(words(&imported).starts_with(after), "{main}");
+        assert!(main.contains("#set text(lang: \"he\""), "{main}");
+        assert!(main.contains("align: (auto, left)"), "{main}");
+        if matches!(format, ExportFormat::Docx) {
+            assert!(main.contains("number-align: left"), "{main}");
+        }
+    }
+}
+
+#[test]
 fn lines_small_capitals_and_the_depth_of_the_contents_are_kept() {
     let text = "#set document(title: \"Tides\", author: (\"Ada\", \"Bo\"))\n\n#outline(depth: 1)\n\n= One\n\nIn #smallcaps[small] letters.\n\n#line(length: 100%)\n\n== Two\n\nWords.\n";
     let imported = there_and_back(text);
@@ -260,5 +276,33 @@ fn indented_first_lines_are_still_indented() {
         assert_eq!(words(&imported), words_of);
         let imported = by_way_of(&format, words_of);
         assert!(!imported.main.contains("indent"), "{}", imported.main);
+    }
+}
+
+#[test]
+fn latex_keeps_the_paper_and_what_runs_along_the_pages() {
+    for page in [
+        "paper: \"a4\", margin: (x: 2.5cm, y: 2.5cm), numbering: \"1\"",
+        "paper: \"us-letter\", margin: (x: 2.5cm, y: 2.5cm), numbering: \"1 of 1\", number-align: right, header: [Harbour Trust]",
+        "paper: \"a5\", margin: (top: 2cm, right: 1.5cm, bottom: 2cm, left: 1.8cm), numbering: \"i\", number-align: left",
+        "width: 16cm, height: 20cm, margin: (x: 2cm, y: 2cm), header: [Harbour Trust]",
+        "paper: \"a4\", flipped: true, margin: (x: 2.5cm, y: 2.5cm)",
+    ] {
+        let text = format!("#set page({page})\n#set text(size: 12pt)\n\n= Tides\n\nIt is known.\n");
+        let main = by_way_of(&ExportFormat::Latex, &text).main;
+        let set = main.lines().find(|l| l.starts_with("#set page"));
+        assert_eq!(set, Some(format!("#set page({page})").as_str()));
+        assert!(main.contains("size: 12pt"), "{main}");
+    }
+}
+
+#[test]
+fn page_breaks_are_kept() {
+    let text =
+        "= One\n\nWords.\n\n#pagebreak()\n\nMore.\n\n#pagebreak(weak: true)\n\n= Two\n\nWords.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let words = words(&by_way_of(&format, text));
+        assert_eq!(words.matches("\n\n#pagebreak(").count(), 2, "{words}");
+        assert!(words.contains("\n\nMore.\n\n#pagebreak("), "{words}");
     }
 }

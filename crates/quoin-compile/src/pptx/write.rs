@@ -379,11 +379,19 @@ impl Deck {
             rows.push_str("</a:tr>");
         }
         let head = table.rows.first().is_some_and(|r| r.iter().all(|c| c.head));
-        let place = (BODY.0, top, widths.iter().sum(), high);
+        let wide: f64 = widths.iter().sum();
+        // At the side that the words start from.
+        let left = if self.rtl {
+            BODY.0 + BODY.2 - wide
+        } else {
+            BODY.0
+        };
+        let place = (left, top, wide, high);
         (
             format!(
-                "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Table {id}\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr{}/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>",
+                "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Table {id}\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>{}<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr{}{}/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>",
                 frame(place, "p:xfrm"),
+                if self.rtl { " rtl=\"1\"" } else { "" },
                 if head { " firstRow=\"1\"" } else { "" }
             ),
             top + high,

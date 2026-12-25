@@ -286,10 +286,7 @@ fn signs_are_named_so_that_any_latex_builds_it() {
         ],
     );
     let (tex, _) = made("\u{39b}\u{3ad}\u{3be}\u{3b7}\n");
-    has(
-        &tex,
-        &["need LuaLaTeX or XeLaTeX", "\u{39b}\u{3ad}\u{3be}\u{3b7}"],
-    );
+    has(&tex, &["need LuaLaTeX", "\u{39b}\u{3ad}\u{3be}\u{3b7}"]);
 }
 
 #[test]
@@ -362,9 +359,9 @@ fn a_work_or_an_author_in_other_letters_needs_a_newer_latex() {
     let cited = "One @love:43.\n#bibliography(\"works.bib\")\n";
     has(&made(cited).0, &["Any LaTeX can build it."]);
     let greek = "#set document(author: \"\u{39b}\u{3ad}\u{3be}\u{3b7}\")\nWords.\n";
-    has(&made(greek).0, &["need LuaLaTeX or XeLaTeX"]);
+    has(&made(greek).0, &["need LuaLaTeX"]);
     let work = "One @greek.\n#bibliography(\"works.bib\")\n";
-    has(&made(work).0, &["need LuaLaTeX or XeLaTeX"]);
+    has(&made(work).0, &["need LuaLaTeX"]);
 }
 
 #[test]
@@ -380,4 +377,19 @@ fn a_bare_first_page_leaves_code_as_it_is() {
     let (titled, _) = made(&format!("{page}\n#title[Tides]\n\n{code}"));
     assert!(titled.contains("\\maketitle\n\\thispagestyle{empty}\n"));
     assert_eq!(titled.matches("\\thispagestyle").count(), 1, "{titled}");
+}
+
+#[test]
+fn a_heading_that_starts_a_page_is_still_what_the_contents_list() {
+    let text = "#show heading.where(level: 1): it => pagebreak(weak: true) + it\n#set heading(numbering: \"1.1\")\n#outline()\n\n= One <one>\n\nWords.\n\n= Two\n\nSee @one.\n";
+    let (tex, _) = made(text);
+    has(
+        &tex,
+        &[
+            "\\tableofcontents",
+            "\\clearpage\n\n\\section{One}\\label{one}\n",
+            "\\clearpage\n\n\\section{Two}",
+            "\\ref{one}",
+        ],
+    );
 }
