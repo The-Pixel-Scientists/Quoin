@@ -80,6 +80,36 @@ the grid. A template can leave some of these out, and then they are not offered.
 from the ones for your writing. The changes save with the document and belong to
 it alone.
 
+## Give a document another template
+
+A document can move to another template at any time: a report that came in from
+Word, a plain page of notes, or a report that has to become a briefing.
+
+1. Choose **Change Template…** in the File menu, or press Ctrl+K and type
+   “change the template”.
+2. Pick one. You can make one from a Word file here too.
+
+What happens to your writing:
+
+- What a slot held goes to the slot of the same name, or to one that means the
+  same, such as from a summary to an abstract.
+- A title on a plain page goes to the title slot. A first section called Summary
+  or Executive summary goes to the summary.
+- Anything without a place in the new template goes in its main part, so check
+  the start and the end of it.
+- The fonts, colours, margins and headings of before give way. The words of the
+  header and footer stay.
+- A list of contents goes if the new template makes its own.
+
+**Put it back** in the message at the foot of the window undoes the whole change.
+When the message has gone, press Ctrl+K and choose **Put the old template back**.
+It works until you write something more or close Quoin. If you keep versions, Quoin
+saves one first.
+
+Styles that only the old template had, such as its key point panel, come off, and
+their words stay. If the pages would not come out in the new template, Quoin says
+why and leaves the document as it was.
+
 ## Keep a document as a template
 
 Press Ctrl+K, choose **Save as template…** and give it a name. Quoin saves the

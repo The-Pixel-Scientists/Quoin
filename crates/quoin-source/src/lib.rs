@@ -54,6 +54,8 @@ mod quotes;
 mod reading;
 mod redline;
 pub use redline::{Change, Did, Part, Redline, What, redline};
+mod retemplate;
+pub use retemplate::{Stays, Switch, names_in, styles_joined};
 mod sections;
 pub use sections::{Place, Section};
 mod slots;

@@ -13,7 +13,7 @@
 
   let part(name) = if shows(slots, name) { block(put(slots, name)) }
   let section(name, label) = if shows(slots, name) {
-    heading(level: 1, outlined: false, label)
+    heading(level: 1, numbering: none, outlined: false, label)
     put(slots, name)
   }
 

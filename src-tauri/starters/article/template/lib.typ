@@ -16,7 +16,7 @@
     if shows(slots, "authors") { block(below: 1.6em, put(slots, "authors")) }
   }
   let abstract = if shows(slots, "abstract") {
-    heading(level: 1, outlined: false, [Abstract])
+    heading(level: 1, numbering: none, outlined: false, [Abstract])
     put(slots, "abstract")
   }
   let keywords = if shows(slots, "keywords") { block(above: 1.2em)[*Keywords:* #put(slots, "keywords")] }

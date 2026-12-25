@@ -28,7 +28,7 @@
     if shows(slots, "byline") { block(put(slots, "byline")) }
   }
   let summary = if shows(slots, "summary") {
-    heading(level: 1, outlined: false, [Summary])
+    heading(level: 1, numbering: none, outlined: false, [Summary])
     put(slots, "summary")
   }
 

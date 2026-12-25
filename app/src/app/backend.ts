@@ -212,6 +212,8 @@ export interface Starter {
   description: string;
   /** One of the person's own templates, so it can be removed. */
   own: boolean;
+  /** Has slots, so a document that is written already can move to it (issue #368). */
+  slots?: boolean;
 }
 
 /** A document that ships with Quoin to try things on (issue #38). */
@@ -555,6 +557,9 @@ export interface Backend {
   /** Keeps the open document as one of the person's templates, without its writing when `blank`; answers its id. */
   saveAsTemplate?(name: string, description: string, replace: boolean, blank: boolean): Promise<string>;
   removeTemplate?(id: string): Promise<void>;
+  /** Puts the open document in another template (issue #368), and the last such change back. */
+  changeTemplate?(id: string, author: string): Promise<{ files: string[] }>;
+  putTemplateBack?(): Promise<{ files: string[] }>;
   /** Makes one of the person's templates from the Word file at `source` (issue #312). */
   templateFromWord?(source: string): Promise<MadeTemplate>;
   samples?(): Promise<Sample[]>;
@@ -639,6 +644,8 @@ export const desktopBackend: Backend = {
   starterPicture: (id) => call('starter_picture', { id }),
   saveAsTemplate: (name, description, replace, blank) => call('save_as_template', { name, description, replace, blank }),
   removeTemplate: (id) => call('remove_template_command', { id }),
+  changeTemplate: (id, author) => call('change_template', { id, author }),
+  putTemplateBack: () => call('put_template_back'),
   templateFromWord: (source) => call('template_from_word', { source }),
   samples: () => call('samples'),
   openSample: (id) => call('open_sample', { id }),

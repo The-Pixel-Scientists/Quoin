@@ -41,6 +41,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("redo", "Redo"),
     ("select-all", "Select All"),
     ("new-from-template", "New from Template…"),
+    ("change-template", "Change Template…"),
     ("import", "Import…"),
     ("reviewed", "Bring Back a Reviewed Word File…"),
     ("send", "Send a Copy as One File…"),
@@ -176,6 +177,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&action("save-version")?)
         .item(&action("versions")?)
+        .item(&action("change-template")?)
         .separator()
         .item(&keyed("export-pdf", "Export…")?)
         .item(&item("send", "Send a Copy as One File…", None)?)
