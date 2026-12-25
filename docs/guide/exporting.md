@@ -68,7 +68,8 @@ the Word file if you want them in the document.
 
 PDF, PNG and SVG look exactly like the pages in Quoin. The others keep the
 words and their structure, and leave out most of the page layout. Word and LaTeX
-keep the columns you choose in **Settings**, with what runs across them. Words in
+keep the columns you choose in **Settings**, with what runs across them, and the
+look of a [template](templates.md) as far as each can have it. Words in
 a grid, a box or columns of your own follow one another in reading order, and
 centred words stay centred.
 
@@ -113,6 +114,14 @@ alt text says what the picture shows.
 
 ## Word document
 
+A document made from a template looks like it in Word: the same fonts, sizes and
+colours, margins, columns, table lines and width of pictures. Panels and coloured
+grounds stay behind, and white words on one of those take the colour of the headings.
+The styles in Word have the look, so whatever is written there gets it too. The two
+fonts that come with Quoin, Source Serif 4 and Source Sans 3, go along inside the
+file, which makes it a little under a megabyte larger. Any other font has to be on the
+computer that opens it. A poster comes out as A4, to scale.
+
 Headings, lists, tables, footnotes and links use Word's own styles, so
 restyling the document in Word works as usual. So do
 [styles of your own](styles.md), under the names you gave them. Footnotes sit
@@ -122,7 +131,9 @@ when someone adds one there. To bring "see Figure 3" and the lists up to date
 after that, press Ctrl+A and then F9. Numbers that Word cannot count to by
 itself, such as those that start again at some point, are written out.
 Equations can be edited in Word, and keep their numbers. The header, footer and page numbers you set in
-Settings come across, and so do words across the page such as DRAFT. A header or footer written by hand in Typst does not. A table
+Settings come across, and so do words across the page such as DRAFT. A template's own header, footer or letterhead
+comes too, and so does one written in Typst: its words can be edited in Word, its page
+numbers count, and its pictures and lines stand where they do on Quoin's pages. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update
 Table** on it there to put them right. An [index](index-glossary.md) is Word's own
 too: click in it and press F9.
@@ -205,6 +216,9 @@ work on it:
   nearest to yours. To build it on your own computer, run Biber as well.
 - Equations are LaTeX maths.
 - Pages you turned on their side stay that way, for wide tables.
+- In a document made from a template, the authors, the date and the abstract are
+  where LaTeX has places for them, which is where a journal's own class looks. The
+  margins, the columns and the colour of the headings are the template's.
 - Columns are kept, though LaTeX has no more than two, and so are numbered lines.
   What runs across the columns is a `figure*` or a `table*`.
 

@@ -8,7 +8,11 @@ use typst::World;
 use typst::model::Numbering;
 use typst_layout::PagedDocument;
 
+use crate::docx;
 use crate::dom::escape;
+use crate::drawn::Picture;
+use crate::letterhead::{Letterhead, Line, Part, Run, Words};
+use crate::look;
 
 /// What runs along the pages of `world`'s document. A number that a template
 /// asks for is only known from the pages as they were last drawn.
@@ -178,4 +182,287 @@ fn fields(numbering: &str) -> String {
         out.push_str(&run(&text));
     }
     out
+}
+
+/// A header or footer that a template draws, and the pictures in it.
+pub(crate) struct Drawn {
+    /// Word's name for the pages it is on.
+    pub(crate) pages: &'static str,
+    pub(crate) top: bool,
+    pub(crate) inside: String,
+    /// The number of the first of its pictures.
+    pub(crate) from: usize,
+    pub(crate) pictures: Vec<Picture>,
+}
+
+/// Every header and footer of `letterhead`, on paper with words from `left`
+/// to `right` in points, and how far the header is from the top of the page
+/// and the footer from its foot. `mark` goes across the pages.
+pub(crate) fn drawn(
+    letterhead: &Letterhead,
+    [left, right]: [f64; 2],
+    (mark_words, side): (&str, usize),
+) -> (Vec<Drawn>, [u32; 2]) {
+    let kinds = [
+        ("default", Some(&letterhead.rest)),
+        ("first", letterhead.first.as_ref()),
+        ("even", letterhead.even.as_ref()),
+    ];
+    // Word has one distance for all of them.
+    let sheets = || kinds.iter().filter_map(|(_, s)| *s);
+    let above = sheets().filter_map(|s| s.edges[0].first().map(over));
+    let below = sheets().filter_map(|s| s.edges[1].last().map(|l| s.height - under(l)));
+    let least =
+        |all: &mut dyn Iterator<Item = f64>| all.reduce(f64::min).map_or(35.4, |n| n.max(0.0));
+    let distances = [least(&mut above.into_iter()), least(&mut below.into_iter())];
+    let mut out: Vec<Drawn> = Vec::new();
+    let mut from = 1;
+    for (pages, sheet) in kinds {
+        let Some(sheet) = sheet else {
+            continue;
+        };
+        for (top, lines) in [(true, &sheet.edges[0]), (false, &sheet.edges[1])] {
+            // The rest of the way there.
+            let more = match top {
+                true => lines.first().map(|l| over(l) - distances[0]),
+                false => lines.last().map(|l| sheet.height - under(l) - distances[1]),
+            };
+            let more = more.map_or(0.0, |n| n.max(0.0));
+            let mut inside = flow(lines, [left, right], top, more);
+            let mut pictures = Vec::new();
+            if top {
+                // They stand at places on the page, so either would do.
+                let mut anchors = String::new();
+                for (n, (x, y, picture)) in sheet.drawings.iter().enumerate() {
+                    anchors.push_str(&docx::placed(picture, from + n, [*x, *y]));
+                    pictures.push(picture.clone());
+                }
+                if !mark_words.is_empty() {
+                    anchors.push_str(&mark(mark_words, side));
+                }
+                inside.insert_str(inside.rfind("</w:p>").unwrap_or(0), &anchors);
+            }
+            let count = pictures.len();
+            out.push(Drawn {
+                pages,
+                top,
+                inside,
+                from,
+                pictures,
+            });
+            from += count;
+        }
+    }
+    let twips = |points: f64| (points * 20.0).round() as u32;
+    (out, distances.map(twips))
+}
+
+/// Where the top of a line is and where it ends, in points from the top of
+/// the page. Word puts about a fifth of it under the letters.
+fn over(line: &Line) -> f64 {
+    line.base - line.size * 0.95
+}
+
+fn under(line: &Line) -> f64 {
+    line.base + line.size * 0.25
+}
+
+/// `lines` as Word's paragraphs. Where words stand side by side on lines of
+/// their own, all but the first lot go in frames at places on the page.
+/// `more` is left over a header or under a footer.
+fn flow(lines: &[Line], sides: [f64; 2], top: bool, more: f64) -> String {
+    let clash = |l: &[Line]| l[1].base - l[0].base < l[1].size.min(l[0].size) * 0.9;
+    let style = if top { "Header" } else { "Footer" };
+    if lines.is_empty() {
+        return format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr></w:p>");
+    }
+    if !lines.windows(2).any(clash) {
+        return paragraphs(lines, sides, style, Err(more));
+    }
+    let mut out = String::new();
+    let mut own = String::new();
+    for (n, block) in side_by_side(lines).iter().enumerate() {
+        let parts = || block.iter().flat_map(|l| &l.parts);
+        let start = parts().map(|p| p.start).fold(f64::MAX, f64::min);
+        let end = parts().map(|p| p.end).fold(0.0, f64::max);
+        if n == 0 {
+            let first = lines.first().map_or(0.0, over);
+            let less = block.first().map_or(0.0, over) - first;
+            let more = if top { more + less } else { more };
+            own = paragraphs(block, sides, style, Err(more));
+            continue;
+        }
+        let from = block.first().map_or(0.0, over);
+        // Another font may be wider.
+        let more = (end - start) * 0.15 + 4.0;
+        let ragged = parts().any(|p| (p.end - end).abs() > 1.5);
+        let (start, end) = match ragged || block.len() == 1 && start < sides[1] / 2.0 {
+            true => (start, end + more),
+            false => (start - more, end),
+        };
+        let place = format!(
+            "<w:framePr w:w=\"{:.0}\" w:hSpace=\"0\" w:wrap=\"around\" w:vAnchor=\"page\" w:hAnchor=\"page\" w:x=\"{:.0}\" w:y=\"{:.0}\"/>",
+            (end - start) * 20.0,
+            start * 20.0,
+            from * 20.0
+        );
+        out += &paragraphs(block, [start, end], style, Ok(&place));
+    }
+    out + &own
+}
+
+/// Parts `lines` into those that have nothing above or below each other.
+fn side_by_side(lines: &[Line]) -> Vec<Vec<Line>> {
+    let mut spans: Vec<[f64; 2]> = Vec::new();
+    for part in lines.iter().flat_map(|l| &l.parts) {
+        let mut span = [part.start, part.end];
+        spans.retain(|[a, b]| {
+            let apart = *b < span[0] || span[1] < *a;
+            if !apart {
+                span = [span[0].min(*a), span[1].max(*b)];
+            }
+            apart
+        });
+        spans.push(span);
+    }
+    spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let within = |[a, b]: &[f64; 2]| {
+        let mine = |p: &&Part| p.start >= *a && p.end <= *b;
+        let line = |l: &Line| {
+            let parts: Vec<Part> = l.parts.iter().filter(mine).cloned().collect();
+            (!parts.is_empty()).then(|| Line { parts, ..l.clone() })
+        };
+        lines.iter().filter_map(line).collect()
+    };
+    spans.iter().map(within).collect()
+}
+
+/// `lines` with words between `left` and `right`, in a frame at a place on
+/// the page or with some more space before or after them.
+fn paragraphs(
+    lines: &[Line],
+    [left, right]: [f64; 2],
+    style: &str,
+    place: Result<&str, f64>,
+) -> String {
+    let twips = |points: f64| (points * 20.0).round() as i64;
+    let mut out = String::new();
+    let mut last: Option<f64> = None;
+    for (n, line) in lines.iter().enumerate() {
+        let (start, mut end) = (over(line), under(line));
+        // Lines closer than Word has them are cut short, and not moved.
+        if let Some(next) = lines.get(n + 1) {
+            end = end.min(over(next)).max(start + line.size);
+        }
+        let start = start.max(last.unwrap_or(start));
+        let more = place.err().unwrap_or(0.0);
+        let first = if style == "Header" { more } else { 0.0 };
+        let before = last.map_or(first, |last| start - last);
+        let after = match n + 1 == lines.len() && style == "Footer" {
+            true => more,
+            false => 0.0,
+        };
+        last = Some(end);
+        let (mut tabs, mut indent, mut align) = (String::new(), 0, "");
+        let mut inside = String::new();
+        for (i, part) in line.parts.iter().enumerate() {
+            let middle = (part.start + part.end) / 2.0 - (left + right) / 2.0;
+            // Lines that start under each other are not centred, even one
+            // as long as there is room for.
+            let under = |l: &Line| {
+                let [other] = &l.parts[..] else {
+                    return false;
+                };
+                (other.start - part.start).abs() < 0.5 && (other.end - part.end).abs() > 0.5
+            };
+            let near = [n.checked_sub(1), Some(n + 1)];
+            let mut near = near.into_iter().flatten().filter_map(|n| lines.get(n));
+            let listed = line.parts.len() == 1 && near.any(under);
+            let side = if listed || i == 0 && (part.start - left).abs() < 1.5 {
+                "left"
+            } else if (part.end - right).abs() < 1.5 {
+                "right"
+            } else if middle.abs() < 1.5 {
+                "center"
+            } else {
+                "left"
+            };
+            if line.parts.len() == 1 {
+                if side == "left" {
+                    indent = twips(part.start - left);
+                } else {
+                    align = side;
+                }
+            } else if i > 0 || side != "left" {
+                let at = match side {
+                    "right" => part.end,
+                    "center" => (part.start + part.end) / 2.0,
+                    _ => part.start,
+                };
+                let at = twips(at - left);
+                let _ = write!(tabs, "<w:tab w:val=\"{side}\" w:pos=\"{at}\"/>");
+                inside.push_str(TAB);
+            } else {
+                indent = twips(part.start - left);
+            }
+            part.runs.iter().for_each(|r| inside.push_str(&dressed(r)));
+        }
+        if !tabs.is_empty() {
+            // Those of the style, unless one is where this has its own.
+            let clear = [STYLED / 2, STYLED].iter().fold(String::new(), |out, at| {
+                match tabs.contains(&format!("w:pos=\"{at}\"")) {
+                    true => out,
+                    false => out + &format!("<w:tab w:val=\"clear\" w:pos=\"{at}\"/>"),
+                }
+            });
+            tabs = format!("<w:tabs>{clear}{tabs}</w:tabs>");
+        }
+        let _ = write!(
+            out,
+            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{}{tabs}<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{}\" w:lineRule=\"exact\"/>",
+            place.unwrap_or_default(),
+            twips(before),
+            twips(after),
+            twips(end - start)
+        );
+        if indent != 0 {
+            let _ = write!(out, "<w:ind w:left=\"{indent}\"/>");
+        }
+        let align = if align.is_empty() { "left" } else { align };
+        let _ = write!(out, "<w:jc w:val=\"{align}\"/></w:pPr>{inside}</w:p>");
+    }
+    out
+}
+
+/// Words as they are on the page.
+fn dressed(run: &Run) -> String {
+    let mut look = match run.font.as_str() {
+        look::DEFAULT => String::new(),
+        font => look::fonts(font),
+    };
+    for (on, tag) in [(run.bold, "<w:b/>"), (run.italic, "<w:i/>")] {
+        look.push_str(if on { tag } else { "" });
+    }
+    if let Some(colour) = &run.colour {
+        let _ = write!(look, "<w:color w:val=\"{colour}\"/>");
+    }
+    let _ = write!(look, "<w:sz w:val=\"{}\"/>", (run.size * 2.0).round());
+    let said = |words: &str| {
+        format!(
+            "<w:r><w:rPr>{look}</w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            escape(words)
+        )
+    };
+    let field = |name: &str, way: &str| {
+        format!(
+            "<w:fldSimple w:instr=\" {name} \\* {way} \">{}</w:fldSimple>",
+            said("1")
+        )
+    };
+    let words = run.words.iter().map(|w| match w {
+        Words::Text(text) => said(text),
+        Words::Page(way) => field("PAGE", way),
+        Words::Pages => field("NUMPAGES", "Arabic"),
+    });
+    words.collect()
 }

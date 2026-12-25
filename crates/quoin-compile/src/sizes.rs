@@ -2,7 +2,12 @@
 //! How wide each picture was asked to be (issue #276), for the exports that
 //! start from Typst's HTML, and where one narrower than the text goes.
 
+use std::collections::HashMap;
+
+use typst::layout::{Frame, FrameItem};
+use typst::syntax::Span;
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElement, HtmlNode, attr as names};
+use typst_layout::PagedDocument;
 
 use crate::dom::{attr, tag};
 use crate::laid_out;
@@ -38,6 +43,56 @@ pub(crate) fn wide(img: &HtmlElement) -> Option<Wide> {
         return read(share).map(|n| Wide::Share(n / 100.0));
     }
     read(value.strip_suffix("pt")?).map(Wide::Points)
+}
+
+/// Gives each picture with no width of its own the one it has on the pages,
+/// where a template may have every picture as wide as the text. Everything on
+/// them comes out `by` times as large.
+pub(crate) fn as_drawn(document: &mut HtmlDocument, drawn: &PagedDocument, by: f64) {
+    let mut widths = HashMap::new();
+    for page in drawn.pages() {
+        find(&page.frame, f64::INFINITY, &mut widths);
+    }
+    if !widths.is_empty() {
+        put(document.root_mut(), &widths, by);
+    }
+}
+
+/// How wide each picture in `frame` is, which nothing over `most` shows.
+fn find(frame: &Frame, most: f64, widths: &mut HashMap<Span, f64>) {
+    for (_, item) in frame.items() {
+        match item {
+            FrameItem::Group(group) => {
+                let own = group.frame.width().to_pt();
+                let most = group.clip.as_ref().map_or(most, |_| own.min(most));
+                find(&group.frame, most, widths);
+            }
+            FrameItem::Image(_, size, span) if !span.is_detached() => {
+                widths.insert(*span, size.x.to_pt().min(most));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn put(el: &mut HtmlElement, widths: &HashMap<Span, f64>, by: f64) {
+    if !holds_picture(el) {
+        return;
+    }
+    for node in el.children.make_mut() {
+        let HtmlNode::Element(child) = node else {
+            continue;
+        };
+        if tag(child) != "img" {
+            put(child, widths, by);
+        } else if wide(child).is_none()
+            && let Some(width) = widths.get(&child.span)
+        {
+            let was = attr(child, "style").unwrap_or_default();
+            let style = format!("{was}; width: {:.2}pt", width * by);
+            set(child, names::style, style.trim_start_matches("; "));
+        }
+    }
 }
 
 /// Pictures in a web page or a book: never wider than the text, never out of

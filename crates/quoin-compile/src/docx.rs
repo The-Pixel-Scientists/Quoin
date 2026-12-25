@@ -28,39 +28,52 @@ use crate::across;
 use crate::colours;
 use crate::docx_cites::{self, Cites};
 use crate::docx_contents::{self, FIELD_END, Pages};
-use crate::docx_edges;
+use crate::docx_edges::{self, Drawn};
+use crate::docx_fonts;
 use crate::docx_numbers::{self, Counted, Numbers};
 use crate::dom::{
     Counter, attr, collapse, collect_rows, escape, figure_alt, find_title, has_blocks, is_block,
     lay_cells, span, tag, text_of, words_of,
 };
 use crate::drawn::{self, Picture};
+use crate::dress::Sheet;
+use crate::front;
 use crate::index;
 use crate::laid_out;
+use crate::letterhead::Letterhead;
 use crate::look::Look;
 use crate::maths;
 use crate::numbers::Form;
 use crate::own_styles;
 use crate::remarks::{self, Remark, Remarks};
+use crate::sizes::{self, Wide};
 use crate::turns::{self, Paper, Turn};
 
 /// Writes `document` as the bytes of a .docx file. `world` holds the
-/// fonts for the pictures drawn on the way, and `running` is what goes along
-/// the top and bottom of every page.
+/// fonts for the pictures drawn on the way, `running` is what the document's
+/// settings have along the pages, and `letterhead` what a template has.
 pub(crate) fn docx(
     document: &HtmlDocument,
     world: &dyn World,
-    running: &Running,
+    (running, letterhead): (&Running, Option<&Letterhead>),
     (pages, indexes): (Pages, Vec<Vec<index::Line>>),
     look: &Look,
-    paper: Paper,
+    mut paper: Paper,
     remarks: &[Remark],
 ) -> Result<Vec<u8>, String> {
     let mut found = Found::default();
     found.look(document.root(), Place::Text);
     found.targets.retain(|id| found.ids.contains(id));
+    let drawn = letterhead.map(|l| {
+        let mark = (running.mark.as_str(), paper.shorter());
+        let (drawn, distances) = docx_edges::drawn(l, paper.sides(), mark);
+        paper.edges = Some(distances);
+        drawn
+    });
     let mut w = Writer {
         world,
+        drawn: drawn.unwrap_or_default(),
+        letters: letterhead.map(Letterhead::fonts).unwrap_or_default(),
         running,
         edges: docx_edges::edges(running, paper.text_width(paper.side), paper.shorter()),
         sideways: [paper.usual; 2],
@@ -326,6 +339,11 @@ pub(crate) struct Paragraph {
 }
 
 pub(crate) struct Writer<'a> {
+    /// The headers and footers that a template draws, which take the place
+    /// of `edges`.
+    drawn: Vec<Drawn>,
+    /// The fonts in them.
+    letters: Vec<String>,
     running: &'a Running,
     /// The insides of the header and the footer, on the pages as most are.
     edges: [Option<String>; 2],
@@ -513,13 +531,25 @@ impl Writer<'_> {
     /// The settings of the section that the writing is in.
     fn section(&self) -> String {
         let mut out = String::from("<w:sectPr>");
+        for edge in &self.drawn {
+            // The first page is in the first section.
+            if edge.pages == "first" && self.section > 0 {
+                continue;
+            }
+            let name = if edge.top { "header" } else { "footer" };
+            let _ = write!(
+                out,
+                "<w:{name}Reference w:type=\"{0}\" r:id=\"r{name}-{0}\"/>",
+                edge.pages
+            );
+        }
         let other = if self.sideways[0] == self.paper.side {
             ""
         } else {
             "2"
         };
         for (inside, name) in self.edges.iter().zip(["header", "footer"]) {
-            if inside.is_some() {
+            if inside.is_some() && self.drawn.is_empty() {
                 let _ = write!(
                     out,
                     "<w:{name}Reference w:type=\"default\" r:id=\"r{name}{other}\"/>"
@@ -527,7 +557,8 @@ impl Writer<'_> {
             }
         }
         // What is across the pages is across the first one too.
-        if self.section == 0 && self.running.bare_first && !self.running.mark.is_empty() {
+        let own = self.drawn.is_empty() && self.running.bare_first;
+        if self.section == 0 && own && !self.running.mark.is_empty() {
             out.push_str("<w:headerReference w:type=\"first\" r:id=\"rheader3\"/>");
         }
         if !self.notes.is_empty() {
@@ -542,7 +573,7 @@ impl Writer<'_> {
         }
         out += &self.paper.section(self.sideways[0], self.across);
         // Only in the first section, where the first page is.
-        if self.section == 0 && self.running.bare_first {
+        if self.section == 0 && (own || self.drawn.iter().any(|e| e.pages == "first")) {
             out.push_str("<w:titlePg/>");
         }
         out + "</w:sectPr>"
@@ -698,6 +729,11 @@ impl Writer<'_> {
         if attr(el, "role") == Some("doc-endnotes") {
             return;
         }
+        if let Some(starts) = front::turn(el)
+            && self.look.sheet().is_some_and(Sheet::has_above)
+        {
+            self.go_across(starts);
+        }
         self.bookmark(el);
         let outside = self.in_contents;
         self.in_contents |= attr(el, "role") == Some("doc-toc");
@@ -843,7 +879,8 @@ impl Writer<'_> {
                 self.table(el);
             }
             "figure" => {
-                let across = across::is(el);
+                // What stands above the columns is across them already.
+                let across = across::is(el) && !self.across;
                 self.finish_paragraph();
                 if across {
                     self.go_across(true);
@@ -940,7 +977,12 @@ impl Writer<'_> {
                 self.start_paragraph(Some("Rule"));
                 self.finish_paragraph();
             }
-            _ => self.children(el),
+            _ => {
+                self.children(el);
+                if name == "div" {
+                    self.finish_paragraph();
+                }
+            }
         }
     }
 
@@ -1299,7 +1341,14 @@ impl Writer<'_> {
     fn picture(&mut self, el: &HtmlElement) {
         let alt = attr(el, "alt").unwrap_or("");
         match drawn::shown(el, self.world) {
-            Some(picture) => self.place(picture, alt),
+            Some(mut picture) => {
+                if let Some(Wide::Share(share)) = sizes::wide(el) {
+                    let width = share * self.text_width() as f64 / 20.0;
+                    picture.height *= width / picture.width;
+                    picture.width = width;
+                }
+                self.place(picture, alt);
+            }
             // One that is not in the document, or will not draw.
             None => self.text(
                 &format!("[Picture: {alt}]"),
@@ -1330,12 +1379,8 @@ impl Writer<'_> {
         }
         let alt = escape(alt);
         let xml = format!(
-            "<w:r><w:drawing><wp:inline><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/>\
-<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
-<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr>\
-<pic:blipFill><a:blip r:embed=\"{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
-<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
-</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{}</wp:inline></w:drawing></w:r>",
+            graphic(n, &id, &alt, [cx, cy])
         );
         let p = self.paragraph();
         p.xml.push_str(&xml);
@@ -1347,9 +1392,10 @@ impl Writer<'_> {
         collect_rows(el, &mut rows);
         let (columns, placed) = lay_cells(&rows);
         // How much room the words of each column want, in letters.
-        let mut wants = vec![LEAST; columns];
+        let mut wants = vec![[LEAST; 2]; columns];
         for cell in placed.iter().flatten().filter(|c| c.across == 1) {
-            wants[cell.at] = wants[cell.at].max(letters(&words_of(cell.cell)));
+            let want = letters(&words_of(cell.cell));
+            wants[cell.at] = [0, 1].map(|i| wants[cell.at][i].max(want[i]));
         }
         if columns == 0 {
             return;
@@ -1362,16 +1408,19 @@ impl Writer<'_> {
         if self.pending_style == Some("Figure") {
             self.body.push_str("<w:jc w:val=\"center\"/>");
         }
+        // The style may have a line of its own under the header.
+        if rows[0].iter().all(|(head, _)| *head) {
+            self.body
+                .push_str("<w:tblLook w:val=\"0020\" w:firstRow=\"1\"/>");
+        }
         self.body.push_str("</w:tblPr><w:tblGrid>");
         // Word fits the columns to their words. The widths are for the other
         // programs, which keep to them.
-        let all: usize = wants.iter().sum();
-        for want in &wants {
-            let _ = write!(
-                self.body,
-                "<w:gridCol w:w=\"{}\"/>",
-                self.text_width() * want / all
-            );
+        // Most letters are about half as wide as they are high.
+        let letter = self.look.points() * 10.0;
+        let room = self.text_width();
+        for width in widths(&wants, (room as f64 / letter) as usize, room) {
+            let _ = write!(self.body, "<w:gridCol w:w=\"{width}\"/>");
         }
         self.body.push_str("</w:tblGrid>");
         // A figure is on one page, as Typst has it, unless it is a long one.
@@ -1487,7 +1536,10 @@ impl Writer<'_> {
 
         let mut types = String::from(CONTENT_TYPES_HEAD);
         for ext in ["png", "jpeg", "gif"] {
-            if self.media.iter().any(|(n, _)| n.ends_with(ext)) {
+            let along = self.drawn.iter().flat_map(|e| &e.pictures);
+            let along = along.map(|p| p.ext);
+            let media = self.media.iter().map(|(n, _)| n.as_str());
+            if media.chain(along).any(|n| n.ends_with(ext)) {
                 let _ = write!(
                     types,
                     "<Default Extension=\"{ext}\" ContentType=\"image/{ext}\"/>"
@@ -1516,10 +1568,40 @@ impl Writer<'_> {
         };
         let first = Some(&self.running.mark).filter(|m| self.running.bare_first && !m.is_empty());
         let first = first.map(|mark| docx_edges::only(mark, self.paper.shorter()));
+        for edge in &self.drawn {
+            let (name, tag) = match edge.top {
+                true => ("header", "hdr"),
+                false => ("footer", "ftr"),
+            };
+            let file = format!("{name}-{}.xml", edge.pages);
+            let _ = write!(
+                types,
+                "<Override PartName=\"/word/{file}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{name}+xml\"/>"
+            );
+            let _ = write!(
+                rels,
+                "<Relationship Id=\"r{name}-{}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{name}\" Target=\"{file}\"/>",
+                edge.pages
+            );
+            let part = format!("{XML_HEAD}<w:{tag} {NAMESPACES}>{}</w:{tag}>", edge.inside);
+            put(&format!("word/{file}"), part.as_bytes())?;
+            let mut pictures: Vec<Rel> = Vec::new();
+            for (i, picture) in edge.pictures.iter().enumerate() {
+                let n = edge.from + i;
+                let media = format!("media/edge{n}.{}", picture.ext);
+                put(&format!("word/{media}"), &picture.bytes)?;
+                pictures.push((format!("rEdge{n}"), REL_IMAGE, media, false));
+            }
+            if !pictures.is_empty() {
+                let inside = relationships(&pictures);
+                let inside = format!("{RELS_HEAD}{inside}</Relationships>");
+                put(&format!("word/_rels/{file}.rels"), inside.as_bytes())?;
+            }
+        }
         for (inside, (name, n, id, tag)) in
             self.edges.iter().chain(&turned).chain([&first]).zip(names)
         {
-            let Some(inside) = inside else {
+            let Some(inside) = inside.as_ref().filter(|_| self.drawn.is_empty()) else {
                 continue;
             };
             let _ = write!(
@@ -1558,6 +1640,20 @@ impl Writer<'_> {
             );
             put("word/commentsExtended.xml", part.as_bytes())?;
         }
+        let mut names = self.look.fonts();
+        names.extend(self.letters.iter().map(|f| (f.clone(), false)));
+        let fonts = docx_fonts::carried(&names);
+        if !fonts.files.is_empty() {
+            types.push_str(CONTENT_TYPES_FONTS);
+            rels.push_str(REL_FONTS);
+            let table = format!("{XML_HEAD}<w:fonts {NAMESPACES}>{}</w:fonts>", fonts.table);
+            put("word/fontTable.xml", table.as_bytes())?;
+            let table_rels = format!("{RELS_HEAD}{}</Relationships>", fonts.rels);
+            put("word/_rels/fontTable.xml.rels", table_rels.as_bytes())?;
+            for (name, bytes) in &fonts.files {
+                put(&format!("word/fonts/{name}"), bytes)?;
+            }
+        }
         let mut package_rels = PACKAGE_RELS.to_owned();
         if let Some(properties) = self.cites.properties() {
             types.push_str(CONTENT_TYPE_CUSTOM);
@@ -1578,6 +1674,13 @@ impl Writer<'_> {
         put("word/_rels/document.xml.rels", rels.as_bytes())?;
 
         let mut settings = String::from(SETTINGS_HEAD);
+        if !fonts.files.is_empty() {
+            settings = settings.replacen(
+                "<w:defaultTabStop",
+                "<w:embedTrueTypeFonts/><w:defaultTabStop",
+                1,
+            );
+        }
         if !self.footnotes.is_empty() {
             settings.push_str(
                 "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>",
@@ -1596,6 +1699,10 @@ impl Writer<'_> {
             }
         }
         settings.push_str(SETTINGS_TAIL);
+        if self.drawn.iter().any(|e| e.pages == "even") {
+            let after = "<w:defaultTabStop w:val=\"720\"/>";
+            settings = settings.replacen(after, &format!("{after}<w:evenAndOddHeaders/>"), 1);
+        }
         put("word/settings.xml", settings.as_bytes())?;
 
         // The last section has at least one paragraph.
@@ -1610,6 +1717,8 @@ impl Writer<'_> {
             self.section()
         );
         put("word/document.xml", document.as_bytes())?;
+        // The page numbers of a contents list stand at the edge of the words.
+        let edge = self.paper.column(self.paper.side)[0];
         let language = match &self.language {
             // Word checks the spelling in it. It has no plain "en".
             Some(l) if l.contains('-') => format!("<w:lang w:val=\"{}\"/>", escape(l)),
@@ -1620,6 +1729,7 @@ impl Writer<'_> {
             self.numbers
                 .in_styles(own_styles::in_word(&look.in_word(STYLES), &look.own))
                 .replace("{language}", &language)
+                .replace("w:pos=\"9016\"", &format!("w:pos=\"{edge}\""))
                 .as_bytes(),
         )?;
 
@@ -1653,6 +1763,41 @@ impl Writer<'_> {
         }
         Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
     }
+}
+
+/// The picture `id` as Word draws it, `cx` by `cy` of its units. Its number
+/// is `n`, and `alt` is escaped already.
+fn graphic(n: usize, id: &str, alt: &str, [cx, cy]: [u64; 2]) -> String {
+    format!(
+        "<wp:docPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/>\
+<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
+<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Picture {n}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr>\
+<pic:blipFill><a:blip r:embed=\"{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>\
+</a:graphicData></a:graphic>"
+    )
+}
+
+/// The picture with the number `n` of those along the pages, behind the
+/// words, `x` and `y` points from the top left of the page.
+pub(crate) fn placed(picture: &Picture, n: usize, [x, y]: [f64; 2]) -> String {
+    let emu = |points: f64| (points * 12_700.0).round() as i64;
+    let size = [picture.width, picture.height].map(|p| emu(p).max(0) as u64);
+    // Far from the numbers of the pictures in the text.
+    let graphic = graphic(100_000 + n, &format!("rEdge{n}"), "", size);
+    let at = |way: &str, points: f64| {
+        format!(
+            "<wp:position{way} relativeFrom=\"page\"><wp:posOffset>{}</wp:posOffset></wp:position{way}>",
+            emu(points)
+        )
+    };
+    format!(
+        "<w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"{n}\" behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{}\" cy=\"{}\"/><wp:wrapNone/>{graphic}</wp:anchor></w:drawing></w:r>",
+        at("H", x),
+        at("V", y),
+        size[0],
+        size[1]
+    )
 }
 
 /// Where the first paragraph's words start in `body`, after its settings.
@@ -1705,6 +1850,9 @@ const RELS_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 const DOC_RELS: &str = r#"<Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>"#;
 const REL_FOOTNOTES: &str = r#"<Relationship Id="rFootnotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#;
 
+const REL_FONTS: &str = r#"<Relationship Id="rFontTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>"#;
+const CONTENT_TYPES_FONTS: &str = r#"<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>"#;
+
 const REL_COMMENTS: &str = r#"<Relationship Id="rComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rCommentsExtended" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>"#;
 /// A reader that does not know the later two passes over them.
 const COMMENT_NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" mc:Ignorable="w14 w15""#;
@@ -1715,14 +1863,32 @@ const ON_ONE_PAGE: usize = 30;
 /// The least room a table's column has, in letters.
 const LEAST: usize = 4;
 
-/// The room a cell's words want: all of a short cell on one line, and the
-/// longest word of any, with the space on either side.
-fn letters(words: &str) -> usize {
+/// The room a cell's words need and the room they want: the longest word of
+/// any, and all of a short cell on one line, with the space on either side.
+fn letters(words: &str) -> [usize; 2] {
     const SHORT: usize = 24;
     let count = |s: &str| s.chars().count();
     let longest = words.split_whitespace().map(count).max().unwrap_or(0);
     // A web address would leave the other columns nothing.
-    longest.min(2 * SHORT).max(count(words.trim()).min(SHORT)) + 2
+    let needs = longest.min(2 * SHORT);
+    [needs + 2, needs.max(count(words.trim()).min(SHORT)) + 2]
+}
+
+/// The width of each column of a table `room` wide, which has that many
+/// `letters` in a line. Where there is too little for what the columns want,
+/// each has what it needs first, so that no word is broken.
+fn widths(wants: &[[usize; 2]], letters: usize, room: usize) -> Vec<usize> {
+    let all = |i: usize| -> usize { wants.iter().map(|w| w[i]).sum() };
+    let [needed, wanted] = [all(0), all(1)];
+    if wanted <= letters {
+        wants.iter().map(|w| w[1] * room / wanted).collect()
+    } else if needed <= letters && needed < wanted {
+        let (each, more) = (room / letters, room - needed * (room / letters));
+        let more = |w: &[usize; 2]| more * (w[1] - w[0]) / (wanted - needed);
+        wants.iter().map(|w| w[0] * each + more(w)).collect()
+    } else {
+        wants.iter().map(|w| w[0] * room / needed).collect()
+    }
 }
 
 const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office""#;

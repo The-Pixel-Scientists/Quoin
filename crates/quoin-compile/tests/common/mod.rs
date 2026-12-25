@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use quoin_compile::{Compiler, Location};
 
+#[allow(dead_code)]
 pub fn corpus() -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/documents");
     let mut docs: Vec<_> = fs::read_dir(&dir)
@@ -25,6 +26,7 @@ pub fn corpus() -> Vec<(String, String)> {
     docs
 }
 
+#[allow(dead_code)]
 /// The corpus keeps single files from larger projects, so their templates,
 /// packages and pictures are missing. To time real text, imports and
 /// template rules are dropped and each name they would have given is stood
