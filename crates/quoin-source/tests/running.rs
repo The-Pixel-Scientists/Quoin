@@ -171,3 +171,41 @@ fn nothing_changed_is_nothing_written() {
     let patch = doc.set_running(&doc.running()).unwrap();
     assert!(patch.range.is_empty() && patch.text.is_empty());
 }
+
+#[test]
+fn words_across_the_pages_come_and_go() {
+    let plain = "#set page(paper: \"a4\")\n\nWords.\n";
+    let marked = set(plain, |r| r.mark = "DRAFT".into());
+    assert_eq!(
+        marked,
+        "#set page(paper: \"a4\", foreground: layout(page => rotate(-45deg, text(size: calc.min(page.width, page.height) * 27%, weight: \"bold\", fill: luma(50%, 20%), \"DRAFT\"))))\n\nWords.\n"
+    );
+    // With what else runs along them, and words of any length and sign.
+    let both = set(&marked, |r| {
+        r.mark = "Not for \"others\" (yet)".into();
+        r.header = "Tides".into();
+    });
+    assert!(both.contains("header: [Tides"), "{both}");
+    let again = set(&both, |r| {
+        r.mark = String::new();
+        r.header = String::new();
+    });
+    assert_eq!(again, plain);
+}
+
+#[test]
+fn what_else_is_over_the_pages_stays() {
+    for over in [
+        "image(\"a.png\")",
+        "[DRAFT]",
+        "layout(page => rotate(-45deg, text(size: calc.min(page.width, page.height) * 5%, weight: \"bold\", fill: luma(50%, 20%), \"DRAFT\")))",
+    ] {
+        let source = format!("#set page(foreground: {over})\n\nWords.\n");
+        let doc = open(&source);
+        let mut want = doc.running();
+        assert!(want.mark_by_hand && want.mark.is_empty(), "{over}");
+        want.mark = "SAMPLE".into();
+        assert_eq!(doc.set_running(&want).unwrap().text, "");
+    }
+    assert!(!open("#set page(foreground: none)\n").running().mark_by_hand);
+}

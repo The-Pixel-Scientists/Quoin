@@ -118,7 +118,7 @@ when someone adds one there. To bring "see Figure 3" and the lists up to date
 after that, press Ctrl+A and then F9. Numbers that Word cannot count to by
 itself, such as those that start again at some point, are written out.
 Equations can be edited in Word, and keep their numbers. The header, footer and page numbers you set in
-Settings come across. A header or footer written by hand in Typst does not. A table
+Settings come across, and so do words across the page such as DRAFT. A header or footer written by hand in Typst does not. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update
 Table** on it there to put them right. An [index](index-glossary.md) is Word's own
 too: click in it and press F9.

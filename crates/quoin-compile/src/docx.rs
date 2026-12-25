@@ -61,7 +61,7 @@ pub(crate) fn docx(
     let mut w = Writer {
         world,
         running,
-        edges: docx_edges::edges(running, paper.text_width(paper.side)),
+        edges: docx_edges::edges(running, paper.text_width(paper.side), paper.shorter()),
         sideways: [paper.usual; 2],
         turned: false,
         section: 0,
@@ -1427,7 +1427,11 @@ impl Writer<'_> {
             ("footer", "2", "2", "ftr"),
         ];
         let turned = match self.turned {
-            true => docx_edges::edges(self.running, self.paper.text_width(!self.paper.side)),
+            true => docx_edges::edges(
+                self.running,
+                self.paper.text_width(!self.paper.side),
+                self.paper.shorter(),
+            ),
             false => [None, None],
         };
         for (inside, (name, n, id, tag)) in self.edges.iter().chain(&turned).zip(names) {
@@ -1631,7 +1635,7 @@ fn letters(words: &str) -> usize {
     longest.min(2 * SHORT).max(count(words.trim()).min(SHORT)) + 2
 }
 
-const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
+const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office""#;
 
 /// The line above a page's footnotes, and above one carried over. Word
 /// expects both, with these ids.

@@ -93,6 +93,11 @@ they will in the finished document.
   follows any change, and stands before the table's caption as well.
 - For pictures, tables, footnotes, cross-references, citations, equations, links
   and comments, use the buttons above the page.
+- **Special character** has the signs and letters that no key has, such as °, é and
+  →. Type part of a name to find one, and press Enter. Those you used last are at
+  the top.
+- In a numbered list, the choice of how it counts also has **Count from another
+  number**, for a list that goes on from an earlier one.
 - To change or remove a footnote, cross-reference or citation, click it. For a
   link, put the cursor in its words and choose **Change link**.
 - An equation looks as it does on the pages, with its number when it has one. Click
@@ -159,7 +164,9 @@ language, fonts, text size and the space between lines, and whether both edges o
 the text line up. Word and LaTeX files take these with them. A font that is only
 on your computer is marked, because other people will see another in its place.
 **Settings** also sets the header, the footer and the page numbers, which print on
-every page and go into a Word document. A document made from a template has its
+every page and go into a Word document. **Words across the page** puts a word such
+as DRAFT over every page, in large pale letters, in PDF, Word and LaTeX files and
+on paper. Empty the box to take it off again. A document made from a template has its
 fonts and page numbers under **Template**. **Heading numbers** there
 numbers the headings, and cross-references then show the number. Without it they
 read as the heading's words.

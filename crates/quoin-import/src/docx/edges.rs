@@ -42,6 +42,13 @@ impl Edge {
     }
 }
 
+/// The words of a drawing made of letters, as watermarks are. The kind of
+/// shape it is has a line for letters as well, with no words.
+pub(super) fn letters<'a>(drawing: Node<'a, '_>) -> Option<&'a str> {
+    let mut lines = drawing.descendants();
+    lines.find_map(|n| attr(n, "string").filter(|_| n.tag_name().name() == "textpath"))
+}
+
 struct Field {
     instruction: String,
     /// The words Word kept of it are read, or not: those of a page number
@@ -231,10 +238,7 @@ impl Reader<'_> {
             is_box
         });
         if boxes.is_empty() {
-            let art = node
-                .descendants()
-                .find(|n| n.tag_name().name() == "textpath");
-            match art.and_then(|a| attr(a, "string")) {
+            match letters(node) {
                 Some(words) => self.watermark = Some(words.trim().to_string()),
                 None => self.pictures = true,
             }
@@ -426,7 +430,7 @@ mod tests {
         let logo = read("<w:p><w:r><w:drawing><blip/></w:drawing></w:r></w:p>");
         assert!(logo.pictures && logo.words.is_empty());
         let mark = read(
-            r#"<w:p><w:r><w:pict><shape><textpath string="DRAFT"/></shape></w:pict></w:r></w:p>"#,
+            r#"<w:p><w:r><w:pict><shapetype><textpath on="t"/></shapetype><shape><textpath string="DRAFT"/></shape></w:pict></w:r></w:p>"#,
         );
         assert_eq!(mark.watermark.as_deref(), Some("DRAFT"));
         assert!(!mark.pictures);

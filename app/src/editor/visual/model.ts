@@ -254,6 +254,10 @@ export interface Running {
   look?: string;
   /** A part of the document further down sets its own. */
   later: boolean;
+  /** Words across every page, such as DRAFT. */
+  mark?: string;
+  /** Something else is over the pages. */
+  markByHand?: boolean;
 }
 
 /** The numbers that the pages print for one file (issue #325). */
@@ -317,7 +321,7 @@ export type Edit =
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
@@ -334,6 +338,7 @@ export type Edit =
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }
   | { op: 'setQuotation'; first: number; last: number; on: boolean; /** Where the cursor is. */ at: number }
   | { op: 'startQuotation'; at: number }
+  | { op: 'setNumber'; block: number; number: number; /** Where the cursor is. */ at: number }
   | { op: 'setCounting'; block: number; sign: string; before: string; after: string; /** Where the cursor is. */ at: number }
   | { op: 'setSide'; first: number; last: number; side: 'center' | 'right' | null; /** Where the cursor is. */ at: number }
   | { op: 'startSide'; at: number; side: 'center' | 'right' }
@@ -1303,9 +1308,19 @@ function patternSet(text: string): string | null {
   return set ? (set[1]?.replace(/\\(.)/g, '$1') ?? '1.') : null;
 }
 
-/** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257): what it shows, and what a first item would. */
-function itemNumbers(view: EditorView, source: Uint8Array): Map<number, { shown: string; form: string }> {
-  const out = new Map<number, { shown: string; form: string }>();
+export interface Counted {
+  number: number;
+  /** What another number in its place would show. */
+  as: (number: number) => string;
+  /** What the item shows, such as `(c)`. */
+  shown: string;
+  /** What a first item would show, such as `(a)`. */
+  form: string;
+}
+
+/** How each numbered item counts, by its block, as Typst does on the pages (issues #246 and #257). */
+function itemNumbers(view: EditorView, source: Uint8Array): Map<number, Counted> {
+  const out = new Map<number, Counted>();
   let pattern = view.counting ?? '1.';
   /** The last number of the list open at each depth, or null where it has none. */
   let open: (number | null)[] = [];
@@ -1323,16 +1338,18 @@ function itemNumbers(view: EditorView, source: Uint8Array): Map<number, { shown:
       const written = /^\s*(\d+)\./.exec(new TextDecoder().decode(source.subarray(range.start, range.start + 24)));
       number = written ? Number(written[1]) : (open[depth] ?? 0) + 1;
       const level = open.slice(0, depth).filter((n) => n !== null).length;
-      out.set(index, { shown: inPattern(pattern, level, number), form: inPattern(pattern, level, 1) });
+      const now = pattern;
+      const as = (n: number) => inPattern(now, level, n);
+      out.set(index, { number, as, shown: as(number), form: as(1) });
     }
     open[depth] = number;
   }
   return out;
 }
 
-/** How the numbered list that block `index` is in counts, such as `(a)`, or null when it is in none. */
-export function countingOf(view: EditorView, index: number): string | null {
-  return itemNumbers(view, encoder.encode(view.source)).get(index)?.form ?? null;
+/** How the numbered item that is block `index` counts, or null when it is not one. */
+export function countingOf(view: EditorView, index: number): Counted | null {
+  return itemNumbers(view, encoder.encode(view.source)).get(index) ?? null;
 }
 
 /** Builds the ProseMirror document and the position map from the shell's view. */

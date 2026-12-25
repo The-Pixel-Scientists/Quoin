@@ -213,6 +213,8 @@ struct Edges {
     places: Vec<(bool, Side, String)>,
     /// Those of left pages alone.
     left: Vec<String>,
+    /// What is across every page.
+    mark: String,
 }
 
 impl Edges {
@@ -1116,6 +1118,10 @@ impl Reader<'_> {
                             self.works.style = Some(style.trim().into());
                         }
                     }
+                    "draftwatermark" => {
+                        let said = options.iter().find(|(key, _)| key == "text");
+                        self.running.mark = said.map_or("DRAFT".into(), |(_, text)| text.clone());
+                    }
                     "biblatex-chicago" => self.works.style = Some("chicago".into()),
                     _ => {}
                 }
@@ -1168,6 +1174,13 @@ impl Reader<'_> {
                 let date = self.input.group();
                 let runs = self.front(&date);
                 self.doc.date = Some(plain(&runs)).filter(|d| !d.trim().is_empty());
+            }
+            "SetWatermarkText" => self.running.mark = self.input.group(),
+            "DraftwatermarkOptions" => {
+                let options = settings(&self.input.group());
+                if let Some((_, text)) = options.into_iter().find(|(key, _)| key == "text") {
+                    self.running.mark = text;
+                }
             }
             "pagestyle" => match self.input.group().trim() {
                 "empty" => self.running.bare = true,
@@ -2255,6 +2268,15 @@ impl Reader<'_> {
 
     /// The header, footer and page number, once all is read.
     fn running(&mut self) -> Running {
+        let mark = std::mem::take(&mut self.running.mark);
+        let mark = self.edge(&without_pictures(&mark).0).trim().to_string();
+        Running {
+            mark,
+            ..self.edges()
+        }
+    }
+
+    fn edges(&mut self) -> Running {
         let told = std::mem::take(&mut self.running);
         if !told.on {
             let mut out = crate::model::Page::default().running;

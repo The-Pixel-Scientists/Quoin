@@ -80,6 +80,9 @@ const PLACES = [
   ['top right', 'Top right'],
 ] as const;
 
+/** What people put across a page most. */
+const MARKS = ['DRAFT', 'CONFIDENTIAL', 'SAMPLE', 'DO NOT COPY'] as const;
+
 const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false };
 
 /** `text` as a Typst string. */
@@ -120,11 +123,13 @@ interface Form {
   place: string;
   header: string;
   footer: string;
+  /** Words across every page. */
+  mark: string;
 }
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = s.lang ? (s.region ? `${s.lang}-${s.region}` : s.lang).toLowerCase() : '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '' };
 }
 
 /** The edits that turn `was` into `now`, one argument each. */
@@ -156,9 +161,9 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
     if (region !== oldRegion) set('text', 'region', region ? typstString(region) : null);
   }
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
-  if (numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer) {
+  if (numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim() });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim() });
   }
   return out;
 }
@@ -232,6 +237,22 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
           />
         )}
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
+        {running.markByHand ? (
+          <p className="flex flex-col gap-1 text-sm">
+            <span className="font-semibold">Words across the page</span>
+            <span className="text-muted">This document puts something of its own over the pages, so it is changed in its Typst.</span>
+          </p>
+        ) : (
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Words across the page
+            <input value={form.mark} onChange={(e) => put('mark')(e.target.value)} list="page-marks" maxLength={60} className={field} placeholder="None, or a word such as DRAFT" />
+            <datalist id="page-marks">
+              {MARKS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+        )}
       </div>
       {running.later && <p className="mt-3 text-sm text-muted">A part of this document further down sets some of these for itself, and keeps them.</p>}
       {running.look && (

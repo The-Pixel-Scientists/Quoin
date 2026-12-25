@@ -80,6 +80,9 @@ pub enum Edit {
         side: Side,
         header: String,
         footer: String,
+        /// Words across every page.
+        #[serde(default)]
+        mark: String,
     },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
@@ -154,6 +157,13 @@ pub enum Edit {
         sign: char,
         before: String,
         after: String,
+        at: usize,
+    },
+    /// Has numbered item `block` count as `number`, and those after it on
+    /// from there (#348). `at` is the cursor.
+    SetNumber {
+        block: usize,
+        number: usize,
         at: usize,
     },
     /// Starts a quotation on an empty line.
@@ -1283,12 +1293,14 @@ impl EditorDoc {
                 side,
                 header,
                 footer,
+                mark,
             } => d.set_running(&Running {
                 numbers: numbers.clone(),
                 top: *top,
                 side: *side,
                 header: header.clone(),
                 footer: footer.clone(),
+                mark: mark.clone(),
                 ..Running::default()
             }),
             Edit::ReplaceAll {
@@ -1344,6 +1356,15 @@ impl EditorDoc {
                 set_caret = Some(at.saturating_add_signed(moved));
                 patch
             }),
+            Edit::SetNumber { block, number, at } => match d.set_number(*block, *number) {
+                Err(EditError::WrongKind) => {
+                    return Err("A list can count from any whole number from 0 to 9999.".into());
+                }
+                made => made.map(|(patch, by)| {
+                    set_caret = Some(at.saturating_add_signed(by));
+                    patch
+                }),
+            },
             Edit::MoveBlocks {
                 first,
                 last,

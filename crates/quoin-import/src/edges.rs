@@ -121,12 +121,16 @@ pub fn settle(
             notes.add(Kind::HeadersFooters, format!("“{}”", edge.words));
         }
     }
+    let mut mark = String::new();
     for edge in [&header, &footer].into_iter().chain(others) {
         if edge.pictures {
             notes.add(Kind::HeadersFooters, "a picture");
         }
-        if let Some(words) = &edge.watermark {
-            notes.add(Kind::Watermark, format!("“{words}”"));
+        // All pages get the same, as with the words.
+        match &edge.watermark {
+            Some(words) if mark.is_empty() => mark.clone_from(words),
+            Some(words) if mark != *words => notes.add(Kind::Watermark, format!("“{words}”")),
+            _ => {}
         }
     }
     // Quoin prints one number. The foot of the page is where most are.
@@ -135,6 +139,7 @@ pub fn settle(
     let mut out = Running {
         header: header.words,
         footer: footer.words,
+        mark,
         ..Default::default()
     };
     if let Some((top, (side, count))) = number {

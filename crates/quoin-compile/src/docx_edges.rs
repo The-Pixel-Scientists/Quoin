@@ -19,6 +19,8 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
     let none = Running {
         look: out.look.clone(),
         later: out.later,
+        mark: out.mark.clone(),
+        mark_by_hand: out.mark_by_hand,
         ..Running::default()
     };
     if out.numbers.is_some() || out == none {
@@ -41,8 +43,37 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
 }
 
 /// The inside of the header and of the footer, where there is one, over
-/// `width` of words.
-pub(crate) fn edges(running: &Running, width: usize) -> [Option<String>; 2] {
+/// `width` of words, on paper whose shorter side is `side`.
+pub(crate) fn edges(running: &Running, width: usize, side: usize) -> [Option<String>; 2] {
+    let [mut header, footer] = words(running, width);
+    if !running.mark.is_empty() {
+        let mark = mark(&running.mark, side);
+        let header = header
+            .get_or_insert_with(|| "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr></w:p>".into());
+        header.insert_str(header.len() - "</w:p>".len(), &mark);
+    }
+    [header, footer]
+}
+
+/// `words` across the page, as Word makes a watermark itself, so that
+/// **Design > Watermark** finds it. `side` is the shorter of the page's.
+fn mark(words: &str, side: usize) -> String {
+    // In points. At 45 degrees its width and its height together may be as
+    // much as the side is across, less some room at the edges.
+    let letters = words.chars().count() as f64;
+    let across = side as f64 / 20.0 * std::f64::consts::SQRT_2 * 0.85;
+    let high = (across / (0.75 * letters + 1.0)).min(across / 4.0);
+    let wide = 0.75 * letters * high;
+    format!(
+        "<w:r><w:rPr><w:noProof/></w:rPr><w:pict>{ART}<v:shape id=\"PowerPlusWaterMarkObject1\" o:spid=\"_x0000_s2049\" type=\"#_x0000_t136\" alt=\"\" style=\"position:absolute;margin-left:0;margin-top:0;width:{wide:.0}pt;height:{high:.0}pt;rotation:315;z-index:-251658752;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\" o:allowincell=\"f\" fillcolor=\"silver\" stroked=\"f\"><v:fill opacity=\".5\"/><v:textpath style=\"font-family:&quot;Calibri&quot;;font-size:1pt;font-weight:bold\" string=\"{}\"/></v:shape></w:pict></w:r>",
+        escape(words)
+    )
+}
+
+/// Word's own description of a line of letters stretched to a shape.
+const ART: &str = r##"<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>"##;
+
+fn words(running: &Running, width: usize) -> [Option<String>; 2] {
     let number = running.numbers.as_deref().map(fields);
     [(true, &running.header), (false, &running.footer)].map(|(top, words)| {
         // One written by hand may be anything, a number or none of it.

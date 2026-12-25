@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use typst_syntax::{SyntaxKind, SyntaxNode, ast};
 
 use crate::settings::unquote;
-use crate::{Document, EditError, Patch, escape_markup};
+use crate::{Document, EditError, Patch, escape_markup, string_literal};
 
 /// Where across the page the number is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +45,36 @@ pub struct Running {
     pub look: Option<String>,
     /// Whether a part of the document further down sets its own.
     pub later: bool,
+    /// Words across every page, such as DRAFT.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// Something else is over the pages.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mark_by_hand: bool,
+}
+
+/// `words` in large, pale letters from corner to corner of a page of any
+/// size, as the page's `foreground`. They are over the text, or a picture as
+/// wide as the page would hide them.
+fn mark(words: &str) -> String {
+    // The letters are about three quarters as wide as they are high, and
+    // all of them have to fit across the shorter side.
+    let letters = words.chars().count() as f64;
+    let size = (125.0 / (0.72 * letters + 1.0)).clamp(2.0, 30.0).round();
+    format!(
+        "layout(page => rotate(-45deg, text(size: calc.min(page.width, page.height) * {size}%, weight: \"bold\", fill: luma(50%, 20%), {})))",
+        string_literal(words)
+    )
+}
+
+/// The words that [`mark`] made `value` of.
+fn read_mark(value: &str) -> Option<String> {
+    let words = value.strip_suffix(")))")?;
+    let words = &words[words.find("luma(50%, 20%), ")? + 16..];
+    let node = typst_syntax::parse_code(words);
+    let mut nodes = node.children();
+    let words = nodes.next()?.cast::<ast::Str>()?.get().to_string();
+    (nodes.next().is_none() && mark(&words) == value).then_some(words)
 }
 
 const ARGUMENTS: [&str; 4] = ["numbering", "number-align", "header", "footer"];
@@ -181,6 +211,10 @@ impl Document {
                 &mut out.footer
             }) = words;
         }
+        if let Some(over) = page("foreground").filter(|v| *v != "none") {
+            out.mark = read_mark(over).unwrap_or_default();
+            out.mark_by_hand = out.mark.is_empty();
+        }
         out
     }
 
@@ -256,6 +290,11 @@ impl Document {
                 name,
                 edge(words, number.map(|n| (want.side, with_count(n)))),
             ));
+        }
+
+        if want.mark != now.mark && !now.mark_by_hand {
+            let words = Some(&want.mark).filter(|w| !w.is_empty());
+            changes.push(("foreground", words.map(|w| mark(w))));
         }
 
         // One argument at a time, each read afresh, as a single patch: the

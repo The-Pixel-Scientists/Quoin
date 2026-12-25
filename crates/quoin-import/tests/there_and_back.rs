@@ -121,3 +121,14 @@ fn latex_keeps_wide_pages_and_merged_cells() {
         text.replace("align: (left,", "align: (auto,").trim_end()
     );
 }
+
+#[test]
+fn words_across_the_pages_are_kept() {
+    let text = "#set page(foreground: layout(page => rotate(-45deg, text(size: calc.min(page.width, page.height) * 13%, weight: \"bold\", fill: luma(50%, 20%), \"CONFIDENTIAL\"))))\n\nWords.\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, text);
+        let mark = "luma(50%, 20%), \"CONFIDENTIAL\"))))";
+        assert!(imported.main.contains(mark), "{}", imported.main);
+        assert_eq!(words(&imported), "Words.");
+    }
+}
