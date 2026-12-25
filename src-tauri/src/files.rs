@@ -3,6 +3,7 @@
 //! double-clicked `.typ` file, or a second launch), and the save dialog
 //! (issue #14).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -61,6 +62,10 @@ pub struct Files {
     pending: Mutex<Vec<PathBuf>>,
     /// The folder last chosen in a file dialog, since Quoin started.
     last_used: Mutex<Option<PathBuf>>,
+    /// The folder last chosen for a file made from each document.
+    made_in: Mutex<HashMap<PathBuf, PathBuf>>,
+    /// The files made since Quoin started, which it may be asked to open.
+    made: Mutex<HashSet<PathBuf>>,
 }
 
 fn recent_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -79,6 +84,8 @@ impl Files {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
             last_used: Mutex::default(),
+            made_in: Mutex::default(),
+            made: Mutex::default(),
         }
     }
 
@@ -90,6 +97,32 @@ impl Files {
         if let Ok(mut last) = self.last_used.lock() {
             *last = folder;
         }
+    }
+
+    /// The folder the last file made from the document at `root` went to.
+    pub fn made_in(&self, root: &Path) -> Option<PathBuf> {
+        self.made_in.lock().ok()?.get(root).cloned()
+    }
+
+    pub fn set_made_in(&self, root: PathBuf, folder: PathBuf) {
+        if let Ok(mut made_in) = self.made_in.lock() {
+            made_in.insert(root, folder);
+        }
+    }
+
+    /// Remembers what was made, so that it can be opened.
+    pub fn note_made(&self, paths: &[PathBuf]) {
+        if let Ok(mut made) = self.made.lock() {
+            made.extend(paths.iter().cloned());
+        }
+    }
+
+    /// Whether `path` was made since Quoin started, or is the folder of
+    /// something that was.
+    pub fn is_made(&self, path: &Path) -> bool {
+        self.made
+            .lock()
+            .is_ok_and(|made| made.iter().any(|m| m == path || m.parent() == Some(path)))
     }
 
     pub fn recent(&self) -> Vec<PathBuf> {
@@ -187,22 +220,16 @@ pub async fn pick_save_path<R: Runtime>(
 ) -> Option<PathBuf> {
     let filters = filters.unwrap_or_default();
     let title = title.unwrap_or_else(|| "Save".into());
-    let path = dialogs::ask(
-        &window,
-        Pick::Save,
-        Start::LastUsed,
-        &title,
-        |mut dialog| {
-            if let Some(name) = &name {
-                dialog = dialog.set_file_name(name);
-            }
-            for f in &filters {
-                let exts: Vec<&str> = f.extensions.iter().map(String::as_str).collect();
-                dialog = dialog.add_filter(&f.name, &exts);
-            }
-            dialog
-        },
-    )
+    let path = dialogs::ask(&window, Pick::Save, Start::Made, &title, |mut dialog| {
+        if let Some(name) = &name {
+            dialog = dialog.set_file_name(name);
+        }
+        for f in &filters {
+            let exts: Vec<&str> = f.extensions.iter().map(String::as_str).collect();
+            dialog = dialog.add_filter(&f.name, &exts);
+        }
+        dialog
+    })
     .await?;
     let default_ext = filters.first().and_then(|f| f.extensions.first()).cloned();
     Some(with_extension(path, default_ext.as_deref()))

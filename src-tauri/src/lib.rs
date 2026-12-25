@@ -16,7 +16,8 @@ pub mod frames;
 pub mod guard;
 pub mod import;
 mod licences;
-pub mod menu;
+pub mod made;
+mod menu;
 pub mod packages;
 mod parcel;
 pub mod presets;
@@ -199,6 +200,7 @@ pub fn run() {
             files::recent_files,
             files::take_pending_opens,
             files::pick_save_path,
+            made::open_made,
             presets::load_presets,
             samples::samples,
             samples::open_sample,

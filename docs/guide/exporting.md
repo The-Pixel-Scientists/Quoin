@@ -4,6 +4,9 @@ Choose **Export** at the top, or press Ctrl+E. Pick what to make, then where to
 save it. Quoin starts on the choice you made last time. In Basic, the formats most
 people want come first; choose **More formats** for the others.
 
+The place to save it starts beside the document. When it is made, choose **Open** in
+the message to look at it in the program your computer has for that kind of file.
+
 ## Print
 
 Choose **Print** in the File menu, or press Ctrl+P. The pages print as **Pages**

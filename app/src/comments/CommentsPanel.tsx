@@ -16,7 +16,7 @@ import type { Comments, PlacedThread } from './useComments.ts';
 
 const when = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
 const short = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s);

@@ -9,6 +9,7 @@ import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { AuthorField, useAuthor } from '../shell/AuthorField.tsx';
+import { onEnter } from '../ui/onEnter.ts';
 
 export function AddComment({ quote, known, onAdd, onClose }: { quote: string | null; /** The name versions have, where Preferences has none. */ known: string | null; /** Answers whether it was saved. What was written stays here until it is. */ onAdd: (text: string, by: string) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState('');
@@ -32,7 +33,7 @@ export function AddComment({ quote, known, onAdd, onClose }: { quote: string | n
       open={quote !== null}
       onOpenChange={(o) => !o && onClose()}
       title="Comment"
-      description={shown ? `On “${shown}”. The comment is kept beside the document, not in its Typst.` : undefined}
+      description={shown ? `On “${shown}”. The comment is kept beside the document, not in the text.` : undefined}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -58,7 +59,9 @@ export function AddComment({ quote, known, onAdd, onClose }: { quote: string | n
           className="rounded-md border border-divider bg-surface px-2.5 py-2 text-sm font-normal"
         />
       </label>
-      <AuthorField author={author} />
+      <div onKeyDown={onEnter(() => void add())}>
+        <AuthorField author={author} />
+      </div>
     </Dialog>
   );
 }

@@ -25,10 +25,12 @@ interface Needs {
   queue: RefObject<Promise<unknown>>;
   textOf: (file: string) => Promise<string>;
   make: EditIn;
+  /** What the person knows a file as. */
+  nameOf: (file: string) => string;
   say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
 }
 
-export function useSearch({ backend, queue, textOf, make, say }: Needs): Search | null {
+export function useSearch({ backend, queue, textOf, make, say, nameOf }: Needs): Search | null {
   return useMemo(() => {
     if (!backend.findInFiles) return null;
     const look = backend.findInFiles;
@@ -49,7 +51,7 @@ export function useSearch({ backend, queue, textOf, make, say }: Needs): Search 
         kept.push(file);
       }
       if (kept.length === 0) say('The replacements are undone.', 'success');
-      else say(`${kept.join(', ')} changed since, so the replacements there were kept. Undo in the editor steps back through every change.`, 'neutral', true);
+      else say(`${kept.map(nameOf).join(', ')} changed since, so the replacements there were kept. Undo in the editor steps back through every change.`, 'neutral', true);
     };
 
     const replaceAll = async (query: string, text: string, matchCase: boolean) => {
@@ -65,8 +67,8 @@ export function useSearch({ backend, queue, textOf, make, say }: Needs): Search 
       }
       const undoing = { label: 'Undo', run: () => void undo(done) };
       if (done.length > 0) say(`Replaced ${some(count, 'match', 'matches')} in ${some(done.length, 'file', 'files')}.`, 'success', false, undoing);
-      if (missed.length > 0) say(`Nothing was replaced in ${missed.join(', ')}. Open it and try again there.`, 'danger');
+      if (missed.length > 0) say(`Nothing was replaced in ${missed.map(nameOf).join(', ')}. Open it and try again there.`, 'danger');
     };
     return { find, replaceAll };
-  }, [backend, queue, textOf, make, say]);
+  }, [backend, queue, textOf, make, say, nameOf]);
 }

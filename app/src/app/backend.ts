@@ -435,6 +435,8 @@ export interface Backend {
   compile(known: string[]): Promise<Compiled>;
   /** Writes the document as `format` to `path`; answers the files written. A Word file and a PDF take `remarks` as their comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** Opens a file made since Quoin started, or the folder of one, in the computer's own program for it. */
+  openMade?(path: string): Promise<void>;
   /** A copy of the document for each row of a data file. */
   copies?: {
     /** What the document has copies for, or null when it is only itself. */
@@ -610,6 +612,7 @@ export const desktopBackend: Backend = {
     export: (path, by) => call('export_copies', { path, by }),
   },
   exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
+  openMade: (path) => call('open_made', { path }),
   parcel: { contents: () => call('parcel_contents'), send: (path, chosen) => call('send_parcel', { path, with: chosen }) },
   readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),

@@ -337,7 +337,8 @@ describe('comments', () => {
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' });
     fireEvent.change(box, { target: { value: 'Long and careful' } });
     const add = async () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add comment' })));
-    await add();
+    // Enter in the one-line box does what the button does.
+    await act(async () => void fireEvent.keyDown(screen.getByRole('textbox', { name: /Your name/ }), { key: 'Enter' }));
     expect([closed, box.value]).toEqual([0, 'Long and careful']);
     await add();
     expect([closed, added]).toEqual([1, ['Long and careful', 'Long and careful']]);

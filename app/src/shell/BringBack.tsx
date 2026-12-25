@@ -4,15 +4,16 @@
 // writing not yet saved (#165). Closing the dialog decides nothing: the copy
 // stays, and is offered again next time.
 
-import { useStore } from '../app/store.tsx';
+import { fileNames, useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { when } from '../versions/versions.ts';
 
 export function BringBack() {
-  const { left, answerLeft } = useStore();
-  const names = (left?.files ?? []).map((f) => f.file);
-  const changed = (left?.files ?? []).filter((f) => f.changed).map((f) => f.file);
+  const { left, answerLeft, doc, chapters, prefs } = useStore();
+  const nameOf = doc && prefs.mode !== 'expert' ? fileNames(doc, chapters) : (f: string) => f;
+  const names = (left?.files ?? []).map((f) => nameOf(f.file));
+  const changed = (left?.files ?? []).filter((f) => f.changed).map((f) => nameOf(f.file));
   const listed = (all: string[]) => (all.length > 3 ? `${all.length} files` : new Intl.ListFormat('en-GB').format(all));
   return (
     <Dialog

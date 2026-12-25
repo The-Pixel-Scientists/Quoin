@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -963,6 +963,27 @@ describe('exports (issue #23)', () => {
     await act(async () => store.exportAs('/out/Notes.png', format));
   }
 
+  it('opens what it made, or the folder of several', async () => {
+    const opened: string[] = [];
+    const made = async (paths: string[]) => {
+      const { backend } = fakeBackend({ 'main.typ': 'Hello' });
+      backend.exportDocument = async () => paths;
+      backend.openMade = async (path) => void opened.push(path);
+      let store!: ReturnType<typeof useStore>;
+      render(
+        <StoreProvider backend={backend}>
+          <Probe onReady={(s) => (store = s)} />
+        </StoreProvider>,
+      );
+      await act(async () => store.exportAs(paths[0]!, { kind: 'pdf' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Open/ }));
+      cleanup();
+    };
+    await made(['/out/Notes.pdf']);
+    await made(['C:\\Out\\Notes-1.png', 'C:\\Out\\Notes-2.png']);
+    expect(opened).toEqual(['/out/Notes.pdf', 'C:\\Out\\']);
+  });
+
   it('says how many pictures it wrote', async () => {
     await exportWith(async () => ['/out/Notes-1.png', '/out/Notes-2.png', '/out/Notes-3.png'], { kind: 'png', ppi: 150 });
     expect(await screen.findByText('Exported 3 pictures, Notes-1.png to Notes-3.png.')).toBeTruthy();
@@ -1030,7 +1051,7 @@ describe('changes made outside Quoin (issue #14)', () => {
     await backend.write('main.typ', 'Changed again elsewhere');
     await store.changedOnDisk(['main.typ']);
     expect(editor.value).toBe('One, edited elsewhere!');
-    await waitFor(() => expect(store.toasts.map((t) => t.text).join(' ')).toMatch(/main\.typ changed outside Quoin/));
+    await waitFor(() => expect(store.toasts.map((t) => t.text).join(' ')).toMatch(/report changed outside Quoin/));
   });
 });
 

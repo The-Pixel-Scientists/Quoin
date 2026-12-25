@@ -250,6 +250,14 @@ describe('from inside a chapter (issue #212)', () => {
     expect(pages.textContent).toContain('make it in look.typ, which Expert opens.');
   });
 
+  it('saves the settings on Enter in any of their one-line boxes', async () => {
+    const { edits, user } = await inChapter();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const pages = await screen.findByRole('group', { name: 'On every page' });
+    await user.type(within(pages).getByRole('textbox', { name: 'Header' }), 'Draft{Enter}');
+    await waitFor(() => expect(JSON.stringify(edits)).toContain('Draft'));
+  });
+
   it('points at a heading in another chapter', async () => {
     const { edits, user } = await inChapter();
     await user.click(screen.getByRole('button', { name: 'Cross-reference' }));

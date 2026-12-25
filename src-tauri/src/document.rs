@@ -1007,6 +1007,7 @@ pub fn page_paths(path: &Path, count: usize) -> Vec<PathBuf> {
 pub async fn export_document<R: Runtime>(
     window: WebviewWindow<R>,
     documents: tauri::State<'_, Documents>,
+    made: tauri::State<'_, crate::files::Files>,
     path: PathBuf,
     format: ExportFormat,
     remarks: Option<Vec<Remark>>,
@@ -1041,6 +1042,7 @@ pub async fn export_document<R: Runtime>(
     })
     .await
     .map_err(|e| failed(e.to_string()))?
+    .inspect(|paths| made.note_made(paths))
 }
 
 #[cfg(test)]

@@ -122,11 +122,13 @@ interface Asked {
   backend: Backend;
   textOf: (file: string) => Promise<string>;
   make: EditIn;
+  /** What the person knows a file as. */
+  nameOf: (file: string) => string;
   say: (text: string, tone?: Toast['tone'], urgent?: boolean, action?: Toast['action']) => void;
 }
 
 /** Makes the changes a connected assistant asks this window for. */
-export function useAssistantEdits({ backend, textOf, make, say }: Asked) {
+export function useAssistantEdits({ backend, textOf, make, say, nameOf }: Asked) {
   useEffect(() => {
     const link = backend.assistant;
     if (!link) return;
@@ -134,7 +136,7 @@ export function useAssistantEdits({ backend, textOf, make, say }: Asked) {
     let stop: (() => void) | undefined;
 
     const undo = async (file: string, after: string) => {
-      if ((await textOf(file)) !== after) say(`${file} has changed since, so nothing was undone. Undo in the editor steps back through every change.`);
+      if ((await textOf(file)) !== after) say(`${nameOf(file)} has changed since, so nothing was undone. Undo in the editor steps back through every change.`);
       else if (await make(file, { op: 'undo' })) say('Your assistant’s change is undone.', 'success');
     };
 
@@ -144,7 +146,7 @@ export function useAssistantEdits({ backend, textOf, make, say }: Asked) {
       await link.kept(id, kept, !kept && busy());
       if (!kept) return;
       const after = await textOf(file);
-      say(`Your assistant changed ${file}. It is not saved yet.`, 'neutral', false, {
+      say(`Your assistant changed ${nameOf(file)}. It is not saved yet.`, 'neutral', false, {
         label: 'Undo',
         run: () => void undo(file, after).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger')),
       });
@@ -161,5 +163,5 @@ export function useAssistantEdits({ backend, textOf, make, say }: Asked) {
       live = false;
       stop?.();
     };
-  }, [backend, textOf, make, say]);
+  }, [backend, textOf, make, say, nameOf]);
 }
