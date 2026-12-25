@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use quoin_compile::{Compiler, FontHome, Level, Location, Settings};
+use quoin_compile::{Compiler, FontHome, Level, Location};
 
 /// A throwaway document folder, removed when dropped.
 struct Folder(PathBuf);
@@ -1922,7 +1922,10 @@ fn a_link_to_something_private_is_not_followed() {
     }
     // Nor for the settings, which are read before anything else.
     link("/dev/zero", "quoin.toml");
-    assert_eq!(Settings::read(&root).unwrap(), Settings::default());
+    assert_eq!(
+        quoin_compile::Settings::read(&root).unwrap(),
+        Default::default()
+    );
     if cfg!(target_os = "linux") {
         let out = read("program.txt");
         assert!(out.diagnostics[0].message.contains("private"));
