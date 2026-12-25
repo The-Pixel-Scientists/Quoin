@@ -1203,15 +1203,15 @@ mod tests {
         let mut blocked = library.clone().into_os_string();
         blocked.push(".quoin-tmp");
         fs::create_dir_all(PathBuf::from(&blocked).join("x")).unwrap();
-        assert!(make_edit(&mut open, "main.typ", Needs::Data, |d| d.edit(&edit)).is_err());
+        assert!(make_edit(&mut open, "main.typ", &[Needs::Data], |d| d.edit(&edit)).is_err());
         assert_eq!(open.editors["main.typ"].source(), text);
         fs::remove_dir_all(&blocked).unwrap();
 
         // The edit is refused.
-        let refused = make_edit(&mut open, "main.typ", Needs::Data, |_| Err("No.".into()));
+        let refused = make_edit(&mut open, "main.typ", &[Needs::Data], |_| Err("No.".into()));
         assert!(refused.is_err() && !library.exists());
 
-        let view = make_edit(&mut open, "main.typ", Needs::Data, |d| d.edit(&edit)).unwrap();
+        let view = make_edit(&mut open, "main.typ", &[Needs::Data], |d| d.edit(&edit)).unwrap();
         assert!(library.is_file() && view.source.contains("#data-value(\"/a.csv\""));
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1450,8 +1450,9 @@ pub fn editor_edit<R: Runtime>(
         let known = known_names(open, &path);
         crate::clip::settle(blocks, &|name| known.contains(name));
     }
-    if let Edit::PasteHeld { held, .. } = &mut edit {
+    if let Some(held) = edit.held_mut() {
         held.known = known_names(open, &path);
+        held.go_to(&path, &crate::chapters::texts(open));
     }
     if let Edit::AddChapter {
         at,
@@ -1469,7 +1470,7 @@ pub fn editor_edit<R: Runtime>(
         }
     }
     let needs = edit.needs();
-    make_edit(open, &path, needs, |doc| match edit {
+    make_edit(open, &path, &needs, |doc| match edit {
         Edit::Assistant { id } => assistant.make(id, window.label(), &path, doc),
         edit => doc.edit(&edit),
     })
@@ -1503,28 +1504,36 @@ fn known_names(open: &Open, path: &str) -> HashSet<String> {
 pub(crate) fn make_edit(
     open: &mut Open,
     path: &str,
-    needs: Needs,
+    needs: &[Needs],
     make: impl FnOnce(&mut EditorDoc) -> Result<View, String>,
 ) -> Result<View, String> {
     let doc = open
         .editors
         .get_mut(path)
         .ok_or("The visual editor is not open on that file.")?;
-    let brought = match needs {
-        Needs::Nothing => None,
-        Needs::Index(_) => crate::data::add_index(&open.location.root)?,
-        needs => crate::data::add_library(&open.location.root, needs == Needs::Each)?,
-    };
+    let root = &open.location.root;
+    let mut brought: Vec<crate::data::Brought> = Vec::new();
+    for need in needs {
+        let made = match need {
+            Needs::Index(_) => crate::data::add_index(root),
+            need => crate::data::add_library(root, *need == Needs::Each),
+        };
+        match made {
+            Ok(file) => brought.extend(file),
+            Err(why) => {
+                brought.into_iter().for_each(|b| b.take_back());
+                return Err(why);
+            }
+        }
+    }
     let view = match make(doc) {
         Ok(view) => view,
         Err(why) => {
-            if let Some(brought) = brought {
-                brought.take_back();
-            }
+            brought.into_iter().for_each(|b| b.take_back());
             return Err(why);
         }
     };
-    if needs != Needs::Nothing {
+    if !needs.is_empty() {
         open.compiler.refresh();
     }
     open.compiler

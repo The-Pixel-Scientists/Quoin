@@ -478,10 +478,12 @@ const isSeen = (img: Element) => !['width', 'height'].some((d) => /^[01](px)?$/.
 
 /** What is in some copied HTML; with `plain`, only how its words are set out. */
 export function readCopied(html: string, plain = false): Copied {
-  if (!html || html.length > MOST) return { blocks: null, pictures: 0, id: null };
+  const id = /<[^>]*\sdata-quoin="([\w-]{1,40})"/.exec(html)?.[1] ?? null;
+  // The pictures in it, which can be large, are only counted.
+  html = html.replace(/(<img[^>]*\ssrc=")data:[^"]*"/gi, '$1data:,"');
+  if (!html || html.length > MOST) return { blocks: null, pictures: 0, id };
   // Parsed in a document of its own: nothing in it runs or is fetched.
   const { body } = new DOMParser().parseFromString(html, 'text/html');
-  const id = body.querySelector<HTMLElement>('[data-quoin]')?.dataset['quoin'] ?? null;
   const pictures = [...body.querySelectorAll('img')].filter(isSeen).length;
   // Quoin puts its own words on the clipboard with an empty line between paragraphs.
   const several = body.querySelectorAll('p').length > 1 && !body.querySelector('.q-block');

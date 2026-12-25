@@ -306,8 +306,10 @@ export type Edit =
   | { op: 'insertText'; at: number; text: string }
   | { op: 'pasteText'; at: number; text: string }
   | { op: 'pasteRich'; at: number; blocks: Rich[]; text: string }
-  /** What was copied in Quoin, with pictures and Typst that `blocks` cannot say. */
-  | { op: 'pasteHeld'; at: number; held: HeldCopy; blocks: Rich[]; text: string }
+  /** What was copied in Quoin, whole. Refused where it does not fit. */
+  | { op: 'pasteHeld'; at: number; held: HeldCopy }
+  /** Refused when what is about to be cut could not be pasted whole. */
+  | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
   | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par'; name: string; value: string | null }

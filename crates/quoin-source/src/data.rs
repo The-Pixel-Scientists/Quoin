@@ -600,8 +600,9 @@ impl Document {
     }
 
     /// Patch to import `functions` from `file` at the top of the document's
-    /// folder, or nothing when the file already has them all.
-    pub(crate) fn import_names(&self, file: &str, functions: &[&str]) -> Option<Patch> {
+    /// folder, or nothing when the file already has them all. A `*` alone
+    /// is all that is in it.
+    pub fn import_names(&self, file: &str, functions: &[&str]) -> Option<Patch> {
         let root = LinkedNode::new(self.src.root());
         let ours = root.children().find(|n| {
             n.get()
@@ -611,7 +612,7 @@ impl Document {
                     _ => false,
                 })
         });
-        if let Some(node) = ours {
+        if let Some(node) = ours.filter(|_| functions != ["*"]) {
             let import = node.get().cast::<ast::ModuleImport>()?;
             let have: Vec<String> = match import.imports() {
                 // `*` brings everything in.
@@ -664,10 +665,12 @@ impl Document {
             .find(|b| !matches!(b.kind, BlockKind::Comment | BlockKind::Break));
         let at = first.map_or(self.source().len(), |b| b.range.start);
         let code_next = first.is_some_and(|b| b.kind == BlockKind::Locked);
+        // A package is not in the folder.
+        let from = if file.starts_with('@') { "" } else { "/" };
         Some(Patch {
             range: at..at,
             text: format!(
-                "#import \"/{file}\": {}{}",
+                "#import \"{from}{file}\": {}{}",
                 functions.join(", "),
                 if code_next { "\n" } else { "\n\n" }
             ),

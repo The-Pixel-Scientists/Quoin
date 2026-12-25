@@ -11,7 +11,7 @@ use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
 use crate::document::{Documents, Open, inside, list_files, make_edit};
-use crate::editor::{Edit, Needs, View};
+use crate::editor::{Edit, View};
 use crate::files::keep_in;
 use crate::search::is_writing;
 use crate::zotero::{from_root, made_of};
@@ -130,7 +130,7 @@ fn file_name(name: &str) -> String {
 }
 
 /// `file` as the one at `from` names it, both from the top of the folder.
-fn named_from(from: &str, file: &str) -> String {
+pub(crate) fn named_from(from: &str, file: &str) -> String {
     let up: Vec<&str> = from.split('/').collect();
     let up = &up[..up.len() - 1];
     let down: Vec<&str> = file.split('/').collect();
@@ -191,7 +191,7 @@ pub(crate) fn add(
         appendix,
     };
     open.compiler.refresh();
-    let made = make_edit(open, path, Needs::Nothing, |doc| doc.edit(&edit));
+    let made = make_edit(open, path, &[], |doc| doc.edit(&edit));
     if made.is_err() && new {
         let _ = fs::remove_file(root.join(&file));
         open.compiler.refresh();

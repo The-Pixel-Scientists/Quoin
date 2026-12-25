@@ -195,8 +195,8 @@ fn copied(view: &View, at: usize, to: usize, place: usize) -> Edit {
     let source = &view.source[first..last];
     let known = Document::open(view.source.as_str(), Config::default()).labels();
     let mut edit: Edit = serde_json::from_value(serde_json::json!({
-        "op": "pasteHeld", "at": place, "blocks": [], "text": "",
-        "held": {"source": source, "from": at - first, "to": to - first},
+        "op": "pasteHeld", "at": place,
+        "held": {"file": "main.typ", "source": source, "from": at - first, "to": to - first},
     }))
     .unwrap();
     if let Edit::PasteHeld { held, .. } = &mut edit {

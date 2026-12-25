@@ -4,10 +4,7 @@
 //! is tried first: one that would read differently where it lands is
 //! refused, and the caller pastes the plain words instead.
 
-use std::collections::HashSet;
-use std::ops::Range;
-
-use typst_syntax::{LinkedNode, SyntaxKind};
+use typst_syntax::SyntaxKind;
 
 use crate::data::Spot;
 use crate::{BlockKind, Document, EditError, Patch};
@@ -117,90 +114,6 @@ impl Document {
         self.tried(patch, markup)
     }
 
-    /// The markup of what is selected, to be pasted elsewhere in Quoin with
-    /// nothing left out. A name in `known` is somewhere else already, so it
-    /// is not in it. What deleting leaves alone, such as a rule, is not
-    /// either.
-    pub fn held(&self, range: Range<usize>, known: &HashSet<String>) -> Result<String, EditError> {
-        let s = self.source();
-        if range.is_empty() || !s.is_char_boundary(range.start) || !s.is_char_boundary(range.end) {
-            return Err(EditError::OutOfBounds);
-        }
-        let on = |b: &&crate::Block| b.range.start < range.end && range.start < b.range.end;
-        let blocks: Vec<_> = self.blocks.iter().filter(on).collect();
-        let first = blocks.first().ok_or(EditError::OutOfBounds)?;
-        let last = blocks.last().ok_or(EditError::OutOfBounds)?;
-        // With no words before it in its block, or after it, that is whole.
-        let blank = |r: Range<usize>| r.is_empty() || self.plain_text(r).trim().is_empty();
-        let (start, opens) = match blank(first.range.start..range.start.max(first.range.start)) {
-            true => (first.range.start, String::new()),
-            false => {
-                let (at, _, opens) = self.split_markup(range.start, None);
-                (at, opens)
-            }
-        };
-        let (end, closes) = match blank(range.end.min(last.range.end)..last.range.end) {
-            true => (last.range.end, String::new()),
-            false => {
-                let (at, closes, _) = self.split_markup(range.end, None);
-                (at, closes)
-            }
-        };
-        let mut text = s[start..end].to_string();
-        // Pages on their side come along when they are turned back in it too.
-        let turned = self.turns_on(&range);
-        let whole = turned.first().map(|t| t.1) != turned.last().map(|t| t.1);
-        let left = |b: &&&crate::Block| {
-            matches!(b.kind, BlockKind::Locked | BlockKind::Comment)
-                && !(whole && turned.iter().any(|t| t.0 == b.range))
-        };
-        for b in blocks.iter().filter(left).rev() {
-            let gone = b.range.start.max(start) - start..b.range.end.min(end) - start;
-            text.replace_range(gone, "");
-        }
-        let text = format!("{opens}{}{closes}", text.trim_matches(['\n', '\r']));
-        let doc = Document::open(text, self.config.clone());
-        let mut names = Vec::new();
-        let mut refers = Vec::new();
-        marks_in(&LinkedNode::new(doc.syntax()), &mut names, &mut refers);
-        let own: HashSet<&str> = names.iter().map(|(_, n)| n.as_str()).collect();
-        let lost = refers
-            .iter()
-            .any(|n| !known.contains(n) && !own.contains(n.as_str()));
-        // Cut through the middle of a call, its brackets would be words.
-        let brackets = |d: &Self, r| {
-            let text: String = d.plain_text(r);
-            text.chars().filter(|c| "[]()".contains(*c)).count()
-        };
-        let whole = brackets(&doc, 0..doc.source().len()) == brackets(self, start..end);
-        if doc.error_count() > 0 || lost || !whole {
-            return Err(EditError::BreaksSyntax);
-        }
-        let mut text = doc.source().to_string();
-        for (at, _) in names.iter().filter(|(_, n)| known.contains(n)).rev() {
-            let before = text[..at.start].trim_end_matches(' ').len();
-            text.replace_range(before..at.end, "");
-        }
-        match text.trim().is_empty() {
-            true => Err(EditError::OutOfBounds),
-            false => Ok(text),
-        }
-    }
-
-    /// Patch to put what is at `range` in `source`, copied from this
-    /// document or a chapter of it, at `at`, as [`Document::held`] has it.
-    pub fn paste_held(
-        &self,
-        at: usize,
-        source: &str,
-        range: Range<usize>,
-        known: &HashSet<String>,
-    ) -> Result<(Patch, usize), EditError> {
-        let copied = Document::open(source, self.config.clone());
-        let (patch, end) = self.paste_written(at, &copied.held(range, known)?)?;
-        self.go_on_under(patch, end)
-    }
-
     pub(crate) fn block_for_words(&self, at: usize) -> Result<&crate::Block, EditError> {
         let block = self.owned_block_for(&(at..at))?;
         if matches!(block.kind, BlockKind::Comment | BlockKind::Locked)
@@ -237,22 +150,5 @@ impl Document {
         let start = patch.text.find(markup).ok_or(EditError::BreaksSyntax)?;
         let caret = patch.range.start + start + markup.len();
         Ok((patch, caret))
-    }
-}
-
-/// Finds the names given to things, where each is, and the names referred to.
-fn marks_in(node: &LinkedNode, names: &mut Vec<(Range<usize>, String)>, refers: &mut Vec<String>) {
-    let text = node.leaf_text();
-    match node.kind() {
-        SyntaxKind::Label => {
-            let name = text.trim_matches(['<', '>']).to_string();
-            // An argument, as in `cite(<smith>)`, names nothing.
-            match node.parent_kind() {
-                Some(SyntaxKind::Args | SyntaxKind::Named) => refers.push(name),
-                _ => names.push((node.range(), name)),
-            }
-        }
-        SyntaxKind::RefMarker => refers.push(text.trim_start_matches('@').to_string()),
-        _ => node.children().for_each(|c| marks_in(&c, names, refers)),
     }
 }

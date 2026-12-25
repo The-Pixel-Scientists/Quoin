@@ -16,26 +16,27 @@ import { chipText, schema } from './model.ts';
 
 /** The blocks that what was copied is in, as Typst, and which part of them it is. */
 export interface HeldCopy {
+  /** The file they are in, from the document's folder. */
+  file: string;
   source: string;
   from: number;
   to: number;
 }
 
-let last: { id: string; file: string; held: HeldCopy } | null = null;
+let last: { id: string; held: HeldCopy } | null = null;
 /** The number for the copy being made now. What is dragged later has none. */
 let making: string | null = null;
 
-/** Remembers what is copied from `file`, or that nothing needs to be. Called just before the copy is made. */
-export function hold(file: string, held: HeldCopy | null) {
-  last = held && { id: crypto.randomUUID(), file, held };
+/** Remembers what is copied, or that nothing needs to be. Called just before the copy is made. */
+export function hold(held: HeldCopy | null) {
+  last = held && { id: crypto.randomUUID(), held };
   making = last && last.id;
 }
 
-const folder = (file: string) => file.slice(0, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
 const isAddress = (url: string | null): url is string => /^(https?:\/\/|mailto:)./i.test(url ?? '');
 
-/** What was copied with this number. Not in another folder, where its pictures have other names. */
-export const heldCopy = (id: string | null, file: string): HeldCopy | null => (last && last.id === id && folder(last.file) === folder(file) ? last.held : null);
+/** What was copied with this number. */
+export const heldCopy = (id: string | null): HeldCopy | null => (last && last.id === id ? last.held : null);
 
 /** Dropped again before it goes on the clipboard. */
 const GONE: DOMOutputSpec = ['span', { class: 'q-gone' }];

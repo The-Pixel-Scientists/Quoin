@@ -491,7 +491,7 @@ function cardOf(sel: Selection): PMNode | null {
 }
 
 /** What is selected as Typst, when a paste would lose something of it and Quoin can keep it whole. */
-function toHold(built: Built, view: EditorView, state: EditorState): HeldCopy | null {
+function toHold(file: string, built: Built, view: EditorView, state: EditorState): HeldCopy | null {
   const sel = state.selection;
   if (!losesInPaste(state, view)) return null;
   const card = cardOf(sel);
@@ -504,7 +504,7 @@ function toHold(built: Built, view: EditorView, state: EditorState): HeldCopy | 
   let start = Math.min(on[0]!.range.start, range.from);
   // With the spaces before an item in a list.
   while (start > 0 && raw[start - 1] === 0x20) start -= 1;
-  return { source: new TextDecoder().decode(raw.subarray(start, Math.max(on.at(-1)!.range.end, range.to))), from: range.from - start, to: range.to - start };
+  return { file, source: new TextDecoder().decode(raw.subarray(start, Math.max(on.at(-1)!.range.end, range.to))), from: range.from - start, to: range.to - start };
 }
 
 /** The source of a locked block or locked inline piece, which opens in the drawer. */
@@ -531,8 +531,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pics = useRef(pictures);
   pics.current = pictures;
   const shownPictures = useRef(new Set<PictureView>());
-  /** Whether what was copied last can be pasted whole. */
-  const keeps = useRef(false);
+  /** What was copied last, when it can be pasted whole. */
+  const keeps = useRef<HeldCopy | null>(null);
   // Made once here, not at every render: in a long document it is work.
   const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations, printed));
   const built = useRef<Built>(first);
@@ -829,9 +829,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const remember = useCallback(
     ({ state }: PMView): boolean => {
       if (state.selection.empty) return false;
-      const held = toHold(built.current, shownView.current, state);
-      hold(file, held);
-      keeps.current = held !== null;
+      keeps.current = toHold(file, built.current, shownView.current, state);
+      hold(keeps.current);
       return false;
     },
     [file],
@@ -1001,7 +1000,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // By now the browser holds what was cut.
           if (tr.getMeta('uiEvent') !== 'cut') return;
           void run((b, state) => {
-            if (keeps.current || !losesInPaste(state, shownView.current)) return takeSelection(b, state);
+            const held = keeps.current;
+            if (held) return [{ op: 'canPaste', held }, ...takeSelection(b, state)];
+            if (!losesInPaste(state, shownView.current)) return takeSelection(b, state);
             latest.current.onRefused('Nothing was cut. Something you selected cannot be pasted, such as a picture, live data or a piece of Typst. The rest is copied, and it is all still here.');
             return [];
           });
@@ -1090,12 +1091,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         const { blocks, pictures: left, id } = readCopied(data?.getData('text/html') ?? '', plain);
-        const held = plain ? null : heldCopy(id, file);
+        const held = plain ? null : heldCopy(id);
         if (held) {
-          const pictures = () => shownView.current.source.split('image(').length;
-          const before = pictures();
-          void run((bb, state) => replaceSelection(text, blocks ?? [])(bb, state).map((e) => (e.op === 'pasteRich' ? { ...e, op: 'pasteHeld', held } : e))).then((refused) => {
-            if (refused === null && left > 0 && pictures() <= before) latest.current.onRefused('Only the words went in. A picture goes between paragraphs, not in a heading, a list or a table.');
+          const words = replaceSelection(text, blocks ?? []);
+          void run((bb, state) => words(bb, state).map((e) => (e.op === 'pasteRich' ? { op: 'pasteHeld', at: e.at, held } : e)), true).then(async (why) => {
+            if (why === null || (await run(words)) !== null) return;
+            // The cells of a table go in those of another.
+            if (blocks?.length !== 1 || blocks[0]!.type !== 'table') latest.current.onRefused(why);
           });
           return true;
         }

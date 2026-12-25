@@ -120,7 +120,7 @@ pub fn save_style<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{Edit, EditorDoc, Needs};
+    use crate::editor::{Edit, EditorDoc};
 
     fn wanted(name: Option<&str>, label: &str, paragraph: bool, look: &str) -> Wanted {
         Wanted {
@@ -157,10 +157,8 @@ mod tests {
             block: 4,
             style: Some(name.clone()),
         };
-        let view = crate::document::make_edit(&mut open, "main.typ", Needs::Nothing, |doc| {
-            doc.edit(&edit)
-        })
-        .unwrap();
+        let view =
+            crate::document::make_edit(&mut open, "main.typ", &[], |doc| doc.edit(&edit)).unwrap();
         assert!(view.source.contains("#key-finding[Some words here.]"));
         assert!(
             view.source

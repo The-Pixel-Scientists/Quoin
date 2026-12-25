@@ -607,7 +607,11 @@ mod tests {
         let from = src.find("<<").unwrap();
         let to = src.find(">>").unwrap() - 2;
         let doc = Document::open(src.replace("<<", "").replace(">>", ""), Config::default());
-        doc.held(from..to, &known.iter().map(|k| k.to_string()).collect())
+        doc.held(
+            from..to,
+            &known.iter().map(|k| k.to_string()).collect(),
+            &HashSet::new(),
+        )
     }
 
     #[test]
@@ -663,10 +667,13 @@ mod tests {
         let held = (start.len()..src.len(), from - start.len()..to - start.len());
         let at = doc.source().find(']').unwrap();
         let (patch, _) = doc
-            .paste_held(at, &src[held.0], held.1, &HashSet::new())
+            .paste_held(at, &src[held.0], held.1, &HashSet::new(), &HashSet::new())
             .unwrap();
         doc.apply(&patch).unwrap();
         assert_eq!(doc.source(), src);
+        // From the middle of a title it is not whole.
+        let whole = |from| doc.can_paste_held(&src, from..to, &HashSet::new(), &HashSet::new());
+        assert!(whole(from) && !whole(from + 2));
         // Plain words of many lines do not all go in the title.
         let text = "One\n\nTwo\n\nThree";
         assert_eq!(
@@ -688,7 +695,13 @@ mod tests {
         let figure = "#figure(image(\"a.png\"), caption: [Cap]) <fig:a>";
         let paste = |src: &str, at: usize| {
             let mut doc = Document::open(src, Config::default());
-            let made = doc.paste_held(at, figure, 0..figure.len(), &HashSet::new());
+            let made = doc.paste_held(
+                at,
+                figure,
+                0..figure.len(),
+                &HashSet::new(),
+                &HashSet::new(),
+            );
             let (patch, caret) = made.unwrap();
             doc.apply(&patch).unwrap();
             let mut now = doc.source().to_string();
