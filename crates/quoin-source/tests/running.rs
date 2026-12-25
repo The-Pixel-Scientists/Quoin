@@ -122,6 +122,8 @@ fn a_rule_for_one_part_is_not_the_whole_documents() {
         "#set page(paper: \"a4\", numbering: \"1\")\n\nHello.\n\n#set page(numbering: none)\n\nMore.\n"
     );
     assert!(open(source).running().later);
+    let source = "Hello.\n\n#set page(foreground: none)\n\nMore.\n";
+    assert!(open(source).running().later);
     assert!(
         !open("#set page(numbering: \"1\")\n\nHello.\n")
             .running()

@@ -77,7 +77,13 @@ fn read_mark(value: &str) -> Option<String> {
     (nodes.next().is_none() && mark(&words) == value).then_some(words)
 }
 
-const ARGUMENTS: [&str; 4] = ["numbering", "number-align", "header", "footer"];
+const ARGUMENTS: [&str; 5] = [
+    "numbering",
+    "number-align",
+    "header",
+    "footer",
+    "foreground",
+];
 
 /// A number beside the words of an edge: where, and whether with the count.
 type Number = (Side, bool);

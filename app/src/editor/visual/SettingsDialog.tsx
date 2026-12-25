@@ -198,6 +198,29 @@ function Font({ byHand, ...row }: { byHand: boolean | undefined; label: string; 
   );
 }
 
+/** Words such as DRAFT, from corner to corner of every page. */
+function AcrossPages({ form, put, running }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running }) {
+  if (running.markByHand) {
+    return (
+      <p className="flex flex-col gap-1 text-sm">
+        <span className="font-semibold">Words across the page</span>
+        <span className="text-muted">This document puts something of its own over the pages, so it is changed in its Typst.</span>
+      </p>
+    );
+  }
+  return (
+    <label className="flex flex-col gap-1 text-sm font-semibold">
+      Words across the page
+      <input value={form.mark} onChange={(e) => put('mark')(e.target.value)} list="page-marks" maxLength={60} className={field} placeholder="None, or a word such as DRAFT" />
+      <datalist id="page-marks">
+        {MARKS.map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
+    </label>
+  );
+}
+
 /** The header, footer and page numbers. */
 function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean }) {
   /** What a thing nobody has chosen here comes to. */
@@ -237,22 +260,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
           />
         )}
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
-        {running.markByHand ? (
-          <p className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">Words across the page</span>
-            <span className="text-muted">This document puts something of its own over the pages, so it is changed in its Typst.</span>
-          </p>
-        ) : (
-          <label className="flex flex-col gap-1 text-sm font-semibold">
-            Words across the page
-            <input value={form.mark} onChange={(e) => put('mark')(e.target.value)} list="page-marks" maxLength={60} className={field} placeholder="None, or a word such as DRAFT" />
-            <datalist id="page-marks">
-              {MARKS.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </label>
-        )}
+        <AcrossPages form={form} put={put} running={running} />
       </div>
       {running.later && <p className="mt-3 text-sm text-muted">A part of this document further down sets some of these for itself, and keeps them.</p>}
       {running.look && (
@@ -358,7 +366,13 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
             )}
           </div>
           <p className="mt-3 text-sm text-muted">{templated ? 'The title comes from the words in the template’s title slot. For paper, margins, fonts, text size and page numbers, choose Template.' : <>The title is what PDF readers and screen readers announce, and {expert ? 'PDF/UA-1 export' : 'an accessible PDF'} needs one.</>}</p>
-          {!templated && <EveryPage form={form} put={put} running={running} design={design} expert={expert} />}
+          {templated ? (
+            <div className="mt-5 grid gap-4 border-t border-divider pt-4 sm:grid-cols-2">
+              <AcrossPages form={form} put={put} running={running} />
+            </div>
+          ) : (
+            <EveryPage form={form} put={put} running={running} design={design} expert={expert} />
+          )}
         </div>
       </DialogBody>
       {refused && (
