@@ -131,9 +131,80 @@ pub fn citation_styles() -> Vec<CitationStyle> {
     out
 }
 
+/// How a style cites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cites {
+    /// (Doe, 1999)
+    ByYear,
+    InNotes,
+    /// By a number, a name alone, or a label.
+    Other,
+}
+
+/// Typst's name for the style nearest to one that another program calls
+/// `id`, such as `http://www.zotero.org/styles/apa-6th-edition`, and how it
+/// cites.
+pub fn style_like(id: &str) -> Option<(String, Cites)> {
+    use hayagriva::citationberg::{CitationFormat, Style, StyleCategory};
+    let id = id.trim().trim_end_matches('/').rsplit('/').next()?;
+    let id = match id {
+        // CSL gave these other names than Typst has.
+        "chicago-fullnote-bibliography" | "chicago-notes-bibliography" => "chicago-notes",
+        "chicago-note-bibliography" => "chicago-shortened-notes",
+        id if id.starts_with("harvard") => "harvard-cite-them-right",
+        id => id,
+    };
+    // A kind of a style is nearest to that style: ieee-with-url.
+    let mut name = id;
+    let style = loop {
+        match hayagriva::archive::ArchivedStyle::by_name(name) {
+            Some(style) => break style,
+            None => name = name.rsplit_once('-')?.0,
+        }
+    };
+    let Style::Independent(all) = style.get() else {
+        return None;
+    };
+    let format = all.info.category.iter().find_map(|c| match c {
+        StyleCategory::CitationFormat { format } => Some(*format),
+        StyleCategory::Field { .. } => None,
+    });
+    let cites = match format {
+        Some(CitationFormat::AuthorDate) => Cites::ByYear,
+        Some(CitationFormat::Note) => Cites::InNotes,
+        _ => Cites::Other,
+    };
+    let shortest = style.names().iter().min_by_key(|n| n.len())?;
+    Some(((*shortest).to_string(), cites))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styles_by_the_names_other_programs_have() {
+        let like = |id: &str| style_like(id).map(|(name, cites)| format!("{name} {cites:?}"));
+        for (id, is) in [
+            ("http://www.zotero.org/styles/apa", "apa ByYear"),
+            ("http://www.zotero.org/styles/apa-6th-edition", "apa ByYear"),
+            ("ieee-with-url", "ieee Other"),
+            ("harvard1", "harvard-cite-them-right ByYear"),
+            (
+                "chicago-author-date-17th-edition",
+                "chicago-author-date ByYear",
+            ),
+            ("chicago-fullnote-bibliography", "chicago-notes InNotes"),
+            (
+                "american-medical-association",
+                "american-medical-association Other",
+            ),
+        ] {
+            assert_eq!(like(id).as_deref(), Some(is), "{id}");
+        }
+        assert_eq!(like("our-own-house"), None);
+        assert_eq!(like(""), None);
+    }
 
     #[test]
     fn reads_biblatex_and_hayagriva() {

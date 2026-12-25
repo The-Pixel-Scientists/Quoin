@@ -304,6 +304,18 @@
   margin-block: 0.5em;
   text-align: center;
 }
+/* The number that the pages print at its side. */
+.q-visual .q-own-line[data-number] {
+  position: relative;
+}
+.q-visual .q-own-line[data-number]::after {
+  content: attr(data-number);
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+}
 .q-visual .q-drawn:hover {
   background: var(--color-sunken);
 }
@@ -355,6 +367,11 @@
 }
 .q-visual .q-chip-cite::after {
   content: ')';
+}
+/* The page prints no brackets round a year alone. */
+.q-visual .q-chip-cite[data-form='year']::before,
+.q-visual .q-chip-cite[data-form='year']::after {
+  content: none;
 }
 /* These open to be changed (#186). */
 .q-visual .q-chip-footnote,

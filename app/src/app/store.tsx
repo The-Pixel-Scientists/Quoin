@@ -58,7 +58,7 @@ export interface Toast {
 /** Typst that Quoin puts in a document for its frames and live data, not for writing in. */
 export const OWN_FILE = /^quoin-(data|frames)\.typ$/;
 const NO_CHAPTERS: readonly Chapter[] = [];
-const NOTHING_PRINTED: PrintedNumbers = { references: {}, before: {} };
+const NOTHING_PRINTED: PrintedNumbers = { references: {}, beside: {} };
 
 /** What Basic calls each file: the document by its name, and a chapter by its heading, or its file's name where it has none (#173, #212). */
 export function fileNames(doc: DocumentInfo, chapters: readonly Chapter[]): (file: string) => string {

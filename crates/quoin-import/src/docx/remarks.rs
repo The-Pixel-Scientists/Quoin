@@ -50,6 +50,14 @@ pub(super) fn is_sign(c: char) -> bool {
     signed(c).is_some()
 }
 
+/// The signs among `words`, those of starts and those of ends.
+pub(super) fn signs_in(words: &str) -> [String; 2] {
+    [false, true].map(|end| {
+        let is = |c: &char| signed(*c).is_some_and(|(_, e)| e == end);
+        words.chars().filter(is).collect()
+    })
+}
+
 pub(super) fn without_signs(words: &str) -> String {
     words.chars().filter(|c| !is_sign(*c)).collect()
 }

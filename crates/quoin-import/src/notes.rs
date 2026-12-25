@@ -30,6 +30,7 @@ pub enum Kind {
     ReferenceMissing,
     CitationMissing,
     BibliographyEntries,
+    CitationStyle,
     TheoremNumbers,
     EquationNumbers,
     ListNumbers,
@@ -93,6 +94,7 @@ impl Notes {
                     Kind::ReferenceMissing => format!("Nothing in the document is labelled {names}, so references there show as ??."),
                     Kind::CitationMissing => format!("No bibliography has {names}, so {} in square brackets.", if one { "its key is" } else { "their keys are" }),
                     Kind::BibliographyEntries => format!("Some bibliography entries could not be read: {names}."),
+                    Kind::CitationStyle => format!("Quoin does not have the citation style {names}, so citations read as in the nearest it has. You can choose another under Citation."),
                     Kind::TheoremNumbers => "Theorems and the like are numbered as written, so their numbers do not change when you add one.".into(),
                     Kind::EquationNumbers => "Equations with a number on each line now have one number.".into(),
                 }

@@ -4125,6 +4125,7 @@ dependencies = [
  "quoin-compile",
  "quoin-source",
  "roxmltree",
+ "serde_json",
  "typst-syntax",
  "unicode-normalization",
  "zip",

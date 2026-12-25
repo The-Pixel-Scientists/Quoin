@@ -264,7 +264,7 @@ describe('the visual editor (issue #12)', () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();
     const compile = backend.compile;
-    backend.compile = async (...of) => ({ ...(await compile(...of)), printed: { references: { intro: 'Section 1' }, before: {} } });
+    backend.compile = async (...of) => ({ ...(await compile(...of)), printed: { references: { intro: 'Section 1' }, beside: {} } });
     render(<App backend={backend} />);
     const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     await waitFor(() => expect(box.querySelector('.q-chip-ref')?.textContent).toContain('Section 1'));

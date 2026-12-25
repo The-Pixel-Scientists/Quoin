@@ -13,7 +13,7 @@ use std::path::Path;
 use quoin_compile::check::Finding;
 use quoin_compile::frames::DrawnFrame;
 use quoin_compile::page_pictures::{PagePicture, lift};
-use quoin_compile::{Compiled, Compiler, Finished};
+use quoin_compile::{Compiled, Compiler, Finished, Numbered};
 use quoin_source::{BlockKind, Counted, Document, FRAMES_FILE, FRAMES_TYPST, Geometry, Holds};
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow};
@@ -88,24 +88,26 @@ pub struct Printed {
     /// written: `days`, `days[Tab.]` with a word of its own, or
     /// `days(page)` for its page.
     pub references: BTreeMap<String, String>,
-    /// What stands before the headings and captions of each file.
-    pub before: BTreeMap<String, Numbers>,
+    /// What stands beside the headings, captions and equations of each file.
+    pub beside: BTreeMap<String, Numbers>,
 }
 
-/// What stands before each heading and each caption of a file, in the order
+/// What stands before each heading and each caption of a file, and at the
+/// side of each display equation, in the order
 /// of [`quoin_source::Counted`]. Empty where nothing does.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Numbers {
     pub headings: Vec<String>,
     pub figures: Vec<String>,
+    pub equations: Vec<String>,
 }
 
 /// The numbers of the last compile.
 fn printed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Printed {
     let drawn = compiler.printed();
     let mut places: HashMap<String, Counted> = HashMap::new();
-    let mut before: BTreeMap<String, Numbers> = BTreeMap::new();
-    for one in drawn.before {
+    let mut beside: BTreeMap<String, Numbers> = BTreeMap::new();
+    for one in drawn.beside {
         let Some(text) = compiler.source(&one.file) else {
             continue;
         };
@@ -116,14 +118,15 @@ fn printed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Printed
                     Some(open) if open.source() == text => open.document().counted(),
                     _ => Document::open(text, Default::default()).counted(),
                 });
-        let numbers = before.entry(one.file).or_insert_with(|| Numbers {
+        let numbers = beside.entry(one.file).or_insert_with(|| Numbers {
             headings: vec![String::new(); counted.headings.len()],
             figures: vec![String::new(); counted.figures.len()],
+            equations: vec![String::new(); counted.equations.len()],
         });
-        let (all, words) = if one.heading {
-            (&counted.headings, &mut numbers.headings)
-        } else {
-            (&counted.figures, &mut numbers.figures)
+        let (all, words) = match one.kind {
+            Numbered::Heading => (&counted.headings, &mut numbers.headings),
+            Numbered::Figure => (&counted.figures, &mut numbers.figures),
+            Numbered::Equation => (&counted.equations, &mut numbers.equations),
         };
         // The first, where a loop or a file read twice draws it again.
         if let Ok(which) = all.binary_search(&one.at)
@@ -134,7 +137,7 @@ fn printed(compiler: &Compiler, editors: &HashMap<String, EditorDoc>) -> Printed
     }
     Printed {
         references: drawn.references,
-        before,
+        beside,
     }
 }
 
@@ -588,12 +591,13 @@ mod tests {
         assert_eq!(folder.open.editors["main.typ"].source(), PAGES);
     }
 
-    /// Each number goes to the heading or figure it is printed before, in the
+    /// Each number goes to what it is printed beside, in the
     /// file that has it, whether that is open or not (#325).
     #[test]
     fn the_numbers_on_the_pages_are_given_file_by_file() {
         let main = "#set heading(numbering: \"1.\")\n= One\n#heading(numbering: none)[Odd]\n\
                     #figure(rect(), caption: [A], numbering: none)\n#figure(rect(), caption: [B])\n\
+                    #set math.equation(numbering: \"(1)\")\nLet $x$ be\n$ y $\n\
                     #include \"two.typ\"\nSee @c.\n";
         let mut folder = Folder::new("numbers", main);
         let two =
@@ -601,9 +605,10 @@ mod tests {
         folder.open.compiler.set_source("two.typ", two).unwrap();
         folder.draw();
         let printed = printed(&folder.open.compiler, &folder.open.editors);
-        let of = |file: &str| printed.before[file].clone();
+        let of = |file: &str| printed.beside[file].clone();
         assert_eq!(of("main.typ").headings, ["1."]);
         assert_eq!(of("main.typ").figures, ["", "Figure 1:"]);
+        assert_eq!(of("main.typ").equations, ["(1)"]);
         assert_eq!(of("two.typ").headings, ["2."]);
         assert_eq!(of("two.typ").figures, ["Figure 2:"]);
         assert_eq!(printed.references["c"], "Figure 2");

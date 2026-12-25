@@ -4,7 +4,7 @@
 //! here they are written as Typst by the same code that writes an import,
 //! and the source mapper puts that where the cursor is.
 
-use quoin_import::model::{Align, Block, Cell, Form, Inline, Mark, Table};
+use quoin_import::model::{Align, Block, Cell, Cited, Form, Inline, Mark, Table};
 use quoin_import::{markup, words};
 use quoin_source::{Document, EditError, Entry, Patch};
 use serde::Deserialize;
@@ -324,7 +324,7 @@ fn inlines(runs: &[Run]) -> Vec<Inline> {
             ..
         } => Inline::Cite {
             key: reference.clone(),
-            prose: false,
+            how: Cited::Plain,
             detail: vec![Inline::Text(words.clone())],
         },
         Run::Reference { reference, .. } => {

@@ -23,8 +23,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::edges::{Edge, PAGE, PAGES, settle};
 use crate::markdown::read_beside;
 use crate::model::{
-    Align, Block, Cell, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference, Table,
-    Width, each_label, each_run, each_runs, index_mark, plain,
+    Align, Block, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Picture, Reference,
+    Table, Width, each_label, each_run, each_runs, index_mark, plain,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;

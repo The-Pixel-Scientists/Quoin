@@ -9,6 +9,7 @@
 //! the pieces into blocks, where neighbours make lists, code and figures.
 
 mod blocks;
+mod cite;
 mod edges;
 mod equations;
 mod links;
@@ -28,7 +29,7 @@ use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
 use crate::edges::{Edge, settle};
-use crate::model::{Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain};
+use crate::model::{Align, Block, Doc, Inline, Mark, Page, PageSize, Style as DocStyle, plain};
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
 use crate::xml::{attr, child, elements, is_on};
@@ -88,6 +89,7 @@ fn read_with(
         .map(|(t, _)| Numbering::read(&t))
         .unwrap_or_default();
 
+    let works = cite::Works::read(&mut package);
     let mut word = Word {
         package,
         pictures,
@@ -106,6 +108,8 @@ fn read_with(
         waiting: Vec::new(),
         labels: HashMap::new(),
         equations: equations::Counted::default(),
+        centred_title: false,
+        works,
         signs,
         signs_waiting: String::new(),
         sections: Vec::new(),
@@ -252,6 +256,8 @@ struct Word<'a> {
     /// The label that what each bookmark is on got.
     labels: HashMap<String, (String, Target)>,
     equations: equations::Counted,
+    centred_title: bool,
+    works: cite::Works,
 }
 
 /// What a label is on. Typst can name all but a place in a reference.
@@ -292,8 +298,12 @@ impl Word<'_> {
         self.depth -= 1;
         let mut blocks = self.assemble(pieces);
         if self.depth > 0 {
-            // Typst breaks pages only between them, not in a cell or a note.
-            blocks.retain(|b| !matches!(b, Block::PageBreak | Block::Turn(_)));
+            // Typst breaks pages only between them, not in a cell or a note,
+            // and the works cited go at the end instead.
+            blocks.retain(|b| {
+                use Block::{Bibliography, PageBreak, Turn};
+                !matches!(b, PageBreak | Turn(_) | Bibliography { .. })
+            });
         }
         blocks
     }
@@ -494,6 +504,7 @@ impl Word<'_> {
 
     /// What can only be settled with the whole document read.
     fn finish(&mut self, doc: &mut Doc) {
+        doc.centred_title = self.centred_title;
         title_by_its_words(doc);
         // Only the first title is one.
         let mut titled = false;
@@ -524,6 +535,7 @@ impl Word<'_> {
         tidy_page_breaks(&mut doc.blocks);
 
         self.settle_links(doc);
+        self.works.settle(doc, self.pictures, self.notes);
         doc.heading_colour = self.styles.heading_colour();
         doc.styles = self.styled.iter().map(|(_, s)| s.clone()).collect();
     }
@@ -547,10 +559,14 @@ fn title_by_its_words(doc: &mut Doc) {
             .eq(name.split_whitespace())
     };
     for b in &mut doc.blocks {
+        let mut centred = false;
         let first = match &mut *b {
             Block::PageBreak | Block::Picture(_) => continue,
-            Block::Aligned(_, inner) => match inner.as_mut_slice() {
-                [only] => only,
+            Block::Aligned(side, inner) => match inner.as_mut_slice() {
+                [only] => {
+                    centred = *side == Align::Centre;
+                    only
+                }
                 _ => return,
             },
             other => other,
@@ -559,6 +575,7 @@ fn title_by_its_words(doc: &mut Doc) {
             return;
         };
         if same(runs) {
+            doc.centred_title = centred;
             let body = without_mark(std::mem::take(runs), Mark::Strong);
             *b = Block::Heading {
                 level: 0,

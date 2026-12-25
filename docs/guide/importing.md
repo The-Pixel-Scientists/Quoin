@@ -26,6 +26,10 @@ These come across:
 - footnotes and equations, with their numbers. Endnotes become footnotes
 - heading numbers, also when they were typed by hand, and words such as
   "Section 2.1" or "Figure 3" that point to one. They keep up from then on
+- citations made with Zotero, Mendeley, EndNote or Word itself, with their page
+  numbers and their style. What they are from goes in `references.bib` beside
+  the document, and the list of references is Quoin's from then on. Any that
+  cannot be read stay as words, and the notes after the import say so
 - styles the document made for itself, as [styles of your own](styles.md) that
   you can use and change
 - an [index](index-glossary.md), with the words marked for it

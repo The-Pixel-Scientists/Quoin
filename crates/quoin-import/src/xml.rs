@@ -18,6 +18,12 @@ pub fn attr<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
         .map(|a| a.value())
 }
 
+/// All the text in `node`, however deep.
+pub fn words(node: Node) -> String {
+    let all = node.descendants().filter(Node::is_text);
+    all.filter_map(|n| n.text()).collect()
+}
+
 /// Whether an on/off setting that is there is on: `<w:b/>` is, and
 /// `<w:b w:val="0"/>` is not.
 pub fn is_on(node: Node) -> bool {
