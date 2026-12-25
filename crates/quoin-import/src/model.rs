@@ -40,6 +40,8 @@ pub struct Doc {
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     pub equations: Equations,
+    /// Each main heading starts a page.
+    pub chapters: bool,
     /// The document's own styles, in the order they are first used.
     pub styles: Vec<Style>,
     /// Words are marked for the index.
@@ -48,6 +50,32 @@ pub struct Doc {
 }
 
 impl Doc {
+    /// Has the document say once that each main heading starts a page, where
+    /// there is a break before every one of them.
+    pub fn settle_chapters(&mut self) {
+        let starts = |b: &Block| match b {
+            Block::Heading { level: 1, .. } | Block::Outline(_) => true,
+            Block::Bibliography { titled, .. } => *titled,
+            _ => false,
+        };
+        let broken = |n: usize| match n.checked_sub(1) {
+            Some(before) => self.blocks[before] == Block::PageBreak,
+            None => self.title.is_none() && !self.byline,
+        };
+        let all = |b: &Block| matches!(b, Block::Heading { level: 1, .. });
+        let mut places = (0..self.blocks.len()).filter(|n| starts(&self.blocks[*n]));
+        let many = self.blocks.iter().filter(|b| all(b)).count() > 1;
+        self.chapters |= many && places.all(broken);
+        if self.chapters {
+            let mut next = self.blocks.iter().skip(1);
+            let gone: Vec<bool> = (self.blocks.iter())
+                .map(|b| next.next().is_some_and(starts) && *b == Block::PageBreak)
+                .collect();
+            let mut gone = gone.into_iter();
+            self.blocks.retain(|_| !gone.next().unwrap_or(false));
+        }
+    }
+
     /// Has the table of contents list `levels` of headings and no more.
     /// Typst lists them all, which is the same when none are deeper.
     pub fn list_contents_to(&mut self, levels: usize) {

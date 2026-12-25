@@ -6,6 +6,7 @@
 #show figure.where(kind: table): it => context { set block(breakable: measure(width: 75% * page.width / page.columns, it).height > page.height / 2); it }
 #set par(justify: true)
 #set heading(numbering: "1.1")
+#show <unnumbered>: set heading(numbering: none)
 #set math.equation(numbering: "(1)")
 #show math.equation.where(block: true): it => if it.numbering == none or it.has("label") { it } else { counter(math.equation).update(n => n - 1); math.equation(block: true, numbering: none, it.body) }
 
@@ -25,7 +26,7 @@ We counted bollards.
 
 We walked the _north_ quay (12 berths) and the _south_ quay (9). It costs £5 – or 10 % more — in the “worst” case.#footnote[See #link("https://example.org/a_b").] See #ref(<sec:find>), #ref(<fig:q>), #ref(<tab:b>) and Eq.~(#ref(<eq:v>, supplement: none)). As #cite(<lee2020>, form: "prose") and others see #cite(<lee2020>)#cite(<reyes>, supplement: [p.~3]) say. *Bold _both_ on*.
 
-#heading(level: 1, numbering: none)[Not numbered]
+= Not numbered <unnumbered>
 
 Café, naïve, Škoda, Øre, #smallcaps[Small], `a_b`, `x_1 % y`.
 

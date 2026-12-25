@@ -51,6 +51,12 @@ they will in the finished document.
   ellipsis. Undo once gives back what you typed.
 - Enter at the end of a heading starts a plain paragraph. At its start it makes room
   above, and in the middle it makes two headings.
+- Where headings have numbers, one such as Acknowledgements can go without: put the
+  cursor under it and choose **Take the number off the heading** in the command palette
+  (Ctrl+K). The others count on as if it were not there. **Give the heading its number
+  back** undoes it.
+- The foot of the window says which page the cursor is on and how many words there are,
+  or how many you have selected. Click the page, or press Ctrl+G, to go to another.
 - For bold, italic and underlined words, select them and press Ctrl+B, Ctrl+I or
   Ctrl+U. Ctrl+Shift+P raises words, as in x², and Ctrl+Shift+B lowers them, as in
   H₂O. The same keys take it off again, and there are buttons for all of them.
@@ -58,6 +64,12 @@ they will in the finished document.
   Ctrl+Shift+X. Both are under **More** too. In Expert, **Text colour** is there as
   well, with your template's colours first. It says when a colour is hard to read.
   All three go with the document to a PDF, Word, slides, the web and LaTeX.
+- To put words in capitals or back in small letters, select them and press Shift+F3.
+  Press it again for the next: small letters, a capital for each word, then all in
+  capitals. With nothing selected it changes the word you are in. **All in capitals**,
+  **A capital for each sentence** and the others are in the command palette (Ctrl+K).
+- **Add today’s date** is in the command palette too, written as your document's
+  language writes it. It does not change tomorrow.
 - To set a paragraph apart as a quotation, choose **Quotation**. **Say who it is
   from** adds a name under it. Press Enter after its last word to write on below.
 - **Centre** and **Right** set the paragraph you are in, or all you have selected, in
@@ -182,7 +194,8 @@ are written in Typst. Click one to see what it says and change it.
 **Settings** at the top changes the whole document: its title, paper, margins,
 language, fonts, text size and the space between lines, and whether both edges
 of the text line up. **Between paragraphs** is a space, or an indented first line
-as in a novel or a journal. It also has columns, and numbers for the lines, which
+as in a novel or a journal. **Start a page at each main heading** does that for
+the chapters of a report or a book, however you move them about. It also has columns, and numbers for the lines, which
 journals often ask for so that reviewers can point to one. Word and LaTeX files
 take these with them. In columns, the title runs across all of them, and so can a
 picture or table: tick **Run across all the columns** in the size of the picture,
@@ -191,8 +204,8 @@ top or the foot of a page, so a table has to fit on one. A font that is only on 
 other people will see another in its place.
 
 The **Language** is what "Figure", "Contents", the dates and a template's own
-headings, such as "Summary", are written in, where words break at the end of a line, and what a screen reader reads the document in. In
-Arabic, Hebrew, Persian or Urdu, the pages and the writing run from the right.
+headings, such as "Summary", are written in, where words break at the end of a
+line, and what a screen reader reads the document in. In Arabic, Hebrew, Persian or Urdu, the pages and the writing run from the right.
 
 **Settings** also sets the header, the footer and the page numbers, which print
 on every page and go into a Word document. **Words across the page** puts a word

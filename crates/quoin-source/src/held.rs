@@ -11,7 +11,7 @@ use std::ops::Range;
 use typst_syntax::ast::{self, Expr};
 use typst_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
-use crate::{Document, EditError, Patch, is_setting};
+use crate::{Document, EditError, Patch, UNNUMBERED, is_setting};
 
 /// The calls whose first argument is the way to a file from the one it is
 /// written in. Quoin's own functions start from the document's folder.
@@ -191,7 +191,13 @@ impl Document {
             return Err(EditError::BreaksSyntax);
         }
         let mut text = doc.source().to_string();
-        for (at, _) in names.iter().filter(|(_, n)| known.contains(n)).rev() {
+        // The label that takes a number off is only ever that of a heading.
+        let ends: HashSet<usize> = (0..doc.blocks.len())
+            .filter_map(|b| Some(doc.label_of_heading(b)?.1.end))
+            .collect();
+        let stray = |at: &Range<usize>, n: &str| n == UNNUMBERED && !ends.contains(&at.end);
+        let gone = |(at, n): &&(Range<usize>, String)| known.contains(n) || stray(at, n);
+        for (at, _) in names.iter().filter(gone).rev() {
             let before = text[..at.start].trim_end_matches(' ').len();
             text.replace_range(before..at.end, "");
         }
@@ -229,7 +235,13 @@ impl Document {
         reached: &HashSet<String>,
     ) -> Result<(Patch, usize), EditError> {
         let copied = Document::open(source, self.config.clone());
-        let (patch, end) = self.paste_written(at, &copied.held(range, known, reached)?)?;
+        // Headings without a number share a label, which needs its rule here.
+        let mut known = known.clone();
+        match self.unnumbered().iter().any(|(n, _)| *n == UNNUMBERED) {
+            true => known.remove(UNNUMBERED),
+            false => known.insert(UNNUMBERED.into()),
+        };
+        let (patch, end) = self.paste_written(at, &copied.held(range, &known, reached)?)?;
         self.go_on_under(patch, end)
     }
 }

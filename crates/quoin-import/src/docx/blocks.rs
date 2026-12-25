@@ -101,6 +101,10 @@ impl Word<'_> {
                             .and_then(|g| attr(g, "val"))
                             == Some("Table of Contents");
                         if contents {
+                            let first = all(n, "p").next();
+                            if first.is_some_and(|p| self.starts_page(p)) {
+                                out.push(Piece::Block(Block::PageBreak));
+                            }
                             self.contents(out);
                         } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
                             out.push(Piece::Block(Works::list()));
@@ -191,6 +195,18 @@ impl Word<'_> {
             .any(|f| f.showing && f.instruction.trim_start().starts_with(name))
     }
 
+    /// Whether a paragraph says that it starts a page.
+    fn starts_page(&self, paragraph: Node) -> bool {
+        let settings = child(paragraph, "pPr");
+        let style = settings.and_then(|p| child(p, "pStyle"));
+        let style = style
+            .and_then(|s| attr(s, "val"))
+            .or(self.styles.normal.as_deref());
+        settings
+            .and_then(|p| child(p, "pageBreakBefore"))
+            .map_or_else(|| self.styles.starts_page(style), is_on)
+    }
+
     pub(super) fn paragraph(&mut self, node: Node, out: &mut Vec<Piece>) {
         let settings = child(node, "pPr");
         let style = settings
@@ -242,10 +258,7 @@ impl Word<'_> {
             return;
         }
 
-        let breaks = settings
-            .and_then(|p| child(p, "pageBreakBefore"))
-            .is_some_and(is_on);
-        if breaks {
+        if self.starts_page(node) {
             out.push(Piece::Block(Block::PageBreak));
         }
         // The lines of the index and of the works cited are made again, and

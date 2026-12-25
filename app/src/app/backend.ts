@@ -460,6 +460,8 @@ export interface Backend {
   jumpFromClick(page: number, x: number, y: number): Promise<Target | null>;
   /** Where the text at a byte offset of a file appears on the pages. */
   jumpFromCursor(file: string, offset: number): Promise<PagePoint[]>;
+  /** Where the writing on a page (from 0) starts, or on the first after it that has any (issue #386). */
+  pageStart?(page: number): Promise<{ file: string; offset: number } | null>;
   /** Whether the visual editor can run: it needs the shell's source mapper. */
   visual: boolean;
   /** The visual editor's view of a file, from its text as the interface holds it. */
@@ -626,6 +628,7 @@ export const desktopBackend: Backend = {
   readReviewed: (path) => call('read_reviewed', { path }),
   jumpFromClick: (page, x, y) => call('jump_from_click', { page, x, y }),
   jumpFromCursor: (file, offset) => call('jump_from_cursor', { path: file, offset }),
+  pageStart: (page) => call('page_start', { page }),
   visual: true,
   editorView: (file, text) => call('editor_view', { path: file, text }),
   editorEdit: (file, edit) => call('editor_edit', { path: file, edit }),

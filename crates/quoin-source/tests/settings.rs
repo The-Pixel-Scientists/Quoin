@@ -226,3 +226,25 @@ fn fonts_and_spacing_are_set_for_the_whole_document() {
     let src = "#show heading: it => it\n#show heading.where(level: 1): set text(font: \"A\")\n";
     assert_eq!(open(src).doc_settings().heading_font, None);
 }
+
+#[test]
+fn main_headings_can_each_start_a_page() {
+    let before = "#set text(lang: \"en\")\n\n= One\n\nWords.\n";
+    let set = |text: &str, value: Option<&str>| {
+        let mut d = Document::open(text, Config::default());
+        let patch = d.set_doc_setting("chapters", "start a page", value)?;
+        d.apply_locked(&patch).unwrap();
+        Ok::<_, quoin_source::EditError>((d.source().to_string(), d.doc_settings().chapters))
+    };
+    let (after, on) = set(before, Some("true")).unwrap();
+    assert!(on);
+    assert_eq!(
+        after,
+        format!(
+            "#set text(lang: \"en\")\n{}\n= One\n\nWords.\n",
+            quoin_source::CHAPTERS
+        )
+    );
+    assert_eq!(set(&after, None).unwrap(), (before.to_string(), false));
+    assert!(set(before, None).is_err() && set(&after, Some("true")).is_err());
+}

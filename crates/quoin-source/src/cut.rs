@@ -62,13 +62,14 @@ impl Document {
             true => self.with_empty_dress(range),
             false => range,
         };
-        let touched: Vec<&Block> = self
-            .blocks
-            .iter()
-            .filter(|b| b.range.start < range.end && b.range.end > range.start)
-            .collect();
-        if let [first, .., last] = touched[..] {
-            return self.delete_across(range, first, last);
+        let touches = |b: &Block| b.range.start < range.end && b.range.end > range.start;
+        let first = self.blocks.iter().position(touches);
+        let last = self.blocks.iter().rposition(touches);
+        if let (Some(first), Some(last)) = (first, last)
+            && first < last
+        {
+            let made = self.delete_across(range, &self.blocks[first], &self.blocks[last])?;
+            return Ok(self.with_its_label(made, first, last));
         }
         let end = self.owned_block_for(&range)?.range.end;
         let left = self.left_of(&range);

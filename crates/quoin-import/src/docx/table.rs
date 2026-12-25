@@ -154,17 +154,6 @@ impl Word<'_> {
         {
             heads = 1;
         }
-        // The table's design makes its headings bold, which is lost with it.
-        if designed(node) {
-            for (_, cell, _) in rows[..heads].iter_mut().flat_map(|r| &mut r.cells) {
-                for b in &mut cell.blocks {
-                    if let Block::Paragraph(runs) = b {
-                        let plain = without_mark(std::mem::take(runs), Mark::Strong);
-                        *runs = vec![Inline::Marked(Mark::Strong, plain)];
-                    }
-                }
-            }
-        }
         // A heading row that a cell reaches out of cannot repeat, nor can a
         // table that is all heading.
         let reaches = |heads: usize| {
@@ -175,6 +164,14 @@ impl Word<'_> {
         };
         if heads == rows.len() || reaches(heads) {
             heads = 0;
+        }
+        // A heading is bold anyway.
+        for (_, cell, _) in rows[..heads].iter_mut().flat_map(|r| &mut r.cells) {
+            for b in &mut cell.blocks {
+                if let Block::Paragraph(runs) = b {
+                    *runs = without_mark(std::mem::take(runs), Mark::Strong);
+                }
+            }
         }
         let mut table = Table::default();
         for (i, row) in rows.into_iter().enumerate() {

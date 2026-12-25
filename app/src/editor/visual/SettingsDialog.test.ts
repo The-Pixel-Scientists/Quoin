@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', bareFirst: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', bareFirst: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -97,6 +97,12 @@ describe('document settings as a form (#124)', () => {
       { op: 'setDocSetting', rule: 'page', name: 'columns', value: '2' },
       { op: 'setDocSetting', rule: 'par.line', name: 'numbering', value: '"1"' },
     ]);
+  });
+
+  it('starts a page at each main heading (#383)', () => {
+    const chapters = (value: string | null) => [{ op: 'setDocSetting', rule: 'chapters', name: 'start a page', value }];
+    expect(settingEdits(was, { ...was, chapters: 'true' })).toEqual(chapters('true'));
+    expect(settingEdits({ ...was, chapters: 'true' }, was)).toEqual(chapters(null));
   });
 
   it('writes Typst strings', () => {

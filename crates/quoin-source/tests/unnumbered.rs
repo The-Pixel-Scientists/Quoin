@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Headings with no number among those that have one (issue #387).
+
+use quoin_source::{BlockKind, Config, Document, unnumbered_rule};
+
+fn open(source: &str) -> Document {
+    Document::open(source.to_string(), Config::default())
+}
+
+/// The block that starts with `words`, after its sign.
+fn block(doc: &Document, words: &str) -> usize {
+    let at = doc.source().find(words).unwrap();
+    let mut blocks = doc.blocks().iter();
+    blocks.position(|b| b.range.contains(&at)).unwrap()
+}
+
+fn numbered(doc: &mut Document, words: &str, on: bool) {
+    let patch = doc.set_numbered(block(doc, words), on).unwrap();
+    doc.apply(&patch).unwrap();
+}
+
+const TEXT: &str =
+    "#set heading(numbering: \"1.\")\n\n= One\n\nWords.\n\n= Thanks\n\n== Notes <n>\n";
+
+#[test]
+fn a_number_goes_and_comes_back() {
+    let mut doc = open(TEXT);
+    numbered(&mut doc, "Thanks", false);
+    let rule = unnumbered_rule("unnumbered");
+    assert_eq!(
+        doc.source(),
+        format!(
+            "#set heading(numbering: \"1.\")\n{rule}\n= One\n\nWords.\n\n= Thanks <unnumbered>\n\n== Notes <n>\n"
+        )
+    );
+    numbered(&mut doc, "One", false);
+    assert_eq!(doc.source().matches(rule.trim()).count(), 1);
+    numbered(&mut doc, "Thanks", true);
+    assert!(doc.source().contains(rule.trim()));
+    numbered(&mut doc, "One", true);
+    assert_eq!(doc.source(), TEXT);
+    // One that something points to keeps its name.
+    numbered(&mut doc, "Notes", false);
+    assert!(doc.source().contains(&unnumbered_rule("n")));
+    // What a reference to it says then stays.
+    let plain = doc.ready_references("heading");
+    assert!(plain.is_none() && doc.source().contains("#show ref: "));
+    assert!(doc.source().ends_with("== Notes <n>\n"));
+    numbered(&mut doc, "Notes", true);
+    assert!(!doc.source().contains("#show <"));
+    let one = block(&doc, "Words");
+    assert!(doc.set_numbered(one, false).is_err());
+}
+
+#[test]
+fn it_is_written_in_like_any_other() {
+    let mut doc = open(TEXT);
+    numbered(&mut doc, "Thanks", false);
+    let n = block(&doc, "Thanks");
+    let view = &doc.view()[n];
+    assert!(view.unnumbered);
+    assert_eq!(view.inlines.len(), 1, "{:?}", view.inlines);
+    assert_eq!(doc.counts().words, 4);
+    let named =
+        |doc: &Document| -> Vec<String> { doc.targets().into_iter().map(|t| t.name).collect() };
+    assert_eq!(named(&doc), ["n"]);
+    let end = doc.source().find("Thanks").unwrap() + "Thanks".len();
+    for (typed, after) in [
+        (" to", "= Thanks to <unnumbered>"),
+        ("!", "= Thanks! <unnumbered>"),
+    ] {
+        let mut doc = open(doc.source());
+        doc.apply(&doc.insert_text(end, typed).unwrap()).unwrap();
+        assert!(doc.source().contains(after), "{}", doc.source());
+        assert!(doc.view()[n].unnumbered);
+    }
+    // A space at its end is there to be seen as it is typed.
+    let mut spaced = open(doc.source());
+    spaced
+        .apply(&spaced.insert_text(end, " ").unwrap())
+        .unwrap();
+    let shown = format!("{:?}", spaced.view()[n].inlines);
+    assert!(shown.contains("\"Thanks \""), "{shown}");
+    // Enter after it starts a paragraph, and it stays whole.
+    let mut split = open(doc.source());
+    split.apply(&split.split_block(end).unwrap()).unwrap();
+    assert!(
+        split.source().contains("= Thanks <unnumbered>\n\n"),
+        "{}",
+        split.source()
+    );
+    // It takes a name to be pointed to by.
+    let mut pointed = open(doc.source());
+    pointed
+        .apply(&pointed.add_label(n, None, "thanks").unwrap())
+        .unwrap();
+    assert!(pointed.source().contains("= Thanks <thanks>"));
+    // The rule for that name is one more block above it.
+    assert!(pointed.view()[block(&pointed, "Thanks")].unnumbered);
+    // Plain words have no number to go without.
+    let plain = doc.set_block_kind(n, BlockKind::Paragraph).unwrap();
+    doc.apply(&plain).unwrap();
+    assert!(doc.source().contains("\n\nThanks\n\n"), "{}", doc.source());
+}
+
+#[test]
+fn it_stays_without_one_as_its_words_are_cut_and_joined() {
+    let rule = unnumbered_rule("unnumbered");
+    let text = format!("{rule}\nBefore.\n\n= Thanks to all <unnumbered>\n\nAfter it.\n\n= Last\n");
+    let doc = open(&text);
+    let at = |words: &str| text.find(words).unwrap();
+    let made = |patch: quoin_source::Patch| {
+        let mut doc = open(&text);
+        doc.apply(&patch).unwrap();
+        doc.source()[rule.len() + 1..].to_string()
+    };
+    let n = block(&doc, "Thanks");
+    assert_eq!(
+        made(doc.join_with_next(n).unwrap()),
+        "Before.\n\n= Thanks to all After it. <unnumbered>\n\n= Last\n"
+    );
+    assert_eq!(
+        made(doc.join_with_next(block(&doc, "Before")).unwrap()),
+        "Before. Thanks to all\n\nAfter it.\n\n= Last\n"
+    );
+    assert_eq!(
+        made(doc.delete_range(at(" to all")..at(" it.")).unwrap()),
+        "Before.\n\n= Thanks it. <unnumbered>\n\n= Last\n"
+    );
+    assert_eq!(
+        made(doc.delete_range(at("ore.")..at(" to all")).unwrap()),
+        "Bef to all\n\nAfter it.\n\n= Last\n"
+    );
+    assert_eq!(
+        made(doc.split_block(at(" to all")).unwrap()),
+        "Before.\n\n= Thanks <unnumbered>\n\n= to all <unnumbered>\n\nAfter it.\n\n= Last\n"
+    );
+}

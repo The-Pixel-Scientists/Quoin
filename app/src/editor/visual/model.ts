@@ -74,6 +74,8 @@ export interface BlockView {
   promptLevel?: number;
   /** The slot this block starts, when it is a `#slot("...")` marker (issue #30). */
   slot?: string;
+  /** A heading that takes no number where others have one (issue #387). */
+  unnumbered?: boolean;
 }
 
 /** One of the template's slots, and what the file puts in it (issue #30). */
@@ -268,6 +270,8 @@ export interface DocSettings {
   columns?: string;
   /** How the lines are numbered, as Typst: `"1"`. */
   lines?: string;
+  /** Each main heading starts a page (issue #383). */
+  chapters?: boolean;
 }
 
 /** Whether the first line of a paragraph starts further in: `1.5em`, or `(amount: 1.5em, all: true)`. */
@@ -345,6 +349,9 @@ export interface EditorView {
 /** Block kinds the person can choose for a one-line block. */
 export type ChosenKind = { type: 'title' } | { type: 'paragraph' } | { type: 'heading'; level: number } | { type: 'listItem' } | { type: 'enumItem' };
 
+/** How letters are to be. `next` goes round small letters, a capital for each word or sentence, and capitals. */
+export type Case = 'next' | 'upper' | 'lower' | 'words' | 'sentences';
+
 /** An edit, at byte offsets in the source, as the shell's `Edit` takes it. */
 export type Edit =
   | { op: 'insertText'; at: number; text: string }
@@ -356,7 +363,7 @@ export type Edit =
   | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
@@ -373,8 +380,11 @@ export type Edit =
   | { op: 'joinWithNext'; block: number }
   | { op: 'setHeadingLevel'; block: number; level: number }
   | { op: 'setBlockKind'; block: number; kind: ChosenKind }
+  | { op: 'setNumbered'; block: number; on: boolean }
   | { op: 'startBlock'; at: number; kind: ChosenKind }
   | { op: 'insertMarked'; at: number; text: string; mark: Dressing; on: boolean }
+  /** Capitals or small letters; `word` is where the cursor is, when they are those of the word it is in (issue #385). */
+  | { op: 'changeCase'; from: number; to: number; case: Case; word?: number }
   | { op: 'makeMarked'; from: number; to: number; mark: Dressing }
   /** Sets the words in a colour, as three numbers to 255, or back in the document's (issue #281). */
   | { op: 'colour'; from: number; to: number; colour: [number, number, number] | null }

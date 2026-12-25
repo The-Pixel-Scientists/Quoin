@@ -8,7 +8,7 @@ use serde::Serialize;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::reading::cells;
-use crate::{BlockKind, Document};
+use crate::{BlockKind, Document, UNNUMBERED};
 
 /// One block as the editor shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,6 +31,9 @@ pub struct BlockView {
     /// The level of the heading that a prompt is for (#365).
     #[serde(rename = "promptLevel", skip_serializing_if = "Option::is_none")]
     pub prompt_level: Option<u8>,
+    /// A heading that takes no number where others have one (#387).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unnumbered: bool,
     /// The slot this block starts, when it is one of the template's slot
     /// markers, `#slot("...")` (#30).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,6 +190,7 @@ impl Document {
     /// The document as the visual editor shows it.
     pub fn view(&self) -> Vec<BlockView> {
         let mut out = Vec::with_capacity(self.blocks().len());
+        let unnumbered = self.unnumbered();
         let tops: Vec<(usize, &SyntaxNode)> = {
             let mut o = 0;
             self.src
@@ -278,6 +282,21 @@ impl Document {
                     v
                 }
             };
+            let mut inlines = inlines;
+            let numberless = self.takes_none(index, &unnumbered);
+            if let Some((UNNUMBERED, label)) = &numberless {
+                let words = |i: &Inline| i.end() <= label.start;
+                // The space before it goes with it.
+                if let Some(Inline::Text { text, range, .. }) =
+                    inlines.iter_mut().rfind(|i| i.end() < label.end)
+                    && range.end > label.start
+                    && range.start < label.start
+                {
+                    *text = self.source()[range.start..label.start].to_string();
+                    range.end = label.start;
+                }
+                inlines.retain(words);
+            }
             out.push(BlockView {
                 index,
                 kind: (&b.kind).into(),
@@ -287,6 +306,7 @@ impl Document {
                 style: self.paragraph_style(index),
                 prompt: self.is_prompt(index),
                 prompt_level: self.prompt_level(index),
+                unnumbered: numberless.is_some(),
                 slot: self.slot_marker(index),
             });
         }

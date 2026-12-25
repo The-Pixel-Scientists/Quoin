@@ -986,6 +986,27 @@ pub fn jump_from_cursor<R: Runtime>(
     Ok(open.compiler.jump_near_cursor(&path, offset))
 }
 
+/// A place in one of the files.
+#[derive(Debug, Serialize)]
+pub struct Spot {
+    file: String,
+    offset: usize,
+}
+
+/// Where the writing on `page` (from 0) starts, or on the first after it
+/// that has any (issue #386).
+#[tauri::command]
+pub fn page_start<R: Runtime>(
+    window: WebviewWindow<R>,
+    documents: tauri::State<'_, Documents>,
+    page: usize,
+) -> Result<Option<Spot>, String> {
+    let open = documents.get(window.label())?;
+    let open = open.lock().map_err(|e| e.to_string())?;
+    let start = open.compiler.page_start(page);
+    Ok(start.map(|(file, offset)| Spot { file, offset }))
+}
+
 /// Why an export could not be written.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

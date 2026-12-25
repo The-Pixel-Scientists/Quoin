@@ -41,7 +41,7 @@ As #ref(<fig-the-quay-at-low-tide>, supplement: none) shows, it is blue.
   table(
     columns: (1fr, 1fr, 1fr),
     align: (auto, right, right),
-    table.header[*Berth*][*Bollards*][*Loose*],
+    table.header[Berth][Bollards][Loose],
     [*North*], [12], [3],
     [*South*], [9], [1],
     [*All*], [21], [4],

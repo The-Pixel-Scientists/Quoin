@@ -67,6 +67,14 @@ describe('marks and quotations (issue #198)', () => {
     expect(edits).toEqual([]);
   });
 
+  it('changes the capitals of the word the cursor is in (issue #385)', async () => {
+    const { edits, editor, box } = open();
+    const word = at('words here');
+    act(() => editor.reveal(word + 2));
+    fireEvent.keyDown(box, { key: 'F3', code: 'F3', shiftKey: true });
+    await waitFor(() => expect(edits).toEqual([{ op: 'changeCase', from: word, to: word + 5, case: 'next', word: word + 2 }]));
+  });
+
   it('makes a paragraph a quotation, and a quotation a paragraph', async () => {
     const { edits, editor, box } = open();
     act(() => editor.reveal(at('words here')));

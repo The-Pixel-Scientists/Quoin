@@ -120,3 +120,9 @@ fn signs_with_a_backslash_and_words_partly_bold_are_found() {
         ("The ", "quick brown", "fox.")
     );
 }
+
+#[test]
+fn counts_the_words_of_a_table_in_a_figure() {
+    let src = "#figure(\n  table(\n    columns: 2,\n    [One two], [Three],\n  ),\n  caption: [Four five],\n)\n";
+    assert_eq!(open(src).counts().words, 5);
+}

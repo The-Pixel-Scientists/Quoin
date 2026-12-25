@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { readCopied } from './clipboard.ts';
-import { LANGUAGES, isEnglish, isFromRight, languageOf } from './language.ts';
+import { LANGUAGES, dayIn, isEnglish, isFromRight, languageOf } from './language.ts';
 import type { EditorView } from './model.ts';
 import { VisualEditor } from './VisualEditor.tsx';
 
@@ -40,6 +40,12 @@ describe('the language of a document', () => {
     const sides = (fromRight: boolean) => readCopied(html, false, fromRight).blocks?.map((b) => (b.type === 'aligned' ? b.side : null));
     expect(sides(true)).toEqual([null, 'left', 'center']);
     expect(sides(false)).toEqual(['right', null, 'center']);
+  });
+
+  it('says how a day is written', () => {
+    const day = new Date(2026, 11, 25);
+    expect(['en-GB', 'en-US', 'fr', 'de-de'].map((l) => dayIn(l, day))).toEqual(['25 December 2026', 'December 25, 2026', '25 décembre 2026', '25. Dezember 2026']);
+    expect(dayIn('e', day)).toBe('25 December 2026');
   });
 
   it('is chosen from a list with English first and the rest by name', () => {

@@ -1127,6 +1127,7 @@ impl Reader<'_> {
                 self.chapters |= ["book", "rep", "thesis", "memoir"]
                     .iter()
                     .any(|c| class.contains(c));
+                self.doc.chapters = self.chapters;
                 if class.starts_with("scr") || class.contains("memoir") {
                     self.doc.text_size = Some(11.0);
                 }
@@ -2101,6 +2102,18 @@ impl Reader<'_> {
             _ if value.is_empty() => short_label(key),
             _ => None,
         });
+        // `\renewcommand{\labelenumi}{(\alph{enumi})}`, for this list or all.
+        let own_form = own_form.or_else(|| {
+            let counter = COUNTERS.get(level)?;
+            let label = format!("label{counter}");
+            let here = items.first().and_then(|(_, lead)| set_to(lead, &label));
+            let set = here.or_else(|| self.macros.get(&label).map(|m| m.body.clone()))?;
+            let counted = format!("{{{counter}}}");
+            label_form(
+                &set.replace(&format!(" {counted}"), "*")
+                    .replace(&counted, "*"),
+            )
+        });
         // LaTeX's own go 1. (a) i. A.
         let form = own_form.clone().unwrap_or_else(|| match level {
             0 => Form::default(),
@@ -3014,9 +3027,20 @@ fn take_captions(text: &str) -> (String, Vec<String>) {
     (out, captions)
 }
 
+/// What counts the items of a list in none, one, two and three others.
+const COUNTERS: [&str; 4] = ["enumi", "enumii", "enumiii", "enumiv"];
+
+/// What `text` has the command `name` be from there on.
+fn set_to(text: &str, name: &str) -> Option<String> {
+    let (_, after) = text.rsplit_once(&format!("\\{name}"))?;
+    let after = after.trim_start();
+    let after = after.strip_prefix('}').unwrap_or(after).trim_start();
+    after.starts_with('{').then(|| Input::new(after).group())
+}
+
 /// What `text` in a list at `level` sets the number of the last item to.
 fn count_set(text: &str, level: usize) -> Option<u64> {
-    let counter = ["enumi", "enumii", "enumiii", "enumiv"].get(level)?;
+    let counter = COUNTERS.get(level)?;
     let (_, set) = text.rsplit_once("\\setcounter")?;
     let mut input = Input::new(set);
     (input.group().trim() == *counter).then(|| input.group().trim().parse().ok())?

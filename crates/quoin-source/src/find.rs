@@ -53,7 +53,7 @@ impl Document {
 
     /// The letters that stand next to each other in `inlines`, however they
     /// are dressed. The last run goes on in what comes next.
-    fn runs(&self, inlines: &[Inline], out: &mut Vec<Vec<Cell>>) {
+    pub(crate) fn runs(&self, inlines: &[Inline], out: &mut Vec<Vec<Cell>>) {
         for i in inlines {
             match i {
                 Inline::Text { .. } => {
@@ -248,15 +248,22 @@ fn plain(inlines: &[Inline], out: &mut String) {
             Inline::Text { text, .. } => out.push_str(text),
             Inline::Math { .. } => out.push_str(" x "),
             Inline::Linebreak { .. } => out.push(' '),
-            Inline::Call { args, .. } => {
-                for a in args {
-                    if let Arg::Content { inlines, .. } = a {
-                        out.push(' ');
-                        plain(inlines, out);
-                        out.push(' ');
-                    }
-                }
+            Inline::Call { args, .. } => said_in(args, out),
+            _ => {}
+        }
+    }
+}
+
+/// What a call says, also in the calls inside it: a figure has its table so.
+fn said_in(args: &[Arg], out: &mut String) {
+    for a in args {
+        match a {
+            Arg::Content { inlines, .. } => {
+                out.push(' ');
+                plain(inlines, out);
+                out.push(' ');
             }
+            Arg::Call { args, .. } => said_in(args, out),
             _ => {}
         }
     }

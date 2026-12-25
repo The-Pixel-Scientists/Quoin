@@ -132,6 +132,47 @@ pub(crate) fn on_pages(document: &PagedDocument, source: &Source, offset: usize)
         .unwrap_or_default()
 }
 
+/// The pieces of source that wrote the words of `page`, in the order they are
+/// drawn, each with how far into it the first of its letters there is.
+pub(crate) fn written_on(document: &PagedDocument, page: usize) -> Vec<(Span, usize)> {
+    fn walk(frame: &Frame, out: &mut Vec<(Span, usize)>) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => walk(&group.frame, out),
+                FrameItem::Text(text) => {
+                    for (span, at) in text.glyphs.iter().map(|g| g.span) {
+                        let at = usize::from(at);
+                        match out.last_mut().filter(|(last, _)| *last == span) {
+                            // Those that run from the right come last first.
+                            Some((_, first)) => *first = at.min(*first),
+                            None => out.push((span, at)),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(page) = document.pages().get(page) {
+        walk(&page.frame, &mut out);
+    }
+    out
+}
+
+/// Whether the piece of source `node` is words of the writing, and not of a
+/// rule, such as those of a header.
+pub(crate) fn is_writing(node: &LinkedNode) -> bool {
+    let rule = |n: &LinkedNode| {
+        matches!(
+            n.kind(),
+            SyntaxKind::SetRule | SyntaxKind::ShowRule | SyntaxKind::LetBinding
+        )
+    };
+    node.kind() == SyntaxKind::Text
+        && !std::iter::successors(node.parent(), |n| n.parent()).any(rule)
+}
+
 /// How many pieces of text around a cursor are looked at for one drawn once.
 const LOOK_ON: usize = 12;
 

@@ -115,7 +115,7 @@ fn numbers_and_what_points_to_them_are_kept() {
     assert!(imported.main.contains("#set heading(numbering: \"I.1)\")"));
     assert_eq!(
         words(&imported),
-        "#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee #ref(<one>), #ref(<under>), #ref(<more>), #ref(<fig-boats>) and #ref(<fig-boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [a], [b],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\n#figure(\n  table(\n    columns: (1fr,),\n    [a],\n  ),\n  caption: [Two],\n  kind: \"map\",\n  supplement: [Map],\n) <fig-two>\n\nSee #ref(<fig-two>).\n\n#outline(title: none, target: figure.where(kind: \"map\"))\n\n#heading(level: 1, numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>"
+        "#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee #ref(<one>), #ref(<under>), #ref(<more>), #ref(<fig-boats>) and #ref(<fig-boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(\n    columns: (1fr, 1fr),\n    [a], [b],\n  ),\n  caption: [Boats],\n) <fig-boats>\n\n#figure(\n  table(\n    columns: (1fr,),\n    [a],\n  ),\n  caption: [Two],\n  kind: \"map\",\n  supplement: [Map],\n) <fig-two>\n\nSee #ref(<fig-two>).\n\n#outline(title: none, target: figure.where(kind: \"map\"))\n\n= Aside <unnumbered>\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>"
     );
 }
 
@@ -126,7 +126,7 @@ fn latex_keeps_numbers_lists_and_citations() {
     assert!(imported.main.contains("#set heading(numbering: \"I.a\")"));
     assert_eq!(
         words(&imported),
-        "#outline(title: [Maps here], target: figure.where(kind: \"map\"))\n\n= One <one>\n\n== Under <under>\n\nSee #ref(<one>), #ref(<under>), #ref(<sea>) and #ref(<code>).\n\n#figure(\n  table(\n    columns: 2,\n    table.header[Harbour][Depth],\n    [Quay#footnote[At low tide.]], [3],\n  ),\n  caption: [Boats],\n)\n\n#figure(\n  [The sea],\n  caption: [Sea],\n  kind: \"map\",\n  supplement: [Map],\n) <sea>\n\n#figure(\n  [```\n  x = 1\n  ```],\n  caption: [Code],\n  kind: raw,\n) <code>\n\n+ First\n5. Fifth\n\nIt is #highlight[known] #cite(<vale2019>, supplement: [p. 14])#cite(<love:1843>, supplement: [p. 2]). In #cite(<vale2019>, form: \"year\"), #cite(<love:1843>, form: \"author\") and #cite(<vale2019>, form: \"prose\").\n\n#heading(level: 1, numbering: none)[Works]\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
+        "#outline(title: [Maps here], target: figure.where(kind: \"map\"))\n\n= One <one>\n\n== Under <under>\n\nSee #ref(<one>), #ref(<under>), #ref(<sea>) and #ref(<code>).\n\n#figure(\n  table(\n    columns: 2,\n    table.header[Harbour][Depth],\n    [Quay#footnote[At low tide.]], [3],\n  ),\n  caption: [Boats],\n)\n\n#figure(\n  [The sea],\n  caption: [Sea],\n  kind: \"map\",\n  supplement: [Map],\n) <sea>\n\n#figure(\n  [```\n  x = 1\n  ```],\n  caption: [Code],\n  kind: raw,\n) <code>\n\n+ First\n5. Fifth\n\nIt is #highlight[known] #cite(<vale2019>, supplement: [p. 14])#cite(<love:1843>, supplement: [p. 2]). In #cite(<vale2019>, form: \"year\"), #cite(<love:1843>, form: \"author\") and #cite(<vale2019>, form: \"prose\").\n\n= Works <unnumbered>\n\n#bibliography(\"references.bib\", title: none, style: \"apa\")"
     );
 }
 
@@ -298,11 +298,36 @@ fn latex_keeps_the_paper_and_what_runs_along_the_pages() {
 
 #[test]
 fn page_breaks_are_kept() {
-    let text =
-        "= One\n\nWords.\n\n#pagebreak()\n\nMore.\n\n#pagebreak(weak: true)\n\n= Two\n\nWords.\n";
+    let text = "= One\n\nWords.\n\n#pagebreak()\n\nMore.\n\n#pagebreak(weak: true)\n\n= Two\n\nWords.\n\n= Three\n\nWords.\n";
     for format in [ExportFormat::Docx, ExportFormat::Latex] {
         let words = words(&by_way_of(&format, text));
         assert_eq!(words.matches("\n\n#pagebreak(").count(), 2, "{words}");
         assert!(words.contains("\n\nMore.\n\n#pagebreak("), "{words}");
+    }
+}
+
+#[test]
+fn how_a_list_counts_an_empty_row_and_the_space_before_bold_words_stay() {
+    let text = "#set enum(numbering: \"a)\")\n\n+ one\n+ two\n\nNine#strong[ boats].\n\n#table(\n  columns: 2,\n  table.header[*What*][*Who*],\n  [Write], [Ada],\n  [], [],\n)\n";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let main = by_way_of(&format, text).main;
+        assert!(main.contains("#set enum(numbering: \"a)\")"), "{main}");
+        assert!(main.contains("Nine *boats*."), "{main}");
+        let table = "table.header[What][Who],\n  [Write], [Ada],\n  [], [],";
+        assert!(main.contains(table), "{main}");
+    }
+}
+
+#[test]
+fn main_headings_still_start_a_page() {
+    let text = format!(
+        "{}\n#outline()\n\n= One\n\nWords.\n\n#pagebreak()\n\nMore.\n\n= Two\n\nWords.\n",
+        quoin_source::CHAPTERS
+    );
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        let imported = by_way_of(&format, &text);
+        let main = &imported.main;
+        assert!(main.contains(quoin_source::CHAPTERS), "{main}");
+        assert_eq!(main.matches("#pagebreak(").count(), 1, "{main}");
     }
 }

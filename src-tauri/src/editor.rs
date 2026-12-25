@@ -11,10 +11,10 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use quoin_source::{
-    Across, BlockKind, BlockView, Border, Colour, Config, Counted, Counting, Counts, DataItem,
-    DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed,
-    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place, RowChange,
-    Running, Section, Side, Slot, Stands, Styles, TableChange, Take, Target,
+    Across, BlockKind, BlockView, Border, Case, Colour, Config, Counted, Counting, Counts,
+    DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry,
+    Layer, Listed, Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place,
+    RowChange, Running, Section, Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -127,10 +127,24 @@ pub enum Edit {
         block: usize,
         kind: Kind,
     },
+    /// Takes the number off a heading, or gives it back (issue #387).
+    SetNumbered {
+        block: usize,
+        on: bool,
+    },
     /// A heading or list item on the empty line Return leaves.
     StartBlock {
         at: usize,
         kind: Kind,
+    },
+    /// Capitals, small letters or the next of them (issue #385). `word` is
+    /// for the one the cursor is in, which does not become selected.
+    ChangeCase {
+        from: usize,
+        to: usize,
+        case: Case,
+        #[serde(default)]
+        word: Option<usize>,
     },
     /// Puts a mark on the text, or takes it off where all of it has it.
     MakeMarked {
@@ -1038,7 +1052,8 @@ impl EditorDoc {
             Edit::PasteHeld { held, .. } => &held.imports[..],
             _ => &[],
         };
-        if needs.is_empty() && held.is_empty() {
+        let stray = self.doc.stray_labels();
+        if needs.is_empty() && held.is_empty() && stray.is_empty() {
             return first.or_else(|| title(&self.doc)).into_iter().collect();
         }
         let mut doc = self.doc.clone();
@@ -1048,6 +1063,9 @@ impl EditorDoc {
                 out.push(patch);
             }
         };
+        for patch in stray {
+            add(&mut doc, Some(patch));
+        }
         add(&mut doc, first);
         for need in needs {
             let patch = match need {
@@ -1433,11 +1451,22 @@ impl EditorDoc {
                 Some(kind) => d.set_block_kind(*block, kind),
                 None => d.set_title(*block),
             },
+            Edit::SetNumbered { block, on } => d.set_numbered(*block, *on),
             Edit::StartBlock { at, kind } => match kind.of_block() {
                 Some(kind) => d.start_block(*at, kind),
                 None => with_caret(d.start_title(*at), &mut set_caret),
             },
             Edit::Colour { from, to, colour } => selecting(d.make_marked(range(*from, *to), Dressing::Colour(*colour)), &mut marked),
+            Edit::ChangeCase { from, to, case, word } => {
+                match d.change_case(range(*from, *to), *case).map_err(describe)? {
+                    Some((patch, now)) => {
+                        set_caret = word.map(|at| same_letter(d.source(), &patch, at));
+                        marked = word.is_none().then_some([now.start, now.end]);
+                        Ok(patch)
+                    }
+                    None => return Ok(self.view(None)),
+                }
+            }
             Edit::MakeMarked { from, to, mark } => selecting(d.make_marked(range(*from, *to), (*mark).into()), &mut marked),
             Edit::SetQuotation {
                 first,
@@ -2006,6 +2035,7 @@ impl EditorDoc {
                 | Edit::AddCaption { .. }
                 | Edit::TakeCaption { .. }
                 | Edit::OneCaption { .. }
+                | Edit::SetNumbered { .. }
         );
         let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
@@ -2279,8 +2309,10 @@ fn caret_after(changes: &[Change]) -> Option<usize> {
 /// Where offset `at` is once `changes` are made before it.
 fn moved_by(at: usize, changes: &[Change]) -> usize {
     changes.iter().fold(at, |at, Change { patch, .. }| {
-        if patch.range.start <= at {
-            (at + patch.text.len()).saturating_sub(patch.range.len())
+        if patch.range.end <= at {
+            at + patch.text.len() - patch.range.len()
+        } else if patch.range.start <= at {
+            patch.range.start + patch.text.len()
         } else {
             at
         }
@@ -2308,6 +2340,20 @@ fn in_folder(path: &str) -> Result<(), String> {
         return Ok(());
     }
     Err("The picture must be in the document's folder.".into())
+}
+
+/// Where `at` is after a patch that puts one letter for each it takes,
+/// though their bytes may be more or fewer.
+fn same_letter(source: &str, patch: &Patch, at: usize) -> usize {
+    let Range { start, end } = patch.range;
+    if at <= start {
+        return at;
+    }
+    let letters = source
+        .get(start..at.min(end))
+        .map_or(0, |s| s.chars().count());
+    let new = patch.text.char_indices().nth(letters);
+    start + new.map_or(patch.text.len(), |(n, _)| n) + at.saturating_sub(end)
 }
 
 /// Why an edit was refused, as the interface shows it.
@@ -3282,6 +3328,17 @@ mod tests {
         assert_eq!(v.source, "One #text(fill: rgb(\"#b00020\"))[two] three.\n");
         assert_eq!(v.selection, Some([32, 35]));
         edit(&mut doc, Edit::Undo);
+        // In Turkish a small ı has one byte more than its capital.
+        let mut turkish = EditorDoc::open("#set text(lang: \"tr\")\n\nbir ılık su\n", None);
+        let word = turkish.view(None).source.find("ılık").unwrap();
+        let at = |word| {
+            r#"{"op": "changeCase", "case": "upper", "from": 27, "to": 33, "word": W}"#
+                .replace('W', word)
+        };
+        assert_eq!(word, 27);
+        let v = edit(&mut turkish, serde_json::from_str(&at("33")).unwrap());
+        assert!(v.source.ends_with("bir ILIK su\n"));
+        assert_eq!((v.caret, v.selection), (Some(31), None));
         // The second of two words that are the same.
         let mut twice = EditorDoc::open("*two and two*\n", None);
         let v = edit(&mut twice, Edit::MakeStrong { from: 9, to: 12 });
