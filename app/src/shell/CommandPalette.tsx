@@ -274,7 +274,8 @@ export function CommandPalette({ tools, open, onOpenChange, actions, pinned = NO
           </ul>
           {/* Beside the list, which may hold only what can be chosen. Read out as it appears. */}
           <p role="status" className={cx(shown.length === 0 && 'px-3 pt-4 pb-10 text-center text-muted')}>
-            {shown.length === 0 && `Nothing matches “${query}”.`}
+            {/* What is done to the writing goes as it closes, and is no news. */}
+            {open && shown.length === 0 && `Nothing matches “${query}”.`}
           </p>
         </Dialog.Content>
       </Dialog.Portal>

@@ -78,6 +78,7 @@ impl Compiler {
                 files: files_of(root),
                 overlay: self.world.overlay.clone(),
                 kept: std::collections::HashMap::new(),
+                nowhere: self.world.nowhere.clone(),
                 time: Arc::new(Time::system()),
             },
             last: None,
