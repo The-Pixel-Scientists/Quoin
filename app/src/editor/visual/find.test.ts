@@ -29,7 +29,7 @@ describe('finding words (#125)', () => {
     for (const query of ['3-9', 'the quick crew', 'crew’s']) {
       const [found, ...more] = findIn(signs, query, false);
       expect(more).toEqual([]);
-      expect(signs.textBetween(found!.from, found!.to).replace("'", '’')).toBe(query);
+      expect(signs.textBetween(found!.from, found!.to).replaceAll("'", '’')).toBe(query);
     }
     expect(findIn(signs, 'The Quick', true)).toEqual([]);
     // Each is a letter of the paragraph, and not a box of its own.
