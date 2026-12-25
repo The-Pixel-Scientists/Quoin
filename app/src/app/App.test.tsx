@@ -153,12 +153,12 @@ describe('opening another document over unsaved writing (#160)', () => {
       await user.keyboard('{Control>}k{/Control}');
       await user.keyboard('Walking to school');
       await user.keyboard('{Enter}');
-      return screen.findByRole('dialog', { name: 'Save the changes to main.typ?' });
+      return screen.findByRole('dialog', { name: /^Save the changes to/ });
     };
     let ask = await runSample();
     expect(ask.textContent).toContain('Another document is about to open');
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save the changes to main.typ?' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Save the changes to/ })).toBeNull());
     expect(asked).toEqual([]);
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Text of main.typ' }).value).toBe('Hello!');
     ask = await runSample();
@@ -258,6 +258,40 @@ describe('the visual editor (issue #12)', () => {
     // The shell already holds the new text; asking for the view again would lose its undo.
     expect(calls.setSource).toEqual([]);
     expect(views).toHaveLength(1);
+  });
+
+  it('lists the headings under the file in Basic, goes to one, and moves a section (issue #351)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits, calls } = visualBackend();
+    const under = (sample as EditorView).blocks.find((b) => b.kind.type === 'list_item')!;
+    const later = under.range.start;
+    const sections = [...(sample as EditorView).sections!, { level: 2, text: 'Boats', start: later, block: under.index, nth: 1 }];
+    const plain = backend.editorView!;
+    backend.editorView = async (file, text) => ({ ...(await plain(file, text)), sections });
+    const edit = backend.editorEdit!;
+    backend.editorEdit = async (...asked) => ({ ...(await edit(...asked)), sections });
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    const list = within(await within(screen.getByRole('list', { name: 'Files' })).findByRole('list', { name: 'Headings' }));
+    await user.click(list.getByRole('button', { name: 'Boats' }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    await waitFor(() => expect(calls.carets.at(-1)![1]).toBeGreaterThanOrEqual(later));
+    expect(list.getByRole('button', { name: 'Boats' }).getAttribute('aria-current')).toBe('location');
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('boats');
+    expect(screen.getByRole('option', { name: /^Boats/ })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(list.getByRole('button', { name: 'Move Boats up' }));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'moveSection', block: sections[1]!.block, place: 'up' }));
+    fireEvent.keyDown(list.getByRole('button', { name: 'Boats' }), { key: 'ArrowRight', altKey: true });
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'moveSection', block: sections[1]!.block, place: 'in' }));
+    await user.click(list.getByRole('button', { name: 'Boats' }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'out a level');
+    await user.click(await screen.findByRole('option', { name: /out a level/ }));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'moveSection', block: sections[1]!.block, place: 'out' }));
   });
 
   it('says in a cross-reference what the page prints (issue #325)', async () => {

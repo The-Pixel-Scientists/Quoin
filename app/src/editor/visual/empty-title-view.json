@@ -137,6 +137,15 @@
     "side": "center",
     "top": false
   },
+  "sections": [
+    {
+      "block": 2,
+      "level": 1,
+      "nth": 0,
+      "start": 10,
+      "text": "One"
+    }
+  ],
   "settings": {},
   "source": "#title[]\n\n= One\n\nWords.\n",
   "styles": {

@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -57,7 +58,7 @@ import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
 import { styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
-import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SourceRange, Unnamed } from '../editor/visual/model.ts';
+import type { BlockKind, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
 import { hintAfterClick } from './hints.ts';
 import { movedWith, setVisualTarget } from '../assistant/edits.ts';
 import { AddComment } from '../comments/AddComment.tsx';
@@ -69,7 +70,9 @@ import type { CommentThread } from '../comments/comments.ts';
 import { useComments } from '../comments/useComments.ts';
 import { VersionsPanel } from '../versions/VersionsView.tsx';
 import type { VersionsState } from '../versions/useVersions.ts';
-import { Outline } from '../layout/Outline.tsx';
+import { Headings, Outline, headingAt, useHeadingsPlace } from '../layout/Outline.tsx';
+import type { Listed } from '../layout/Outline.tsx';
+import { startOf, useOutline } from '../layout/useOutline.ts';
 import { SnippetPicker } from '../layout/SnippetPicker.tsx';
 import { panelsAt } from '../layout/presets.ts';
 import { CheckPanel } from '../layout/CheckPanel.tsx';
@@ -153,6 +156,8 @@ function sayWords(here: number, rest: Rest | null, main: boolean): string {
 }
 /** In a narrow window the buttons with a picture are only that, so that the bar stays on one row (#218). */
 const WORD = '@max-4xl:sr-only';
+/** In one a little wider they are only words, so that there is room for the document's name. */
+const PICTURE = '@min-4xl:@max-6xl:hidden';
 const NO_CITATIONS: Citation[] = [];
 const NO_WORDS: ReadonlySet<string> = new Set();
 const NOT_COMMENTED: readonly { from: number; to: number }[] = [];
@@ -181,6 +186,9 @@ function selectionInWriting(): boolean {
   const at = document.getSelection()?.anchorNode;
   return !!(at instanceof Element ? at : at?.parentElement)?.closest('.ProseMirror');
 }
+
+/** How many levels of headings the side column shows. The panel shows all. */
+const DEEP = 3;
 
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, followVisits, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
@@ -443,6 +451,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const chapters = useMemo(() => new Map(JSON.parse(chapterNames) as [string, string][]), [chapterNames]);
   /** The numbers on the pages, for the file on screen. */
   const numbers = useMemo(() => ({ references: new Map(Object.entries(printed.references)), ...(file === null ? {} : printed.beside[file]) }), [printed, file]);
+  const view = visual && shown?.file === file ? shown.view : null;
+  const outline = useOutline({ file, view, text, rest, printed, order: inOrder });
+  const outlined = useRef({ file, view, text, rest });
+  outlined.current = { file, view, text, rest };
   /** The use of live data open in its dialog, for changing. */
   const [dataUse, setDataUse] = useState<DataUse | null>(null);
   const changeData = useCallback(
@@ -704,7 +716,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     focusWriting();
   }, [dialogClosed, takeBack, focusWriting]);
   /** A source offset to put the visual cursor at once its view arrives. */
-  const pending = useRef<number | null>(null);
+  const pending = useRef<{ at: number; how: 'top' | undefined } | null>(null);
 
   const choose = useCallback((next: EditorMode) => {
     localStorage.setItem(EDITOR_KEY, next);
@@ -745,21 +757,21 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // A jump asked for before the view arrived lands once it has.
   useEffect(() => {
     if (pending.current === null || !pane.current) return;
-    const at = pending.current;
+    const { at, how } = pending.current;
     pending.current = null;
-    requestAnimationFrame(() => pane.current?.reveal(at));
+    requestAnimationFrame(() => pane.current?.reveal(at, how));
   }, [shown]);
 
   /** Opens `target` in the editor and selects from `from` to `to`, both byte offsets. */
   const select = useCallback(
-    async (target: string, from: number, to: number) => {
+    async (target: string, from: number, to: number, how?: 'top') => {
       // One that cannot be opened leaves the cursor where it is.
       if (target !== file && !(await openFile(target))) return;
       if (visual) {
-        pending.current = from;
+        pending.current = { at: from, how };
         if (target === file && shown?.file === file) {
           pending.current = null;
-          requestAnimationFrame(() => pane.current?.reveal(from));
+          requestAnimationFrame(() => pane.current?.reveal(from, how));
         }
         return;
       }
@@ -775,6 +787,26 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     },
     [file, openFile, visual, shown, textOf],
   );
+
+  const headingActs = useRef({ go: (_: Listed) => {}, move: async (_: Listed, _to: SectionPlace) => {} });
+  // The list is drawn again when it changes, and not when these do.
+  const goToHeading = useCallback((h: Listed) => headingActs.current.go(h), []);
+  const moveHeading = useCallback((h: Listed, to: SectionPlace) => headingActs.current.move(h, to), []);
+  /** Moves a section of the file on screen, once what was typed before is in. */
+  headingActs.current.move = async (h, to) => {
+    await pane.current?.settled();
+    const why = await pane.current?.apply({ op: 'moveSection', block: h.block, place: to }, true);
+    if (why) say(why);
+  };
+  /** The headings of this file go under its name in the side column, unless the panel has them. */
+  const headingsPlace = useHeadingsPlace();
+  const own = useMemo(() => {
+    const here = outline.filter((h) => h.file === file);
+    // A chapter goes by its first heading there already.
+    const under = file !== doc?.main && here[0]?.text === titles.find((t) => t.file === file)?.title ? here.slice(1) : here;
+    const least = Math.min(...under.map((h) => h.level));
+    return under.filter((h) => h.level < least + DEEP);
+  }, [outline, file, doc, titles]);
 
   // The button for the other way of writing leaves the keyboard in it, with
   // the cursor where it was (#273).
@@ -1111,6 +1143,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     onPages?.(() => (pagesOnly ? () => leave.current() : null));
     return () => onPages?.(() => null);
   }, [onPages, pagesOnly]);
+  /** The place on the pages last pointed at or gone to, while they are in front of the writing. */
+  const [pagesAt, setPagesAt] = useState<{ file: string; offset: number } | null>(null);
+  useEffect(() => setPagesAt(null), [pagesOnly]);
   /** Where the cursor goes when the writing comes back in place of the pages. */
   const leftAt = useRef<{ file: string; offset: number; /** The text it is a place in. */ text?: string } | null>(null);
 
@@ -1120,6 +1155,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       // The writing is behind the pages, so the cursor waits there.
       if (target.kind === 'source' && pagesOnly) {
         leftAt.current = { ...target, ...(target.file === file ? { text } : {}) };
+        setPagesAt(target);
         if (target.file === file) caretAt(target.offset);
         else void openFile(target.file);
         return;
@@ -1131,6 +1167,15 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     },
     [select, say, openSlot, pagesOnly, file, text, caretAt, openFile],
   );
+
+  headingActs.current.go = (h) => {
+    const at = startOf(h, outlined.current);
+    if (pagesOnly) follow({ kind: 'source', file: h.file, offset: at });
+    else void select(h.file, at, at, 'top');
+  };
+  /** The heading in `list` that the cursor is under, in the writing or on the pages. */
+  const headingIn = (list: readonly Listed[]) =>
+    pagesOnly && pagesAt?.file === file ? list.findLastIndex((h) => h.file === file && startOf(h, outlined.current) <= pagesAt.offset) : headingAt(list, file, place?.after ?? place?.index ?? null);
 
   const onPoint = useCallback(
     (p: PagePoint) => void backend.jumpFromClick(p.page, p.x, p.y).then(follow, () => {}),
@@ -1176,7 +1221,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     // An assistant, or a change on disk, may have moved the words meanwhile.
     const at = was && (was.text === undefined ? was.offset : movedWith(was.text, text, { from: was.offset, to: was.offset }).from);
     if (visual) {
-      if (at !== null) pane.current?.reveal(at, !loose);
+      if (at !== null) pane.current?.reveal(at, loose ? undefined : 'quiet');
       else if (loose) pane.current?.focus();
     } else if (loose) {
       if (at !== null && file) void select(file, at, at);
@@ -1498,6 +1543,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   // keyboard, as after a click.
   const asCommands = (): Command[] => {
     const mark = (name: 'strong' | 'emph' | 'underline' | 'highlight' | 'strike' | 'super' | 'sub') => () => pane.current?.toggleMark(name);
+    const under = pagesOnly ? undefined : outline[headingIn(outline)];
+    const section = under && under.file === file && under.block >= 0 && under;
     const list: ([string, string, () => unknown, ShortcutCommand?] | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
       ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
@@ -1518,6 +1565,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       expert && ['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents],
       ['Add a page break', 'new page landscape side sideways turn insert', addPageBreak],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
+      section && ['Put the section inside the one above', 'heading level demote lower smaller indent subsection', () => void moveHeading(section, 'in')],
+      section && section.level > 1 && ['Bring the section out a level', 'heading level promote higher larger outdent chapter', () => void moveHeading(section, 'out')],
       ['Move up', 'paragraph picture reorder arrange', () => pane.current?.move(true)],
       ['Move down', 'paragraph picture reorder arrange', () => pane.current?.move(false)],
       ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],
@@ -1553,7 +1602,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           ),
       }));
   };
-  if (toolsFor) toolsFor.current = writing && shown?.file === file ? asCommands() : [];
+  const asPlaces = (): Command[] =>
+    outline.map((h, n) => ({ id: `heading-${n}`, group: 'Headings', title: h.number ? `${h.number} ${h.text}` : h.text, words: 'heading section', icon: 'text', run: () => requestAnimationFrame(() => setTimeout(() => goToHeading(h))) }));
+  if (toolsFor) toolsFor.current = [...(writing && shown?.file === file ? asCommands() : []), ...asPlaces()];
 
   const goTo = (d: Diagnostic) => {
     if (d.file && d.range) void select(d.file, d.range[0], d.range[1]);
@@ -1561,6 +1612,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
 
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col">
+      {headingsPlace && layout.outline === 'hidden' && own.length > 1 && createPortal(<Headings list={own} file={file} current={headingIn(own)} onChoose={goToHeading} onMove={view && !pagesOnly ? moveHeading : undefined} />, headingsPlace)}
       <header data-part="document" className="@container border-b border-divider px-7 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 @max-4xl:gap-x-3">
           <div className="flex min-w-0 flex-1 basis-20 flex-col">
@@ -1652,7 +1704,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                       : 'Back to writing'
                 }
               >
-                <Icon name="page" />
+                <Icon name="page" className={PICTURE} />
                 <span className={WORD}>Pages</span>
               </Button>
             )}
@@ -1664,12 +1716,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
               aria-keyshortcuts="Control+S Meta+S"
               title={tip('Save', 'save')}
             >
-              <Icon name="save" />
+              <Icon name="save" className={PICTURE} />
               <span className={WORD}>Save</span>
             </Button>
             {versions && (
               <Button onClick={versions.onToggle} aria-pressed={expert ? versions.shown : undefined} title="Versions you have saved, to compare or go back to">
-                <Icon name="history" />
+                <Icon name="history" className={PICTURE} />
                 <span className={WORD}>Versions</span>
               </Button>
             )}
@@ -1682,7 +1734,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                 aria-keyshortcuts="Control+E Meta+E"
                 title={tip('Export', 'export')}
               >
-                <Icon name="export" />
+                <Icon name="export" className={PICTURE} />
                 <span className={WORD}>Export</span>
               </Button>
             )}
@@ -1875,7 +1927,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
-      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} files={inOrder} file={file} apply={applyReference} onClose={doneAsking} />
+      <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
         <FindBar
           editor={findPane}
@@ -1990,7 +2042,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           if (c === 'outline')
             return (
               <div key={c} data-panel="outline" className={cx(edge, 'bg-canvas/40')}>
-                <Outline text={text} onChoose={(offset) => void select(file, offset, offset)} />
+                <Outline list={outline} file={file} current={headingIn(outline)} onChoose={goToHeading} onMove={view && !pagesOnly ? moveHeading : undefined} />
               </div>
             );
           return (

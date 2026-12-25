@@ -364,6 +364,15 @@
     "side": "center",
     "top": false
   },
+  "sections": [
+    {
+      "block": 14,
+      "level": 1,
+      "nth": 0,
+      "start": 148,
+      "text": "Background"
+    }
+  ],
   "settings": "[tool.quoin]\n[[tool.quoin.slots]]\nname = \"title\"\nlabel = \"Title\"\nhint = \"what the report is called\"\nkind = \"line\"\n\n[[tool.quoin.slots]]\nname = \"summary\"\nlabel = \"Summary\"\nhint = \"what the report found\"\n\n[[tool.quoin.slots]]\nname = \"body\"\nlabel = \"Report\"\nhint = \"the report itself\"\nmain = true\n",
   "slots": [
     {

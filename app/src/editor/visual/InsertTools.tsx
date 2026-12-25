@@ -63,12 +63,19 @@ export function suggestName(kind: RefTarget['kind'], text: string, taken: string
 /** Whether `name` can be a label, as the shell checks it. */
 export const nameOk = (name: string) => /^[\p{L}\p{N}_:.-]+$/u.test(name) && !/^\d/.test(name) && !/[.:]$/.test(name);
 
+type Beside = Record<string, { headings: string[]; figures: string[]; equations: string[] }>;
+const NOTHING_BESIDE: Beside = {};
+
 interface Props {
   asking: Asking | null;
   at: At | null;
   targets: RefTarget[];
   /** What has no name yet, and gets one when a reference is pointed at it. */
   nameless?: Unnamed[];
+  /** What the pages print beside each, such as "Table 1", in each file. */
+  beside?: Beside;
+  /** Shows the names that are only seen in the source. */
+  expert?: boolean;
   /** The document's files in their order, for listing what is in them. */
   files?: readonly string[];
   /** The file on screen. */
@@ -79,7 +86,7 @@ interface Props {
 }
 
 /** The dialog for whatever is being asked for. */
-export function InsertDialogs({ asking, at, targets, nameless = [], files = [], file = null, apply, onClose }: Props) {
+export function InsertDialogs({ asking, at, targets, nameless = [], beside = NOTHING_BESIDE, expert = false, files = [], file = null, apply, onClose }: Props) {
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => setRefused(null), [asking, at]);
   const send = async (edit: Edit, names?: Unnamed) => {
@@ -91,7 +98,7 @@ export function InsertDialogs({ asking, at, targets, nameless = [], files = [], 
   return (
     <>
       <FootnoteDialog open={asking === 'footnote'} {...common} />
-      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} files={files} file={file} {...common} />
+      <ReferenceDialog open={asking === 'reference'} targets={targets} nameless={nameless} beside={beside} expert={expert} files={files} file={file} {...common} />
       <LinkDialog open={asking === 'link'} {...common} />
       <NameDialog open={asking === 'name'} taken={targets.map((t) => t.name)} {...common} />
     </>
@@ -182,12 +189,14 @@ interface Point {
   key: string;
   kind: RefTarget['kind'];
   text: string;
+  /** What the pages call it, such as "Table 1", or what kind of thing it is. */
+  said: string;
   name: string | null;
   place: [file: number, start: number];
   unnamed?: Unnamed;
 }
 
-function ReferenceDialog({ open, at, targets, nameless, files, file, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; files: readonly string[]; file: string | null }) {
+function ReferenceDialog({ open, at, targets, nameless, beside, expert, files, file, refused, send, onClose }: DialogBits & { targets: RefTarget[]; nameless: Unnamed[]; beside: Beside; expert: boolean; files: readonly string[]; file: string | null }) {
   const change = at?.change ?? null;
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -196,17 +205,25 @@ function ReferenceDialog({ open, at, targets, nameless, files, file, refused, se
     setChosen((open && change?.now) || null);
   }, [open, change]);
   const points = useMemo(() => {
+    const said = (f: string | null | undefined, kind: RefTarget['kind'], nth: number | undefined): string => {
+      const all = f ? beside[f] : undefined;
+      const by = { heading: all?.headings, figure: all?.figures, table: all?.figures, equation: all?.equations, other: undefined }[kind];
+      const number = (nth === undefined ? undefined : by?.[nth])?.trim().replace(/[:.]$/, '');
+      if (!number) return KIND_WORD[kind];
+      // A heading or an equation has only its number there.
+      return /^\p{L}{2}/u.test(number) ? number : `${KIND_WORD[kind]} ${number}`;
+    };
     // One the document does not say the place of comes last.
     const order = (f: string | null | undefined) => (f && files.includes(f) ? files.indexOf(f) : files.length);
     const all: Point[] = [
-      ...targets.map((t): Point => ({ key: t.name, kind: t.kind, text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
-      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}`, kind: n.kind, text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
+      ...targets.map((t): Point => ({ key: t.name, kind: t.kind, said: said(t.file ?? file, t.kind, t.nth), text: t.text, name: t.name, place: [order(t.file ?? file), t.range.start] })),
+      ...nameless.map((n): Point => ({ key: `${n.file}#${n.block}`, kind: n.kind, said: said(n.file, n.kind, n.nth), text: n.text, name: null, place: [order(n.file), n.start], unnamed: n })),
     ];
     return all.sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1]);
-  }, [targets, nameless, files, file]);
+  }, [targets, nameless, beside, files, file]);
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    return f ? points.filter((t) => `${t.name ?? ''} ${t.text} ${KIND_WORD[t.kind]}`.toLowerCase().includes(f)) : points;
+    return f ? points.filter((t) => `${t.name ?? ''} ${t.text} ${KIND_WORD[t.kind]} ${t.said}`.toLowerCase().includes(f)) : points;
   }, [points, filter]);
   // One that points at something in another file is not moved to the first here.
   const first = change && filter.trim() === '' ? null : shown[0];
@@ -245,6 +262,10 @@ function ReferenceDialog({ open, at, targets, nameless, files, file, refused, se
                   e.preventDefault();
                   go();
                 }
+                const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+                const next = step && shown[(pick ? shown.indexOf(pick) : -1) + step];
+                if (step) e.preventDefault();
+                if (next) setChosen(next.key);
               }}
               className={field}
             />
@@ -253,11 +274,11 @@ function ReferenceDialog({ open, at, targets, nameless, files, file, refused, se
             <legend className="sr-only">What to point at</legend>
             {shown.length === 0 && <p className="text-sm text-muted">Nothing matches.</p>}
             {shown.map((t) => (
-              <label key={t.key} ref={change && t.name === change.now ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t && 'bg-accent-soft')}>
+              <label key={t.key} ref={pick === t ? intoView : undefined} className={cx('flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', pick === t && 'bg-accent-soft')}>
                 <input type="radio" name="target" checked={pick === t} onChange={() => setChosen(t.key)} />
-                <span className="font-semibold">{KIND_WORD[t.kind]}</span>{' '}
+                <span className="font-semibold">{t.said}</span>{' '}
                 <span className="min-w-0 flex-1 truncate">{t.text || t.name || 'No caption'}</span>{' '}
-                {t.name && <code className="text-xs text-muted">@{t.name}</code>}
+                {expert && t.name && <code className="text-xs text-muted">@{t.name}</code>}
               </label>
             ))}
           </fieldset>

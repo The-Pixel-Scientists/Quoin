@@ -53,7 +53,7 @@ import { PrintPages } from '../preview/PrintPages.tsx';
 const report = (say: (t: string, tone: 'danger') => void) => (e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger');
 
 function Window() {
-  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, prefs, unsaved, findings, drawnPages } = useStore();
+  const { backend, doc, loading, changing, openPath, createAt, importAt, openSample, askBeforeReplacing, saveAsAt, save, saveQuietly, owed, exportAs, remarks, parcelContents, sendAs, changedOnDisk, say, nameOf, prefs, unsaved, findings, drawnPages } = useStore();
   const expert = prefs.mode === 'expert';
   const expertNow = useRef(expert);
   expertNow.current = expert;
@@ -654,7 +654,7 @@ function Window() {
       {backend.parcel && <SendDialog open={sending} contents={parcelContents} remarks={remarks} onClose={() => setSending(false)} onChoose={sendChosen} />}
       <CloseAsk
         quitting={closing}
-        files={unsaved}
+        files={unsaved.map(nameOf)}
         onSave={save}
         onAnswer={(close) => {
           const quit = closing === true;
@@ -665,7 +665,7 @@ function Window() {
       <CloseAsk
         quitting={replacing ? false : null}
         replacing
-        files={unsaved}
+        files={unsaved.map(nameOf)}
         onSave={save}
         onAnswer={(go) => {
           replacing?.(go);

@@ -149,7 +149,8 @@ they will in the finished document.
   page below it.
 - In a list, press Tab to put an item under the one above it, and Shift+Tab or
   Backspace to bring it back out. In a table, Tab and Shift+Tab go from cell to
-  cell. Anywhere else, Tab moves on from the page to the buttons; type to carry
+  cell. At the end of one of a template's slots, Tab goes to the next, as in a
+  form. Anywhere else, Tab moves on from the page to the buttons; type to carry
   on where you were.
 - F6 goes to the next part of the window: the files, the buttons, the writing and
   each panel. Shift+F6 goes to the one before. Each part remembers where you were.
@@ -180,6 +181,23 @@ words.
 
 Words the dictionary does not know are underlined. Press F7 on one, or
 right-click it, for suggestions.
+
+## Find your way round a long document
+
+The headings are listed under the file's name on the left, with their numbers when
+they have them. The one you are writing under is marked. Click another to go
+there, in the writing or on the pages. **Find anything** (Ctrl+K) goes to a heading
+too, by any of its words.
+
+To move a section, with everything under its heading, drag it up or down the list.
+The two arrows beside a heading do the same a step at a time, and so do Alt and the
+up or down arrow key with the keyboard in the list. A small section can go into
+another large one. Alt and the right arrow key put a section inside the one above it,
+with all its headings a level lower, and the left arrow key brings it back out. Find
+anything has these two as well. Page breaks, the start of the appendices and the list of
+references stay where they are, and Ctrl+Z puts the section back.
+
+In Expert, the **Outline** panel lists the headings of every file in the document.
 
 ## Check the grammar
 

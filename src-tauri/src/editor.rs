@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counted, Counting, Counts, DataItem,
     DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed,
-    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot,
-    Stands, Styles, TableChange, Take, Target,
+    Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Place, Running, Section,
+    Side, Slot, Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -471,6 +471,11 @@ pub enum Edit {
         from: usize,
         to: usize,
     },
+    /// Moves the heading in `block` with all that is under it (issue #351).
+    MoveSection {
+        block: usize,
+        place: Place,
+    },
     /// Takes out a contents list, page break or chapter.
     RemovePiece {
         block: usize,
@@ -757,6 +762,9 @@ pub struct View {
     pub targets: Vec<Target>,
     /// The headings and figures, for the numbers the pages give them.
     pub counted: Counted,
+    /// The headings again, for the outline.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     /// The paragraph and character styles the document's settings declare.
     pub styles: Styles,
     /// Every number, table and chart that comes from a data file.
@@ -1048,10 +1056,12 @@ impl EditorDoc {
 
     pub fn view(&self, caret: Option<usize>) -> View {
         let blocks = self.doc.view();
+        let counted = self.doc.counted();
         View {
             source: self.doc.source().to_string(),
-            targets: self.doc.targets(),
-            counted: self.doc.counted(),
+            targets: self.doc.targets_by(&counted),
+            sections: self.doc.sections(&counted),
+            counted,
             styles: self.doc.styles(),
             data: self.doc.data_uses(),
             notes: Note::all(&blocks),
@@ -1391,6 +1401,29 @@ impl EditorDoc {
                     } else {
                         set_caret = Some(from);
                     }
+                    patch
+                }),
+            },
+            Edit::MoveSection { block, place } => match d.move_section(*block, *place) {
+                Err(EditError::NoNeighbour) => {
+                    return Err(match place {
+                        Place::Up => "There is no section above it here to move it past.".into(),
+                        Place::Down => "There is no section below it here to move it past.".into(),
+                        _ => "It is there already.".into(),
+                    });
+                }
+                Err(EditError::BadLevel) => {
+                    return Err(match place {
+                        Place::In => "Only a section with another above it can go inside that one, and no further than six levels in.".into(),
+                        _ => "It is one of the main headings already.".into(),
+                    });
+                }
+                Err(EditError::Locked) => {
+                    return Err("Settings that belong in one place are in the way, so the section stays where it is.".into());
+                }
+                made => made.map(|(patch, by)| {
+                    let start = d.blocks()[*block].range.start;
+                    set_caret = Some(start.saturating_add_signed(by));
                     patch
                 }),
             },
@@ -1810,6 +1843,7 @@ impl EditorDoc {
                 | Edit::ReadyReferences { .. }
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
+                | Edit::MoveSection { .. }
                 | Edit::ChangeTable { .. }
         );
         let mut run = Run::of(edit, self.doc.source(), caret, now);

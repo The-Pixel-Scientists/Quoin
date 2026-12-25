@@ -54,6 +54,8 @@ mod quotes;
 mod reading;
 mod redline;
 pub use redline::{Change, Did, Part, Redline, What, redline};
+mod sections;
+pub use sections::{Place, Section};
 mod slots;
 pub use slots::{Slot, SlotDecl, SlotKind};
 mod reviewed;
@@ -704,7 +706,8 @@ impl Document {
         // A heading or an item needs a space after its signs.
         if matches!(block.kind, BlockKind::Heading(_)) || is_item(&block.kind) {
             let signs = &self.src.text()[block.range.start..at.max(block.range.start)];
-            if !signs.is_empty() && signs.chars().all(|c| "=-+.0123456789".contains(c)) {
+            let bare = !signs.is_empty() && signs.chars().all(|c| "=-+.0123456789".contains(c));
+            if bare && !text.starts_with(' ') {
                 text.insert(0, ' ');
             }
         }

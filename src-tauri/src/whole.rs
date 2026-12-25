@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use quoin_source::{Config, DocSettings, Nameless, PageSets, Running, Target, reads};
+use quoin_source::{Config, DocSettings, Nameless, PageSets, Running, Section, Target, reads};
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
 
@@ -28,6 +28,14 @@ pub struct Unnamed {
     pub file: String,
     #[serde(flatten)]
     pub part: Nameless,
+}
+
+/// A heading of the document, by the file it is in.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Headed {
+    pub file: String,
+    #[serde(flatten)]
+    pub section: Section,
 }
 
 /// The settings of the document, where it is another file that holds them.
@@ -56,6 +64,8 @@ pub struct Rest {
     pub targets: Vec<Named>,
     /// What could be pointed at in every file, the one asked about too.
     pub nameless: Vec<Unnamed>,
+    /// The headings in the other files, in the order of the document.
+    pub sections: Vec<Headed>,
     /// The other file that holds the list of references.
     pub bibliography: Option<String>,
     /// Missing in the main file itself, and in one the document does not use.
@@ -110,6 +120,11 @@ fn rest(main: &str, writing: &str, parts: Vec<(String, String)>, config: &Config
         }
         out.files += 1;
         out.words += doc.counts().words;
+        let sections = doc.sections(&doc.counted()).into_iter();
+        out.sections.extend(sections.map(|section| Headed {
+            file: file.clone(),
+            section,
+        }));
         out.targets
             .extend(doc.targets().into_iter().map(|target| Named {
                 file: file.clone(),
@@ -235,6 +250,14 @@ mod tests {
         let rest = around("main.typ", BOOK);
         let names: Vec<_> = rest.targets.iter().map(|n| &n.target.name).collect();
         assert_eq!(names, ["one", "two"]);
+        let heads: Vec<_> = (rest.sections.iter())
+            .map(|h| (&h.file[..], &h.section.text[..], h.section.nth))
+            .collect();
+        let both = [
+            ("chapters/one.typ", "One", 0),
+            ("chapters/two.typ", "Two", 0),
+        ];
+        assert_eq!(heads, both);
         assert_eq!((rest.files, rest.words, rest.main), (2, 4, None));
         // One written in a single file has nothing around it.
         assert_eq!(

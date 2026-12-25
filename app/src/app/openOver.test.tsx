@@ -42,3 +42,16 @@ it('can still open a document whose question gave way to another’s', async () 
   await user.click(within(await screen.findByRole('dialog', { name: /Save the changes/ })).getByRole('button', { name: 'Don’t save' }));
   await waitFor(() => expect(opened).toEqual(['/docs/first', '/docs/a']));
 });
+
+it('asks about a document by the name it goes by in Basic, not by its file', async () => {
+  localStorage.setItem('quoin.mode', 'basic');
+  shell.pending = ['/docs/first'];
+  const backend = sampleBackend();
+  render(<App backend={{ ...backend, kind: 'desktop' }} />);
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole('textbox', { name: 'Text of main.typ' }), '!');
+  await screen.findByText('Not saved');
+  act(() => shell.open('/docs/a'));
+  const ask = await screen.findByRole('dialog', { name: /Save the changes/ });
+  expect(ask.textContent).not.toContain('main.typ');
+});

@@ -90,15 +90,19 @@ describe('Enter at the end of a block (Aaron, Windows test)', () => {
 
   it('shows the blank line Enter leaves as an empty paragraph with the cursor in it', async () => {
     const onCaret = vi.fn();
+    const onPlace = vi.fn();
     const send = vi.fn(async () => ({ ...after, caret }));
     const ref = createRef<VisualEditorHandle>();
-    render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={() => {}} onCaret={onCaret} onPlace={() => {}} />);
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={send} onView={() => {}} onRefused={() => {}} onCaret={onCaret} onPlace={onPlace} />);
     const box = screen.getByRole('textbox', { name: 'Visual editor for main.typ' });
     act(() => ref.current!.reveal(end));
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(box.querySelectorAll('p:not(.q-title)')).toHaveLength(1));
     expect(box.querySelector('p:not(.q-title)')?.textContent).toBe('');
     expect(onCaret).toHaveBeenLastCalledWith(caret);
+    // The line is under the same heading as what it comes after.
+    const above = after.blocks.find((b) => b.range.start < end && end < b.range.end)!.index;
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ index: -1, after: above }));
   });
 
   it('types into the empty paragraph and deletes it whole with Backspace', async () => {

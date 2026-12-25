@@ -14,9 +14,14 @@ const targets: RefTarget[] = [
 ];
 
 const nameless: Unnamed[] = [
-  { file: 'main.typ', block: 6, kind: 'table', text: 'Boats by harbour', start: 90 },
-  { file: 'two.typ', block: 0, kind: 'heading', text: 'Café notes', start: 0 },
+  { file: 'main.typ', block: 6, kind: 'table', text: 'Boats by harbour', start: 90, nth: 0 },
+  { file: 'two.typ', block: 0, kind: 'heading', text: 'Café notes', start: 0, nth: 1 },
 ];
+
+const beside = {
+  'main.typ': { headings: [''], figures: ['Table 1: '], equations: [] },
+  'two.typ': { headings: ['1', '2 '], figures: [], equations: [] },
+};
 
 function setup(asking: Asking, at: At, refuse: string | null = null) {
   const edits: Edit[] = [];
@@ -27,7 +32,7 @@ function setup(asking: Asking, at: At, refuse: string | null = null) {
     return refuse;
   });
   const onClose = vi.fn();
-  render(<InsertDialogs asking={asking} at={at} targets={targets} nameless={nameless} files={['main.typ', 'two.typ']} file="main.typ" apply={apply} onClose={onClose} />);
+  render(<InsertDialogs asking={asking} at={at} targets={targets} nameless={nameless} beside={beside} files={['main.typ', 'two.typ']} file="main.typ" apply={apply} onClose={onClose} />);
   return { edits, named, onClose, user: userEvent.setup() };
 }
 
@@ -57,8 +62,15 @@ describe('the insert dialogs (issue #19)', () => {
 
   it('finds a target by its words and points at it', async () => {
     const { edits, user } = setup('reference', { from: 40, to: 40, block: 2 });
-    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent!.trim())).toEqual(['Heading Café notes @intro', 'Table Boats by harbour', 'Figure A small dot @fig:dot', 'Heading Café notes']);
-    await user.type(screen.getByRole('searchbox', { name: 'Find' }), 'dot');
+    expect(screen.getAllByRole('radio').map((r) => r.closest('label')!.textContent!.trim())).toEqual(['Heading Café notes', 'Table 1 Boats by harbour', 'Figure A small dot', 'Heading 2 Café notes']);
+    const find = screen.getByRole('searchbox', { name: 'Find' });
+    const chosen = () => screen.getAllByRole('radio').findIndex((r) => (r as HTMLInputElement).checked);
+    await user.type(find, '{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}');
+    expect(chosen()).toBe(2);
+    await user.type(find, 'table 1');
+    expect(screen.getAllByRole('radio')).toHaveLength(1);
+    await user.clear(find);
+    await user.type(find, 'dot');
     expect(screen.getAllByRole('radio')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'fig:dot' }]));
@@ -66,7 +78,7 @@ describe('the insert dialogs (issue #19)', () => {
 
   it('points at what has no name yet, and gives it one', async () => {
     const { edits, named, user } = setup('reference', { from: 40, to: 40, block: 2 });
-    await user.click(screen.getAllByRole('radio', { name: 'Heading Café notes' }).at(-1)!);
+    await user.click(screen.getAllByRole('radio', { name: 'Heading 2 Café notes' }).at(-1)!);
     await user.click(screen.getByRole('button', { name: 'Add cross-reference' }));
     await waitFor(() => expect(edits).toEqual([{ op: 'insertReference', at: 40, label: 'cafe-notes' }]));
     expect(named).toEqual([nameless[1]]);

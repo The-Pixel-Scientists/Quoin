@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use quoin_source::{Arg, Config, Document, Inline};
+use quoin_source::{Arg, Config, Document, Inline, Place};
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, View};
 
@@ -238,6 +238,20 @@ fn write(source: &str, seed: u64) {
             edits = vec![copied(&view, at, to, place)];
             keeps = false;
         }
+        if !view.sections.is_empty() && dice.upto(8) == 0 {
+            let block = dice.of(&view.sections).block;
+            let before = Place::Before(dice.of(&view.sections).block);
+            let place = *dice.of(&[
+                Place::Up,
+                Place::Down,
+                Place::In,
+                Place::Out,
+                Place::End,
+                before,
+            ]);
+            edits = vec![Edit::MoveSection { block, place }];
+            keeps = true;
+        }
         let mut caret = at;
         for mut edit in edits {
             // What goes in place of a selection goes where the cursor is.
@@ -257,7 +271,12 @@ fn write(source: &str, seed: u64) {
                         caret = at;
                     }
                     if keeps {
-                        assert_eq!(letters(&doc), before.1, "{done:#?}");
+                        let mut all =
+                            [letters(&doc), before.1].map(|l| l.chars().collect::<Vec<_>>());
+                        if matches!(edit, Edit::MoveSection { .. }) {
+                            all.iter_mut().for_each(|l| l.sort_unstable());
+                        }
+                        assert_eq!(all[0], all[1], "{done:#?}");
                     }
                 }
                 Err(why) => {

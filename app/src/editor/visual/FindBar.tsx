@@ -117,7 +117,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
   /** Goes to the first match in this file from `from` on. */
   const goFrom = useCallback(
     (from: number) => {
-      editor()?.reveal(from, true);
+      editor()?.reveal(from, 'quiet');
       go('cursor');
     },
     [editor, go],
@@ -128,7 +128,7 @@ export function FindBar({ editor, file, ready, text, search, nameOf, onOpen, onC
       goFrom(to.from);
       if (ed?.selection()?.from === to.from) return;
       // Words the editor does not show, as in a footnote: the cursor stays beside them.
-      ed?.reveal(to.from, true);
+      ed?.reveal(to.from, 'quiet');
       setSpot(to);
     },
     [editor, goFrom, setSpot],

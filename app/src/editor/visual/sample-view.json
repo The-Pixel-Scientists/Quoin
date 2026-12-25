@@ -729,6 +729,15 @@
     "side": "center",
     "top": false
   },
+  "sections": [
+    {
+      "block": 0,
+      "level": 1,
+      "nth": 0,
+      "start": 0,
+      "text": "Café notes"
+    }
+  ],
   "settings": {
     "margin": "1cm"
   },
@@ -741,6 +750,7 @@
     {
       "kind": "heading",
       "name": "intro",
+      "nth": 0,
       "range": {
         "end": 21,
         "start": 14
@@ -750,6 +760,7 @@
     {
       "kind": "figure",
       "name": "dot",
+      "nth": 0,
       "range": {
         "end": 180,
         "start": 175

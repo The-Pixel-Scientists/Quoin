@@ -72,8 +72,14 @@ function chosenAt(built: Built, spot: Spot): Selection {
   return whole === undefined ? range(built.doc, toPm(built, spot.from), toPm(built, spot.to)) : near(built.doc, whole);
 }
 
-/** Edits that may leave the cursor far from where it was: pasted text ends far below, and what comes back with Undo may be far above. */
-const LANDS_AFAR: readonly Edit['op'][] = ['pasteText', 'pasteRich', 'undo', 'redo'];
+/**
+ * Edits that may leave the cursor out of sight: the line that Enter starts at
+ * the foot of the window, the end of what was pasted, or what Undo brings back.
+ */
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
+
+/** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
+const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
 
 /** How long after the mouse button goes down the cursor may still follow the pointer, while the page is busy. */
 const POINTING_MS = 500;
@@ -94,8 +100,8 @@ export interface VisualEditorHandle {
   /** Sets the kind of the block the cursor is in. */
   setKind: (kind: ChosenKind) => void;
   /** Puts the cursor at a source byte offset. */
-  /** `quiet` puts the cursor there and leaves the keyboard where it is. */
-  reveal: (offset: number, quiet?: boolean) => void;
+  /** `quiet` puts the cursor there and leaves the keyboard where it is, and `top` brings its line to the top of the window. */
+  reveal: (offset: number, how?: 'quiet' | 'top') => void;
   focus: () => void;
   /**
    * Selects match `index` of `query` (wrapping round) and answers how many
@@ -165,6 +171,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   wordStyle?: string | null;
   /** The cursor is in a link, or the selection is all of one. */
   link?: boolean;
+  /** The block an empty line that is not in the source yet comes after. */
+  after?: number;
 };
 
 interface Props {
@@ -357,6 +365,34 @@ function pastSlot(view: PMView, key: string): Selection | null {
 }
 
 /**
+ * Where Tab leads from the edge of what one of the template's slots holds:
+ * to the slot after it, or the one before, as in a form. From the middle of
+ * a slot, and past the last, Tab leaves the writing as it does elsewhere.
+ */
+export function besideSlot(state: EditorState, back: boolean): Selection | null {
+  const { doc, selection: sel } = state;
+  if (!(sel instanceof TextSelection) || !sel.empty) return null;
+  const held: { from: number; to: number; blocks: number }[] = [];
+  doc.forEach((node, offset) => {
+    if (node.type.name === 'slot') held.push({ from: offset + node.nodeSize, to: offset + node.nodeSize, blocks: 0 });
+    else if (held.length > 0) {
+      const slot = held[held.length - 1]!;
+      slot.to = offset + node.nodeSize;
+      slot.blocks += 1;
+    }
+  });
+  const n = held.findIndex((s) => sel.head > s.from && sel.head < s.to);
+  const to = held[n + (back ? -1 : 1)];
+  if (n < 0 || !to || to.blocks === 0) return null;
+  const first = Selection.findFrom(doc.resolve(held[n]!.from), 1, true)?.from;
+  const last = Selection.findFrom(doc.resolve(held[n]!.to), -1, true)?.to;
+  if (sel.head !== last && !(back && sel.head === first)) return null;
+  // After a line that is there already, or before several.
+  const end = to.blocks === 1;
+  return Selection.findFrom(doc.resolve(end ? to.to : to.from), end ? -1 : 1, true);
+}
+
+/**
  * Where an arrow key leads from the edge of a table's cell: the cell above
  * or below, or the one beside. The web view takes each cell for a line of
  * its own, so Down went along the row, and Right could miss one out (#265).
@@ -536,6 +572,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   // Made once here, not at every render: in a long document it is work.
   const [first] = useState(() => build(view, citations, drawings, chapters, elsewhere, equations, printed));
   const built = useRef<Built>(first);
+  /** The cursor is to be brought into sight when the keyboard comes back. */
+  const seek = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   /** How much of the queue is still to be done, and how much of that is keys and clicks held until it is. */
   const behind = useRef(0);
@@ -630,6 +668,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const block = blockAt(b, state.selection.head);
     const place = placeOf(block);
     if (place) {
+      if (place.index < 0) place.after = b.blocks.findLast((x) => x.index >= 0 && x.pmFrom <= state.selection.head)?.index ?? -1;
       const here = new Set(marksAt(state));
       const p = pendingMark.current;
       if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
@@ -725,7 +764,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           for (const aim of aims.current) Object.assign(aim, movedWith(before, answer.source, aim, true));
           show(answer, { ...movedWith(before, answer.source, keep), whole });
-          if (v.hasFocus() && edits.some((e) => LANDS_AFAR.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
+          if (v.hasFocus() && edits.some((e) => MAY_LEAVE_SIGHT.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
+          // What a dialog puts in shows once the dialog gives the keyboard back.
+          seek.current = !v.hasFocus() && edits.some((e) => e.op.startsWith('insert'));
           handedOut.current.add(answer);
           latest.current.onView(answer);
         }
@@ -968,6 +1009,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const dropLine = new DropLine(host.current);
     const words = new WordReader();
     const v = new PMView(host.current, {
+      scrollThreshold: EDGES,
+      scrollMargin: EDGES,
       state: (() => {
         const first = EditorState.create({ doc: b.doc });
         // The comments and settings a file begins with are not writing, so nothing could go in there.
@@ -1172,6 +1215,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // WebKit has moved it and before anything hears of the move.
         focus(view) {
           if (!clicking.current) queueMicrotask(() => !view.isDestroyed && view.hasFocus() && view.focus());
+          if (seek.current && !clicking.current) requestAnimationFrame(() => !view.isDestroyed && view.hasFocus() && view.dispatch(view.state.tr.scrollIntoView()));
+          seek.current = false;
           return false;
         },
         // Before any of it goes on the clipboard.
@@ -1533,6 +1578,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             run(() => [{ op: e.shiftKey ? 'outdentItem' : 'indentItem', block: block.index }]);
             return true;
           }
+          const slot = besideSlot(view.state, e.shiftKey);
+          if (slot) {
+            view.dispatch(view.state.tr.setSelection(slot).scrollIntoView());
+            return true;
+          }
           latest.current.onTabOut?.(e.shiftKey);
         }
         return false;
@@ -1620,20 +1670,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     ref,
     () => ({
       setKind,
-      reveal: (offset, quiet) => {
+      reveal: (offset, how) => {
         const v = pm.current;
         if (!v) return;
         // A chapter or other fixed block is chosen itself, not what follows it.
         const at = wholeAt(built.current, offset) ?? toPm(built.current, offset);
         v.dispatch(v.state.tr.setSelection(pictureAt(v.state.doc, offset) ?? near(v.state.doc, at)));
-        if (quiet) {
-          const { node } = v.domAtPos(v.state.selection.from);
-          (node instanceof Element ? node : node.parentElement)?.scrollIntoView?.({ block: 'nearest' });
-          return;
-        }
+        const { node } = v.domAtPos(v.state.selection.from);
+        const line = node instanceof Element ? node : node.parentElement;
+        if (how === 'quiet') return line?.scrollIntoView?.({ block: 'nearest' });
         // The page goes to the cursor only while it has the keyboard (#273).
         v.focus();
-        v.dispatch(v.state.tr.scrollIntoView());
+        if (how === 'top') line?.scrollIntoView?.({ block: 'start' });
+        else v.dispatch(v.state.tr.scrollIntoView());
       },
       focus: () => pm.current?.focus(),
       settled,

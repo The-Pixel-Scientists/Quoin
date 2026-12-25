@@ -36,7 +36,6 @@ impl Document {
             self.unit_after(&moving)
         };
         let other = other.ok_or(EditError::NoNeighbour)?;
-        let from = self.words(&moving).start;
         // What is between them, such as a rule, keeps its place beside the
         // other one, unless it names what the words after it may use.
         let (above, below) = if up {
@@ -55,6 +54,19 @@ impl Document {
         } else {
             (moving.clone(), moving.end..other.end)
         };
+        let (patch, by) = self.exchange(above, below)?;
+        // It may have started with the comments before it.
+        let at = if up { by.1 } else { by.0 };
+        Ok((patch, at))
+    }
+
+    /// Puts `below` where `above` is and the other way round, with what is
+    /// between the two left where it is, and how far each has moved.
+    pub(crate) fn exchange(
+        &self,
+        above: Run,
+        below: Run,
+    ) -> Result<(Patch, (isize, isize)), EditError> {
         let (above, below) = (self.trimmed(above), self.trimmed(below));
         let s = self.source();
         let (a, b) = (self.words(&above), self.words(&below));
@@ -73,22 +85,22 @@ impl Document {
         });
         let text = format!("{lead}{}{middle}{}{trail}", &s[b.clone()], &s[a.clone()]);
         let starts = head.start + lead.len();
-        let at = if up {
-            starts + from - b.start
-        } else {
-            starts + b.len() + middle.len()
-        };
+        let by = |to: usize, from: usize| to as isize - from as isize;
+        let moved = (
+            by(starts + b.len() + middle.len(), a.start),
+            by(starts, b.start),
+        );
         let patch = Patch {
             range: head.start..tail.end,
             text,
         };
         self.same_blocks_after(&patch)?;
-        Ok((patch, at as isize - from as isize))
+        Ok((patch, moved))
     }
 
     /// Whether `block` keeps its place: a rule, or the marker of a slot. A
     /// page break that turns the pages after it is no such rule.
-    fn stays(&self, block: &Block) -> bool {
+    pub(crate) fn stays(&self, block: &Block) -> bool {
         let turn = || {
             let mut all = self.blocks().iter();
             let at = all.position(|b| b.range == block.range);
@@ -100,7 +112,7 @@ impl Document {
             || self.is_marker(block)
     }
 
-    fn is_marker(&self, block: &Block) -> bool {
+    pub(crate) fn is_marker(&self, block: &Block) -> bool {
         block.kind == BlockKind::Locked && self.source()[block.range.clone()].starts_with("#slot(")
     }
 
@@ -188,7 +200,7 @@ impl Document {
 
     /// `run` with the comments beside it, and the rest of a paragraph that
     /// has a comment in it.
-    fn with_comments(&self, mut run: Run) -> Run {
+    pub(crate) fn with_comments(&self, mut run: Run) -> Run {
         while let Some((n, _)) = self.close_to(run.end - 1, true) {
             let last = run.end - 1;
             let joined = match (self.is_comment(last), self.is_comment(n)) {
