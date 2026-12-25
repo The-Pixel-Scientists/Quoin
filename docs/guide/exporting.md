@@ -184,11 +184,26 @@ heading if there is none.
 
 ## LaTeX
 
-You get a .zip with `main.tex` and the pictures. LaTeX can't take SVG pictures,
-so those go as PNG. Build it with LuaLaTeX or XeLaTeX. In Overleaf, upload the
-.zip as a new project, then choose LuaLaTeX as the compiler in the project's
-settings. Footnotes are LaTeX's own, so it numbers them and puts each at the foot
-of its page.
+You get a .zip with `main.tex`, the pictures and, if you cite anything,
+`references.bib`. In Overleaf, upload the .zip as a new project and it builds as
+it is. A document in Greek, Cyrillic or another script needs LuaLaTeX, which you
+choose as the compiler in the project's settings. The top of `main.tex` says so
+when it does. LaTeX can't take SVG pictures, so those go as PNG.
+
+The file is written the way people write LaTeX, so a journal or a co-author can
+work on it:
+
+- Sections, figures, tables, equations and footnotes are numbered by LaTeX, and
+  the places that point to them use `\ref`. The contents and the lists of figures
+  are LaTeX's too.
+- Citations use `\cite` and its like. `references.bib` has the works you cite and
+  no others, without abstracts or notes. BibLaTeX makes the list, in its style
+  nearest to yours. To build it on your own computer, run Biber as well.
+- Equations are LaTeX maths.
+
+Some things LaTeX would do differently, and those are written out as words: a
+number you set by hand, and citations in a style that puts them in footnotes. The
+layout of the pages is LaTeX's own.
 
 ## PNG and SVG pictures
 

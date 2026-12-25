@@ -83,6 +83,14 @@ pub(crate) fn has_blocks(el: &HtmlElement) -> bool {
         .any(|c| matches!(c, HtmlNode::Element(e) if is_block(e)))
 }
 
+/// Whether something in `el` has the tag `name`.
+pub(crate) fn contains(el: &HtmlElement, name: &str) -> bool {
+    el.children.iter().any(|c| match c {
+        HtmlNode::Element(e) => tag(e) == name || contains(e, name),
+        _ => false,
+    })
+}
+
 pub(crate) fn is_block(el: &HtmlElement) -> bool {
     BLOCK_TAGS.contains(&tag(el).as_str())
 }

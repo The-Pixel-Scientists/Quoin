@@ -560,7 +560,7 @@ fn every_text_export_gets_the_chart_as_a_picture_with_its_alt_text() {
         tex.contains("{pictures/picture1.png}% The North East leads."),
         "{tex}"
     );
-    assert!(tex.contains("\\caption*{"), "{tex}");
+    assert!(tex.contains("\\caption{"), "{tex}");
 
     let deck = c.export(&ExportFormat::Pptx).unwrap().remove(0);
     let slide = String::from_utf8(part(&deck, "ppt/slides/slide1.xml")).unwrap();

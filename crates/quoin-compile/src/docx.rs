@@ -804,9 +804,10 @@ impl Writer<'_> {
                     place,
                     name,
                     number,
+                    passed,
                 }) = self.numbers.counted(el)
                 {
-                    let start = docx_numbers::caption(place, &name, &number);
+                    let start = docx_numbers::caption(place, &name, &number, passed);
                     self.paragraph().xml.push_str(&start);
                     self.swallow = name.chars().count() + number.chars().count();
                 }

@@ -60,12 +60,15 @@ fn word_and_powerpoint_keep_them_their_own_way() {
 }
 
 #[test]
-fn latex_tags_them() {
+fn latex_counts_them() {
     let tex = made(&ExportFormat::Latex, Some("main.tex"));
     assert!(
-        tex.contains("\\phantomsection\\label{energy}\n\\[ E = m {c}^{2} \\tag*{(1)} \\]"),
+        tex.contains("\\begin{equation}\\label{energy}\nE = m c^2\n\\end{equation}"),
         "{tex}"
     );
-    assert!(tex.contains("\\[ x \\tag*{(2)} \\]"), "{tex}");
+    assert!(
+        tex.contains("\\begin{equation}\nx\n\\end{equation}"),
+        "{tex}"
+    );
     assert!(tex.contains("\\[ z \\]"), "{tex}");
 }

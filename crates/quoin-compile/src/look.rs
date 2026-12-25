@@ -127,12 +127,15 @@ impl Look {
             _ => preamble.to_string(),
         };
         if let Some(f) = &self.font {
-            let _ = writeln!(out, "\\IfFontExistsTF{{{f}}}{{\\setmainfont{{{f}}}}}{{}}");
+            let _ = writeln!(
+                out,
+                "\\ifPDFTeX\\else\\IfFontExistsTF{{{f}}}{{\\setmainfont{{{f}}}}}{{}}\\fi"
+            );
         }
         if let Some(f) = &self.heading_font {
             let _ = writeln!(
                 out,
-                "\\usepackage{{sectsty}}\n\\IfFontExistsTF{{{f}}}{{\\newfontfamily\\headingfont{{{f}}}\\allsectionsfont{{\\headingfont}}}}{{}}"
+                "\\usepackage{{sectsty}}\n\\ifPDFTeX\\else\\IfFontExistsTF{{{f}}}{{\\newfontfamily\\headingfont{{{f}}}\\allsectionsfont{{\\headingfont}}}}{{}}\\fi"
             );
         }
         if let Some(ems) = self.line {

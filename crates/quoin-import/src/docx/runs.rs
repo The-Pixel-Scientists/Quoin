@@ -503,6 +503,8 @@ impl Word<'_> {
             return;
         }
         match name.as_deref() {
+            // One that shows nothing only counts.
+            Some("SEQ") if words.iter().any(|w| w.eq_ignore_ascii_case("\\h")) => {}
             Some("SEQ") if line.open.is_empty() && line.caption.is_none() => {
                 let name = words.get(1).cloned().unwrap_or_default();
                 line.caption = Some((name, line.done.len()));

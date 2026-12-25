@@ -66,6 +66,14 @@ fn lines_small_capitals_and_the_depth_of_the_contents_are_kept() {
 }
 
 #[test]
+fn a_figure_with_no_caption_does_not_disturb_the_next() {
+    let text = "#figure(table(columns: 1, [a]), caption: [One])\n\n#figure(table(columns: 1, [b]))\n\n#figure(table(columns: 1, [c]), caption: [Three]) <three>\n\n@three\n";
+    let main = there_and_back(text).main;
+    assert!(main.contains("caption: [Three],\n) <fig-three>"), "{main}");
+    assert!(main.contains("#ref(<fig-three>)"), "{main}");
+}
+
+#[test]
 fn numbers_and_what_points_to_them_are_kept() {
     let text = "#set heading(numbering: \"1.1\")\n\n#outline(title: [Every table], target: figure.where(kind: table))\n\n#outline(title: none, target: figure.where(kind: table))\n\n#outline()\n\n= One <one>\n\nSee @one, @under, @more, @boats and #ref(<boats>, supplement: none).\n\n== Under <under>\n\n#figure(\n  table(columns: 2, [a], [b]),\n  caption: [Boats],\n) <boats>\n\nWords.\n\n#figure(table[a], caption: [Two])\n\n#heading(numbering: none)[Aside]\n\n#set heading(numbering: \"A.1\", supplement: [Appendix])\n#counter(heading).update(0)\n\n= More <more>\n";
     let imported = there_and_back(text);

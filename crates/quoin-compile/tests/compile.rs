@@ -1476,8 +1476,8 @@ mod export {
         assert!(tex.contains("\\title{Notes}"), "{tex}");
         assert!(tex.contains("Plan}\\label{plan}"), "{tex}");
         assert!(tex.contains("5\\% \\& up\\_to \\textbf{bold}"), "{tex}");
-        assert!(tex.contains("\\hyperref[plan]"), "{tex}");
-        assert!(tex.contains("{x}^{2}"), "{tex}");
+        assert!(tex.contains("Section~\\ref{plan}"), "{tex}");
+        assert!(tex.contains("$x^2 + y_1 = \\frac{1}{2}$"), "{tex}");
         assert!(tex.contains("\\frac{"), "{tex}");
         assert!(tex.contains("\\[ "), "{tex}");
         assert!(
@@ -1489,7 +1489,7 @@ mod export {
             "{tex}"
         );
         assert!(tex.contains("pictures/picture1.png}% A red dot"), "{tex}");
-        assert!(tex.contains("\\caption*{"), "{tex}");
+        assert!(tex.contains("\\caption{A dot}"), "{tex}");
         assert!(tex.trim_end().ends_with("\\end{document}"), "{tex}");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&files[0])).unwrap();
         assert!(zip.by_name("pictures/picture1.png").is_ok());
@@ -1522,11 +1522,11 @@ mod export {
         let tex = docx_part(&files[0], "main.tex");
         for part in [
             "\\renewcommand{\\thefootnote}{\\alph{footnote}}",
-            "\\section{Plan\\protect\\footnote{In a heading.}}",
+            "\\section[{Plan}]{Plan\\protect\\footnote{In a heading.}}",
             "Text\\footnote{Twice, 5\\% off. [Inside.]} and\\footnotemark[2].",
             "Ash\\protect\\footnotemark[3]",
-            "\\caption*{Table 1: Trees\\protect\\footnotemark[4]}",
-            "\\end{figure}\n\\footnotetext[3]{In a cell.}\n\\footnotetext[4]{In a caption.}\n\\setcounter{footnote}{4}",
+            "\\caption[{Trees}]{Trees\\protect\\footnotemark[4]}",
+            "\\end{table}\n\\footnotetext[3]{In a cell.}\n\\footnotetext[4]{In a caption.}\n\\setcounter{footnote}{4}",
             "Last\\footnote{One.\\par Two.}.",
         ] {
             assert!(tex.contains(part), "{part} is not in {tex}");
@@ -1548,7 +1548,7 @@ mod export {
         let tex = docx_part(&files[0], "main.tex");
         for part in [
             "\\title{Tides\\thanks{Paid for by \\emph{us}.}}",
-            "\\section{\\uline{Plan\\protect\\footnotemark[1]}}\n\\footnotetext[1]{Under a heading.}\n\\setcounter{footnote}{1}\n",
+            "\\section[{\\uline{Plan}}]{\\uline{Plan\\protect\\footnotemark[1]}}\n\\footnotetext[1]{Under a heading.}\n\\setcounter{footnote}{1}\n",
             "\\uline{See this\\protect\\footnotemark[2]}\\footnotetext[2]{Source.}\\setcounter{footnote}{2} and \\sout{that\\protect\\footnotemark[3]}\\footnotetext[3]{Gone.}\\setcounter{footnote}{3}.",
             "Round\\footnote{A [B, see]}",
             "% A dot\n}.",
