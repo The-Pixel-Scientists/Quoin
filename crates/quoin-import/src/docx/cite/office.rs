@@ -8,6 +8,7 @@ use quoin_compile::sources::{Kind, Name, Source, doi};
 use roxmltree::{Document, Node};
 
 use super::{Work, Works, place};
+use crate::model::Cited;
 use crate::xml::{attr, child, elements};
 
 /// Reads one of the file's own parts, if it is the list of sources.
@@ -21,8 +22,9 @@ pub(super) fn read(text: &str, works: &mut Works) {
     }
     for s in elements(root).filter(|n| n.tag_name().name() == "Source") {
         let source = source(s);
-        if let Some(tag) = said(s, "Tag").filter(|_| !source.title.is_empty()) {
-            works.listed.insert(tag, source);
+        match said(s, "Tag").filter(|_| !source.title.is_empty()) {
+            Some(tag) => _ = works.listed.insert(tag, source),
+            None => works.unread = true,
         }
     }
     // Its name, such as "APA", or its file, `\APASixthEditionOfficeOnline.xsl`.
@@ -141,7 +143,7 @@ pub(super) fn works(field: &[String], listed: &BTreeMap<String, Source>) -> Opti
             "\\f" => work.before = rest.next()?.clone(),
             "\\s" => work.after = rest.next()?.clone(),
             // Without its authors.
-            "\\n" => work.only_year = true,
+            "\\n" => work.how = Cited::Year,
             "\\l" => {
                 rest.next();
             }

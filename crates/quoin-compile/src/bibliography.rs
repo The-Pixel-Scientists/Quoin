@@ -147,17 +147,18 @@ pub enum Cites {
 pub fn style_like(id: &str) -> Option<(String, Cites)> {
     use hayagriva::citationberg::{CitationFormat, Style, StyleCategory};
     let id = id.trim().trim_end_matches('/').rsplit('/').next()?;
-    let id = match id {
-        // CSL gave these other names than Typst has.
-        "chicago-fullnote-bibliography" | "chicago-notes-bibliography" => "chicago-notes",
-        "chicago-note-bibliography" => "chicago-shortened-notes",
-        id if id.starts_with("harvard") => "harvard-cite-them-right",
-        id => id,
-    };
+    let id = id.to_lowercase().replace(' ', "-");
     // A kind of a style is nearest to that style: ieee-with-url.
-    let mut name = id;
+    let mut name = id.as_str();
     let style = loop {
-        match hayagriva::archive::ArchivedStyle::by_name(name) {
+        let known = match name {
+            // CSL gave these other names than Typst has.
+            "chicago-fullnote-bibliography" | "chicago-notes-bibliography" => "chicago-notes",
+            "chicago-note-bibliography" => "chicago-shortened-notes",
+            name if name.starts_with("harvard") => "harvard-cite-them-right",
+            name => name,
+        };
+        match hayagriva::archive::ArchivedStyle::by_name(known) {
             Some(style) => break style,
             None => name = name.rsplit_once('-')?.0,
         }
@@ -195,6 +196,11 @@ mod tests {
                 "chicago-author-date ByYear",
             ),
             ("chicago-fullnote-bibliography", "chicago-notes InNotes"),
+            (
+                "chicago-fullnote-bibliography-16th-edition",
+                "chicago-notes InNotes",
+            ),
+            ("Nature", "nature Other"),
             (
                 "american-medical-association",
                 "american-medical-association Other",

@@ -190,6 +190,94 @@ fn zoteros_keep_their_works_and_style() {
 }
 
 #[test]
+fn a_list_that_says_more_stays() {
+    let two = |uncited: &str, second: &str| {
+        let list = list(&format!(
+            "ADDIN ZOTERO_BIBL {{\"uncited\":[{uncited}],\"omitted\":[]}} CSL_BIBLIOGRAPHY"
+        ));
+        let cites = [
+            field(&zotero(&[(WALLS, 7, "")]), "(Smith, 2010)"),
+            field(&zotero(&[(second, 8, "")]), "(Lee, 2012)"),
+        ];
+        read(&(p(&cites.concat()) + &list), &[])
+    };
+    // One without a title, as a letter may be.
+    let letter = r#"{"id":8,"type":"personal_communication","author":[{"family":"Lee"}]}"#;
+    for got in [
+        two("", letter),
+        two(r#"["http://zotero.org/users/1/items/9"]"#, HARBOURS),
+    ] {
+        let text = text(&got);
+        assert!(text.contains("Lee, C. (2012). Harbours."), "{text}");
+        assert!(text.ends_with("style: \"apa\")"), "{text}");
+        assert!(
+            got.notes.iter().any(|n| n.contains("the old list")),
+            "{:?}",
+            got.notes
+        );
+    }
+}
+
+#[test]
+fn what_cannot_be_read_takes_nothing_with_it() {
+    let source = |n: u8, year: &str, month: &str| {
+        format!(
+            "<b:Source><b:Tag>S{n}</b:Tag><b:SourceType>InternetSite</b:SourceType><b:Title>Work {n}</b:Title><b:Year>{year}</b:Year><b:Month>{month}</b:Month><b:URL>https://example.org/{n}</b:URL><b:DOI>10.1000/{n}</b:DOI></b:Source>"
+        )
+    };
+    let sources = format!(
+        r#"<b:Sources StyleName="APA" xmlns:b="b">{}{}{}</b:Sources>"#,
+        source(1, "n.d.", ""),
+        source(2, "2012", "Spring"),
+        source(3, "in press", "")
+    );
+    let body = p(&field(r"CITATION S1 \m S2 \m S3", "(Work, n.d.)"));
+    let got = read(&body, &[("customXml/item1.xml", &sources)]);
+    let works = works(&got);
+    for n in 1..4 {
+        assert!(
+            works.contains(&format!("https://example.org/{n}")),
+            "{works}"
+        );
+        assert!(works.contains(&format!("10.1000/{n}")), "{works}");
+    }
+    assert!(works.contains("date = {2012}"), "{works}");
+    let [note] = &got.notes[..] else {
+        panic!("{:?}", got.notes);
+    };
+    assert!(note.contains("“in press” of “Work 3”"), "{note}");
+    assert!(note.contains("“Spring 2012” of “Work 2”"), "{note}");
+}
+
+#[test]
+fn a_list_laid_out_as_a_table_leaves_none() {
+    let row = |n: u8| {
+        let cell = |words: &str| format!("<w:tc>{}</w:tc>", p(&t(words)));
+        format!("<w:tr>{}{}</w:tr>", cell(&format!("[{n}]")), cell("A work"))
+    };
+    let start =
+        mark("begin") + "<w:r><w:instrText> BIBLIOGRAPHY </w:instrText></w:r>" + &mark("separate");
+    let table = |first: &str| format!("<w:tbl>{first}{}</w:tbl>", row(2));
+    let cite = p(&field("CITATION Smi10", "[1]"));
+    let outside = p(&start) + &table(&row(1)) + &p(&mark("end"));
+    let inside = table(&format!(
+        "<w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr>",
+        p(&(start + &t("[1]"))),
+        p(&t("A work"))
+    )) + &p(&mark("end"));
+    for list in [outside, inside] {
+        let got = read(
+            &(cite.clone() + &list + &p(&t("After."))),
+            &[("customXml/item1.xml", SOURCES)],
+        );
+        assert_eq!(
+            text(&got),
+            "#cite(<smith2010>)\n\n#bibliography(\"references.bib\", title: none, style: \"apa\", full: true)\n\nAfter."
+        );
+    }
+}
+
+#[test]
 fn a_style_quoin_lacks_is_said() {
     let body = p(&field(&zotero(&[(WALLS, 7, "")]), "[1]"));
     let got = read(
@@ -355,6 +443,27 @@ fn endnotes_are_read_from_the_field_or_beside_it() {
         }
         assert_eq!(got.notes, Vec::<String>::new());
     }
+}
+
+#[test]
+fn endnotes_authors_stay_in_the_sentence() {
+    let cite = ENDNOTE.replace("<Cite>", "<Cite AuthorYear=\"1\">");
+    let body = p(&[
+        t("As "),
+        field(&format!("ADDIN EN.CITE {cite}"), "Smith (2010)"),
+        t(" shows."),
+    ]
+    .concat());
+    let settings = format!(
+        r#"<w:settings {NAMES}><w:docVars><w:docVar w:name="EN.Layout" w:val="{}"/></w:docVars></w:settings>"#,
+        escaped("<ENLayout><Style>Nature</Style></ENLayout>")
+    );
+    let got = read(&body, &[("word/settings.xml", &settings)]);
+    assert_eq!(
+        text(&got),
+        "As #cite(<smith2010>, form: \"prose\", supplement: [p. 4]) shows.\n\n#bibliography(\"references.bib\", style: \"nature\")"
+    );
+    assert_eq!(got.notes, Vec::<String>::new());
 }
 
 const SOURCES: &str = r#"<b:Sources SelectedStyle="\APASixthEditionOfficeOnline.xsl" StyleName="APA" xmlns:b="b"><b:Source><b:Tag>Smi10</b:Tag><b:SourceType>JournalArticle</b:SourceType><b:Author><b:Author><b:NameList><b:Person><b:Last>Smith</b:Last><b:First>Ann</b:First></b:Person></b:NameList></b:Author></b:Author><b:Title>Sea walls</b:Title><b:JournalName>Walls</b:JournalName><b:Year>2010</b:Year><b:Pages>1-9</b:Pages></b:Source><b:Source><b:Tag>Off12</b:Tag><b:SourceType>InternetSite</b:SourceType><b:Author><b:Author><b:Corporate>Harbour Office</b:Corporate></b:Author></b:Author><b:Title>Harbours</b:Title><b:Year>2012</b:Year><b:Month>May</b:Month><b:Day>3</b:Day><b:URL>https://example.org/harbours</b:URL><b:YearAccessed>2024</b:YearAccessed><b:MonthAccessed>June</b:MonthAccessed><b:DayAccessed>1</b:DayAccessed></b:Source><b:Source><b:Tag>Lee</b:Tag><b:SourceType>Book</b:SourceType><b:Title>Not cited</b:Title><b:Year>n.d.</b:Year></b:Source></b:Sources>"#;

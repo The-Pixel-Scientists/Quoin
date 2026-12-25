@@ -6,6 +6,7 @@ use quoin_compile::sources::{Kind, Name, Source, doi};
 use roxmltree::{Document, Node};
 
 use super::{Work, place, plain_style};
+use crate::model::Cited;
 use crate::xml::{attr, child, elements};
 
 pub(super) fn works(field: &str) -> Option<Vec<Work>> {
@@ -99,7 +100,11 @@ fn work(cite: Node) -> Option<Work> {
         before: at(cite, &["Prefix"]),
         at: place("page", &at(cite, &["Pages"])),
         after: at(cite, &["Suffix"]),
-        only_year: attr(cite, "ExcludeAuth") == Some("1"),
+        how: match (attr(cite, "AuthorYear"), attr(cite, "ExcludeAuth")) {
+            (Some("1"), _) => Cited::Prose,
+            (_, Some("1")) => Cited::Year,
+            _ => Cited::Plain,
+        },
     })
 }
 

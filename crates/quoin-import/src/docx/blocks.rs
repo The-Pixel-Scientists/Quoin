@@ -58,7 +58,17 @@ impl Word<'_> {
                         // first cell, which has no use for it.
                         let mut bookmarks = std::mem::take(&mut self.waiting);
                         let counted = self.equations.clone();
+                        let in_works = self.in_works();
+                        let lists = self.works.lists;
                         let table = self.table(n);
+                        // Word lays out a numbered list of works as one.
+                        let new = self.works.lists > lists;
+                        if (in_works || new) && is_blank(&table) {
+                            if new {
+                                out.push(Piece::Block(Works::list()));
+                            }
+                            continue;
+                        }
                         if let Block::Table(t) = &table
                             && let Some(found) = equations::in_table(t)
                         {
@@ -84,7 +94,7 @@ impl Word<'_> {
                             == Some("Table of Contents");
                         if contents {
                             self.contents(out);
-                        } else if tag(n).is_some_and(|t| self.works.is_list_tag(t)) {
+                        } else if tag(n).is_some_and(|t| self.works.is_list_tag(t, self.notes)) {
                             out.push(Piece::Block(Works::list()));
                         } else if let Some(inside) = child(n, "sdtContent") {
                             self.pieces(inside, out);
@@ -140,6 +150,10 @@ impl Word<'_> {
         }
     }
 
+    fn in_works(&self) -> bool {
+        self.fields.iter().any(|f| f.works)
+    }
+
     fn in_field(&self, name: &str) -> bool {
         self.fields
             .iter()
@@ -161,7 +175,7 @@ impl Word<'_> {
         }
 
         let was_contents = self.in_contents();
-        let was_works = self.fields.iter().any(|f| f.works);
+        let was_works = self.in_works();
         let was_index = self.index.is_some() && self.in_field("INDEX");
         let mut line = Line {
             bookmarks: std::mem::take(&mut self.waiting),
@@ -733,4 +747,13 @@ pub(super) fn list(items: &mut Items, depth: usize) -> Block {
         loose: false,
         items: out,
     }
+}
+
+/// Whether a table has nothing in it.
+fn is_blank(table: &Block) -> bool {
+    let Block::Table(t) = table else {
+        return false;
+    };
+    let mut cells = t.header.iter().chain(&t.rows).flatten();
+    cells.all(|c| c.blocks.is_empty())
 }

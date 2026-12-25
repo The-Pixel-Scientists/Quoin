@@ -53,6 +53,12 @@ pub(super) struct Works {
     /// The document has the list of works, and whether that has those
     /// which are not cited too.
     list: Option<bool>,
+    /// How many times it has.
+    pub(super) lists: usize,
+    /// The file has works that say too little to be listed again.
+    unread: bool,
+    /// What could not be read of a work, such as when it was made.
+    lost: Vec<String>,
 }
 
 /// One work in a citation, whoever wrote it.
@@ -66,8 +72,7 @@ struct Work {
     /// The page and the like.
     at: String,
     after: String,
-    /// The authors are in the sentence already.
-    only_year: bool,
+    how: Cited,
 }
 
 /// The first words of a field, which say what it is.
@@ -110,13 +115,15 @@ impl Works {
         let starts = starts(field);
         let starts: Vec<&str> = starts.iter().map(String::as_str).collect();
         let works = match starts.as_slice() {
-            ["ADDIN", "ZOTERO_ITEM" | "CSL_CITATION", ..] => csl(field)?,
+            ["ADDIN", "ZOTERO_ITEM" | "CSL_CITATION", ..] => csl(field),
             // Early ones have an id of their own before the rest.
-            ["ADDIN", "MENDELEY", "CITATION"] => csl(field.split_once("CSL_CITATION")?.1)?,
-            ["ADDIN", "EN.CITE", ..] => endnote::works(field).or_else(|| endnote::works(beside))?,
+            ["ADDIN", "MENDELEY", "CITATION"] => {
+                field.split_once("CSL_CITATION").and_then(|(_, f)| csl(f))
+            }
+            ["ADDIN", "EN.CITE", ..] => endnote::works(field).or_else(|| endnote::works(beside)),
             ["CITATION", ..] => {
                 self.style = self.style.take().or(self.words_style.clone());
-                office::works(&instruction(field), &self.listed)?
+                office::works(&instruction(field), &self.listed)
             }
             _ => return None,
         };
@@ -125,8 +132,9 @@ impl Works {
 
     /// The citation in the tag of a content control.
     pub(super) fn tag(&mut self, tag: &str, shown: &str) -> Option<Vec<Inline>> {
-        let json = STANDARD.decode(tag.strip_prefix(MENDELEY)?).ok()?;
-        self.cite(csl(std::str::from_utf8(&json).ok()?)?, shown)
+        let json = STANDARD.decode(tag.strip_prefix(MENDELEY)?);
+        let json = json.ok().and_then(|j| String::from_utf8(j).ok());
+        self.cite(json.and_then(|j| csl(&j)), shown)
     }
 
     pub(super) fn is_tag(tag: &str) -> bool {
@@ -138,7 +146,12 @@ impl Works {
     pub(super) fn is_list(&mut self, field: &str, notes: &mut Notes) -> bool {
         let starts = starts(field);
         let starts: Vec<&str> = starts.iter().map(String::as_str).collect();
-        match starts.as_slice() {
+        // Zotero lists works that nobody cites when asked to, and says no more
+        // of them than where they are.
+        let uncited = field
+            .split_once("\"uncited\":[")
+            .is_some_and(|(_, rest)| !rest.trim_start().starts_with(']'));
+        let cited = match starts.as_slice() {
             // Word lists all it has, cited or not.
             ["BIBLIOGRAPHY", ..] => {
                 for (name, source) in self.listed.clone() {
@@ -148,26 +161,46 @@ impl Works {
                     }
                 }
                 self.style = self.style.take().or(self.words_style.clone());
-                self.list = (!self.keys.is_empty()).then_some(true);
+                false
             }
             ["ADDIN", "ZOTERO_BIBL" | "EN.REFLIST", ..] | ["ADDIN", "MENDELEY", "BIBLIOGRAPHY"] => {
-                self.list = (!self.keys.is_empty()).then_some(false);
+                true
             }
             _ => return false,
+        };
+        self.put_list(!cited, uncited, notes)
+    }
+
+    /// Whether Quoin's list goes in the place of the one there. That stays
+    /// when it says more than the works that were read.
+    fn put_list(&mut self, full: bool, uncited: bool, notes: &mut Notes) -> bool {
+        if self.keys.is_empty() {
+            return false;
         }
-        self.list.is_some()
+        if uncited || self.unread {
+            notes.add(Kind::WorksKept, "");
+            return false;
+        }
+        self.list = Some(full);
+        self.lists += 1;
+        true
     }
 
     /// The same for a content control.
-    pub(super) fn is_list_tag(&mut self, tag: &str) -> bool {
-        let is = tag.starts_with(MENDELEY_LIST) && !self.keys.is_empty();
-        if is {
-            self.list = Some(false);
-        }
-        is
+    pub(super) fn is_list_tag(&mut self, tag: &str, notes: &mut Notes) -> bool {
+        tag.starts_with(MENDELEY_LIST) && self.put_list(false, false, notes)
     }
 
-    fn cite(&mut self, works: Vec<Work>, shown: &str) -> Option<Vec<Inline>> {
+    fn cite(&mut self, works: Option<Vec<Work>>, shown: &str) -> Option<Vec<Inline>> {
+        let out = works.and_then(|works| self.cites(works));
+        match &out {
+            Some(_) => _ = self.shown.get_or_insert_with(|| shown.to_string()),
+            None => self.unread = true,
+        }
+        out
+    }
+
+    fn cites(&mut self, works: Vec<Work>) -> Option<Vec<Inline>> {
         let mut out = Vec::new();
         // All of them or none, so that no work goes without a word.
         let keys = works.iter().map(|w| self.key(&w.name, w.source.clone()));
@@ -182,24 +215,16 @@ impl Works {
                 .into_iter()
                 .filter(|t| !t.is_empty())
                 .collect();
-            let how = match work.only_year {
-                true => Cited::Year,
-                false => Cited::Plain,
-            };
             out.push(Inline::Cite {
                 key,
-                how,
+                how: work.how,
                 detail: match detail.is_empty() {
                     true => Vec::new(),
                     false => vec![Inline::Text(detail.join(", "))],
                 },
             });
         }
-        if out.is_empty() {
-            return None;
-        }
-        self.shown.get_or_insert_with(|| shown.to_string());
-        Some(out)
+        (!out.is_empty()).then_some(out)
     }
 
     /// The key of a work, which goes in the file the first time.
@@ -217,24 +242,50 @@ impl Works {
             .chain((b'b'..=b'z').map(|c| format!("{first}{}", char::from(c))))
             .chain((2..).map(|n| format!("{first}-{n}")))
             .find(|k| !taken(k))?;
-        let mut entry = write_source("", &key, &source);
-        // What cannot be written is left out before the whole work is.
-        let less: [fn(&mut Source); 4] = [
-            |s| s.read.clear(),
-            |s| s.url.clear(),
-            |s| s.doi.clear(),
-            |s| s.date.clear(),
-        ];
-        for less in less {
-            if entry.is_ok() {
-                break;
-            }
-            less(&mut source);
-            entry = write_source("", &key, &source);
-        }
-        self.entries.push(entry.ok()?);
+        self.leave_out(&mut source);
+        self.entries.push(write_source("", &key, &source).ok()?);
         self.keys.insert(name, key.clone());
         Some(key)
+    }
+
+    /// Clears what cannot be written of a work, each on its own, so that a
+    /// date such as "in press" does not take its address with it.
+    fn leave_out(&mut self, source: &mut Source) {
+        let parts: [fn(&mut Source) -> &mut String; 4] = [
+            |s| &mut s.date,
+            |s| &mut s.url,
+            |s| &mut s.read,
+            |s| &mut s.doi,
+        ];
+        for part in parts {
+            // The work as if it had nothing else, but the address that the
+            // day it was read goes with.
+            let alone = |said: &str| {
+                let mut only = Source {
+                    kind: source.kind,
+                    title: source.title.clone(),
+                    url: "https://example.org".into(),
+                    ..Source::default()
+                };
+                *part(&mut only) = said.to_string();
+                write_source("", "work", &only).is_ok()
+            };
+            let said = part(&mut source.clone()).clone();
+            if alone(&said) {
+                continue;
+            }
+            // The year is worth having without the rest: Spring 2012.
+            let year = said
+                .split(|c: char| !c.is_ascii_digit())
+                .find(|w| w.len() == 4 && alone(w))
+                .unwrap_or_default()
+                .to_string();
+            let undated = ["n.d.", "n.d", "nd", "no date"].contains(&said.to_lowercase().trim());
+            if !undated {
+                self.lost.push(format!("“{said}” of “{}”", source.title));
+            }
+            *part(source) = year;
+        }
     }
 
     /// Puts the works in a file, with the list of them in its style at the
@@ -242,6 +293,9 @@ impl Works {
     pub(super) fn settle(&self, doc: &mut Doc, files: &mut Pictures, notes: &mut Notes) {
         if self.keys.is_empty() {
             return;
+        }
+        for lost in &self.lost {
+            notes.add(Kind::WorkDetails, lost.as_str());
         }
         let known = self.style.as_deref().and_then(style_like);
         if let (Some(style), None) = (&self.style, &known) {
@@ -328,7 +382,9 @@ fn fit(runs: &mut Vec<Inline>, cites: Cites, in_note: bool) {
                     runs.push(text(")"));
                     continue;
                 }
-                *how = Cited::Plain;
+                if *how == Cited::Year {
+                    *how = Cited::Plain;
+                }
                 if cites == Cites::InNotes && in_note {
                     *how = Cited::Full;
                     let after = detail_of(&mut run);
@@ -400,7 +456,10 @@ fn csl_work(item: &Value) -> Option<Work> {
         before: words("prefix"),
         at: place(&words("label"), &words("locator")),
         after: words("suffix"),
-        only_year: item["suppress-author"].as_bool().unwrap_or(false),
+        how: match item["suppress-author"].as_bool() {
+            Some(true) => Cited::Year,
+            _ => Cited::Plain,
+        },
     })
 }
 

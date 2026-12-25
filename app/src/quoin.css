@@ -307,6 +307,7 @@
 /* The number that the pages print at its side. */
 .q-visual .q-own-line[data-number] {
   position: relative;
+  font-family: inherit;
 }
 .q-visual .q-own-line[data-number]::after {
   content: attr(data-number);

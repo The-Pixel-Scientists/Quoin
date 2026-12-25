@@ -282,9 +282,10 @@ pub enum Inline {
 }
 
 /// How a citation reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Cited {
     /// As its style has it.
+    #[default]
     Plain,
     /// Names the authors as part of the sentence.
     Prose,
