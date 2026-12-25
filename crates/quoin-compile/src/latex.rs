@@ -115,6 +115,8 @@ struct Writer<'a> {
     world: Option<&'a dyn World>,
     /// The document's title, as LaTeX.
     title: Option<String>,
+    /// In bold words.
+    bold: bool,
     /// LaTeX writes the title.
     titled: bool,
     /// Its authors, each as LaTeX, and its date, where a template has
@@ -267,6 +269,19 @@ fn closed(words: &str) -> String {
         .match_indices('%')
         .any(|(i, _)| !last[..i].ends_with('\\'));
     format!("{words}{}", if comment { "\n" } else { "" })
+}
+
+/// Whether the first of the words in `el` has a space before it.
+fn starts_with_space(el: &HtmlElement) -> bool {
+    let mut inside = el
+        .children
+        .iter()
+        .filter(|c| !matches!(c, HtmlNode::Tag(_)));
+    match inside.next() {
+        Some(HtmlNode::Text(text, _)) => text.starts_with(char::is_whitespace),
+        Some(HtmlNode::Element(el)) => starts_with_space(el),
+        _ => false,
+    }
 }
 
 /// The role of `el`, or of the link that is all a raised mark holds.
@@ -976,6 +991,11 @@ impl<'a> Writer<'a> {
     }
 
     fn wrap(&mut self, command: &str, el: &HtmlElement) {
+        // A space at the start of a group would be lost.
+        let ends = |c: char| c.is_whitespace() || c == '{';
+        if starts_with_space(el) && !self.out.is_empty() && !self.out.ends_with(ends) {
+            self.out.push(' ');
+        }
         let _ = write!(self.out, "\\{command}{{");
         self.line(el);
         self.out.push('}');
@@ -1052,7 +1072,13 @@ impl<'a> Writer<'a> {
                     self.anchor(attr(el, "id"));
                 }
                 match name.as_str() {
-                    "strong" | "b" => self.wrap("textbf", el),
+                    // Bold in bold is no bolder.
+                    "strong" | "b" if self.bold => self.inlines(el),
+                    "strong" | "b" => {
+                        self.bold = true;
+                        self.wrap("textbf", el);
+                        self.bold = false;
+                    }
                     "em" | "i" => self.wrap("emph", el),
                     "code" | "kbd" | "samp" => self.wrap("texttt", el),
                     "sup" => self.wrap("textsuperscript", el),

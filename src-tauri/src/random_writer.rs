@@ -19,6 +19,7 @@ const DOCUMENTS: &[&str] = &[
     "Before.\n\n#align(right, image(\"a.png\", width: 50%))\n\n#table(columns: 2, [a], [b]) <t>\n\nAfter.\n",
     "Before.\n\n#figure(\n  grid(\n    columns: (1fr, 1fr),\n    [#image(\"a.png\")],\n    [#image(\"b.png\")],\n  ),\n  caption: [(a) Low, (b) High],\n) <both>\n\nAfter.\n",
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
+    "#set heading(numbering: \"1.\")\n#show <unnumbered>: set heading(numbering: none)\n\n= Thanks *all* <unnumbered>\n\nOne two.\nThree.\n\n= Head\n\n- An item\n\n== Notes <unnumbered>\n\nLast @h.\n\n= More <h>\n",
     "Before.\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.png\"),\n    caption: [Low *w*],\n  ) <low>],\n  [#figure(image(\"b.png\"), caption: [High])],\n)\n\n#figure(image(\"c.png\"), caption: [Slack])\n\n#image(\"d.png\")\n\nSee @low.\n",
 ];
 
@@ -244,7 +245,8 @@ fn write(source: &str, seed: u64, config: Config) {
         let view = doc.view(None);
         let mut lines = places(&view);
         if lines.is_empty() {
-            lines.push(vec![0]);
+            // Below the settings, where there are any.
+            lines.push(vec![view.source.len()]);
         }
         // The cursor, or a selection in the line or up to another one.
         let line = dice.of(&lines);
@@ -307,6 +309,12 @@ fn write(source: &str, seed: u64, config: Config) {
                 false => Edit::TakeCaption { from, to },
             }];
         }
+        if !view.sections.is_empty() && dice.upto(10) == 0 {
+            let block = dice.of(&view.sections).block;
+            let on = dice.upto(2) == 0;
+            edits = vec![Edit::SetNumbered { block, on }];
+            keeps = true;
+        }
         let mut caret = at;
         for mut edit in edits {
             // What goes in place of a selection goes where the cursor is.
@@ -325,6 +333,17 @@ fn write(source: &str, seed: u64, config: Config) {
                         assert!(view.source.is_char_boundary(at), "{done:#?}");
                         caret = at;
                     }
+                    // What takes a heading's number off is at its end only.
+                    let all = view.source.matches("<unnumbered>").count();
+                    let rules = view.source.matches("show <unnumbered>").count();
+                    let ends = |r: &Range<usize>| {
+                        view.source[r.clone()].trim_end().ends_with("<unnumbered>")
+                    };
+                    let right = view
+                        .blocks
+                        .iter()
+                        .filter(|b| b.unnumbered && ends(&b.range));
+                    assert_eq!(all, rules + right.count(), "{done:#?}");
                     if keeps {
                         let mut all =
                             [letters(&doc), before.1].map(|l| l.chars().collect::<Vec<_>>());

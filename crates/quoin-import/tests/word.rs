@@ -18,6 +18,7 @@ const STYLES: &str = r#"
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="H2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Chapter"><w:name w:val="Chapter"/><w:basedOn w:val="H1"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="Code"><w:name w:val="HTML Preformatted"/><w:basedOn w:val="Normal"/></w:style>
@@ -281,6 +282,28 @@ fn headings_go_under_the_title() {
     );
     let main = numbered("4. Next steps");
     assert!(main.contains(r"= 1\. Findings"), "{main}");
+}
+
+#[test]
+fn headings_that_start_a_page_say_so_once() {
+    let words = p("", &t("Words."));
+    let chapter = |name: &str| p("Chapter", &t(name)) + &words;
+    let read = |body: &str| {
+        let imported = read(&document(body)).unwrap();
+        check(&imported);
+        imported.main
+    };
+    let all = read(&(chapter("One") + &chapter("Two")));
+    assert!(all.contains(quoin_source::CHAPTERS), "{all}");
+    assert!(
+        all.ends_with("= One\n\nWords.\n\n= Two\n\nWords.\n"),
+        "{all}"
+    );
+    // One that runs on has the others say it themselves.
+    let some = read(&(chapter("One") + &chapter("Two") + &p("H1", &t("Three")) + &words));
+    assert!(!some.contains(quoin_source::CHAPTERS), "{some}");
+    assert!(some.contains("Words.\n\n#pagebreak()\n\n= Two\n"), "{some}");
+    assert!(some.contains("Words.\n\n= Three\n"), "{some}");
 }
 
 #[test]
@@ -951,11 +974,11 @@ fn numbers_typed_before_headings_are_typsts_to_write() {
     let text = with(&most);
     assert!(text.contains("#set heading(numbering: \"1.1\")"), "{text}");
     for wanted in [
-        "#heading(level: 1, numbering: none)[Summary]",
+        "= Summary <unnumbered>",
         "\n= What we found\n",
         "\n== _Walls_ <walls>\n",
         "\n= What to do\n",
-        "#heading(level: 1, numbering: none)[A The questions]",
+        "= A The questions <unnumbered>",
         "#ref(<walls>), #ref(<walls>, supplement: none)",
         "#link(<walls>)[the walls]",
     ] {

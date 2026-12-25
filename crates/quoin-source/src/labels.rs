@@ -7,7 +7,7 @@ use serde::Serialize;
 use typst_syntax::{LinkedNode, SyntaxKind};
 
 use crate::pictures::labelled;
-use crate::{Block, BlockKind, Document, EditError, Patch};
+use crate::{Block, BlockKind, Document, EditError, Patch, UNNUMBERED};
 
 /// A label and the thing it names, for a reference picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -192,7 +192,7 @@ impl Document {
         let root = LinkedNode::new(self.src.root());
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
-            if names(&node) {
+            if names(&node) && node.get().leaf_text() != "<unnumbered>" {
                 out.push(self.target(&node, counted));
             }
             let mut kids: Vec<_> = node.children().collect();
@@ -293,6 +293,11 @@ impl Document {
     /// for a reference to show, so it is left out.
     pub fn nameless(&self) -> Vec<Nameless> {
         let counted = self.counted();
+        let rules = self.unnumbered();
+        let unnumbered = |b| {
+            self.takes_none(b, &rules)
+                .is_some_and(|(n, _)| n == UNNUMBERED)
+        };
         let mut out = Vec::new();
         let root = LinkedNode::new(self.src.root());
         let mut blocks = self.blocks.iter().enumerate().peekable();
@@ -337,7 +342,7 @@ impl Document {
                 break;
             };
             let start = node.range().start;
-            let alone = self.name_place(b, &node).is_ok();
+            let alone = self.name_place(b, &node).is_ok() || unnumbered(block);
             // An equation on a line of its own often has words after it.
             if !alone && !(self.is_display(&node) && !labelled(&node)) {
                 continue;
@@ -467,6 +472,9 @@ impl Document {
                 range: end..end,
                 text: format!(" <{name}>"),
             });
+        }
+        if let Some(patch) = self.name_unnumbered(block, name) {
+            return Ok(patch);
         }
         let end = b.range.start + self.src.text()[b.range.clone()].trim_end().len();
         // The top-level piece the block ends with.

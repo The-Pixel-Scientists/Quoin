@@ -33,10 +33,11 @@ import { ChapterDialog, PieceDialog } from '../editor/visual/PageTools.tsx';
 import { ListTools, NumberDialog } from '../editor/visual/ListTools.tsx';
 import { StyleTools } from '../editor/visual/StyleTools.tsx';
 import type { Asking, At } from '../editor/visual/InsertTools.tsx';
-import { isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
+import { dayIn, isEnglish, isFromRight, languageOf } from '../editor/visual/language.ts';
 import { bibliographyCall, chapterFile, chaptersIn, countingOf, fileFrom, isIndented, letteredAt, mathsIn, NO_TARGETS, picturesIn, pieceIn, quotationSource, WordReader, wordsInView, wordsOf } from '../editor/visual/model.ts';
 import { GrammarDialog } from '../editor/visual/GrammarDialog.tsx';
 import { SpellingDialog } from '../editor/visual/SpellingDialog.tsx';
+import { GoToPage } from './GoToPage.tsx';
 import { SymbolDialog } from '../editor/visual/SymbolDialog.tsx';
 import { SaidProblems } from './SaidProblems.tsx';
 import { ToolRow } from '../ui/ToolRow.tsx';
@@ -149,8 +150,9 @@ export type TakeFiles = (files: File[], at: number | null) => void;
 
 const NO_CARETS: PagePoint[] = [];
 const NO_FILES: string[] = [];
-/** How long the writing is: this file's words, and the whole document's where it has more files (#212). */
-function sayWords(here: number, rest: Rest | null, main: boolean): string {
+/** How long the writing is: this file's words, and the whole document's where it has more files (#212). With some `chosen`, how many of them. */
+function sayWords(here: number, rest: Rest | null, main: boolean, chosen: number): string {
+  if (chosen > 0) return `${chosen.toLocaleString()} of ${sayWords(here, rest, main, 0)}`;
   const say = (n: number) => (n === 1 ? '1 word' : `${n.toLocaleString()} words`);
   const all = here + (rest?.words ?? 0);
   if (!rest?.files || main) return say(all);
@@ -196,6 +198,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, followVisits, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [carets, setCarets] = useState<PagePoint[]>([]);
+  const [chosenWords, setChosenWords] = useState(0);
+  const [askingPage, setAskingPage] = useState(false);
   /** Where the caret last was, as source bytes. */
   const caretWas = useRef<{ file: string; offset: number } | null>(null);
   /** Where the cursor was last in each file, and the text it is a place in. */
@@ -440,6 +444,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const bare = why === null && e.op === 'setDocSetting' && e.rule === 'heading' && e.value === null && targets.some((t) => t.kind === 'heading');
     return bare ? send({ op: 'readyReferences', kind: 'heading' }) : why;
   };
+  /** Takes the number off a heading, or gives it back (#387). A reference to it from another file needs its rule in the main one. */
+  const setNumbered = async (h: Listed, on: boolean) => {
+    const named = !on && shown?.view.targets?.some((t) => t.kind === 'heading' && t.nth === h.nth);
+    const why = named && rest?.main && doc ? await editIn(doc.main, { op: 'readyReferences', kind: 'heading' }) : null;
+    if (why !== null) say(why);
+    else rowEdit({ op: 'setNumbered', block: h.block, on });
+  };
   /** Lets long tables go on over the pages, which the main file says for every chapter (#359). */
   const letTablesGoOn = async () => {
     const asked: Edit = { op: 'longTables' };
@@ -596,6 +607,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     if (sel) void pane.current?.apply({ op: 'insertLine', at: sel.to });
     pane.current?.focus();
   }, [cursor]);
+  const today = dayIn(written === null || written === 'en' ? language : written);
+  const addDate = () => {
+    const sel = cursor();
+    if (!sel) return;
+    void pane.current?.apply(sel.to > sel.from ? { op: 'replaceText', from: sel.from, to: sel.to, text: today } : { op: 'insertText', at: sel.to, text: today });
+  };
   const [addRefused, setAddRefused] = useState<string | null>(null);
   /** The picture is being chosen, in a window that is not Quoin's. */
   const choosing = useRef(false);
@@ -1200,6 +1217,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     [select, say, openSlot, pagesOnly, file, text, caretAt, openFile],
   );
 
+  /** Goes to the first words on a page, from 1 (issue #386). */
+  const goToPage = async (page: number) => {
+    const start = await backend.pageStart?.(page - 1).catch(() => null);
+    if (!start) return say(`Page ${page} has no writing to go to.`);
+    if (pagesOnly) return follow({ kind: 'source', ...start });
+    await select(start.file, start.offset, start.offset, 'top');
+    // The box of Typst says nothing of a cursor it is given.
+    if (!visual && start.file === file) caretAt(start.offset);
+  };
+  const canGoToPage = pages.length > 0;
+
   headingActs.current.go = (h) => {
     const at = startOf(h, outlined.current);
     if (pagesOnly) follow({ kind: 'source', file: h.file, offset: at });
@@ -1225,6 +1253,18 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   );
   const sayPlain = useCallback((words: string) => say(words), [say]);
   const arrange = useArrange({ backend, textOf, file, text, pages, frames, stale, expert, docRoot: doc?.root ?? null, files: doc?.files ?? NO_FILES, diskChanges, onView, onWrite: writeAt, say: sayPlain });
+
+  const pageKey = useRef('');
+  pageKey.current = canGoToPage ? (shortcuts?.['go-to-page'] ?? 'Mod+G') : '';
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!matches(e, pageKey.current) || document.querySelector('[role=dialog]')) return;
+      e.preventDefault();
+      setAskingPage(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1380,6 +1420,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const nameOf = (f: string) => (expert ? f : f === file && f !== doc.main && heading ? heading : named(f));
   const title = nameOf(file);
   const errors = diagnostics.filter((d) => d.severity === 'error');
+  /** The page the cursor is on, from 1. */
+  const pageNow = (carets[0]?.page ?? -1) + 1;
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
 
   /** What can be done to the table or frame the cursor is in. */
@@ -1577,6 +1619,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const mark = (name: 'strong' | 'emph' | 'underline' | 'highlight' | 'strike' | 'super' | 'sub') => () => pane.current?.toggleMark(name);
     const under = pagesOnly ? undefined : outline[headingIn(outline)];
     const section = under && under.file === file && under.block >= 0 && under;
+    const unnumbered = section && view?.blocks.find((b) => b.index === section.block)?.unnumbered;
     const list: ([string, string, () => unknown, ShortcutCommand?] | false | undefined)[] = [
       ['Bold', 'strong heavy', mark('strong'), 'bold'],
       ['Italic', 'emphasis slanted', mark('emph'), 'italic'],
@@ -1585,6 +1628,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Strikethrough', 'cross out', mark('strike'), 'strike'],
       ['Superscript', 'raised power', mark('super'), 'superscript'],
       ['Subscript', 'lowered', mark('sub'), 'subscript'],
+      ['Change capitals', 'case upper lower small letters shift f3', () => pane.current?.changeCase('next'), 'capitals'],
+      ['All in capitals', 'change upper case uppercase block letters', () => pane.current?.changeCase('upper')],
+      ['All in small letters', 'change lower case lowercase', () => pane.current?.changeCase('lower')],
+      ['A capital for each word', 'change title case capitalise', () => pane.current?.changeCase('words')],
+      ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       expert && ['Text colour…', 'color', () => ask('colour')],
       expert && backend.saveStyle && ['Styles of your own…', 'make new style change font size colour box shading callout named', () => ask('style')],
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
@@ -1606,6 +1654,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Put the section inside the one above', 'heading level demote lower smaller indent subsection', () => void moveHeading(section, 'in')],
       section && section.level > 1 && ['Bring the section out a level', 'heading level promote higher larger outdent chapter', () => void moveHeading(section, 'out')],
+      section && section.number !== '' && !unnumbered && ['Take the number off the heading', 'unnumbered without no numbering acknowledgements references', () => setNumbered(section, false)],
+      section && unnumbered && ['Give the heading its number back', 'unnumbered numbering with', () => setNumbered(section, true)],
       ['Move up', 'paragraph picture reorder arrange', () => pane.current?.move(true)],
       ['Move down', 'paragraph picture reorder arrange', () => pane.current?.move(false)],
       ['Add a footnote…', 'note insert', () => ask('footnote'), 'footnote'],
@@ -1617,6 +1667,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add a link…', 'web address url insert', () => ask('link'), 'link'],
       counting !== null && ['Count the list from another number…', 'start restart continue numbering numbered item value', () => ask('number')],
       ['Add a special character…', 'symbol sign accent letter degree arrow dash greek currency insert', () => ask('symbol')],
+      [`Add today’s date, ${today}`, 'day month year now insert', addDate],
       ['Comment on the selected words…', 'remark note review', () => ask('comment'), 'comment'],
       naming !== null && ['Name it…', 'label heading table figure', () => ask('name')],
       ['Find in the writing…', 'search replace', () => setFinding(true), 'find-text'],
@@ -1641,8 +1692,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
           ),
       }));
   };
-  const asPlaces = (): Command[] =>
-    outline.map((h, n) => ({ id: `heading-${n}`, group: 'Headings', title: h.number ? `${h.number} ${h.text}` : h.text, words: 'heading section', icon: 'text', run: () => requestAnimationFrame(() => setTimeout(() => goToHeading(h))) }));
+  const asPlaces = (): Command[] => [
+    ...(canGoToPage ? [{ id: 'go-to-page', group: 'Actions', title: 'Go to a page…', words: 'number jump', icon: 'page' as const, keys: keysOf('go-to-page'), run: () => setAskingPage(true) }] : []),
+    ...outline.map((h, n) => ({ id: `heading-${n}`, group: 'Headings', title: h.number ? `${h.number} ${h.text}` : h.text, words: 'heading section', icon: 'text', run: () => requestAnimationFrame(() => setTimeout(() => goToHeading(h))) }) as Command),
+  ];
   if (toolsFor) toolsFor.current = [...(writing && shown?.file === file ? asCommands() : []), ...asPlaces()];
 
   const goTo = (d: Diagnostic) => {
@@ -1965,6 +2018,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       />
       <TableDialog open={adding?.kind === 'table'} at={adding?.at ?? null} refused={addRefused} send={sendAdd} onClose={doneAdding} />
       <NumberDialog open={asking === 'number'} at={askedAt} counted={counting} apply={applyHere} onClose={doneAsking} />
+      <GoToPage open={askingPage} pages={pages.length} now={Math.max(pageNow, 1)} go={(page) => void goToPage(page)} onClose={() => setAskingPage(false)} />
       <SymbolDialog open={asking === 'symbol'} at={askedAt} apply={applyHere} onClose={doneAsking} />
       <InsertDialogs asking={asking} at={askedAt} targets={targets} nameless={rest?.nameless} beside={printed.beside} expert={expert} files={inOrder} file={file} equations={equations} apply={applyReference} onClose={doneAsking} />
       {writing && finding && (
@@ -2030,7 +2084,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                   ) : shown?.file === file ? (
                     <>
                     {ownLooks && <style>{ownLooks}</style>}
-                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
+                    <VisualEditor key={file} ref={pane} file={file} view={shown.view} hideSettings={!expert} indented={isIndented(shown.view.settings?.indent ?? rest?.main?.settings?.indent)} language={written} send={send} onView={onView} onRefused={onRefused} onCaret={onVisualCaret} onChosen={setChosenWords} onPlace={setPlace} onThing={setThing} onAlt={setAltFor} onAddPicture={addPicture} onLocked={setLockedAt} onAsk={ask} onChip={changeChip} onPiece={changePiece} citations={bibliography?.entries ?? NO_CITATIONS} drawings={drawings} equations={equations} chapters={chapters} elsewhere={elsewhere} printed={numbers} pictures={pictures} onData={changeData} misspelt={misspelt} onSpelling={spellingOn ? setSpellingAt : undefined} grammar={grammar.found} onGrammar={grammar.on ? setGrammarAt : undefined} onMath={setMathAt} commented={commented} shortcuts={shortcuts} onDrag={onDrag} onDropSlot={slotActions.drop} onDropFiles={onDropFiles} pastedPicture={backend.pastedPicture} isHeld={isHeld} onTabOut={onTabOut} />
                     </>
                   ) : (
                     <p className="px-10 py-8 text-muted">Opening {file}…</p>
@@ -2157,10 +2211,14 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         <SaidProblems problems={errors} />
         <p className="flex flex-wrap items-center gap-x-4 text-muted">
           <span>
-            {errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
+            {pages.length > 1 && errors.length === 0 ? (
+              <button type="button" onClick={() => setAskingPage(true)} title={tip('Go to a page', 'go-to-page')} className="rounded-sm underline-offset-2 hover:underline">
+                {pageNow > 0 ? `Page ${pageNow} of ${pages.length}` : `${pages.length} pages`}
+              </button>
+            ) : errors.length === 0 ? (pages.length === 1 ? '1 page' : `${pages.length} pages`) : errors.length === 1 ? '1 error' : `${errors.length} errors`}
             {warnings.length > 0 && `, ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}`}
           </span>
-          {visual && shown?.file === file && shown.view.counts && <span>{sayWords(shown.view.counts.words, rest, file === doc.main)}</span>}
+          {visual && shown?.file === file && shown.view.counts && <span>{sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords)}</span>}
           {/* There from the start, so that a screen reader says it as it comes. */}
           <span role="status">{slow && (expert ? 'Still drawing the pages. If this goes on, look for a loop with no end' : 'Still drawing the pages')}</span>
           {expert && !slow && millis !== null && <span>Drawn in {ms(millis)}</span>}

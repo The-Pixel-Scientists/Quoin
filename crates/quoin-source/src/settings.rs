@@ -63,6 +63,9 @@ pub struct DocSettings {
     /// How the lines are numbered, as a Typst value such as `"1"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<String>,
+    /// Whether each main heading starts a page (issue #383).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chapters: bool,
 }
 
 /// `#show heading: set text(..)`, by the name the form gives that rule.
@@ -74,6 +77,13 @@ const PLAIN_REFERENCES: &str = "#show ref: it => if it.form == \"normal\" and it
 
 /// Typst also stops at a reference to an equation without a number.
 const NUMBER_EQUATIONS: &str = "#set math.equation(numbering: \"(1)\")\n";
+
+/// Has each main heading start a page, with the titles of the lists of
+/// contents and of works.
+pub const CHAPTERS: &str = "#show heading.where(level: 1): it => pagebreak(weak: true) + it\n";
+
+/// The name the form gives that rule, which has no arguments.
+const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
 
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
@@ -94,6 +104,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("par", "justify"),
     ("page", "columns"),
     ("par.line", "numbering"),
+    STARTS_PAGE,
 ];
 
 /// A top-level set rule: where it is, its function, and its arguments.
@@ -225,11 +236,26 @@ impl Document {
             .map(|(.., value)| &self.src.text()[value.clone()])
     }
 
+    /// Where the rule is that has each main heading start a page.
+    fn chapters(&self) -> Option<Range<usize>> {
+        let rule = CHAPTERS.trim_start_matches('#').trim_end();
+        let mut at = 0;
+        self.src.root().children().find_map(|child| {
+            let start = at;
+            at += child.len();
+            let is = child.kind() == SyntaxKind::ShowRule && child.full_text() == rule;
+            is.then(|| start - 1..start + child.len())
+        })
+    }
+
     /// The document's settings, from its first rule of each kind that
     /// names them.
     pub fn doc_settings(&self) -> DocSettings {
         let s = self.src.text();
-        let mut d = DocSettings::default();
+        let mut d = DocSettings {
+            chapters: self.chapters().is_some(),
+            ..DocSettings::default()
+        };
         for rule in self.top_rules() {
             for (name, _, value) in &rule.named {
                 let raw = &s[value.clone()];
@@ -288,6 +314,20 @@ impl Document {
     ) -> Result<Patch, EditError> {
         if !ALLOWED.contains(&(func, name)) {
             return Err(EditError::WrongKind);
+        }
+        if (func, name) == STARTS_PAGE {
+            return match (value, self.chapters()) {
+                (Some("true"), None) => Ok(self.settings_patch(CHAPTERS.to_string())),
+                (None, Some(range)) => {
+                    let end =
+                        range.end + usize::from(self.src.text()[range.end..].starts_with('\n'));
+                    Ok(Patch {
+                        range: range.start..end,
+                        text: String::new(),
+                    })
+                }
+                _ => Err(EditError::WrongKind),
+            };
         }
         if (func, name) == ("page", "columns") {
             return self.set_columns(value);

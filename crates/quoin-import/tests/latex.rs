@@ -83,6 +83,16 @@ See \ref{{two}}, \ref{{three}} and \ref{{four}}.
         text,
         "#set enum(numbering: \"1.a.i.\")\n\n+ one\n  + two\n    + three\n\nSee 1a, 1(a)i and (i).\n\n#set enum(numbering: \"(i)\")\n\n+ four\n\n#set enum(numbering: \"a)\")\n\n1. five"
     );
+    // The way without a package, for one list and for all.
+    let (text, _) = body(
+        r"\renewcommand{\labelenumi}{(\Alph{enumi})}",
+        r"\begin{enumerate}\item one\end{enumerate}
+\begin{enumerate}\renewcommand\labelenumi{\roman{enumi}.}\item two\end{enumerate}",
+    );
+    assert_eq!(
+        text,
+        "#set enum(numbering: \"(A)\")\n\n+ one\n\n#set enum(numbering: \"i.\")\n\n1. two"
+    );
 }
 
 #[test]

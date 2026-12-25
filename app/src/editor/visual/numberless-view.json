@@ -1,0 +1,258 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "set",
+          "range": {
+            "end": 29,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 29,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 30,
+        "start": 29
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "label": "show",
+          "range": {
+            "end": 78,
+            "start": 30
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 78,
+        "start": 30
+      }
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 80,
+        "start": 78
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 85,
+            "start": 82
+          },
+          "text": "One",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 85,
+        "start": 80
+      }
+    },
+    {
+      "depth": 0,
+      "index": 5,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 87,
+        "start": 85
+      }
+    },
+    {
+      "depth": 0,
+      "index": 6,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 98,
+            "start": 87
+          },
+          "text": "Some words.",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 98,
+        "start": 87
+      }
+    },
+    {
+      "depth": 0,
+      "index": 7,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 100,
+        "start": 98
+      }
+    },
+    {
+      "depth": 0,
+      "index": 8,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 108,
+            "start": 102
+          },
+          "text": "Thanks",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "level": 1,
+        "type": "heading"
+      },
+      "range": {
+        "end": 121,
+        "start": 100
+      },
+      "unnumbered": true
+    },
+    {
+      "depth": 0,
+      "index": 9,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 123,
+        "start": 121
+      }
+    },
+    {
+      "depth": 0,
+      "index": 10,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 130,
+            "start": 123
+          },
+          "text": "To you.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 131,
+            "start": 130
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 131,
+        "start": 123
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": [
+      80,
+      100
+    ]
+  },
+  "counts": {
+    "blocks": 4,
+    "characters": 27,
+    "words": 6
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "sections": [
+    {
+      "block": 4,
+      "level": 1,
+      "nth": 0,
+      "start": 80,
+      "text": "One"
+    },
+    {
+      "block": 8,
+      "level": 1,
+      "nth": 1,
+      "start": 100,
+      "text": "Thanks"
+    }
+  ],
+  "settings": {
+    "headings": "\"1.\""
+  },
+  "source": "#set heading(numbering: \"1.\")\n#show <unnumbered>: set heading(numbering: none)\n\n= One\n\nSome words.\n\n= Thanks <unnumbered>\n\nTo you.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

@@ -33,7 +33,7 @@ import { findIn } from './find.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { STAYING } from './stay.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, Case, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -137,6 +137,8 @@ export interface VisualEditorHandle {
   replaceMatch: (query: string, text: string, matchCase: boolean) => Promise<void>;
   /** Bold, italic and the like, as Ctrl+B and Ctrl+I do. */
   toggleMark: (mark: Dressing) => void;
+  /** Capitals or small letters, for the selection or the word the cursor is in (issue #385). */
+  changeCase: (how: Case) => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
   toggleQuotation: () => void;
   /** Has the numbered list the cursor is in count as `form` does, such as `(a)` (issue #257). */
@@ -167,6 +169,21 @@ export interface VisualEditorHandle {
   sections: () => readonly Heading[];
   /** The selection in source bytes, and the block it is in. */
   selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null; /** The cursor is on an empty line. */ blank: boolean } | null;
+}
+
+/** How many words are selected, counted as the shell counts those of a document. */
+function wordsBetween({ doc, selection: { from, to, empty } }: EditorState): number {
+  if (empty) return 0;
+  let words = 0;
+  doc.nodesBetween(from, to, (node, pos) => {
+    // What the person has not written, such as settings, is no part of it.
+    if (['fixed', 'piece', 'data'].includes(node.type.name) || node.attrs['prompt'] === true) return false;
+    if (!node.isTextblock) return true;
+    const said = node.textBetween(Math.max(0, from - pos - 1), Math.min(node.content.size, to - pos - 1), ' ', ({ attrs: { kind, note } }) => (kind === 'math' ? ' x ' : kind === 'footnote' ? ` ${note as string} ` : kind === 'linebreak' ? ' ' : ''));
+    words += said.split(/\s+/).filter(Boolean).length;
+    return false;
+  });
+  return words;
 }
 
 /** One word, as the shell replaces it in place. */
@@ -226,6 +243,8 @@ interface Props {
   onRefused: (why: string) => void;
   /** The cursor moved, as a source byte offset. */
   onCaret?: (offset: number) => void;
+  /** How many words are selected. */
+  onChosen?: (words: number) => void;
   /** Where the cursor is, for the toolbar. */
   onPlace?: (place: Place | null) => void;
   /** What the cursor is on, in words, when it is no paragraph, heading or list item. */
@@ -684,7 +703,7 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, language = null, send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -730,7 +749,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
   const pastePlain = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language });
+  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -763,7 +782,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language };
+  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -800,6 +819,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     const b = built.current;
     const at = toSource(b, state.selection.head);
     if (at !== undefined) latest.current.onCaret?.(at);
+    latest.current.onChosen?.(wordsBetween(state));
     // Moving away drops a choice made for the next text.
     if (pendingMark.current && pendingMark.current.at !== state.selection.head) pendingMark.current = null;
     const block = blockAt(b, state.selection.head);
@@ -1075,6 +1095,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       });
     },
     [run, tellCaret],
+  );
+
+  const changeCase = useCallback(
+    (how: Case) =>
+      void run((bb, state) => {
+        const { empty, from, to, head } = state.selection;
+        const range = empty ? wordAt(state.doc, head) : { from, to };
+        const r = range && toSourceRange(bb, range.from, range.to);
+        if (!r || r.to <= r.from) return [];
+        const word = empty ? toSource(bb, head) : null;
+        return [{ op: 'changeCase', ...r, case: how, ...(word === null ? {} : { word }) }];
+      }),
+    [run],
   );
 
   /** The paragraphs of the selection as one quotation, or the one the cursor is in as plain paragraphs (issue #198). */
@@ -1746,6 +1779,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (matches(e, keys.strike)) return toggleMark('strike'), true;
         if (matches(e, keys.superscript)) return toggleMark('super'), true;
         if (matches(e, keys.subscript)) return toggleMark('sub'), true;
+        if (matches(e, keys.capitals)) return changeCase('next'), true;
         if (matches(e, keys.quotation)) return toggleQuotation(), true;
         const level = ([1, 2, 3] as const).find((n) => matches(e, keys[`heading-${n}`]));
         if (level) return setKind({ type: 'heading', level }), true;
@@ -1956,6 +1990,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       },
       toggleMark: (mark) => {
         toggleMark(mark);
+        pm.current?.focus();
+      },
+      changeCase: (how) => {
+        changeCase(how);
         pm.current?.focus();
       },
       toggleQuotation: () => {

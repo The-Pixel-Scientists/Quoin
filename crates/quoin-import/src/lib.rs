@@ -100,6 +100,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
             let write = |mut doc: model::Doc| {
                 doc.name = doc.name.or_else(|| file_name.clone());
                 numbers::number_lists(&mut doc.blocks);
+                doc.settle_chapters();
                 typst::write(&doc)
             };
             let doc;
@@ -111,6 +112,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     if numbers::number_lists(&mut doc.blocks) {
         notes.add(notes::Kind::ListNumbers, "");
     }
+    doc.settle_chapters();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
     }

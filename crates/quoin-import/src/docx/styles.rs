@@ -39,6 +39,8 @@ pub(super) struct Look {
     pub(super) align: Option<Align>,
     /// It runs from the right.
     pub(super) from_right: Option<bool>,
+    /// The paragraph starts a page.
+    pub(super) starts_page: Option<bool>,
 }
 
 pub(super) const MONO: &str = "consolas|courier|courier new|menlo|monaco|lucida console|source code pro|\
@@ -108,6 +110,7 @@ impl Look {
                     }
                 }
                 "bidi" => out.from_right = Some(is_on(n)),
+                "pageBreakBefore" => out.starts_page = Some(is_on(n)),
                 _ => {}
             }
         }
@@ -135,6 +138,7 @@ impl Look {
             first: self.first.or(under.first),
             align: self.align.or(under.align),
             from_right: self.from_right.or(under.from_right),
+            starts_page: self.starts_page.or(under.starts_page),
         }
     }
 
@@ -398,6 +402,11 @@ impl Styles {
     pub(super) fn heading_colour(&self) -> Option<String> {
         let first = self.by_id.iter().find(|(_, s)| s.name == "heading 1")?;
         self.look(first.0).colour
+    }
+
+    /// Whether the paragraphs of a style each start a page.
+    pub(super) fn starts_page(&self, style: Option<&str>) -> bool {
+        style.is_some_and(|id| self.look(id).starts_page == Some(true))
     }
 
     pub(super) fn justified(&self) -> bool {

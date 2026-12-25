@@ -67,6 +67,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         Edit::DeleteRange { from, to, .. } => (Becomes::Nothing, vec![from, to]),
         Edit::ReplaceText { from, to, .. }
         | Edit::MakeMarked { from, to, .. }
+        | Edit::ChangeCase { from, to, .. }
         | Edit::Colour { from, to, .. }
         | Edit::MakeStrong { from, to }
         | Edit::MakeEmph { from, to }

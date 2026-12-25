@@ -1259,6 +1259,25 @@ impl Compiler {
         points
     }
 
+    /// The file and the place in it where the writing on page `page` (from 0)
+    /// of the last good compile starts, or on the first page after it that
+    /// has any. Lists of contents, headers and what a template writes are not.
+    pub fn page_start(&self, page: usize) -> Option<(String, usize)> {
+        let document = self.last.as_ref()?;
+        let on = |page: usize| {
+            let written = caret::written_on(document, page);
+            written.into_iter().find_map(|(span, at)| {
+                let id = span.id().filter(|id| *id.root() == VirtualRoot::Project)?;
+                let source = self.world.source(id).ok()?;
+                let node = source.find(span).filter(caret::is_writing)?;
+                let (file, offset) = (file_name(id), node.offset() + at);
+                let there = self.jump_from_cursor(&file, offset);
+                (there.first()?.page == page).then_some((file, offset))
+            })
+        };
+        (page..document.pages().len()).find_map(on)
+    }
+
     /// Like [`Compiler::jump_from_cursor`], and where that is nothing, as in
     /// a reference or a setting, the end of the words before it.
     pub fn jump_near_cursor(&self, file: &str, offset: usize) -> Vec<PagePoint> {

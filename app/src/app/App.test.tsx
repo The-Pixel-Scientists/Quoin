@@ -312,6 +312,32 @@ describe('the visual editor (issue #12)', () => {
     expect(edits.filter((e) => e.op === 'moveSection')).toHaveLength(4);
   });
 
+  it('takes the number off a heading, and gives it back (issue #387)', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend, edits } = visualBackend();
+    const { block } = (sample as EditorView).sections![0]!;
+    const { editorView: plain, compile } = backend;
+    let unnumbered = false;
+    backend.editorView = async (file, text) => {
+      const view = await plain!(file, text);
+      return { ...view, blocks: view.blocks.map((b) => (b.index === block ? { ...b, unnumbered } : b)) };
+    };
+    backend.compile = async (...of) => ({ ...(await compile(...of)), printed: { references: {}, beside: { 'main.typ': { headings: ['1'], figures: [], equations: [] } } } });
+    const user = userEvent.setup();
+    for (const name of ['Take the number off the heading', 'Give the heading its number back']) {
+      const { unmount } = render(<App backend={backend} />);
+      const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+      await waitFor(() => expect(box.querySelector('[data-before="1"]')).toBeTruthy());
+      box.focus();
+      await user.keyboard('{Control>}k{/Control}');
+      await user.type(await screen.findByRole('combobox'), 'number heading');
+      await user.click(await screen.findByRole('option', { name: new RegExp(name) }));
+      await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setNumbered', block, on: unnumbered }));
+      unnumbered = true;
+      unmount();
+    }
+  });
+
   it('says in a cross-reference what the page prints (issue #325)', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();

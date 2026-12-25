@@ -330,6 +330,26 @@ fn page_and_source_point_at_each_other() {
 }
 
 #[test]
+fn a_page_starts_where_its_writing_does() {
+    let long = "Boats and tides. ".repeat(400);
+    let main = format!(
+        "#set page(width: 10cm, height: 10cm, margin: 1cm, header: [Harbour news])\n#outline()\n#pagebreak()\n= Tides <t>\n\nSea.\n\n#pagebreak()\n\n{long}\n"
+    );
+    let folder = Folder::new("starts", &[("main.typ", &main)]);
+    let mut compiler = open(&folder);
+    compiler.compile(&HashSet::new());
+    let start = |page: usize| compiler.page_start(page).map(|(_, at)| at);
+    let heading = main.find("Tides <t>");
+    // The first page has only the contents, whose words are those of a heading.
+    assert_eq!([0, 1].map(start), [heading, heading]);
+    assert_eq!(start(2), main.find("Boats"));
+    let next = start(3).unwrap();
+    assert!(next > main.find("Boats").unwrap() + 100);
+    assert_eq!(compiler.jump_from_cursor("main.typ", next)[0].page, 3);
+    assert_eq!(start(99), None);
+}
+
+#[test]
 fn the_cursor_is_found_to_the_letter() {
     let main = concat!(
         "#set page(width: 6cm, height: 6cm, margin: 1cm)\n",

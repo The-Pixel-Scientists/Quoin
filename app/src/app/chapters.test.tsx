@@ -12,6 +12,7 @@ import { App } from './App.tsx';
 import { sampleBackend } from './backend.ts';
 import type { Backend, Rest } from './backend.ts';
 import type { Edit, EditorView } from '../editor/visual/model.ts';
+import numberless from '../editor/visual/numberless-view.json';
 
 beforeEach(() => {
   localStorage.clear();
@@ -298,6 +299,26 @@ describe('from inside a chapter (issue #212)', () => {
       ['chapters/one.typ', { op: 'insertReference', label: 'fig:tide-heights' }],
     ]);
     expect(edits[3]![1]).not.toHaveProperty('names');
+  });
+
+  it('takes the number off a heading that another file may point at (issue #387)', async () => {
+    const answer = numberless as EditorView;
+    const { edits, user } = await inChapter((backend) => {
+      const { compile, editorView } = backend;
+      backend.compile = async (...of) => ({ ...(await compile(...of)), printed: { references: {}, beside: { 'chapters/one.typ': { headings: ['1', ''], figures: [], equations: [] } } } });
+      const targets = [{ name: 'one', kind: 'heading', text: 'One', range: { start: 0, end: 1 }, nth: 0 }] as const;
+      backend.editorView = async (f, text) => {
+        const plain = await editorView!(f, text);
+        return f === 'main.typ' ? plain : { ...answer, counts: plain.counts, targets: [...targets] };
+      };
+    });
+    const box = screen.getByRole('textbox', { name: /Visual editor/ });
+    await waitFor(() => expect(box.querySelector('[data-before="1"]')).toBeTruthy());
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'number off');
+    await user.click(await screen.findByRole('option', { name: /Take the number off/ }));
+    const { block } = answer.sections![0]!;
+    await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'readyReferences', kind: 'heading' }], ['chapters/one.typ', { op: 'setNumbered', block, on: false }]]));
   });
 
   it('numbers the headings, and keeps references readable without the numbers (issue #215)', async () => {

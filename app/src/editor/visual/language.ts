@@ -70,3 +70,13 @@ export const isFromRight = (language: string | null) => FROM_RIGHT.has(language?
 
 /** Quoin's own spelling and grammar are of English, which a document is in until it says otherwise. */
 export const isEnglish = (language: string | null) => language === null || language.split('-')[0] === 'en';
+
+/** A day, today unless it says which, as a language writes it. */
+export function dayIn(language: string, day = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat(language, { dateStyle: 'long' }).format(day);
+  } catch {
+    // A tag that is not one, as while it is being typed.
+    return dayIn('en-GB', day);
+  }
+}

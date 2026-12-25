@@ -343,7 +343,9 @@ fn placed(places: &Places, even: Option<&Places>) -> String {
     let even = even.unwrap_or(places);
     for (n, command) in ["fancyhead", "fancyfoot"].into_iter().enumerate() {
         for (at, place) in PLACES.into_iter().enumerate() {
-            let [odd, even] = [places, even].map(|p| p[n][at].join("\\\\ "));
+            // The brackets keep a line that starts with one of its own from
+            // being read as a length.
+            let [odd, even] = [places, even].map(|p| p[n][at].join("\\\\{} "));
             let words = match odd == even {
                 true => odd,
                 false => format!("\\ifodd\\value{{page}}{odd}\\else {even}\\fi"),

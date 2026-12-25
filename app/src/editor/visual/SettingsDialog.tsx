@@ -114,6 +114,7 @@ interface Form {
   leading: string;
   indent: string;
   justify: string;
+  chapters: string;
   numbers: string;
   /** Where the number goes: an edge and a side, as in `bottom center`. */
   place: string;
@@ -128,7 +129,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -142,7 +143,7 @@ const anyRuns = (f: Form, own: ByHand) => {
 /** The edits that turn `was` into `now`, one argument each. */
 export function settingEdits(was: Form, now: Form, /** The space between paragraphs, as Typst. */ spacing?: string, /** What the document has in Typst of its own. */ own: ByHand = {}): Edit[] {
   const out: Edit[] = [];
-  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
+  const set = (rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters', name: string, value: string | null) => out.push({ op: 'setDocSetting', rule, name, value });
   const str = (v: string) => (v.trim() ? typstString(v.trim()) : null);
   if (was.title !== now.title) set('document', 'title', str(now.title));
   if (was.author !== now.author) set('document', 'author', str(now.author));
@@ -162,6 +163,7 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
     if (!own && wanted !== spacing) set('par', 'spacing', wanted ?? null);
   }
   if (was.justify !== now.justify) set('par', 'justify', now.justify || null);
+  if (was.chapters !== now.chapters) set('chapters', 'start a page', now.chapters || null);
   if (was.columns !== now.columns) set('page', 'columns', now.columns || null);
   if (was.lines !== now.lines) set('par.line', 'numbering', now.lines || null);
   if (was.language !== now.language) {
@@ -392,6 +394,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
             {!templated && (
               <div className="flex flex-col self-end">
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
+                <Tick label="Start a page at each main heading" on={form.chapters !== ''} onChange={(on) => put('chapters')(on ? 'true' : '')} />
                 {counted}
               </div>
             )}

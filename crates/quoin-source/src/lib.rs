@@ -12,6 +12,7 @@ use typst_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode, parse};
 
 mod beside;
 mod captions;
+mod cases;
 pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
@@ -74,18 +75,21 @@ mod settings;
 mod styles;
 mod title;
 pub use across::Across;
+pub use cases::Case;
 pub use entries::{Entry, EntryUse, INDEX_FILE, INDEX_TYPST, MARKS};
 pub use insert::{MOST_CELLS, described_picture_markup, picture_markup, table_markup};
 pub use marks::Dressing;
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Running, Side};
-pub use settings::{DocSettings, LONG_TABLES, quote};
+pub use settings::{CHAPTERS, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
 pub use table::TableChange;
+mod unnumbered;
 mod view;
 mod wide;
+pub use unnumbered::{UNNUMBERED, unnumbered_rule};
 pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
 pub use wide::{ROWS_ACROSS, TITLE_ACROSS};
 
@@ -1366,6 +1370,13 @@ impl Document {
             // The empty line is there already.
             return self.write_in_blank(block.range.clone(), at, String::new());
         }
+        // At the end of a heading's words its label stays with them.
+        let index = self.blocks.iter().position(|b| b.range == block.range);
+        let label = index.and_then(|n| self.label_of_heading(n));
+        let at = match label {
+            Some((_, label)) if label.contains(&at) => label.end,
+            _ => at,
+        };
         // Return on an empty item ends the list: the item becomes the empty
         // line after it (#122).
         if is_item(&block.kind) {
@@ -1416,7 +1427,12 @@ impl Document {
                 split = after;
             }
         }
-        let (at, closes, opens) = split;
+        let (at, mut closes, opens) = split;
+        // Of two headings made of one without a number, neither has one.
+        let label = index.and_then(|n| self.unnumbered_label(n));
+        if let Some(label) = label.filter(|label| at < label.start) {
+            closes.push_str(&s[label]);
+        }
         if matches!(block.kind, BlockKind::Heading(_)) {
             let own = &self.src.text()[block.range.clone()];
             let signs = own.len() - own.trim_start_matches('=').trim_start_matches(' ').len();
@@ -1640,6 +1656,12 @@ impl Document {
     /// does. A heading or list item takes the paragraph only when it is one
     /// line, since those blocks end at the line's end.
     pub fn join_with_next(&self, block: usize) -> Result<Patch, EditError> {
+        let (patch, next) = self.joined(block)?;
+        Ok(self.with_its_label(patch, block, next))
+    }
+
+    /// See [`Document::join_with_next`]. Answers the other block too.
+    fn joined(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
         let one_line = match b.kind {
             BlockKind::Paragraph => false,
@@ -1694,22 +1716,25 @@ impl Document {
             };
             let words = words.trim_end();
             let last = next.range.start + s[next.range.clone()].trim_end().len();
-            return Ok(Patch {
+            let patch = Patch {
                 range: ends..last,
                 text: format!(" {words}{}", s[ends..b.range.end].trim_start()),
-            });
+            };
+            return Ok((patch, i));
         }
         let words = next.range.start + sign..next.range.end;
         if !line(&s[words.clone()]) {
-            return Ok(Patch {
+            let patch = Patch {
                 range: b.range.end..next.range.end,
                 text: format!(" {}", self.on_one_line(words)?),
-            });
+            };
+            return Ok((patch, i));
         }
-        Ok(Patch {
+        let patch = Patch {
             range: b.range.end..words.start,
             text: " ".to_string(),
-        })
+        };
+        Ok((patch, i))
     }
 
     /// Whether a block is a figure, a table or a picture.
@@ -1740,10 +1765,30 @@ impl Document {
     /// Patch to turn a one-line block into another kind: a paragraph, a
     /// heading of some level, or a bullet or numbered list item.
     pub fn set_block_kind(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
-        let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
+        if block >= self.blocks.len() {
+            return Err(EditError::OutOfBounds);
+        }
         if self.title_words(block).is_some() {
             return self.title_to_kind(block, kind);
         }
+        // Only a heading has a number to go without.
+        let gone = self.unnumbered_label(block);
+        if let Some(label) = gone.filter(|_| !matches!(kind, BlockKind::Heading(_))) {
+            let mut made = self.kind_of_block(block, kind)?;
+            if made.range.end >= label.end {
+                // All of it is written again.
+                let end = made.text.rfind(&self.source()[label.clone()]);
+                let end = end.ok_or(EditError::WrongKind)?;
+                made.text.replace_range(end..end + label.len(), "");
+                return Ok(made);
+            }
+            return Ok(self.combine(vec![(made.range, made.text), (label, String::new())]));
+        }
+        self.kind_of_block(block, kind)
+    }
+
+    fn kind_of_block(&self, block: usize, kind: BlockKind) -> Result<Patch, EditError> {
+        let b = &self.blocks[block];
         let text = &self.src.text()[b.range.clone()];
         let marker_len = match b.kind {
             BlockKind::Paragraph => 0,

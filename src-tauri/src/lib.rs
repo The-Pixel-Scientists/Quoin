@@ -191,6 +191,7 @@ pub fn run() {
             document::export_document,
             document::jump_from_click,
             document::jump_from_cursor,
+            document::page_start,
             import::pick_import_file,
             parcel::parcel_contents,
             parcel::send_parcel,

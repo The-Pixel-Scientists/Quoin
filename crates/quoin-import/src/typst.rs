@@ -6,10 +6,12 @@
 //! A paragraph is one line of source, however long, because that is what
 //! the editor writes.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, Config, Document, INDEX_FILE, LONG_TABLES, STYLES_FILE, TITLE_ACROSS,
+    APPENDIX, CHAPTERS, Config, Document, INDEX_FILE, LONG_TABLES, STYLES_FILE, TITLE_ACROSS,
+    UNNUMBERED, unnumbered_rule,
 };
 
 use crate::model::{
@@ -88,6 +90,14 @@ pub fn write(doc: &Doc) -> String {
     if doc.numbered {
         let pattern = doc.pattern.as_ref().map_or("1.1".into(), Pattern::typst);
         let _ = writeln!(out, "#set heading(numbering: {})", string(&pattern));
+    }
+    let mut without = BTreeSet::new();
+    numberless(&doc.blocks, &mut without);
+    for name in without {
+        out.push_str(&unnumbered_rule(name));
+    }
+    if doc.chapters {
+        out.push_str(CHAPTERS);
     }
     if doc.equations != Equations::Unnumbered {
         out.push_str("#set math.equation(numbering: \"(1)\")\n");
@@ -197,6 +207,31 @@ fn first_heading(blocks: &[Block], title: bool) -> Option<&[Inline]> {
         Block::Heading { level, body, .. } if (*level == 0) == title => Some(body.as_slice()),
         _ => None,
     })
+}
+
+/// The labels of the headings without a number, which `block` gives them.
+fn numberless<'a>(blocks: &'a [Block], out: &mut BTreeSet<&'a str>) {
+    for b in blocks {
+        match b {
+            Block::Heading {
+                level: 1..,
+                body,
+                label,
+                unnumbered: true,
+            } if !body.is_empty() => {
+                out.insert(label.as_deref().unwrap_or(UNNUMBERED));
+            }
+            Block::Quote(inner) | Block::Aligned(_, inner) => numberless(inner, out),
+            Block::List { items, .. } => items.iter().for_each(|i| numberless(i, out)),
+            Block::Terms(items) => items.iter().for_each(|(_, m)| numberless(m, out)),
+            Block::Table(t) => {
+                for cell in t.header.iter().chain(&t.rows).flatten() {
+                    numberless(&cell.blocks, out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Typst's language and region from a tag such as `en-GB`; British English
@@ -386,14 +421,9 @@ fn block(b: &Block) -> String {
                     .map_or_else(String::new, |l| format!(" <{l}>"));
                 return format!("#title[{body}]{label}");
             }
-            if *unnumbered {
-                let label = label
-                    .as_ref()
-                    .map_or_else(String::new, |l| format!(" <{l}>"));
-                return format!("#heading(level: {level}, numbering: none)[{body}]{label}");
-            }
             let marks = "=".repeat((*level).clamp(1, 6) as usize);
-            match label {
+            let none = unnumbered.then_some(UNNUMBERED);
+            match label.as_deref().or(none) {
                 Some(label) => format!("{marks} {body} <{label}>"),
                 None => format!("{marks} {body}"),
             }

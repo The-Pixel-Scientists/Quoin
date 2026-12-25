@@ -64,7 +64,8 @@ impl Reader<'_> {
                 }
             }
             let texts = split(&text, false);
-            if texts.iter().all(|t| t.trim().is_empty()) {
+            // A row of empty cells is there to be filled in.
+            if texts.len() == 1 && texts[0].trim().is_empty() {
                 continue;
             }
             rows.push(texts.iter().map(|t| self.cell(t)).collect());
