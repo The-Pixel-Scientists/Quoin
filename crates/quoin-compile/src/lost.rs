@@ -23,11 +23,15 @@ use typst_layout::PagedDocument;
 use crate::{Diagnostic, Level, QuoinWorld, file_name, project_file};
 
 /// What a person can have Quoin do about a problem.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Fix {
     /// Let long tables in figures go on over the pages.
     LongTables,
+    /// Put back the list of sources, read from this file.
+    Sources(String),
+    /// Point it at something else, which is for the person to choose.
+    Pointer,
 }
 
 /// As many places as are told of.

@@ -475,6 +475,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const why = await (visual || !doc ? applySetting(asked) : editIn(doc.main, asked));
     say(why ?? 'Long tables now go on over the pages.');
   };
+  /** Puts back the list of sources that citations need, read from `file` (#400). */
+  const listSources = async (from: string) => {
+    const asked: Edit = { op: 'listBibliography', file: from };
+    const why = await (visual || !doc ? applySetting(asked) : editIn(doc.main, asked));
+    say(why ?? 'The list of sources is back, at the end of the document.');
+  };
   const inOrder = useMemo(() => titles.map((t) => t.file), [titles]);
   const targets = useMemo(() => [...(shown?.view.targets ?? NO_TARGETS), ...elsewhere], [shown, elsewhere]);
   /** The chapters in the file on screen: the file of each by its block, and what each is called by its path as written there. */
@@ -1689,7 +1695,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ...(cell && place?.cells ? cellsChanges(cell, place.cells).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table selected ${c.words}`, () => rowEdit({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block: place!.cells!, change: c.id })]),
       ...(cell && !place?.cells ? tableChanges(cell, isFromRight(written)).filter((c) => !c.not) : []).map((c): Entry => [c.name, `table ${c.words}`, () => rowEdit({ op: 'changeTable', from: cell!.table.start, to: cell!.table.end, row: cell!.row, column: cell!.column, change: c.id })]),
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
-      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
+      !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
       !place?.picture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
@@ -2321,35 +2327,43 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         </p>
         {diagnostics.length > 0 && (
           <ul aria-label="Problems" className="flex flex-col gap-0.5">
-            {diagnostics.map((d, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <Icon name="alert" className={cx('mt-0.5', d.severity === 'error' ? 'text-danger' : 'text-warning')} />
-                <span className="flex-1">
-                  <span className="sr-only">{d.severity === 'error' ? 'Error: ' : 'Warning: '}</span>
-                  {d.message}
-                  {d.hints?.map((h, j) => (
-                    <span key={j} className="block text-muted">
-                      {h}
-                    </span>
-                  ))}
-                </span>
-                {d.package && backend.packages && (
-                  <button type="button" onClick={() => setPackageWanted(d.package!)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
-                    Get the package
-                  </button>
-                )}
-                {d.fix === 'longTables' && (
-                  <button type="button" onClick={() => void letTablesGoOn()} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
-                    Let it go on over the pages
-                  </button>
-                )}
-                {d.file && d.range && (
-                  <button type="button" onClick={() => goTo(d)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
-                    {expert ? `Go to ${d.file}` : 'Show me'}
-                  </button>
-                )}
-              </li>
-            ))}
+            {diagnostics.map((d, i) => {
+              const sources = typeof d.fix === 'object' ? d.fix.sources : null;
+              return (
+                <li key={i} className="flex items-start gap-2">
+                  <Icon name="alert" className={cx('mt-0.5', d.severity === 'error' ? 'text-danger' : 'text-warning')} />
+                  <span className="flex-1">
+                    <span className="sr-only">{d.severity === 'error' ? 'Error: ' : 'Warning: '}</span>
+                    {d.message}
+                    {d.hints?.map((h, j) => (
+                      <span key={j} className="block text-muted">
+                        {h}
+                      </span>
+                    ))}
+                  </span>
+                  {d.package && backend.packages && (
+                    <button type="button" onClick={() => setPackageWanted(d.package!)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                      Get the package
+                    </button>
+                  )}
+                  {sources !== null && (
+                    <button type="button" onClick={() => void listSources(sources)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                      Put the list back
+                    </button>
+                  )}
+                  {d.fix === 'longTables' && (
+                    <button type="button" onClick={() => void letTablesGoOn()} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                      Let it go on over the pages
+                    </button>
+                  )}
+                  {d.file && d.range && (
+                    <button type="button" onClick={() => goTo(d)} className="shrink-0 rounded-sm px-1.5 text-accent underline-offset-2 hover:underline">
+                      {expert ? `Go to ${d.file}` : 'Show me'}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </footer>

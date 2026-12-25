@@ -144,6 +144,9 @@ they will in the finished document.
   brings them back.
 - A web or mail address becomes a link when you type a space or press Enter after
   it, or paste it on its own. To keep it as plain words, undo once.
+- When you delete something that a cross-reference points at, the pages say `??` in
+  its place, and the foot of the window says where. Click the reference to point it
+  at something else. If the list of sources goes, **Put the list back** is there too.
 - To cite something new, choose **Citation**, then **New source**, and fill in the
   form. With a DOI, **Look it up** fills it in from [doi.org](https://doi.org);
   only the DOI is sent, and only when you press it. The document keeps its sources in

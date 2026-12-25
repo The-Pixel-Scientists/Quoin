@@ -49,6 +49,7 @@ mod look;
 mod lost;
 mod math_lines;
 mod maths;
+mod nowhere;
 mod numbers;
 mod own_styles;
 pub mod page_pictures;
@@ -566,18 +567,20 @@ pub struct Started {
 pub struct Finished {
     compiled: Compiled,
     document: Option<PagedDocument>,
+    nowhere: nowhere::Nowhere,
     changes: u64,
 }
 
 impl Started {
     /// Sets the pages and draws them. Those whose hash is in `known` come
     /// without their SVG.
-    pub fn finish(self, known: &HashSet<String>) -> Finished {
+    pub fn finish(mut self, known: &HashSet<String>) -> Finished {
         let started = Instant::now();
         let warned = self.world.typeset(self.again);
         let mut diagnostics = self.world.warnings(&warned.warnings);
         let (pages, document) = match warned.output {
             Ok(document) => {
+                diagnostics.splice(0..0, self.world.nowhere.said(&document, &self.world));
                 diagnostics.extend(lost::lost(&document, &self.world));
                 (Some(draw(&document, known)), Some(document))
             }
@@ -593,6 +596,7 @@ impl Started {
                 millis: started.elapsed().as_secs_f64() * 1000.0,
             },
             document,
+            nowhere: self.world.nowhere,
             changes: self.changes,
         }
     }
@@ -623,6 +627,7 @@ impl Compiler {
                 files: files_of(&location.root),
                 overlay: HashMap::new(),
                 kept: HashMap::new(),
+                nowhere: nowhere::Nowhere::default(),
                 time: Arc::new(Time::system()),
             },
             last: None,
@@ -668,7 +673,7 @@ impl Compiler {
             }
             None => {
                 // The pages set from the text before are most of the next.
-                let source = match self.world.source(id) {
+                let source = match self.world.written(id) {
                     Ok(mut source) => {
                         source.replace(text);
                         source
@@ -776,6 +781,7 @@ impl Compiler {
         if done.document.is_some() {
             self.last = done.document;
         }
+        self.world.nowhere = done.nowhere;
         self.set = Some(done.changes);
         (done.compiled, done.changes == self.changes)
     }
@@ -789,6 +795,7 @@ impl Compiler {
         let mut diagnostics = self.world.warnings(&warned.warnings);
         match warned.output {
             Ok(document) => {
+                diagnostics.splice(0..0, self.world.nowhere.said(&document, &self.world));
                 diagnostics.extend(lost::lost(&document, &self.world));
                 (Some(Pages(document)), diagnostics)
             }
@@ -808,7 +815,7 @@ impl Compiler {
     /// Compiles without drawing, to see where things land. Answers whether
     /// the document compiled.
     pub fn lay_out(&mut self) -> bool {
-        match typst::compile::<PagedDocument>(&self.world).output {
+        match self.world.settled().output {
             Ok(document) => {
                 self.last = Some(document);
                 true
@@ -880,7 +887,7 @@ impl Compiler {
     /// edited, or what is on disk.
     pub fn source(&self, path: &str) -> Option<String> {
         let id = project_file(path).ok()?;
-        Some(self.world.source(id).ok()?.text().to_owned())
+        Some(self.world.written(id).ok()?.text().to_owned())
     }
 
     /// The file that `from` means by `path`: from the document's folder when
@@ -1096,6 +1103,22 @@ impl Compiler {
     /// Like [`Compiler::export`], with `remarks` as the comments of a Word
     /// file or an ordinary PDF. Other formats have none.
     pub fn export_remarked(
+        &mut self,
+        format: &ExportFormat,
+        remarks: &[Remark],
+    ) -> Result<Vec<Vec<u8>>, Vec<Diagnostic>> {
+        let made = self.written_as(format, remarks);
+        // Before its pages were ever set, it is not known what points nowhere.
+        if made.is_err() && self.set != Some(self.changes) {
+            self.pages();
+            if !self.world.nowhere.is_empty() {
+                return self.written_as(format, remarks);
+            }
+        }
+        made
+    }
+
+    fn written_as(
         &mut self,
         format: &ExportFormat,
         remarks: &[Remark],
@@ -1433,6 +1456,8 @@ struct QuoinWorld {
     /// Those since saved, while the disk says the same. What was last set
     /// knows its places in them, and not in the same text parsed anew.
     kept: HashMap<FileId, Source>,
+    /// What is pointed at and is not there.
+    nowhere: nowhere::Nowhere,
     time: Arc<Time>,
 }
 
@@ -1511,12 +1536,37 @@ impl QuoinWorld {
     /// most of a megabyte for each letter typed. What the last few did not
     /// use goes. Pages set `again` with nothing changed use only the whole of
     /// it, not the parts, so they do not count: the next letter needs those.
-    fn typeset(&self, again: bool) -> Warned<SourceResult<PagedDocument>> {
-        let made = typst::compile(self);
+    fn typeset(&mut self, again: bool) -> Warned<SourceResult<PagedDocument>> {
+        let made = self.settled();
         if !again {
             typst::comemo::evict(KEPT);
         }
         made
+    }
+
+    /// The pages, with what points at nothing left out of them. Typst says
+    /// all of those there are at once, but one may bring others with it.
+    fn settled(&mut self) -> Warned<SourceResult<PagedDocument>> {
+        for _ in 0..4 {
+            let made = typst::compile(&*self);
+            let now = match &made.output {
+                Ok(document) => self.nowhere.without(document),
+                Err(errors) => self.nowhere.with(errors, self),
+            };
+            match now {
+                Some(now) => self.nowhere = now,
+                None => return made,
+            }
+        }
+        typst::compile(&*self)
+    }
+
+    /// The text of a file as the person has it.
+    fn written(&self, id: FileId) -> FileResult<Source> {
+        match self.overlay.get(&id).or_else(|| self.kept.get(&id)) {
+            Some(source) => Ok(source.clone()),
+            None => self.files.source(id),
+        }
     }
 
     /// Typst's warnings, with each font that is missing said once. Typst says
@@ -1589,13 +1639,7 @@ impl World for QuoinWorld {
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        match self.overlay.get(&id) {
-            Some(source) => Ok(source.clone()),
-            None => match self.kept.get(&id) {
-                Some(source) => Ok(source.clone()),
-                None => self.files.source(id),
-            },
-        }
+        Ok(self.nowhere.read(self.written(id)?))
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {

@@ -268,6 +268,15 @@ describe('from inside a chapter (issue #212)', () => {
     await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'longTables' }]]));
   });
 
+  it('puts back the list of sources that its citations need (issue #400)', async () => {
+    const { edits, user } = await inChapter((backend) => {
+      const lost = { severity: 'warning' as const, message: 'The document no longer has its list of sources, so the pages say ?? for each citation.', fix: { sources: 'sources.bib' } };
+      backend.compile = async () => ({ diagnostics: [lost], millis: 1, pages: [] });
+    });
+    await user.click(await screen.findByRole('button', { name: 'Put the list back' }));
+    await waitFor(() => expect(edits).toEqual([['main.typ', { op: 'listBibliography', file: 'sources.bib' }]]));
+  });
+
   it('points at a heading in another chapter', async () => {
     const { edits, user } = await inChapter();
     await user.click(screen.getByRole('button', { name: 'Cross-reference' }));
