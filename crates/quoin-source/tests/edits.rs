@@ -820,7 +820,9 @@ fn enter_in_a_heading_leaves_its_words_a_heading() {
             "== The *old| port* <port>\n",
             "== The *old*\n\n== *port* <port>\n",
         ),
+        ("== *|The harbour*\n", "\n\n== *The harbour*\n"),
         // At its end a paragraph comes next.
+        ("== *The harbour|*\n\nTwo.", "== *The harbour*\n\n\n\nTwo."),
         ("== The harbour|\n\nTwo.", "== The harbour\n\n\n\nTwo."),
         ("== The harbour <port>|\n", "== The harbour <port>\n\n\n"),
     ] {
@@ -892,12 +894,16 @@ fn two_hyphens_between_words_are_a_dash_once_the_next_word_starts() {
     for (source, typed, then) in [
         ("One\\-\\-", "t", Some("One\u{2014}t")),
         (
-            "One (two)-\\-",
+            "One (two)\\-\\-",
             "three is",
             Some("One (two)\u{2014}three is"),
         ),
         ("1990\\-\\-", "5", Some("1990\u{2013}5")),
         ("One \\-\\-", "help", None),
+        // One that was there before, and an address.
+        ("London--", "P", None),
+        ("One https:\\/\\/a.org\\/b\\-\\-", "c", None),
+        ("www.a\\-\\-", "c", None),
         ("One\\-\\-\\-", "two", None),
         ("One\\-", "two", None),
         ("One\\-\\-", "*", None),
@@ -918,10 +924,11 @@ fn a_year_at_the_start_of_a_line_is_not_a_list() {
         ("- 1990", "- 1990\\."),
         ("One.\n\n3", "One.\n\n3."),
         ("In 1990", "In 1990."),
+        ("#quote(block: true)[1990]", "#quote(block: true)[1990\\.]"),
     ] {
         let mut doc = open(source);
-        doc.apply(&doc.insert_text(source.len(), ".").unwrap())
-            .unwrap();
+        let at = source.trim_end_matches(']').len();
+        doc.apply(&doc.insert_text(at, ".").unwrap()).unwrap();
         assert_eq!(doc.source(), then);
     }
 }

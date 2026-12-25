@@ -426,10 +426,13 @@ fn signs(typed: &str, paragraph: bool) -> Option<(usize, String)> {
         .then(|| (hyphens, "\u{2013} ".to_string()))
 }
 
+/// Two hyphens as they are written when they are typed.
+const TYPED: &str = "\\-\\-";
+
 /// What is before the two hyphens that `typed` ends with, and how long they
 /// are in the source.
 fn two_hyphens(typed: &str) -> Option<(&str, usize)> {
-    ["\\-\\-", "-\\-", "\\--", "--"]
+    [TYPED, "-\\-", "\\--", "--"]
         .into_iter()
         .find_map(|h| Some((typed.strip_suffix(h)?, h.len())))
         .filter(|(before, _)| !before.ends_with('-'))
@@ -439,14 +442,21 @@ fn two_hyphens(typed: &str) -> Option<(&str, usize)> {
 /// the long one, as in most word processors, or the short one between
 /// figures, as in 1990--1995.
 fn dash_between(typed: &str, next: char) -> Option<(usize, char)> {
-    let (before, hyphens) = two_hyphens(typed)?;
+    // Typst reads two without a backslash as a dash already, and it is not
+    // one just typed.
+    let before = typed.strip_suffix(TYPED)?;
+    let word = before.rsplit(char::is_whitespace).next()?;
+    // An address is words until the space after it.
+    if word.contains([':', '/', '@']) || word.starts_with("www.") {
+        return None;
+    }
     let last = before.chars().next_back()?;
     let dash = match (last, next) {
         (l, n) if l.is_ascii_digit() && n.is_ascii_digit() => '\u{2013}',
         (l, n) if (l.is_alphanumeric() || l == ')') && n.is_alphanumeric() => '\u{2014}',
         _ => return None,
     };
-    Some((hyphens, dash))
+    Some((TYPED.len(), dash))
 }
 
 impl Document {
@@ -640,14 +650,15 @@ impl Document {
         })
     }
 
-    /// Whether all that is before `at` on its line is a number too long to
+    /// Whether all that is before `at` on its line, or in its brackets, is a number too long to
     /// start a list item: "1990." there is the start of a sentence.
     fn after_a_year(&self, at: usize) -> bool {
         let line = &self.src.text()[..at];
         let line = &line[line.rfind('\n').map_or(0, |i| i + 1)..];
         let before = line.trim_end_matches(|c: char| c.is_ascii_digit());
         line.len() - before.len() > MOST_FIGURES
-            && (before.trim().is_empty() || nothing_but_a_marker(before))
+            && (nothing_but_a_marker(before)
+                || before.strip_suffix('[').is_some_and(|b| !b.ends_with('\\')))
     }
 
     /// Typing into an empty paragraph: Enter at the end of a block leaves
@@ -1193,6 +1204,10 @@ impl Document {
             BlockKind::Heading(_) => "\n\n".to_string(),
             _ => return Err(EditError::WrongKind),
         };
+        // Inside bold or italic text the split closes the markup on the old
+        // line and opens it again on the new one; at either end of it the
+        // split moves outside (#120).
+        let (at, closes, opens) = self.split_markup(at, None);
         if matches!(block.kind, BlockKind::Heading(_)) {
             let own = &self.src.text()[block.range.clone()];
             let signs = own.len() - own.trim_start_matches('=').trim_start_matches(' ').len();
@@ -1211,10 +1226,6 @@ impl Document {
                 text.push_str(&own[..signs]);
             }
         }
-        // Inside bold or italic text the split closes the markup on the old
-        // line and opens it again on the new one; at either end of it the
-        // split moves outside (#120).
-        let (at, closes, opens) = self.split_markup(at, None);
         // Spaces either side of the split would hang on the old line or
         // start the new one; take them out.
         let src = self.src.text().as_bytes();
