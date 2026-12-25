@@ -339,13 +339,7 @@ export type Edit =
   | { op: 'outdentItem'; block: number }
   | { op: 'setText'; from: number; to: number; name: string; text: string }
   | { op: 'setArg'; from: number; to: number; name: string; value: string }
-  | { op: 'addRow'; from: number; to: number; after: number | null }
-  | { op: 'deleteRow'; from: number; to: number; row: number }
-  | { op: 'addColumn'; from: number; to: number; after: number | null }
-  | { op: 'deleteColumn'; from: number; to: number; column: number }
-  | { op: 'setHeader'; from: number; to: number; on: boolean }
-  | { op: 'mergeRight'; from: number; to: number; row: number; column: number }
-  | { op: 'splitCell'; from: number; to: number; row: number; column: number }
+  | { op: 'changeTable'; from: number; to: number; row: number; column: number; change: TableChange }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
@@ -417,22 +411,48 @@ export interface PictureLook {
   fixed: boolean;
 }
 
+/** What can be done to a table from the cell the cursor is in. */
+export type TableChange =
+  | 'rowAbove'
+  | 'rowBelow'
+  | 'deleteRow'
+  | 'rowUp'
+  | 'rowDown'
+  | 'columnBefore'
+  | 'columnAfter'
+  | 'deleteColumn'
+  | 'columnLeft'
+  | 'columnRight'
+  | 'header'
+  | 'mergeRight'
+  | 'mergeDown'
+  | 'split'
+  | 'alignLeft'
+  | 'alignCentre'
+  | 'alignRight'
+  | 'sortUp'
+  | 'sortDown';
+
 /** Where a table cell sits, for the table controls. */
 export interface CellPlace {
   /** The `table(...)` call. */
   table: SourceRange;
-  /** Body row from 0, or null in the header. */
-  row: number | null;
+  /** Its first row and column, counted from 0 down the whole table with the header first. */
+  row: number;
   column: number;
+  /** How many columns and rows it covers. */
+  span: number;
+  deep: number;
+  /** The part of the table it is in, by its first row and the one after its last. */
+  part: { name: 'header' | 'body' | 'footer'; from: number; to: number };
+  rows: number;
   columns: number;
   /** The `columns:` value as written. */
   widths: string | null;
-  /** How many columns this cell spans. */
-  span: number;
+  /** The side its words stand at, when the table or the cell says. */
+  side: Side | null;
   /** Whether the table has a header row. */
   hasHeader: boolean;
-  /** Whether any cell spans columns: rows and columns then stay as they are. */
-  merged: boolean;
 }
 
 /** One setting of a layout call, such as a block's `fill`. */
@@ -615,11 +635,13 @@ export const schema = new Schema({
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
     cell: {
       content: 'inline*',
-      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, span: { default: 1 } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, row: { default: 0 }, column: { default: 0 }, span: { default: 1 }, deep: { default: 1 }, side: { default: null } },
       toDOM: (n) => {
-        const span = n.attrs['span'] as number;
-        const wide = span > 1 ? { style: `grid-column: span ${span}`, 'aria-colspan': String(span) } : {};
-        return ['div', n.attrs['header'] ? { class: 'q-cell q-cell-header', role: 'columnheader', ...wide } : { class: 'q-cell', role: 'cell', ...wide }, 0];
+        const { header, row, column, span, deep, side } = n.attrs as { header: boolean; row: number; column: number; span: number; deep: number; side: Side | null };
+        // Said outright, since a cell over several rows leaves no gap for the web view to go by.
+        const style = `grid-area: ${row + 1} / ${column + 1} / span ${deep} / span ${span}${side ? `; text-align: ${side}` : ''}`;
+        const wide = { ...(span > 1 ? { 'aria-colspan': String(span) } : {}), ...(deep > 1 ? { 'aria-rowspan': String(deep) } : {}) };
+        return ['div', { class: header ? 'q-cell q-cell-header' : 'q-cell', role: header ? 'columnheader' : 'cell', style, ...wide }, 0];
       },
     },
     // A table or chart drawn from a data file (issue #27), as Typst draws it.
@@ -1005,6 +1027,68 @@ function figureOf(b: BlockView): { body: Arg; caption: Arg | null; call: SourceR
     return { body, caption: null, call: first.range, label, stands: 'left', fixed: false };
   }
   return null;
+}
+
+/** A cell of a table, with where Typst puts it. */
+interface LaidCell {
+  /** As an argument of the table or its header. */
+  arg: Arg;
+  /** Its words, or null for Typst that gives a cell of its own. */
+  content: (Arg & { type: 'content' }) | null;
+  row: number;
+  column: number;
+  span: number;
+  deep: number;
+  part: CellPlace['part'];
+  side: Side | null;
+}
+
+/** The side in an alignment such as `right + horizon`. */
+const sideIn = (source: string): Side | null => source.split('+').map((p) => SIDES[p.trim()]).find(Boolean) ?? null;
+
+/** The side of each column: from one alignment for them all, or a list that starts again at its end. */
+function sidesOf(args: Arg[]): (column: number) => Side | null {
+  const align = named(args, 'align');
+  const source = align?.type === 'value' ? align.source.trim() : '';
+  if (!source.startsWith('(')) return () => sideIn(source);
+  const each = source.slice(1, -1).split(',').map((p) => p.trim()).filter(Boolean);
+  return (column) => (each.length > 0 ? sideIn(each[column % each.length]!) : null);
+}
+
+/** Puts the cells of a table where Typst does: each in the first place that no cell above reaches into. */
+function layCells(args: Arg[], columns: number): { cells: LaidCell[]; rows: number; hasHeader: boolean } {
+  const partOf = (name: 'header' | 'footer') => args.find((a) => a.type === 'call' && a.callee === `table.${name}`);
+  const header = partOf('header');
+  const footer = partOf('footer');
+  const inPart = (a: Arg | undefined) => (a?.type === 'call' ? positional(a.args) : []);
+  const isCell = (a: Arg) => !(a.type === 'call' && a.callee.startsWith('table.') && a.callee !== 'table.cell');
+  const side = sidesOf(args);
+  const cells: LaidCell[] = [];
+  let rows = 0;
+  for (const [name, own] of [['header', inPart(header)], ['body', positional(args)], ['footer', inPart(footer)]] as const) {
+    const taken = new Set<number>();
+    const part = { name, from: rows, to: rows };
+    let next = 0;
+    for (const arg of own.filter(isCell)) {
+      const settings = arg.type === 'call' && arg.callee === 'table.cell' ? arg.args : null;
+      const count = (key: string) => {
+        const v = settings && named(settings, key);
+        return Math.max(1, Math.min(1000, Math.trunc(Number(v?.type === 'value' ? v.source : 1)) || 1));
+      };
+      while (taken.has(next)) next += 1;
+      const row = Math.floor(next / columns);
+      const column = next % columns;
+      const span = Math.min(count('colspan'), columns - column);
+      const deep = count('rowspan');
+      for (let r = row; r < row + deep; r += 1) for (let c = column; c < column + span; c += 1) taken.add(r * columns + c);
+      part.to = Math.max(part.to, part.from + row + deep);
+      const body = settings ? positional(settings).find((x) => x.type === 'content') : arg;
+      const at = settings && named(settings, 'align');
+      cells.push({ arg, content: body?.type === 'content' ? body : null, row: part.from + row, column, span, deep, part, side: (at?.type === 'value' && sideIn(at.source)) || side(column) });
+    }
+    rows = part.to;
+  }
+  return { cells, rows, hasHeader: header !== undefined };
 }
 
 /** The one content argument of a style call written `#name[...]`. */
@@ -1422,30 +1506,28 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         const widthsArg = named(table.args, 'columns');
         const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
         const columns = columnCount(widths);
+        const laid = layCells(table.args, columns);
         const rows: PMNode[][] = [];
-        /** The row the cells now go in, counted down the table with its headings first. */
-        let filling = -1;
-        const spanOf = (a: Arg) => {
-          if (a.type !== 'call' || a.callee !== 'table.cell') return 1;
-          const v = named(a.args, 'colspan');
-          return Number(v?.type === 'value' ? v.source : 1) || 1;
-        };
-        const hasHeader = table.args.some((a) => a.type === 'call' && a.callee === 'table.header');
-        const merged = positional(table.args).some((a) => spanOf(a) > 1);
         let cellAt = at + 1;
-        let slot = 0;
-        let headerSlot = 0;
-        const addCell = (content: Arg, header: boolean, span: number, whole: SourceRange) => {
-          if (content.type !== 'content') return;
-          const line = header ? Math.floor(headerSlot / columns) : Math.ceil(headerSlot / columns) + Math.floor(slot / columns);
-          if (line !== filling) {
+        /** The row the cells now go in. */
+        let filling = -1;
+        for (const { arg, content, row, column, span, deep, part, side } of laid.cells) {
+          if (row !== filling) {
             // Past the end of the last row and into the next.
             cellAt += rows.length > 0 ? 2 : 1;
             rows.push([]);
-            filling = line;
+            filling = row;
+          }
+          const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side };
+          if (!content) {
+            // Typst that gives a cell of its own, which stays as it is.
+            const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
+            const chip = schema.nodes['chip']!.create({ from: arg.range.start, to: arg.range.end, label, kind: 'raw', title: 'Typst that makes this cell. Change it in the Typst view.' });
+            rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, chip));
+            cellAt += 3;
+            continue;
           }
           const { content: kids, runs, end } = inline(content.inlines, cellAt + 1);
-          const row = header ? null : Math.floor(slot / columns);
           blocks.push({
             index: b.index,
             kind: b.kind,
@@ -1456,22 +1538,10 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
             empty: content.range.start + 1,
             runs,
             editable: true,
-            cell: { table: table.range, row, column: (header ? headerSlot : slot) % columns, columns, widths, span, hasHeader, merged },
+            cell: { table: table.range, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader },
           });
-          rows.at(-1)!.push(schema.nodes['cell']!.create({ from: whole.start, to: whole.end, header, span }, kids));
+          rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
           cellAt = end + 1;
-          if (header) headerSlot += span;
-          else slot += span;
-        };
-        for (const a of positional(table.args)) {
-          if (a.type === 'content') addCell(a, false, 1, a.range);
-          else if (a.type === 'call' && a.callee === 'table.cell') {
-            const span = spanOf(a);
-            const body = positional(a.args).find((x) => x.type === 'content');
-            if (body) addCell(body, false, span, a.range);
-          } else if (a.type === 'call' && a.callee === 'table.header') {
-            for (const h of positional(a.args)) if (h.type === 'content') addCell(h, true, 1, h.range);
-          }
         }
         if (rows.length === 0) {
           rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);

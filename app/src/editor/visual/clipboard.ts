@@ -229,10 +229,10 @@ class Reader {
       if (items.length > 0) this.blocks.push({ type: 'list', ...(start === undefined ? {} : { start }), items });
       return;
     }
-    if (tag === 'TABLE' || el.classList.contains('q-table')) {
+    if (tag === 'TABLE') {
       this.flush();
-      const table = around.small || el.getAttribute('role') === 'presentation' && tag === 'TABLE' ? null : tableOf(el, inner);
-      const caption = tag === 'TABLE' && table ? el.querySelector(':scope > caption') : null;
+      const table = around.small || el.getAttribute('role') === 'presentation' ? null : tableOf(el, inner);
+      const caption = table ? el.querySelector(':scope > caption') : null;
       if (caption) {
         this.within(caption, inner);
         this.flush();
@@ -343,32 +343,17 @@ function listed(items: Item[]): Rich[] {
 function tableOf(el: HTMLElement, around: Around): Rich | null {
   const cell = (c: HTMLElement): RichCell => {
     const reader = new Reader();
-    const header = c.tagName === 'TH' || c.classList.contains('q-cell-header');
+    const header = c.tagName === 'TH';
     reader.within(c, { ...around, marks: marksOf(c, around), small: true, side: undefined, heading: header });
     reader.flush();
     const span = (name: string) => Math.max(1, whole(c.getAttribute(name)));
-    return { blocks: reader.done(), columns: Number(/span (\d+)/.exec(c.style.gridColumn)?.[1]) || span('colspan'), rows: span('rowspan') };
+    return { blocks: reader.done(), columns: span('colspan'), rows: span('rowspan') };
   };
   const rows: { cells: RichCell[]; header: boolean }[] = [];
-  if (el.classList.contains('q-table')) {
-    // Quoin's cells follow one another; how many go in a row is in the style.
-    const columns = Number(/repeat\((\d+)/.exec(el.getAttribute('style') ?? '')?.[1]) || 1;
-    let filled = columns;
-    for (const c of el.querySelectorAll<HTMLElement>('.q-cell')) {
-      const made = cell(c);
-      if (filled + made.columns > columns) {
-        rows.push({ cells: [], header: c.classList.contains('q-cell-header') });
-        filled = 0;
-      }
-      rows.at(-1)!.cells.push(made);
-      filled += made.columns;
-    }
-  } else {
-    for (const tr of el.querySelectorAll('tr')) {
-      if (tr.closest('table') !== el) continue;
-      const cells = [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)) as HTMLElement[];
-      if (cells.length > 0) rows.push({ cells: cells.map(cell), header: tr.parentElement?.tagName === 'THEAD' || cells.every((c) => c.tagName === 'TH') });
-    }
+  for (const tr of el.querySelectorAll('tr')) {
+    if (tr.closest('table') !== el) continue;
+    const cells = [...tr.children].filter((c) => /^T[DH]$/.test(c.tagName)) as HTMLElement[];
+    if (cells.length > 0) rows.push({ cells: cells.map(cell), header: tr.parentElement?.tagName === 'THEAD' || cells.every((c) => c.tagName === 'TH') });
   }
   // One cell is a box round some writing, not a table.
   if (rows.length === 0 || (rows.length === 1 && rows[0]!.cells.length === 1)) return null;

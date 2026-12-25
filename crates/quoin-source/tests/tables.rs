@@ -1,8 +1,12 @@
-//! Adding and deleting table rows and columns.
+//! What can be done to a table's rows, columns and cells.
 
+use quoin_source::TableChange as C;
 use quoin_source::{Config, Document, EditError};
 
 const TABLE: &str = "Intro.\n\n#table(\n  columns: 2,\n  table.header[Name][Age],\n  [Ann], [32],\n  [Bo], [41],\n)\n";
+
+/// A year over two rows, and a total over two columns.
+const MERGED: &str = "#table(\n  columns: (auto, 1fr, 1fr),\n  align: (left, right, right),\n  table.header(table.cell(colspan: 2)[When], [Boats]),\n  table.cell(rowspan: 2)[2024], [May], [12],\n  [June], [14],\n  table.cell(colspan: 2)[Total], [26],\n)\n";
 
 fn open(s: &str) -> Document {
     Document::open(s, Config::default())
@@ -11,199 +15,429 @@ fn open(s: &str) -> Document {
 fn call(doc: &Document) -> std::ops::Range<usize> {
     let s = doc.source();
     let start = s.find("#table").or_else(|| s.find("#grid")).unwrap();
-    start..s[start..].find("\n)").unwrap() + start + 2
+    let end = s[start..].find("\n)").map(|at| start + at + 2);
+    start..end.unwrap_or(s.trim_end().len())
 }
 
-fn edit(src: &str, f: impl Fn(&Document) -> Result<quoin_source::Patch, EditError>) -> String {
+/// The document after `change`, with `|` where the cursor goes.
+#[track_caller]
+fn after(src: &str, row: usize, column: usize, change: C) -> String {
     let mut doc = open(src);
-    let patch = f(&doc).unwrap();
+    let (patch, caret) = doc.change_table(call(&doc), row, column, change).unwrap();
     let undo = doc
         .apply(&patch)
         .unwrap_or_else(|e| panic!("{e:?}: {patch:?}"));
-    assert_eq!(doc.error_count(), 0);
-    let after = doc.source().to_string();
+    assert_eq!(doc.error_count(), 0, "{}", doc.source());
+    let mut out = doc.source().to_string();
+    out.insert(caret, '|');
     doc.apply(&undo).unwrap();
     assert_eq!(doc.source(), src, "undo restores the table");
-    after
+    out
+}
+
+/// The cells after `change`, without what is before them.
+#[track_caller]
+fn cells(src: &str, row: usize, column: usize, change: C) -> String {
+    let out = after(src, row, column, change);
+    let (_, cells) = out.split_once("columns: ").unwrap();
+    cells.to_string()
+}
+
+fn refused(src: &str, row: usize, column: usize, change: C) -> EditError {
+    let doc = open(src);
+    doc.change_table(call(&doc), row, column, change)
+        .unwrap_err()
 }
 
 #[test]
 fn rows_are_added_on_their_own_lines() {
-    let out = edit(TABLE, |d| d.table_add_row(call(d), Some(0)));
     assert_eq!(
-        out,
-        "Intro.\n\n#table(\n  columns: 2,\n  table.header[Name][Age],\n  [Ann], [32],\n  [], [],\n  [Bo], [41],\n)\n"
+        after(TABLE, 1, 1, C::RowBelow),
+        "Intro.\n\n#table(\n  columns: 2,\n  table.header[Name][Age],\n  [Ann], [32],\n  [], [|],\n  [Bo], [41],\n)\n"
     );
-    let out = edit(TABLE, |d| d.table_add_row(call(d), None));
-    assert!(
-        out.contains("table.header[Name][Age],\n  [], [],\n  [Ann]"),
-        "{out}"
-    );
-    let out = edit(TABLE, |d| d.table_add_row(call(d), Some(1)));
-    assert!(out.contains("[Bo], [41],\n  [], [],\n)"), "{out}");
+    // Under the header is the first of the other rows.
+    for (row, change) in [(0, C::RowBelow), (1, C::RowAbove)] {
+        let out = after(TABLE, row, 0, change);
+        assert!(out.contains("[Age],\n  [|], [],\n  [Ann]"), "{out}");
+    }
+    let out = after(TABLE, 2, 0, C::RowBelow);
+    assert!(out.contains("[Bo], [41],\n  [|], [],\n)"), "{out}");
+    let out = after(TABLE, 0, 0, C::RowAbove);
+    assert!(out.contains("table.header[|][][Name][Age],\n"), "{out}");
 }
 
 #[test]
 fn rows_are_added_inline_when_written_inline() {
     let src = "#table(columns: 2, [a], [b], [c], [d])\n";
-    let mut doc = open(src);
-    let call = 0..src.find(")\n").unwrap() + 1;
-    let p = doc.table_add_row(call, Some(0)).unwrap();
-    doc.apply(&p).unwrap();
     assert_eq!(
-        doc.source(),
-        "#table(columns: 2, [a], [b], [], [], [c], [d])\n"
+        after(src, 0, 0, C::RowBelow),
+        "#table(columns: 2, [a], [b], [|], [], [c], [d])\n"
+    );
+    let src = "#table(columns: 2, table.header[A][B])\n";
+    assert_eq!(
+        after(src, 0, 1, C::RowBelow),
+        "#table(columns: 2, table.header[A][B], [], [|])\n"
     );
 }
 
 #[test]
 fn rows_are_deleted() {
-    let out = edit(TABLE, |d| d.table_delete_row(call(d), 0));
+    let out = after(TABLE, 1, 1, C::DeleteRow);
+    assert!(out.contains("[Age],\n  [Bo], [|41],\n)"), "{out}");
+    let out = after(TABLE, 2, 0, C::DeleteRow);
+    assert!(out.contains("[|Ann], [32],\n)"), "{out}");
+    let out = after(TABLE, 0, 0, C::DeleteRow);
+    assert!(out.contains("columns: 2,\n  [|Ann], [32],"), "{out}");
+    assert_eq!(refused(TABLE, 3, 0, C::DeleteRow), EditError::OutOfBounds);
+    let one = "#table(columns: 2, [a], [b])\n";
+    assert_eq!(refused(one, 0, 0, C::DeleteRow), EditError::NoNeighbour);
+    let under = "#table(\n  columns: 2,\n  table.header[A][B],\n  [a], [b],\n)\n";
+    let out = after(under, 1, 1, C::DeleteRow);
+    assert!(out.ends_with("table.header[A][|B],\n)\n"), "{out}");
+}
+
+#[test]
+fn columns_come_and_go_with_their_heading() {
+    assert_eq!(
+        cells(TABLE, 1, 0, C::ColumnAfter),
+        "3,\n  table.header[Name][][Age],\n  [Ann], [|], [32],\n  [Bo], [], [41],\n)\n"
+    );
+    assert_eq!(
+        cells(TABLE, 0, 0, C::ColumnBefore),
+        "3,\n  table.header[|][Name][Age],\n  [], [Ann], [32],\n  [], [Bo], [41],\n)\n"
+    );
+    assert_eq!(
+        cells(TABLE, 1, 0, C::DeleteColumn),
+        "1,\n  table.header[Age],\n  [|32],\n  [41],\n)\n"
+    );
+    assert_eq!(
+        cells(TABLE, 1, 1, C::DeleteColumn),
+        "1,\n  table.header[Name],\n  [|Ann],\n  [Bo],\n)\n"
+    );
+    let one = "#table(\n  columns: 1,\n  [a],\n)\n";
+    assert_eq!(refused(one, 0, 0, C::DeleteColumn), EditError::NoNeighbour);
+}
+
+#[test]
+fn settings_for_each_column_follow_the_columns() {
+    let src =
+        "#table(\n  columns: (1fr, auto),\n  align: (left, right),\n  fill: red,\n  [a], [b],\n)\n";
+    let out = after(src, 0, 1, C::ColumnAfter);
     assert!(
-        out.contains("table.header[Name][Age],\n  [Bo], [41],\n)"),
+        out.contains(
+            "(1fr, auto, auto),\n  align: (left, right, right),\n  fill: red,\n  [a], [b], [|],"
+        ),
         "{out}"
     );
-    let out = edit(TABLE, |d| d.table_delete_row(call(d), 1));
-    assert!(out.contains("[Ann], [32],\n)"), "{out}");
-    let doc = open(TABLE);
-    assert_eq!(
-        doc.table_delete_row(call(&doc), 2).unwrap_err(),
-        EditError::OutOfBounds
+    let out = after(src, 0, 1, C::DeleteColumn);
+    assert!(
+        out.contains("(1fr,),\n  align: (left,),\n  fill: red,\n  [|a],\n)"),
+        "{out}"
+    );
+    let out = after(src, 0, 0, C::ColumnRight);
+    assert!(
+        out.contains("(auto, 1fr),\n  align: (right, left),\n  fill: red,\n  [b], [|a],"),
+        "{out}"
     );
 }
 
 #[test]
-fn columns_are_added_and_deleted() {
-    let out = edit(TABLE, |d| d.table_add_column(call(d), Some(0)));
-    assert!(out.contains("columns: 3,"), "{out}");
-    assert!(out.contains("[Ann], [], [32],\n  [Bo], [], [41],"), "{out}");
-    let out = edit(TABLE, |d| d.table_add_column(call(d), None));
-    assert!(out.contains("[], [Ann], [32],\n  [], [Bo], [41],"), "{out}");
-    let out = edit(TABLE, |d| d.table_delete_column(call(d), 0));
-    assert!(out.contains("columns: 1,"), "{out}");
-    assert!(out.contains("[32],\n  [41],"), "{out}");
-    let out = edit(TABLE, |d| d.table_delete_column(call(d), 1));
-    assert!(out.contains("[Ann],\n  [Bo],"), "{out}");
-}
-
-#[test]
-fn width_arrays_follow_the_columns() {
-    let src = "#table(\n  columns: (1fr, auto),\n  [a], [b],\n)\n";
-    let out = edit(src, |d| d.table_add_column(call(d), Some(1)));
-    assert!(out.contains("columns: (1fr, auto, auto),"), "{out}");
-    assert!(out.contains("[a], [b], [],"), "{out}");
-    let out = edit(src, |d| d.table_delete_column(call(d), 1));
-    assert!(out.contains("columns: (1fr,),"), "{out}");
-    assert!(out.contains("[a],\n)"), "{out}");
-}
-
-#[test]
-fn grids_work_too_and_odd_tables_are_refused() {
-    let src = "#grid(\n  columns: 2,\n  [a], [b],\n)\n";
-    let out = edit(src, |d| d.table_add_row(call(d), Some(0)));
-    assert!(out.contains("[a], [b],\n  [], [],\n)"), "{out}");
-
-    let merged = "#table(\n  columns: 2,\n  table.cell(colspan: 2)[a],\n)\n";
-    let doc = open(merged);
+fn merged_cells_reach_over_what_is_added() {
+    // A row in the middle of the year.
     assert_eq!(
-        doc.table_add_row(call(&doc), Some(0)).unwrap_err(),
-        EditError::Locked
+        cells(MERGED, 1, 1, C::RowBelow),
+        "(auto, 1fr, 1fr),\n  align: (left, right, right),\n  table.header(table.cell(colspan: 2)[When], [Boats]),\n  table.cell(rowspan: 3)[2024], [May], [12],\n  [|], [],\n  [June], [14],\n  table.cell(colspan: 2)[Total], [26],\n)\n"
     );
-
-    let computed = "#table(\n  columns: n,\n  [a], [b],\n)\n";
-    let doc = open(computed);
-    assert!(doc.table_add_row(call(&doc), Some(0)).is_err());
-
-    let one = "#table(\n  columns: 1,\n  [a],\n)\n";
-    let doc = open(one);
+    // Below the whole of it.
+    let out = cells(MERGED, 1, 0, C::RowBelow);
+    assert!(
+        out.contains("[June], [14],\n  [|], [], [],\n  table.cell(colspan: 2)"),
+        "{out}"
+    );
     assert_eq!(
-        doc.table_delete_column(call(&doc), 0).unwrap_err(),
-        EditError::NoNeighbour
+        cells(MERGED, 2, 1, C::ColumnBefore),
+        "(auto, auto, 1fr, 1fr),\n  align: (left, right, right, right),\n  table.header(table.cell(colspan: 3)[When], [Boats]),\n  table.cell(rowspan: 2)[2024], [], [May], [12],\n  [|], [June], [14],\n  table.cell(colspan: 3)[Total], [26],\n)\n"
+    );
+    // The year goes on in the row that is left.
+    let out = cells(MERGED, 1, 1, C::DeleteRow);
+    assert!(
+        out.contains("[Boats]),\n  [2024], [|June], [14],\n  table"),
+        "{out}"
+    );
+    let out = cells(MERGED, 1, 0, C::DeleteColumn);
+    assert!(
+        out.contains(
+            "table.header([When], [Boats]),\n  [|May], [12],\n  [June], [14],\n  [Total], [26],"
+        ),
+        "{out}"
     );
 }
 
 #[test]
-fn a_table_with_no_body_rows_gets_its_first() {
-    let src = "#table(columns: 2, table.header[A][B])\n";
-    let mut doc = open(src);
-    let call = 0..src.find(")\n").unwrap() + 1;
-    let p = doc.table_add_row(call, None).unwrap();
-    doc.apply(&p).unwrap();
-    assert_eq!(
-        doc.source(),
-        "#table(columns: 2, table.header[A][B], [], [])\n"
+fn rows_and_columns_change_places() {
+    let out = after(TABLE, 2, 1, C::RowUp);
+    assert!(out.contains("[Bo], [|41],\n  [Ann], [32],\n)"), "{out}");
+    let out = after(TABLE, 1, 0, C::RowDown);
+    assert!(out.contains("[Bo], [41],\n  [|Ann], [32],\n)"), "{out}");
+    let out = after(TABLE, 0, 1, C::ColumnLeft);
+    assert!(
+        out.contains("table.header[|Age][Name],\n  [32], [Ann],\n  [41], [Bo],"),
+        "{out}"
+    );
+    // Neither into the header nor off the end.
+    assert_eq!(refused(TABLE, 1, 0, C::RowUp), EditError::NoNeighbour);
+    assert_eq!(refused(TABLE, 2, 0, C::RowDown), EditError::NoNeighbour);
+    assert_eq!(refused(TABLE, 1, 1, C::ColumnRight), EditError::NoNeighbour);
+}
+
+#[test]
+fn what_is_merged_moves_as_one() {
+    // The total goes above both months of the year.
+    let up = after(MERGED, 3, 0, C::RowUp);
+    assert!(
+        up.contains(
+            "[|Total], [26],\n  table.cell(rowspan: 2)[2024], [May], [12],\n  [June], [14],\n)"
+        ),
+        "{up}"
+    );
+    // And the year goes below it, from either of its rows.
+    let down = after(MERGED, 1, 0, C::RowDown);
+    assert_eq!(down.replace('|', ""), up.replace('|', ""));
+    let down = after(MERGED, 2, 2, C::RowDown);
+    assert!(down.contains("[June], [|14],\n)"), "{down}");
+    // Its months change places inside it.
+    let months = after(MERGED, 2, 1, C::RowUp);
+    assert!(
+        months.contains("table.cell(rowspan: 2)[2024], [|June], [14],\n  [May], [12],"),
+        "{months}"
+    );
+    // The two columns under one heading go together past the third.
+    let boats = after(MERGED, 1, 1, C::ColumnRight);
+    assert!(boats.contains("columns: (1fr, auto, 1fr)"), "{boats}");
+    assert!(boats.contains("align: (right, left, right)"), "{boats}");
+    assert!(
+        boats.contains("table.header([Boats], table.cell(colspan: 2)[When]),\n  [12], table.cell(rowspan: 2)[2024], [|May],\n  [14], [June],"),
+        "{boats}"
+    );
+}
+
+#[test]
+fn lines_and_remarks_stay_where_they_are() {
+    let src = "#table(\n  columns: 1,\n  [a],\n  [b],\n  table.hline(),\n  [c], // the total\n  [d],\n)\n";
+    let out = after(src, 0, 0, C::RowDown);
+    assert!(
+        out.contains("[b],\n  [|a],\n  table.hline(),\n  [c], // the"),
+        "{out}"
+    );
+    let out = after(src, 1, 0, C::RowBelow);
+    assert!(
+        out.contains("[b],\n  table.hline(),\n  [|],\n  [c],"),
+        "{out}"
     );
 }
 
 /// Issue #18: the first row becomes the header row and back.
 #[test]
 fn header_rows_turn_on_and_off() {
-    let plain = "#table(columns: 2, [Name], [Age], [Ann], [32])\n";
-    let src = format!("Intro.\n\n{plain}");
-    let call = |d: &Document| {
-        let s = d.source();
-        let start = s.find("#table").unwrap();
-        start..s.trim_end().len()
-    };
-    let on = edit(&src, |d| d.table_set_header(call(d), true));
-    assert!(
-        on.ends_with("#table(columns: 2, table.header([Name], [Age]), [Ann], [32])\n"),
-        "{on}"
-    );
-    let off = edit(&on, |d| d.table_set_header(call(d), false));
-    assert_eq!(off, src);
-    // The layout in TABLE writes the header with trailing blocks.
-    let off = edit(TABLE, |d| d.table_set_header(call(d), false));
-    assert!(off.contains("  [Name], [Age],\n  [Ann], [32],"), "{off}");
-    // A second header is refused, and so is unwrapping one with settings.
-    let doc = open(TABLE);
+    let src = "#table(columns: 2, [Name], [Age], [Ann], [32])\n";
+    let on = after(src, 1, 1, C::Header);
     assert_eq!(
-        doc.table_set_header(call(&doc), true),
-        Err(EditError::WrongKind)
+        on,
+        "#table(columns: 2, table.header([Name], [|Age]), [Ann], [32])\n"
     );
-    let doc = open("#table(columns: 1, table.header(repeat: false)[A], [b])\n");
-    let c = 0..doc.source().trim_end().len();
-    assert_eq!(doc.table_set_header(c, false), Err(EditError::Locked));
+    let on = on.replace('|', "");
+    assert_eq!(after(&on, 0, 1, C::Header).replace('|', ""), src);
+    // The layout in TABLE writes the header with trailing blocks.
+    let off = after(TABLE, 0, 0, C::Header);
+    assert!(off.contains("  [|Name], [Age],\n  [Ann], [32],"), "{off}");
+    let set = "#table(columns: 1, table.header(repeat: false)[A], [b])\n";
+    assert_eq!(refused(set, 0, 0, C::Header), EditError::Locked);
 }
 
-/// Issue #18: cells merge to the right and split back.
+/// Issue #18: cells merge and split back.
 #[test]
 fn cells_merge_and_split() {
     let src = "#table(columns: 3, [a], [b], [c], [d], [], [f])\n";
-    let call = |d: &Document| 0..d.source().trim_end().len();
-    let merged = edit(src, |d| d.table_merge_right(call(d), 0, 0));
+    let right = after(src, 0, 0, C::MergeRight);
     assert_eq!(
-        merged,
-        "#table(columns: 3, table.cell(colspan: 2)[a b], [c], [d], [], [f])\n"
+        right,
+        "#table(columns: 3, table.cell(colspan: 2)[|a b], [c], [d], [], [f])\n"
     );
+    let right = right.replace('|', "");
     // A merged cell merges again, and an empty neighbour adds no space.
-    let wider = edit(&merged, |d| d.table_merge_right(call(d), 0, 0));
+    let wider = after(&right, 0, 0, C::MergeRight);
     assert!(
-        wider.contains("table.cell(colspan: 3)[a b c], [d]"),
+        wider.contains("table.cell(colspan: 3)[|a b c], [d]"),
         "{wider}"
     );
-    let second_row = edit(&merged, |d| d.table_merge_right(call(d), 1, 0));
+    let second = after(&right, 1, 0, C::MergeRight);
     assert!(
-        second_row.contains("[c], table.cell(colspan: 2)[d], [f]"),
-        "{second_row}"
+        second.contains("[c], table.cell(colspan: 2)[|d], [f]"),
+        "{second}"
     );
-    // Nothing to the right of the last column.
-    let doc = open(&merged);
+    assert_eq!(refused(&right, 0, 2, C::MergeRight), EditError::NoNeighbour);
+    let split = after(&right, 0, 1, C::Split);
+    assert_eq!(split, "#table(columns: 3, [|a b], [], [c], [d], [], [f])\n");
+    assert_eq!(refused(src, 0, 0, C::Split), EditError::WrongKind);
+
+    let down = after(src, 0, 0, C::MergeDown);
     assert_eq!(
-        doc.table_merge_right(call(&doc), 0, 2),
-        Err(EditError::NoNeighbour)
+        down,
+        "#table(columns: 3, table.cell(rowspan: 2)[|a d], [b], [c], [], [f])\n"
     );
-    // Rows and columns refuse a table with merged cells.
+    let down = down.replace('|', "");
+    let split = after(&down, 1, 0, C::Split);
+    assert_eq!(split, "#table(columns: 3, [|a d], [b], [c], [], [], [f])\n");
+    assert_eq!(refused(&down, 0, 0, C::MergeRight), EditError::Merged);
+    // The heading and the row under it are apart.
+    assert_eq!(refused(TABLE, 0, 0, C::MergeDown), EditError::NoNeighbour);
+    let head = after(TABLE, 0, 0, C::MergeRight);
+    assert!(
+        head.contains("table.header(table.cell(colspan: 2)[|Name Age]),\n"),
+        "{head}"
+    );
+    // A list keeps to its lines, and code keeps its sign.
+    let odd = "#table(columns: 3, [x], [\n  - y\n], strong[z])\n";
+    let out = after(odd, 0, 0, C::MergeRight);
+    assert!(out.contains("[|x\n\n  - y\n], strong"), "{out}");
+    let out = after(odd, 0, 1, C::MergeRight);
+    assert!(out.contains("- y\n\n#strong[z]]"), "{out}");
+}
+
+#[test]
+fn columns_stand_to_one_side() {
     assert_eq!(
-        doc.table_add_row(call(&doc), Some(0)),
-        Err(EditError::Locked)
+        cells(TABLE, 1, 1, C::AlignRight),
+        "2,\n  align: (auto, right),\n  table.header[Name][Age],\n  [Ann], [|32],\n  [Bo], [41],\n)\n"
     );
-    // Split puts the text in the first cell and empties the rest.
-    let split = edit(&merged, |d| d.table_split_cell(call(d), 0, 0));
-    assert_eq!(split, "#table(columns: 3, [a b], [], [c], [d], [], [f])\n");
+    let inline = "#table(columns: 2, align: center + horizon, [a], [b])\n";
+    assert_eq!(
+        after(inline, 0, 0, C::AlignLeft),
+        "#table(columns: 2, align: (left + horizon, center + horizon), [|a], [b])\n"
+    );
+    // A cell with a side of its own goes along.
+    let own = "#table(columns: 2, table.cell(align: right + top, fill: red)[a], [b])\n";
+    assert_eq!(
+        after(own, 0, 0, C::AlignCentre),
+        "#table(columns: 2, align: (center, auto), table.cell(align: center + top, fill: red)[|a], [b])\n"
+    );
+    let worked = "#table(columns: 1, align: (x, y) => left, [a])\n";
+    assert_eq!(refused(worked, 0, 0, C::AlignRight), EditError::Locked);
+}
+
+#[test]
+fn rows_are_sorted_by_a_column() {
+    let src = "#table(\n  columns: 2,\n  table.header[Port][Boats],\n  [dover], [1,200],\n  [Cowes], [],\n  [Hull], [90],\n)\n";
+    let out = cells(src, 1, 1, C::SortUp);
+    assert!(
+        out.ends_with("[Hull], [90],\n  [dover], [|1,200],\n  [Cowes], [],\n)\n"),
+        "{out}"
+    );
+    let out = cells(src, 0, 1, C::SortDown);
+    assert!(
+        out.contains("[|Boats],\n  [dover], [1,200],\n  [Hull], [90],\n  [Cowes]"),
+        "{out}"
+    );
+    let out = cells(src, 3, 0, C::SortUp);
+    assert!(
+        out.contains("[Cowes], [],\n  [dover], [1,200],\n  [|Hull], [90],"),
+        "{out}"
+    );
+    assert_eq!(refused(MERGED, 1, 0, C::SortUp), EditError::Merged);
+}
+
+#[test]
+fn grids_work_too_and_odd_tables_are_refused() {
+    let src = "#grid(\n  columns: 2,\n  [a], [b],\n)\n";
+    let out = after(src, 0, 0, C::RowBelow);
+    assert!(out.contains("[a], [b],\n  [|], [],\n)"), "{out}");
+    let out = after(src, 0, 0, C::MergeRight);
+    assert!(out.contains("grid.cell(colspan: 2)[|a b],\n)"), "{out}");
+    for odd in [
+        "#table(\n  columns: n,\n  [a], [b],\n)\n",
+        "#table(\n  columns: 2,\n  ..rows,\n)\n",
+        "#table(\n  columns: 2,\n  table.cell(x: 1)[a], [b],\n)\n",
+        "#table(\n  columns: 2,\n  table.cell(colspan: 3)[a],\n)\n",
+    ] {
+        assert_eq!(refused(odd, 0, 0, C::RowBelow), EditError::Locked, "{odd}");
+    }
+    // Typst leaves the end of the last row empty, and so it is filled.
+    let short = "#table(\n  columns: 2,\n  [a], [b],\n  [c],\n)\n";
+    let out = after(short, 1, 0, C::RowBelow);
+    assert!(out.contains("[c], [],\n  [|], [],\n)"), "{out}");
+}
+
+#[test]
+fn a_footer_follows_its_columns() {
+    let src = "#table(\n  columns: 2,\n  [a], [b],\n  table.footer[Sum][2],\n)\n";
+    let out = after(src, 0, 0, C::ColumnRight);
+    assert!(
+        out.contains("[b], [|a],\n  table.footer[2][Sum],\n)"),
+        "{out}"
+    );
+    let out = after(src, 0, 0, C::RowBelow);
+    assert!(
+        out.contains("[a], [b],\n  [|], [],\n  table.footer"),
+        "{out}"
+    );
+}
+
+#[test]
+fn cells_in_brackets_behind_the_call_go_among_the_others() {
+    let src = "#table(columns: 2)[a][b][c][d]\n";
+    assert_eq!(
+        after(src, 1, 0, C::RowBelow),
+        "#table(columns: 2, [a], [b], [c], [d], [|], [])\n"
+    );
+    let src =
+        "#table(\n  columns: 2,\n  table.header(repeat: false)[Name][Age],\n  [Ann], [32],\n)\n";
+    assert_eq!(
+        after(src, 1, 1, C::ColumnAfter),
+        "#table(\n  columns: 3,\n  table.header(repeat: false, [Name], [Age], []),\n  [Ann], [32], [|],\n)\n"
+    );
+    // A cell that is a call of its own stays one.
+    let src = "#table(columns: 1, link(\"https://a.org\")[a], [b])\n";
+    let out = after(src, 1, 0, C::RowUp);
+    assert!(out.contains("[|b], link(\"https://a.org\")[a])"), "{out}");
+}
+
+#[test]
+fn a_header_under_other_rows_is_left_alone() {
+    let src = "#table(columns: 2, [Title], [], table.header[A][B], [1], [2])\n";
+    for change in [C::RowBelow, C::AlignRight, C::ColumnAfter] {
+        assert_eq!(refused(src, 0, 0, change), EditError::Locked);
+    }
+    let src = "#table(columns: 1, table.footer[A], [1])\n";
+    assert_eq!(refused(src, 0, 0, C::RowBelow), EditError::Locked);
     let doc = open(src);
-    assert_eq!(
-        doc.table_split_cell(call(&doc), 0, 0),
-        Err(EditError::WrongKind)
+    let at = src.find("[1").unwrap() + 1;
+    assert!(doc.fill_cells(at, &[(0, 0, "x".into())]).is_err());
+}
+
+#[test]
+fn a_header_with_lines_stays_as_written() {
+    let src = "#table(\n  columns: 2,\n  table.header([A], [B], table.hline()),\n  [1], [2],\n)\n";
+    let out = after(src, 1, 0, C::RowBelow);
+    assert!(
+        out.contains("table.header([A], [B], table.hline()),\n  [1], [2],\n  [|], [],\n)"),
+        "{out}"
+    );
+    let out = after(src, 0, 1, C::AlignRight);
+    assert!(
+        out.contains("table.header([A], [|B], table.hline())"),
+        "{out}"
+    );
+    // A column would have to go in the header too.
+    assert_eq!(refused(src, 1, 0, C::ColumnAfter), EditError::Locked);
+    assert_eq!(refused(src, 0, 0, C::Header), EditError::Locked);
+}
+
+#[test]
+fn lines_stay_under_rows_that_are_merged_downwards() {
+    let src = "#table(\n  columns: 2,\n  table.cell(rowspan: 2)[a], table.cell(rowspan: 2)[b],\n  table.hline(),\n  [c], [d],\n)\n";
+    let out = after(src, 2, 1, C::RowBelow);
+    assert!(
+        out.contains("[b],\n  table.hline(),\n  [c], [d],\n  [], [|],"),
+        "{out}"
     );
 }

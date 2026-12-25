@@ -14,7 +14,7 @@ use quoin_source::{
     Across, BlockKind, BlockView, Border, Colour, Config, Counted, Counting, Counts, DataItem,
     DataUse, Document, Dressing, EditError, Entry, EntryUse, FramePicture, Geometry, Layer, Listed,
     Listing, Look, MARKS, NextPage, Note, Patch, PhraseError, PictureLook, Running, Side, Slot,
-    Stands, Styles, Take, Target,
+    Stands, Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -214,47 +214,14 @@ pub enum Edit {
         name: String,
         value: String,
     },
-    /// Adds an empty row to the table at `from..to` after body row `after`,
-    /// or first when `after` is missing.
-    AddRow {
-        from: usize,
-        to: usize,
-        after: Option<usize>,
-    },
-    DeleteRow {
-        from: usize,
-        to: usize,
-        row: usize,
-    },
-    AddColumn {
-        from: usize,
-        to: usize,
-        after: Option<usize>,
-    },
-    DeleteColumn {
-        from: usize,
-        to: usize,
-        column: usize,
-    },
-    /// Makes the first row the header row, or turns it back.
-    SetHeader {
-        from: usize,
-        to: usize,
-        on: bool,
-    },
-    /// Merges the cell at body `row`, `column` with the one to its right.
-    MergeRight {
+    /// Changes the table at `from..to` from the cell at `row` and `column`,
+    /// which are counted from the top of its header.
+    ChangeTable {
         from: usize,
         to: usize,
         row: usize,
         column: usize,
-    },
-    /// Splits a merged cell back into single cells.
-    SplitCell {
-        from: usize,
-        to: usize,
-        row: usize,
-        column: usize,
+        change: TableChange,
     },
     /// Replaces the locked piece at exactly `from..to` with `text`: the
     /// locked-block drawer's edit.
@@ -1195,7 +1162,10 @@ impl EditorDoc {
             // Made through [`EditorDoc::assistant`], which knows what it is.
             Edit::Assistant { .. } => return Err("That change is no longer asked for.".into()),
             Edit::InsertText { at, text } => d.insert_text(*at, text),
-            Edit::PasteText { at, text } => d.paste_text(*at, text),
+            Edit::PasteText { at, text } => crate::clip::paste(d, *at, &[], text).map(|made| {
+                set_caret = made.1;
+                made.0
+            }),
             Edit::PasteRich { at, blocks, text } => {
                 crate::clip::paste(d, *at, blocks, text).map(|(patch, caret)| {
                     set_caret = caret;
@@ -1436,25 +1406,16 @@ impl EditorDoc {
                 name,
                 value,
             } => d.set_named_arg(range(*from, *to), name, value),
-            Edit::AddRow { from, to, after } => d.table_add_row(range(*from, *to), *after),
-            Edit::DeleteRow { from, to, row } => d.table_delete_row(range(*from, *to), *row),
-            Edit::AddColumn { from, to, after } => d.table_add_column(range(*from, *to), *after),
-            Edit::DeleteColumn { from, to, column } => {
-                d.table_delete_column(range(*from, *to), *column)
-            }
-            Edit::SetHeader { from, to, on } => d.table_set_header(range(*from, *to), *on),
-            Edit::MergeRight {
+            Edit::ChangeTable {
                 from,
                 to,
                 row,
                 column,
-            } => d.table_merge_right(range(*from, *to), *row, *column),
-            Edit::SplitCell {
-                from,
-                to,
-                row,
-                column,
-            } => d.table_split_cell(range(*from, *to), *row, *column),
+                change,
+            } => with_caret(
+                d.change_table(range(*from, *to), *row, *column, *change),
+                &mut set_caret,
+            ),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
             Edit::InsertPicture {
                 at,
@@ -1708,7 +1669,7 @@ impl EditorDoc {
             Edit::SetContents { .. } | Edit::SetPageBreak { .. } => {
                 Some(patch.range.start + patch.text.len())
             }
-            Edit::OpenSlot { .. } => set_caret,
+            Edit::OpenSlot { .. } | Edit::ChangeTable { .. } => set_caret,
             _ => None,
         });
         // Bold, italic and the like keep the same words selected, wherever
@@ -1731,6 +1692,7 @@ impl EditorDoc {
                 | Edit::ReadyReferences { .. }
                 | Edit::MoveToSlot { .. }
                 | Edit::MoveBlocks { .. }
+                | Edit::ChangeTable { .. }
         );
         let mut run = Run::of(edit, self.doc.source(), caret, now);
         // A list, a heading or a dash comes of the signs before a space, and
@@ -2031,6 +1993,12 @@ pub(crate) fn describe(e: EditError) -> String {
         }
         EditError::MultiLine => {
             "Only a paragraph, heading or list item on one line can become another kind.".into()
+        }
+        EditError::Merged => {
+            "Merged cells are in the way of that. Split them first, then merge them again.".into()
+        }
+        EditError::PastFooter => {
+            "Those rows do not fit in the last one, which is a footer. Paste them in a row above it.".into()
         }
         EditError::NoNeighbour => "There is nothing next to it to do that with.".into(),
         EditError::BadLevel => "Headings go from level 1 to 6.".into(),
@@ -2811,7 +2779,7 @@ mod tests {
         let table = v.source.find("#table").unwrap();
         let end = v.source.trim_end().len();
         let e: Edit = serde_json::from_value(serde_json::json!({
-            "op": "addRow", "from": table, "to": end, "after": 0
+            "op": "changeTable", "from": table, "to": end, "row": 0, "column": 0, "change": "rowBelow"
         }))
         .unwrap();
         let v = doc.edit(&e).unwrap();
@@ -2845,19 +2813,19 @@ mod tests {
         };
         let s = run(
             &mut doc,
-            serde_json::json!({"op": "setHeader", "from": 0, "to": to, "on": true}),
+            serde_json::json!({"op": "changeTable", "from": 0, "to": to, "row": 0, "column": 0, "change": "header"}),
         );
         assert!(s.contains("table.header([a], [b]), [c], [d]"), "{s}");
         let to = s.trim_end().len();
         let s = run(
             &mut doc,
-            serde_json::json!({"op": "mergeRight", "from": 0, "to": to, "row": 0, "column": 0}),
+            serde_json::json!({"op": "changeTable", "from": 0, "to": to, "row": 1, "column": 0, "change": "mergeRight"}),
         );
         assert!(s.contains("table.cell(colspan: 2)[c d])"), "{s}");
         let to = s.trim_end().len();
         let s = run(
             &mut doc,
-            serde_json::json!({"op": "splitCell", "from": 0, "to": to, "row": 0, "column": 0}),
+            serde_json::json!({"op": "changeTable", "from": 0, "to": to, "row": 1, "column": 0, "change": "split"}),
         );
         assert!(s.contains("[c d], [])"), "{s}");
     }

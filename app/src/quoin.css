@@ -972,6 +972,12 @@
   }
 }
 
+/* Bold is on, the column stands on the right: a tool says what the words
+   at the cursor already are. */
+[role='toolbar'] [aria-pressed='true'] {
+  background: var(--color-accent-soft);
+}
+
 /* A contrast theme in Windows sets every colour, so a choice shown by its
    shade alone looks like the others. What is chosen takes the theme's own
    colours for that. In this layer it wins over what a control asks for

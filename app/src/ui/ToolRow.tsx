@@ -48,7 +48,7 @@ export function folded(tools: readonly Tool[], width: (id: string) => number, ro
   }, []);
 }
 
-export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[] }) {
+export function ToolRow({ label, tools, more: name = 'More tools', bare = false }: { label: string; tools: readonly Tool[]; /** What a screen reader calls the tools under More. */ more?: string; /** Without the space and the line round it, where something else gives them. */ bare?: boolean }) {
   const row = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   /** How wide each tool is, kept while it is under More. */
@@ -90,7 +90,7 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
   const groups = rest.length > FEW ? [...new Set(rest.map((t) => t.group))] : [undefined];
   const inGroup = (group: string | undefined) => rest.filter((t) => groups.length === 1 || t.group === group);
   return (
-    <div data-part="tools" role="toolbar" aria-label={label} className="border-b border-divider px-7 py-1.5">
+    <div data-part="tools" role="toolbar" aria-label={label} className={bare ? undefined : 'border-b border-divider px-7 py-1.5'}>
       <div ref={row} className="flex items-center gap-1">
         {tools
           .filter((t) => !under.includes(t.id))
@@ -116,7 +116,7 @@ export function ToolRow({ label, tools }: { label: string; tools: readonly Tool[
               More
             </Button>
             {open && (
-              <div id={panel} role="group" aria-label="More tools" onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 flex max-h-[calc(100vh-11rem)] w-max flex-col overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg">
+              <div id={panel} role="group" aria-label={name} onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} className="absolute top-full right-0 z-30 mt-1 flex max-h-[calc(100vh-11rem)] w-max flex-col overflow-y-auto rounded-md border border-divider bg-surface p-1 shadow-lg">
                 {groups.map((group, i) => (
                   <div key={group ?? i} {...(group ? { role: 'group', 'aria-label': group } : {})} className={cx('flex flex-col', i > 0 && 'mt-1 border-t border-divider pt-1')}>
                     {group && (

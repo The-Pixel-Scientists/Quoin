@@ -1,0 +1,562 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "columns",
+                  "range": {
+                    "end": 48,
+                    "start": 31
+                  },
+                  "source": "(1fr, auto, auto)",
+                  "type": "value"
+                },
+                {
+                  "name": "align",
+                  "range": {
+                    "end": 82,
+                    "start": 61
+                  },
+                  "source": "(left, right, center)",
+                  "type": "value"
+                },
+                {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "name": "rowspan",
+                          "range": {
+                            "end": 129,
+                            "start": 128
+                          },
+                          "source": "2",
+                          "type": "value"
+                        },
+                        {
+                          "inlines": [
+                            {
+                              "exact": true,
+                              "marks": [],
+                              "range": {
+                                "end": 135,
+                                "start": 131
+                              },
+                              "text": "Area",
+                              "type": "text"
+                            }
+                          ],
+                          "name": null,
+                          "range": {
+                            "end": 136,
+                            "start": 130
+                          },
+                          "type": "content"
+                        }
+                      ],
+                      "callee": "table.cell",
+                      "name": null,
+                      "range": {
+                        "end": 136,
+                        "start": 108
+                      },
+                      "type": "call"
+                    },
+                    {
+                      "args": [
+                        {
+                          "name": "colspan",
+                          "range": {
+                            "end": 159,
+                            "start": 158
+                          },
+                          "source": "2",
+                          "type": "value"
+                        },
+                        {
+                          "inlines": [
+                            {
+                              "exact": true,
+                              "marks": [],
+                              "range": {
+                                "end": 166,
+                                "start": 161
+                              },
+                              "text": "Score",
+                              "type": "text"
+                            }
+                          ],
+                          "name": null,
+                          "range": {
+                            "end": 167,
+                            "start": 160
+                          },
+                          "type": "content"
+                        }
+                      ],
+                      "callee": "table.cell",
+                      "name": null,
+                      "range": {
+                        "end": 167,
+                        "start": 138
+                      },
+                      "type": "call"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 180,
+                            "start": 176
+                          },
+                          "text": "2024",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 181,
+                        "start": 175
+                      },
+                      "type": "content"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 188,
+                            "start": 184
+                          },
+                          "text": "2025",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 189,
+                        "start": 183
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "callee": "table.header",
+                  "name": null,
+                  "range": {
+                    "end": 196,
+                    "start": 88
+                  },
+                  "type": "call"
+                },
+                {
+                  "args": [
+                    {
+                      "name": "rowspan",
+                      "range": {
+                        "end": 223,
+                        "start": 222
+                      },
+                      "source": "2",
+                      "type": "value"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 230,
+                            "start": 225
+                          },
+                          "text": "North",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 231,
+                        "start": 224
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "callee": "table.cell",
+                  "name": null,
+                  "range": {
+                    "end": 231,
+                    "start": 202
+                  },
+                  "type": "call"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 235,
+                        "start": 234
+                      },
+                      "text": "1",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 236,
+                    "start": 233
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 240,
+                        "start": 239
+                      },
+                      "text": "2",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 241,
+                    "start": 238
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 249,
+                        "start": 248
+                      },
+                      "text": "3",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 250,
+                    "start": 247
+                  },
+                  "type": "content"
+                },
+                {
+                  "args": [
+                    {
+                      "name": "align",
+                      "range": {
+                        "end": 284,
+                        "start": 270
+                      },
+                      "source": "left + horizon",
+                      "type": "value"
+                    },
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 287,
+                            "start": 286
+                          },
+                          "text": "4",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 288,
+                        "start": 285
+                      },
+                      "type": "content"
+                    }
+                  ],
+                  "callee": "table.cell",
+                  "name": null,
+                  "range": {
+                    "end": 288,
+                    "start": 252
+                  },
+                  "type": "call"
+                },
+                {
+                  "args": [],
+                  "callee": "table.hline",
+                  "name": null,
+                  "range": {
+                    "end": 307,
+                    "start": 294
+                  },
+                  "type": "call"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 319,
+                        "start": 314
+                      },
+                      "text": "South",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 320,
+                    "start": 313
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 324,
+                        "start": 323
+                      },
+                      "text": "5",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 325,
+                    "start": 322
+                  },
+                  "type": "content"
+                },
+                {
+                  "inlines": [
+                    {
+                      "exact": true,
+                      "marks": [],
+                      "range": {
+                        "end": 329,
+                        "start": 328
+                      },
+                      "text": "6",
+                      "type": "text"
+                    }
+                  ],
+                  "name": null,
+                  "range": {
+                    "end": 330,
+                    "start": 327
+                  },
+                  "type": "content"
+                },
+                {
+                  "args": [
+                    {
+                      "inlines": [
+                        {
+                          "exact": true,
+                          "marks": [],
+                          "range": {
+                            "end": 353,
+                            "start": 350
+                          },
+                          "text": "All",
+                          "type": "text"
+                        }
+                      ],
+                      "name": null,
+                      "range": {
+                        "end": 354,
+                        "start": 349
+                      },
+                      "type": "content"
+                    },
+                    {
+                      "args": [
+                        {
+                          "name": "colspan",
+                          "range": {
+                            "end": 377,
+                            "start": 376
+                          },
+                          "source": "2",
+                          "type": "value"
+                        },
+                        {
+                          "inlines": [
+                            {
+                              "exact": true,
+                              "marks": [],
+                              "range": {
+                                "end": 381,
+                                "start": 379
+                              },
+                              "text": "21",
+                              "type": "text"
+                            }
+                          ],
+                          "name": null,
+                          "range": {
+                            "end": 382,
+                            "start": 378
+                          },
+                          "type": "content"
+                        }
+                      ],
+                      "callee": "table.cell",
+                      "name": null,
+                      "range": {
+                        "end": 382,
+                        "start": 356
+                      },
+                      "type": "call"
+                    }
+                  ],
+                  "callee": "table.footer",
+                  "name": null,
+                  "range": {
+                    "end": 383,
+                    "start": 336
+                  },
+                  "type": "call"
+                }
+              ],
+              "callee": "table",
+              "name": null,
+              "range": {
+                "end": 388,
+                "start": 11
+              },
+              "type": "call"
+            },
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 408,
+                    "start": 402
+                  },
+                  "text": "Scores",
+                  "type": "text"
+                }
+              ],
+              "name": "caption",
+              "range": {
+                "end": 409,
+                "start": 401
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "figure",
+          "range": {
+            "end": 412,
+            "start": 0
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 412,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 414,
+        "start": 412
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 423,
+            "start": 414
+          },
+          "text": "After it.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 424,
+            "start": 423
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 424,
+        "start": 414
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [
+      1
+    ],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 2,
+    "characters": 15,
+    "words": 3
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {},
+  "source": "#figure(\n  table(\n    columns: (1fr, auto, auto),\n    align: (left, right, center),\n    table.header(\n      table.cell(rowspan: 2)[Area], table.cell(colspan: 2)[Score],\n      [2024], [2025],\n    ),\n    table.cell(rowspan: 2)[North], [1], [2],\n    [3], table.cell(align: left + horizon)[4],\n    table.hline(),\n    [South], [5], [6],\n    table.footer([All], table.cell(colspan: 2)[21]),\n  ),\n  caption: [Scores],\n)\n\nAfter it.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}
