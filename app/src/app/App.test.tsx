@@ -445,11 +445,14 @@ describe('the visual editor (issue #12)', () => {
     expect(read).toHaveBeenCalled();
   });
 
-  it('puts a paragraph in a box by a style that it makes once', async () => {
+  it.each([
+    ['puts a paragraph in a box', 'callout', { name: 'boxed', label: 'Boxed', look: { fill: '#eef2f7' } }],
+    ['sets in the lines of a paragraph after the first', 'hanging', { name: 'hanging-indent', label: 'Hanging indent', look: { hang: 1.27 } }],
+  ])('%s by a style that it makes once', async (_, asked, { name, label, look }) => {
     localStorage.setItem('quoin.mode', 'expert');
     const { backend, edits } = visualBackend();
     const made: WantedStyle[] = [];
-    backend.saveStyle = async (style) => (made.push(style), 'boxed');
+    backend.saveStyle = async (style) => (made.push(style), name);
     const at = new TextEncoder().encode(sample.source.slice(0, sample.source.indexOf('Some '))).length + 2;
     backend.jumpFromClick = async () => ({ kind: 'source', file: 'main.typ', offset: at });
     render(<App backend={backend} />);
@@ -459,10 +462,10 @@ describe('the visual editor (issue #12)', () => {
     await user.click(await waitFor(() => document.querySelector<HTMLElement>('[data-page="0"]')!));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind of block' })).toHaveProperty('value', 'paragraph'));
     await user.keyboard('{Control>}k{/Control}');
-    await user.type(await screen.findByRole('combobox'), 'callout');
+    await user.type(await screen.findByRole('combobox'), asked);
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setParagraphStyle', style: 'boxed' }));
-    expect(made).toMatchObject([{ name: null, label: 'Boxed', paragraph: true, look: { fill: '#eef2f7' } }]);
+    await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setParagraphStyle', style: name }));
+    expect(made).toMatchObject([{ name: null, label, paragraph: true, look }]);
   });
 
   it('asks for alt text on every picture and writes it through the mapper (issue #18)', async () => {

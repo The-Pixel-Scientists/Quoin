@@ -39,6 +39,12 @@ const PROMPTS: &[&str] = &[
     "- One\n\n#prompt[12.]\n- Two\n#prompt[34.]\nThree\n",
 ];
 
+/// Paragraphs with a style (#435).
+const STYLED: &[&str] = &[
+    "#let note(body) = block(body)\n\nOne *two*.\n\n#note[Three _four_ five.]\n\n#note[Six.]\n\nSeven.\n",
+    "#let note(body) = block(body)\n\n#note[One.]\n\n= Head\n\n#note[Two *three*]\n\n- Four\n- Five\n\n#note[Six \\ seven.]\n",
+];
+
 const TYPED: &[&str] = &[
     "a",
     "two words",
@@ -113,6 +119,10 @@ fn runs<'a>(inlines: &'a [Inline], out: &mut Vec<(&'a str, Range<usize>, bool)>)
 fn given<'a>(args: &'a [Arg], out: &mut Vec<(&'a str, Range<usize>, bool)>) {
     for a in args {
         match a {
+            // One can be written in with nothing in it, too.
+            Arg::Content { inlines, range, .. } if inlines.is_empty() => {
+                out.push(("", range.start + 1..range.start + 1, true));
+            }
             Arg::Content { inlines, .. } => runs(inlines, out),
             Arg::Call { args, .. } => given(args, out),
             _ => {}
@@ -363,10 +373,19 @@ fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
     (edit, keeps)
 }
 
+fn styled() -> Config {
+    Config {
+        paragraph_styles: vec!["note".into()],
+        template_functions: vec!["note".into()],
+        ..Config::default()
+    }
+}
+
 /// Edits `source` as `seed` has it, then undoes it all. `made` is told of
 /// each edit that was made, with the text before it and after it.
 fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &str, &str)) {
     let mut dice = Dice(seed * 0x9E37_79B9 + 1);
+    let styles = !config.paragraph_styles.is_empty();
     let mut doc = EditorDoc::with(source, config);
     let mut done = Vec::new();
     for _ in 0..12 {
@@ -476,6 +495,16 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             edits = vec![Edit::SetNumbered { block, on }];
             keeps = true;
         }
+        if styles && dice.upto(5) == 0 {
+            let block = block.map_or(0, |b| b.index);
+            edits = vec![Edit::SetParagraphStyle {
+                block,
+                last: Some(block + dice.upto(4)),
+                selected: (to > at).then_some([at, to]),
+                style: (dice.upto(3) > 0).then(|| "note".into()),
+            }];
+            keeps = true;
+        }
         let mut caret = at;
         for mut edit in edits {
             // What goes in place of a selection goes where the cursor is.
@@ -556,6 +585,9 @@ fn random_keys_lose_no_words() {
             };
             write(source, seed, config, &mut |_, _, _| ());
         }
+        for source in STYLED {
+            write(source, seed, styled(), &mut |_, _, _| ());
+        }
     }
 }
 
@@ -576,8 +608,9 @@ fn random_keys_never_stop_the_pages() {
         errors.map(|d| d.message).collect()
     };
     for seed in 1..=6 {
-        for source in DOCUMENTS {
-            write(source, seed, Config::default(), &mut |edit, was, now| {
+        let plain = DOCUMENTS.iter().map(|d| (d, Config::default()));
+        for (source, config) in plain.chain(STYLED.iter().map(|d| (d, styled()))) {
+            write(source, seed, config, &mut |edit, was, now| {
                 let why = stops(now);
                 assert!(
                     why.is_empty() || !stops(was).is_empty(),

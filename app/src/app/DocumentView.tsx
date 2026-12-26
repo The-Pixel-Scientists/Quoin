@@ -60,7 +60,7 @@ import { ColumnWidthsDialog } from '../editor/visual/ColumnWidthsDialog.tsx';
 import { TableLookDialog } from '../editor/visual/TableLookDialog.tsx';
 import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
 import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
-import { PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
+import { HANGING, PLAIN_LOOK, styleSheet } from '../editor/visual/styleLook.ts';
 import { CitationDialog } from '../editor/visual/CitationDialog.tsx';
 import type { Bibliography } from '../editor/visual/CitationDialog.tsx';
 import type { BlockKind, CellBlock, CellPlace, Citation, ChosenKind, DataUse, Edit, EditorView, EntryUse, Picture, Piece, SectionPlace, SourceRange, Unnamed } from '../editor/visual/model.ts';
@@ -132,7 +132,9 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
 ];
 
 /** The style of a paragraph in a box. */
-const BOXED = { name: 'boxed', label: 'Boxed', fill: '#eef2f7' };
+const BOXED = { name: 'boxed', label: 'Boxed', look: { fill: '#eef2f7' } };
+/** The style of a paragraph with its lines after the first set in, as in a list of references (issue #435). */
+const HUNG = { name: 'hanging-indent', label: 'Hanging indent', look: { hang: HANGING } };
 
 /** What else people call them, for Find anything. */
 const KIND_WORDS: Readonly<Record<string, string>> = {
@@ -827,13 +829,13 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       return e instanceof Error ? e.message : String(e);
     }
     const { from, to, block } = askedAt;
-    const use: Edit | null =
+    const onto =
       style.name !== null ? null
-      : !style.paragraph && to > from ? { op: 'setCharacterStyle', from, to, style: name }
-      : style.paragraph && block !== null && styleable ? { op: 'setParagraphStyle', block, style: name }
+      : !style.paragraph && to > from ? () => applyHere({ op: 'setCharacterStyle', from, to, style: name })
+      : style.paragraph && block !== null && styleable ? () => pane.current?.setStyle(name) ?? null
       : null;
-    const why = use && (await applyHere(use));
-    if (!use || why) {
+    const why = onto && (await onto());
+    if (!onto || why) {
       // The same writing, which may look different now or have one more style to choose.
       const view = await backend.editorView(file, text);
       setShown((s) => (s?.file === file && s.view.source === text ? { file, view } : s));
@@ -842,22 +844,27 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     void changedOnDisk(['quoin-styles.typ']);
     // It is made, so the window has done its work, wherever the style can go.
     if (why) say(`Made ${style.label}, but it could not go on what was selected. ${why}`, 'danger', true);
-    else if (style.name === null && !use) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
+    else if (style.name === null && !onto) say(`Made ${style.label}. Put the cursor in a paragraph or select words to use it.`, 'success');
     return null;
   };
-  /** Puts the paragraph in a shaded box, by a style that the first one makes. */
-  const boxParagraph = async (block: number) => {
-    let style = shown?.view.styles?.paragraph.find((s) => s.name === BOXED.name)?.name;
+  /** Gives the chosen paragraphs a style, or takes theirs away, and says so where they can't have it. */
+  const putStyle = async (style: string | null) => {
+    const why = await pane.current?.setStyle(style);
+    if (why) say(why, 'danger');
+  };
+  /** Gives them a style that the first use of it makes. */
+  const putReady = async (ready: typeof BOXED | typeof HUNG) => {
+    let style = shown?.view.styles?.paragraph.find((s) => s.name === ready.name)?.name;
     let why: string | null = null;
     if (!style)
       try {
-        style = await backend.saveStyle!({ name: null, label: BOXED.label, paragraph: true, look: { ...PLAIN_LOOK, fill: BOXED.fill } });
+        style = await backend.saveStyle!({ name: null, label: ready.label, paragraph: true, look: { ...PLAIN_LOOK, ...ready.look } });
         void changedOnDisk(['quoin-styles.typ']);
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
       }
-    if (style) why = await applyHere({ op: 'setParagraphStyle', block, style });
-    if (why) say(why, 'danger');
+    if (style) await putStyle(style);
+    else if (why) say(why, 'danger');
   };
   const doneAsking = useCallback(() => {
     setAsking(null);
@@ -1734,6 +1741,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             styles={styles}
             place={place}
             selection={() => pane.current?.selection() ?? null}
+            setStyle={(style) => {
+              void putStyle(style);
+              focusWriting();
+            }}
             apply={(e) => {
               void pane.current?.apply(e);
               focusWriting();
@@ -1777,8 +1788,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
       ['Text colour…', 'color font red', () => ask('colour')],
-      backend.saveStyle && styleable && place.style !== BOXED.name && ['Put the paragraph in a box', 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => boxParagraph(place.index)],
-      place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => rowEdit({ op: 'setParagraphStyle', block: place.index, style: null })],
+      backend.saveStyle && styleable && place.style !== BOXED.name && ['Put the paragraph in a box', 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => putReady(BOXED)],
+      place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => putStyle(null)],
+      backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph list of references bibliography works cited harvard apa', () => putReady(HUNG)],
+      place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')],
       ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],

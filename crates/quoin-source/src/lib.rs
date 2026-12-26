@@ -868,7 +868,7 @@ impl Document {
         // The text before `at` stays in its block and the text after it
         // follows the pasted blocks as a paragraph of its own, each still
         // bold or struck through where it was.
-        let (at, closes, opens) = self.split_markup(self.past_label(at), None);
+        let (at, closes, opens) = self.split_lines(self.past_label(at), true);
         let tail = s[at..block.range.end].trim();
         let head_empty = s[block.range.start..at].trim().is_empty();
         let mut text = closes;
@@ -995,7 +995,7 @@ impl Document {
 
     /// The markup that words after a split at `at` start with again.
     pub fn opens_again(&self, at: usize) -> String {
-        self.split_markup(at, None).2
+        self.split_lines(at, false).2
     }
 
     /// Patch to paste plain text at `at`. Blank lines start new paragraphs
@@ -1079,7 +1079,7 @@ impl Document {
         }
         // Bold does not go on over an empty line: each paragraph has its own.
         let (at, closes, opens) = match separator.contains('\n') {
-            true => self.split_markup(at, None),
+            true => self.split_lines(at, false),
             false => (at, String::new(), String::new()),
         };
         let before = self.src.text()[..at].chars().next_back();
@@ -1495,11 +1495,11 @@ impl Document {
         // line and opens it again on the new one; at either end of it the
         // split moves outside (#120).
         let s = self.src.text();
-        let mut split = self.split_markup(at, None);
+        let mut split = self.split_lines(at, false);
         let spaces = s[at..].len() - s[at..].trim_start_matches(' ').len();
         if spaces > 0 {
             // Nothing but a space left in bold is not worth opening it for.
-            let after = self.split_markup(at + spaces, None);
+            let after = self.split_lines(at + spaces, false);
             if after.2.len() < split.2.len() {
                 split = after;
             }
@@ -1770,6 +1770,38 @@ impl Document {
         Ok(self.with_its_label(patch, block, next))
     }
 
+    /// Where the cursor goes when [`Document::join_with_next`] takes away a
+    /// paragraph that has a style and nothing else.
+    pub fn caret_joined(&self, block: usize) -> Option<usize> {
+        let (_, next) = self.joined(block).ok()?;
+        Some(self.joined_to_nothing(block, next)?.1)
+    }
+
+    /// The patch that takes away the one of two neighbours that has a style
+    /// and nothing else, and where the cursor goes.
+    fn joined_to_nothing(&self, block: usize, next: usize) -> Option<(Patch, usize)> {
+        let s = self.src.text();
+        let bare = |i: usize| self.styled_words(i).is_some_and(|w| w.is_empty());
+        let end = |i: usize| {
+            let r = self.blocks[i].range.clone();
+            r.start + s[r].trim_end().len()
+        };
+        let (range, caret) = if bare(next) {
+            let words = self.styled_words(block).map(|w| w.end);
+            (end(block)..end(next), words.unwrap_or(end(block)))
+        } else if bare(block) {
+            let range = self.blocks[block].range.start..self.blocks[next].range.start;
+            let words = self.styled_words(next).map(|w| w.start);
+            let words = words.unwrap_or(self.words_from(&self.blocks[next]));
+            let caret = words - range.len();
+            (range, caret)
+        } else {
+            return None;
+        };
+        let text = String::new();
+        Some((Patch { range, text }, caret))
+    }
+
     /// See [`Document::join_with_next`]. Answers the other block too.
     fn joined(&self, block: usize) -> Result<(Patch, usize), EditError> {
         let b = self.blocks.get(block).ok_or(EditError::OutOfBounds)?;
@@ -1810,8 +1842,15 @@ impl Document {
         // out of one that they are in.
         let apart = |i: usize| match self.after_quotation(i) {
             Some(more) => more.is_empty() || (more.starts_with('<') && more.ends_with('>')),
-            None => self.is_aligned(i) || self.title_words(i).is_some(),
+            None => {
+                self.is_aligned(i)
+                    || self.title_words(i).is_some()
+                    || self.styled_words(i).is_some()
+            }
         };
+        if let Some((patch, _)) = self.joined_to_nothing(block, i) {
+            return Ok((patch, i));
+        }
         if apart(block) || apart(i) {
             let ends = match apart(block) {
                 true => self.words_held(block).ok_or(EditError::NoNeighbour)?.0.end,
@@ -1868,7 +1907,8 @@ impl Document {
         let (words, only) = self
             .quoted_words(block)
             .or_else(|| self.aligned_words(block))
-            .or_else(|| self.title_words(block))?;
+            .or_else(|| self.title_words(block))
+            .or_else(|| Some((self.styled_words(block)?, true)))?;
         let one = typst_syntax::parse(&s[words.clone()]).children().all(|n| {
             let line = matches!(n.kind(), SyntaxKind::Parbreak | SyntaxKind::Heading);
             !line && item_kind(n).is_none()

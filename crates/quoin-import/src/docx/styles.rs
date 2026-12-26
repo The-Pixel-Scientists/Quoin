@@ -39,6 +39,8 @@ pub(super) struct Look {
     pub(super) indent: Option<f64>,
     /// How much further in the first line starts, in centimetres.
     pub(super) first: Option<f64>,
+    /// How much further in the others are.
+    pub(super) hang: Option<f64>,
     pub(super) align: Option<Align>,
     /// It runs from the right.
     pub(super) from_right: Option<bool>,
@@ -102,8 +104,11 @@ impl Look {
                 }
                 "ind" => {
                     out.indent = twips(n, "left").or_else(|| twips(n, "start"));
-                    let hangs = attr(n, "hanging").map(|_| 0.0);
-                    out.first = hangs.or_else(|| twips(n, "firstLine"));
+                    out.hang = twips(n, "hanging");
+                    out.first = out.hang.map(|_| 0.0).or_else(|| twips(n, "firstLine"));
+                    if out.hang.is_none() && out.first.is_some() {
+                        out.hang = Some(0.0);
+                    }
                 }
                 "jc" => {
                     out.align = match attr(n, "val") {
@@ -139,10 +144,16 @@ impl Look {
             bar: self.bar.or(under.bar),
             indent: self.indent.or(under.indent),
             first: self.first.or(under.first),
+            hang: self.hang.or(under.hang),
             align: self.align.or(under.align),
             from_right: self.from_right.or(under.from_right),
             starts_page: self.starts_page.or(under.starts_page),
         }
+    }
+
+    /// How much further in the lines after the first are, where that shows.
+    pub(super) fn hangs(&self) -> Option<f64> {
+        self.hang.filter(|h| (0.2..=10.0).contains(h))
     }
 
     /// This as one of the document's own styles, or `None` when it looks
@@ -169,7 +180,10 @@ impl Look {
             };
             out.fill = hex(&self.fill);
             out.bar = hex(&self.bar);
-            out.indent = self.indent.filter(|i| *i > 0.1);
+            out.hang = self.hangs();
+            // Word measures to the lines after the first.
+            let left = self.indent.map(|i| i - out.hang.unwrap_or(0.0));
+            out.indent = left.filter(|i| *i > 0.1);
         }
         (out != StyleLook::default()).then_some(out)
     }

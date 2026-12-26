@@ -1,6 +1,6 @@
 //! Paragraph and character styles (#17).
 
-use quoin_source::{BlockKind, Config, Document, EditError, Style};
+use quoin_source::{BlockKind, Config, Document, EditError, Patch, Style};
 
 fn config() -> Config {
     let mut cfg = Config::default();
@@ -79,6 +79,27 @@ fn a_style_changes_one_call_and_nothing_else() {
 }
 
 #[test]
+fn several_paragraphs_take_a_style_at_once() {
+    let start = "One.\n\n= Title\n\n#key-point[Two.]\n\n#pagebreak()\n\nThree.\n";
+    let mut doc = open(start);
+    let last = doc.blocks().len() - 1;
+    let src = after(&mut doc, |d| d.set_paragraph_styles(0, last, Some("note")));
+    let all = "#note[One.]\n\n= Title\n\n#note[Two.]\n\n#pagebreak()\n\n#note[Three.]\n";
+    assert_eq!(src, all);
+    let src = after(&mut doc, |d| d.set_paragraph_styles(0, last, None));
+    assert_eq!(src, start.replace("#key-point[Two.]", "Two."));
+    let heading = doc
+        .blocks()
+        .iter()
+        .position(|b| matches!(b.kind, BlockKind::Heading(_)));
+    let only = heading.unwrap();
+    assert_eq!(
+        doc.set_paragraph_styles(only, only + 1, Some("note")),
+        Err(EditError::WrongKind)
+    );
+}
+
+#[test]
 fn only_a_whole_one_paragraph_call_counts_as_styled() {
     for src in [
         "#note[Two\n\nparagraphs]",
@@ -141,4 +162,105 @@ fn a_character_style_inside_a_styled_paragraph_is_found_first() {
         Some("term")
     );
     assert_eq!(doc.paragraph_style(0).as_deref(), Some("note"));
+}
+
+/// `source` after an edit, with `|` where the cursor goes.
+fn with_caret(source: &str, (patch, caret): (Patch, usize)) -> String {
+    let mut doc = open(source);
+    doc.apply(&patch).unwrap();
+    let mut made = doc.source().to_owned();
+    made.insert(caret, '|');
+    made
+}
+
+#[test]
+fn return_goes_on_in_the_same_style() {
+    // #435. The new paragraph was put inside the call, half in it.
+    for (before, after) in [
+        ("#note[One.|]\n", "#note[One.]\n\n#note[|]\n"),
+        (
+            "#note[One.|]\n\nTwo.\n",
+            "#note[One.]\n\n#note[|]\n\nTwo.\n",
+        ),
+        ("#note[One |two.]\n", "#note[One]\n\n#note[|two.]\n"),
+        ("#note[*One |two.*]\n", "#note[*One*]\n\n#note[*|two.*]\n"),
+        ("#note[|One.]\n", "\n\n#note[|One.]\n"),
+        // Again on the empty one ends the style, as it does a list.
+        ("One.\n\n#note[|]\n\nTwo.\n", "One.\n\n|\n\nTwo.\n"),
+        ("One.\n\n#note[|]\n", "One.\n\n|\n"),
+        ("One.\n\n#note[|]", "One.\n\n|\n"),
+    ] {
+        let at = before.find('|').unwrap();
+        let source = before.replace('|', "");
+        let made = open(&source).split_styled(at).unwrap().unwrap();
+        assert_eq!(with_caret(&source, made), after, "{before}");
+    }
+    assert!(open("One.\n").split_styled(2).is_none());
+}
+
+#[test]
+fn paragraphs_with_a_style_join_and_part_like_any_other() {
+    // #435. Each joins the one before, and takes its style.
+    for (before, then) in [
+        ("#note[One.]\n\n#note[Two.]\n", "#note[One. Two.]\n"),
+        ("One.\n\n#note[Two.]\n", "One. Two.\n"),
+        ("#note[One.]\n\nTwo.\n", "#note[One. Two.]\n"),
+        ("= One\n\n#note[Two.]\n", "= One Two.\n"),
+        ("#note[One.]\n\n#note[]\n", "#note[One.]\n"),
+        ("#note[]\n\nTwo.\n", "Two.\n"),
+        ("One.\n\n#note[]\n", "One.\n"),
+    ] {
+        let mut doc = open(before);
+        assert_eq!(after(&mut doc, |d| d.join_with_next(0)), then, "{before}");
+    }
+    // What a selection leaves of two is one paragraph.
+    for (before, then) in [
+        (
+            "#note[One <two.]\n\n#note[Three> four.]\n",
+            "#note[One  four.]\n",
+        ),
+        ("#note[One <two.]\n\nThree> four.\n", "#note[One  four.]\n"),
+        (
+            "One <two.\n\nMore.\n\n#note[Three> four.]\n",
+            "One  four.\n",
+        ),
+        (
+            "#note[<One.]\n\n#key-point[Two> three.]\n",
+            "#key-point[ three.]\n",
+        ),
+        ("#note[One.<]\n\n#note[>Two.]\n", "#note[One.Two.]\n"),
+        ("#note[<One.]\n\n#note[Two.>]\n", "#note[]\n"),
+    ] {
+        let source = before.replace(['<', '>'], "");
+        let from = before.find('<').unwrap();
+        let to = before.find('>').unwrap() - 1;
+        let mut doc = open(&source);
+        assert_eq!(
+            after(&mut doc, |d| d.delete_range(from..to)),
+            then,
+            "{before}"
+        );
+    }
+}
+
+#[test]
+fn what_is_pasted_in_a_paragraph_with_a_style_keeps_it() {
+    let source = "#note[One.]\n\nLast.\n";
+    let mut doc = open(source);
+    let at = source.find(']').unwrap();
+    assert_eq!(
+        after(&mut doc, |d| d.paste_text(at, " Two.\n\nThree.")),
+        "#note[One. Two.]\n\n#note[Three.]\n\nLast.\n"
+    );
+    // Lists have the page to themselves.
+    let mut doc = open(source);
+    assert_eq!(
+        after(&mut doc, |d| d.paste_text(at, "- a\n- b")),
+        "#note[One.]\n\n- a\n- b\n\n\n\nLast.\n"
+    );
+    let mut doc = open(source);
+    assert_eq!(
+        after(&mut doc, |d| d.paste_text(at - 2, "- a\n- b")),
+        "#note[On]\n\n- a\n- b\n\n#note[e.]\n\nLast.\n"
+    );
 }

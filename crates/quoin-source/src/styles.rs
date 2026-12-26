@@ -195,6 +195,88 @@ impl Document {
             .filter(|name| !self.config.prompts.contains(name))
     }
 
+    /// The words of paragraph `block`, where a style of the template's or of
+    /// the document's own holds all of it. The title and a prompt have rules
+    /// of their own.
+    pub(crate) fn styled_words(&self, block: usize) -> Option<Range<usize>> {
+        let call = self.paragraph_call(block)?;
+        if call.name == TITLE || self.config.prompts.contains(&call.name) {
+            return None;
+        }
+        let words = &self.source()[call.body.clone()];
+        let start = call.body.end - words.trim_start().len();
+        Some(start..start + words.trim().len())
+    }
+
+    /// The styled paragraph that `at` is in, with what its call opens with.
+    pub(crate) fn styled_at(&self, at: usize) -> Option<(usize, Range<usize>, &str)> {
+        let block = self
+            .blocks
+            .iter()
+            .position(|b| b.range.start < at && at < b.range.end)?;
+        let words = self.styled_words(block)?;
+        let start = self.blocks[block].range.start;
+        let call = self.paragraph_call(block)?;
+        (call.body.start <= at && at <= call.body.end)
+            .then(|| (block, words, &self.source()[start..call.body.start]))
+    }
+
+    /// Patch for Return in a paragraph with a style, with where the cursor
+    /// goes, or `None` when `at` is not in one. The new paragraph has the
+    /// style too, as in a list of references, and Return in one with nothing
+    /// in it takes the style away, as it ends a list (issue #435).
+    pub fn split_styled(&self, at: usize) -> Option<Result<(Patch, usize), EditError>> {
+        let (block, words, open) = self.styled_at(at)?;
+        let s = self.source();
+        let b = &self.blocks[block].range;
+        if words.is_empty() {
+            let end = b.start + s[b.clone()].trim_end().len();
+            // An empty line at the end of the file needs a line end.
+            let text = match &s[end..] {
+                "" => "\n",
+                _ => "",
+            };
+            let patch = Patch {
+                range: b.start..end,
+                text: text.into(),
+            };
+            return Some(Ok((patch, b.start)));
+        }
+        // At its start, the empty line goes above it.
+        if at <= words.start {
+            let patch = Patch {
+                range: b.start..b.start,
+                text: "\n\n".into(),
+            };
+            return Some(Ok((patch, at + 2)));
+        }
+        Some(self.split_block(at).map(|patch| {
+            let again = patch.text.rfind(open).unwrap_or_default() + open.len();
+            let dressed = self.split_markup(at, None).2.len();
+            let caret = patch.range.start + (again + dressed).min(patch.text.len());
+            (patch, caret)
+        }))
+    }
+
+    /// [`Document::split_markup`] for what starts a new paragraph: a style
+    /// ends with its paragraph and starts again with the next. With `whole`,
+    /// what goes in at either end of the paragraph goes beside it.
+    pub(crate) fn split_lines(&self, at: usize, whole: bool) -> (usize, String, String) {
+        let (mut to, mut closes, mut opens) = self.split_markup(at, None);
+        if let Some((block, words, open)) = self.styled_at(at) {
+            let b = &self.blocks[block].range;
+            if whole && at <= words.start {
+                to = b.start;
+            } else if whole && at >= words.end {
+                to = b.start + self.source()[b.clone()].trim_end().len();
+            } else {
+                closes.push(']');
+                opens.insert_str(0, open);
+            }
+        }
+        (to, closes, opens)
+    }
+
     /// Patch to give paragraph `block` the style `style`, or take its
     /// style away with `None`. Changes one call: wraps the paragraph in
     /// `#style[...]`, renames the call it has, or removes the call.
@@ -234,6 +316,33 @@ impl Document {
                 text: String::new(),
             },
         })
+    }
+
+    /// Patch to do the same to each paragraph of words from block `first` to
+    /// block `last` (issue #435).
+    pub fn set_paragraph_styles(
+        &self,
+        first: usize,
+        last: usize,
+        style: Option<&str>,
+    ) -> Result<Patch, EditError> {
+        if first == last {
+            return self.set_paragraph_style(first, style);
+        }
+        let mut edits = Vec::new();
+        for block in first..=last.min(self.blocks.len().saturating_sub(1)) {
+            let words = self.blocks[block].kind == BlockKind::Paragraph
+                && (self.paragraph_call(block).is_some()
+                    || self.only_call(block).is_none() && !self.is_prompt(block));
+            if words {
+                let patch = self.set_paragraph_style(block, style)?;
+                edits.push((patch.range, patch.text));
+            }
+        }
+        if edits.is_empty() {
+            return Err(EditError::WrongKind);
+        }
+        Ok(self.combine(edits))
     }
 
     /// Patch to give the text in `range` the character style `style`, as

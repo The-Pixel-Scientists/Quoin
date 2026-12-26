@@ -590,6 +590,18 @@ impl Word<'_> {
                 },
                 None => Block::Paragraph(runs),
             },
+            // A cell or a note is deeper.
+            // Answers to tick are often set as a list would be.
+            Role::Body if self.depth <= 3 && !plain(&runs).starts_with(['☐', '☑', '☒']) => {
+                let under = style.map(|s| self.styles.look(s)).unwrap_or_default();
+                match direct.clone().over(under).hangs() {
+                    Some(cm) => Block::Styled {
+                        style: self.hanging_style(cm),
+                        body: runs,
+                    },
+                    None => Block::Paragraph(runs),
+                }
+            }
             _ => Block::Paragraph(runs),
         };
         let styled = matches!(paragraph, Block::Styled { .. });

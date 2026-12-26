@@ -11,10 +11,12 @@ const STYLES: &str = "#let key-finding(body) = block(width: 100%, inset: 8pt, fi
     weight: \"bold\", body)))\n\
     #let term(body) = text(style: \"italic\", fill: rgb(\"#a03020\"), underline(body))\n\
     #let caption-style(body) = pad(left: 1cm, block(width: 100%, body))\n\
+    #let hung(body) = pad(left: 1cm, block(width: 100%, { set par(hanging-indent: 1.27cm); body; parbreak() }))\n\
     #let turned(body) = box(rotate(3deg, body))\n";
-const TEXT: &str = "#import \"/quoin-styles.typ\": key-finding, term, turned\n\
+const TEXT: &str = "#import \"/quoin-styles.typ\": key-finding, term, hung, turned\n\
     #set text(size: 10pt)\n\n\
-    Plain words.\n\n#key-finding[Dry for *nine* days.]\n\nSome #term[mooring] words, #turned[odd].\n";
+    Plain words.\n\n#key-finding[Dry for *nine* days.]\n\nSome #term[mooring] words, #turned[odd].\n\n\
+    #hung[Smith, J. (1998).]\n";
 
 fn made(format: &ExportFormat, part: Option<&str>) -> String {
     let folder = tempfile::tempdir().unwrap();
@@ -56,6 +58,7 @@ fn word_has_a_style_of_its_own_for_each() {
         "<w:b/><w:sz w:val=\"26\"/></w:rPr>",
         "<w:i/><w:color w:val=\"A03020\"/><w:u w:val=\"single\"/></w:rPr>",
         "<w:ind w:left=\"567\"/>",
+        "<w:ind w:left=\"1287\" w:hanging=\"720\"/>",
     ] {
         assert!(styles.contains(one), "{one}\n{styles}");
     }
@@ -68,6 +71,7 @@ fn a_web_page_and_latex_look_like_it() {
     for one in [
         "<div class=\"key-finding\" style=\"margin: 1em 0 1em 0; padding: 0.7em; background: #eef4fb; border-left: 2pt solid #1f5fa8\">",
         "font-family: 'Source Sans 3'; font-size: 1.30em; font-weight: bold",
+        "margin: 1em 0 1em 1cm; padding-left: calc(0em + 1.27cm); text-indent: -1.27cm",
         "<span class=\"term\"><span style=\"color: #a03020\"><span style=\"font-style: italic\">",
     ] {
         assert!(page.contains(one), "{one}\n{page}");
@@ -78,4 +82,10 @@ fn a_web_page_and_latex_look_like_it() {
         "{tex}"
     );
     assert!(tex.contains("\\textbf{Dry for "), "{tex}");
+    assert!(
+        tex.contains(
+            "\n\n\\hangindent=1.27cm\\relax\\hangafter=1\\relax\\noindent Smith, J. (1998)."
+        ),
+        "{tex}"
+    );
 }

@@ -20,6 +20,7 @@ fn everything() -> StyleLook {
         fill: Some("#eef4fb".into()),
         bar: Some("#1f5fa8".into()),
         indent: Some(1.25),
+        hang: Some(1.27),
     }
 }
 
@@ -30,6 +31,7 @@ fn a_look_reads_back_as_it_was_written() {
         fill: None,
         bar: None,
         indent: None,
+        hang: None,
         ..everything()
     };
     let file = with_style("", "key-finding", true, &everything());

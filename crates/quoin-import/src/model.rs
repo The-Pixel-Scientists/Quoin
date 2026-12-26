@@ -54,6 +54,34 @@ pub struct Doc {
 }
 
 impl Doc {
+    /// The style of paragraphs whose lines after the first are `cm` further
+    /// in, as in a list of references (issue #435).
+    pub fn hanging_style(&mut self, cm: f64) -> String {
+        const NAME: &str = "hanging-indent";
+        let look = StyleLook {
+            hang: Some((cm * 100.0).round() / 100.0),
+            ..StyleLook::default()
+        };
+        if let Some(there) = self.styles.iter().find(|s| s.look == look) {
+            return there.name.clone();
+        }
+        let name = match self
+            .styles
+            .iter()
+            .filter(|s| s.name.starts_with(NAME))
+            .count()
+        {
+            0 => NAME.to_string(),
+            n => format!("{NAME}-{}", n + 1),
+        };
+        self.styles.push(Style {
+            name: name.clone(),
+            character: false,
+            look,
+        });
+        name
+    }
+
     /// Has the document say once that each main heading starts a page, where
     /// there is a break before every one of them.
     pub fn settle_chapters(&mut self) {

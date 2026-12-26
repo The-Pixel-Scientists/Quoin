@@ -25,9 +25,14 @@ export interface StyleLook {
   bar: string | null;
   /** How far in it is, in centimetres. */
   indent: number | null;
+  /** How much further in the lines after the first are, in centimetres (issue #435). */
+  hang: number | null;
 }
 
-export const PLAIN_LOOK: StyleLook = { font: null, size: null, bold: false, italic: false, underline: false, strike: false, smallCaps: false, highlight: false, colour: null, align: null, fill: null, bar: null, indent: null };
+export const PLAIN_LOOK: StyleLook = { font: null, size: null, bold: false, italic: false, underline: false, strike: false, smallCaps: false, highlight: false, colour: null, align: null, fill: null, bar: null, indent: null, hang: null };
+
+/** How far in Word has the lines of a reference after the first, half an inch. */
+export const HANGING = 1.27;
 
 /** What Typst sets text in when the document says nothing. */
 const USUAL = 11;
@@ -59,6 +64,10 @@ export function lookRules(look: StyleLook, paragraph: boolean, points = USUAL): 
   }
   out['padding'] = fill || bar ? '0.6em 0.75em' : '0';
   if (look.indent) out['margin-inline-start'] = `${look.indent}cm`;
+  if (look.hang) {
+    out['padding-inline-start'] = fill || bar ? `calc(0.75em + ${look.hang}cm)` : `${look.hang}cm`;
+    out['text-indent'] = `-${look.hang}cm`;
+  }
   return out;
 }
 
