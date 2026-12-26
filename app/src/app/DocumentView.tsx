@@ -56,6 +56,7 @@ import { canCrop, usePictures } from '../editor/visual/pictures.ts';
 import { useDrawings } from '../editor/visual/useDrawings.ts';
 import { useEquations } from '../editor/visual/useEquations.ts';
 import { ColourDialog } from '../editor/visual/ColourDialog.tsx';
+import { ColumnWidthsDialog } from '../editor/visual/ColumnWidthsDialog.tsx';
 import { TableLookDialog } from '../editor/visual/TableLookDialog.tsx';
 import { StyleDialog } from '../editor/visual/StyleDialog.tsx';
 import type { WantedStyle } from '../editor/visual/StyleDialog.tsx';
@@ -613,7 +614,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         readColours();
         return setAsking(what);
       }
-      if (what === 'lines' || what === 'behind') {
+      if (what === 'lines' || what === 'widths' || what === 'behind') {
         const cell = sel.place?.cell;
         if (!cell) return say('Put the cursor in the table first.', 'neutral');
         const { row, column, span, deep } = cell;
@@ -1798,6 +1799,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
       cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
       cell && ['Lines and shading of the table…', 'borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
+      cell && ['Column widths…', 'table size resize wider narrower cm centimetres percent share', () => ask('widths')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
       onPicture && ['Crop the picture…', 'image photo cut trim edges part of zoom', withPicture((p) => (canCrop(p.path) ? setAltFor(p, 'crop') : say('Quoin can crop PNG, JPEG, GIF and WebP pictures. This one is of another kind.')))],
@@ -2057,6 +2059,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         />
       )}
       <ColourDialog open={asking === 'colour' || asking === 'behind'} at={askedAt} behind={asking === 'behind' ? (tableAt?.block ?? null) : null} now={colourNow} template={lookColours} apply={applyReference} onClose={doneAsking} />
+      <ColumnWidthsDialog cell={asking === 'widths' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <TableLookDialog cell={asking === 'lines' ? (tableAt?.cell ?? null) : null} apply={applyHere} onClose={doneAsking} />
       <CitationDialog
         expert={expert}

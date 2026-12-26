@@ -539,9 +539,14 @@ impl Document {
             }
         }
         let (room, caret) = made.start_after(piece)?;
-        patch
-            .text
-            .insert_str(room.range.start - patch.range.start, &room.text);
+        let at = room.range.start - patch.range.start;
+        if let Some(more) = at.checked_sub(patch.text.len()) {
+            // Under lines that were there already.
+            let end = patch.range.end + more;
+            patch.text.push_str(&self.source()[patch.range.end..end]);
+            patch.range.end = end;
+        }
+        patch.text.insert_str(at, &room.text);
         Ok((patch, caret))
     }
 

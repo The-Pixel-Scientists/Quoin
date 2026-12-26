@@ -121,8 +121,13 @@ they will in the finished document.
   also says when words run off the paper.
 - With the cursor in a table, its tools show above the page: add a row or a column,
   merge a cell with the next one, and have a column stand on the left, in the middle
-  or on the right. **More** has the rest: move, sort and delete rows and columns, the
-  widths of the columns, and merging with the cell below.
+  or on the right. **More** has the rest: move, sort and delete rows and columns, and
+  merging with the cell below.
+- Drag the edge of a column to make it wider or narrower. The one beside it gives way,
+  and the last edge changes how wide the whole table is. Escape puts it back while the
+  button is down. **Column widths** under **More** takes them in numbers, in per cent of
+  the text or in centimetres. **Table as wide as the text** and **Table as wide as its
+  words** are there too. A new table is as wide as the text.
 - To change several cells at once, drag from one to another, or hold Shift and use the
   arrows. The block between them is chosen, and the tools above the page are for all of
   it: merge or empty the cells, set their words left, centre or right, or delete their

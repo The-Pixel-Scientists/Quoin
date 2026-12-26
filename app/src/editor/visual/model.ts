@@ -17,6 +17,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 
 import type { GrammarFinding } from '../../app/backend.ts';
 import type { Rich } from './clipboard.ts';
+import { columnsStyle, widthsOf } from './columns.ts';
 import type { HeldCopy } from './copied.ts';
 import type { StyleLook } from './styleLook.ts';
 
@@ -589,7 +590,9 @@ export type TableChange =
   | 'alignCentre'
   | 'alignRight'
   | 'sortUp'
-  | 'sortDown';
+  | 'sortDown'
+  | 'wide'
+  | 'fit';
 
 /** A block of a table's cells: its first and last row and its first and last column. */
 export interface CellBlock {
@@ -847,9 +850,9 @@ export const schema = new Schema({
     },
     table: {
       content: 'row+',
-      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 }, lines: { default: 'document' } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 }, lines: { default: 'document' }, widths: { default: null }, stands: { default: 'left' } },
       // Seven columns or more get smaller letters, so that words fit whole in them.
-      toDOM: (n) => ['div', { class: `q-table q-lines-${n.attrs['lines'] as string}${(n.attrs['columns'] as number) > 6 ? ' q-table-many' : ''}`, role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
+      toDOM: (n) => ['div', { class: `q-table q-lines-${n.attrs['lines'] as string}${(n.attrs['columns'] as number) > 6 ? ' q-table-many' : ''}`, role: 'table', style: columnsStyle(widthsOf(n.attrs as { widths: string | null; columns: number }), n.attrs['stands'] as Stands) }, 0],
     },
     // Only there so that a screen reader can say which row and column the cursor is in (issue #265).
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
@@ -1951,7 +1954,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
         cellAt += 3;
       }
-      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns, lines }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
+      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns, lines, widths, stands: fig.stands }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
       // Past the ends of the last row and the table.
       at = cellAt + 2;
     }
@@ -2413,8 +2416,11 @@ export function toPm(built: Built, src: number): number {
   let best = built.blocks[0]?.pmFrom ?? 1;
   // Who a quotation is from is drawn after its words and written before them.
   const from = built.blocks.find((b) => b.source && src > b.src.start && src < b.src.end);
+  let table = -1;
   for (const block of from ? [from] : built.blocks) {
-    if (src < block.src.start) break;
+    // Before the first cell of a table is what the table is, and not a place of its own.
+    if (src < block.src.start) return block.cell && src > block.cell.table.start && block.cell.table.start !== table ? block.pmFrom : best;
+    table = block.cell?.table.start ?? -1;
     if (!block.editable) {
       best = block.pmTo;
       continue;
@@ -2439,6 +2445,18 @@ export function toPm(built: Built, src: number): number {
     return block.pmTo;
   }
   return best;
+}
+
+/**
+ * Where the cursor goes for `caret`, a place that the shell names. One among
+ * the settings of a table, as when a change to them is undone, leaves a cursor
+ * at `was` in its cell of that table.
+ */
+export function caretAt(built: Built, caret: number, was?: number): number {
+  const within = ({ start, end }: SourceRange, at: number) => start <= at && at <= end;
+  const cell = was === undefined ? undefined : built.blocks.find((b) => b.cell && within(b.src, was))?.cell;
+  const stays = cell && within(cell.table, caret) && !built.blocks.some((b) => within(b.src, caret));
+  return stays ? was! : caret;
 }
 
 /**

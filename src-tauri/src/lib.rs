@@ -35,6 +35,7 @@ pub mod search;
 mod setter;
 pub mod spell;
 pub mod starters;
+mod steady;
 mod styles;
 pub mod tally;
 pub mod unsaved;
@@ -54,6 +55,7 @@ use std::path::Path;
 use tauri::{Manager, WindowEvent};
 
 pub fn run() {
+    steady::install();
     #[cfg(target_os = "linux")]
     nvidia_workaround();
 

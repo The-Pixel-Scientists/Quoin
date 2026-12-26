@@ -157,3 +157,16 @@ fn lists_with_boxes_paste_from_plain_text() {
         assert_eq!(doc.source().trim(), "- ☐ Tea\n- ☑ Milk", "{text}");
     }
 }
+
+#[test]
+fn an_older_rule_makes_way_for_the_one_that_knows_empty_items() {
+    // The first stopped the pages at `- ` with nothing after it (#433).
+    let rule = open("").ready_ticks().unwrap().text;
+    let older = rule.replace("first(default: [])", "first()");
+    assert_ne!(rule, older);
+    let mut doc = open(&format!("{older}\n- ☐ Tea\n"));
+    let patch = doc.ready_ticks().unwrap();
+    doc.apply_locked(&patch).unwrap();
+    assert_eq!(doc.source(), format!("{rule}\n- ☐ Tea\n"));
+    assert!(doc.ready_ticks().is_none());
+}

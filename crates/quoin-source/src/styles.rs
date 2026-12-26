@@ -76,7 +76,7 @@ fn only_level(inside: &[LinkedNode]) -> Option<u8> {
 
 /// Reads `node` as `name[body]`: an identifier and one content block, with
 /// no other arguments but the level of a heading, `name(level: 1)[body]`.
-fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
+pub(crate) fn styled(node: &LinkedNode, text: &str) -> Option<Styled> {
     if node.kind() != SyntaxKind::FuncCall {
         return None;
     }

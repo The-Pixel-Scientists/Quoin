@@ -15,7 +15,7 @@ import { NO_EQUATIONS, drawEquationIn, itemNumber } from './model.ts';
 import type { Edit, EquationDrawing, Equations, RefTarget, Unnamed } from './model.ts';
 
 /** What is being asked for. */
-export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'tally' | 'comment' | 'name' | 'colour' | 'style' | 'entry' | 'symbol' | 'number' | 'lines' | 'behind';
+export type Asking = 'footnote' | 'reference' | 'citation' | 'link' | 'math' | 'data' | 'tally' | 'comment' | 'name' | 'colour' | 'style' | 'entry' | 'symbol' | 'number' | 'lines' | 'widths' | 'behind';
 
 /** Where the cursor was when the dialog opened, in source bytes. */
 export interface At {

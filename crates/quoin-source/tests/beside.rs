@@ -151,3 +151,22 @@ fn a_line_end_in_code_stays_as_it_is() {
         format!("{code}\n\n#image(\"b.png\")")
     );
 }
+
+#[test]
+fn a_picture_across_the_columns_loses_that_beside_another() {
+    // Both of the last two arguments take the comma between them (#433).
+    let wide = "#figure(image(\"b.png\"), caption: [B], placement: auto, scope: \"parent\")";
+    let made = beside(&format!("{LOW}\n\n{wide}")).unwrap();
+    assert!(
+        !made.contains("placement") && !made.contains("scope"),
+        "{made}"
+    );
+    let doc = Document::open(wide, Config::default());
+    let at = wide.find("image").unwrap();
+    let patch = doc
+        .set_across(at..at + "image(\"b.png\")".len(), false)
+        .unwrap();
+    let mut narrow = wide.to_owned();
+    narrow.replace_range(patch.range, &patch.text);
+    assert_eq!(narrow, "#figure(image(\"b.png\"), caption: [B], )");
+}

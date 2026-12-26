@@ -139,6 +139,39 @@ fn moved(at: usize, call: &Range<usize>, words: &Range<usize>, sign: usize, kept
     }
 }
 
+/// What `edit` needs first where a prompt has other words beside it. It says
+/// what to write no more once somebody writes in it, and what they write is not
+/// to go with it later.
+fn beside_words(doc: &Document, mut edit: Edit, at: &[usize]) -> Option<Ready> {
+    let mut on: Vec<_> = at.iter().filter_map(|at| doc.prompt_in_line(*at)).collect();
+    on.sort_by_key(|(call, _)| call.start);
+    on.dedup();
+    if on.is_empty() {
+        return None;
+    }
+    let mut patches = Vec::new();
+    for (call, words) in on.into_iter().rev() {
+        for place in places(&mut edit)?.1 {
+            *place = moved(*place, &call, &words, 0, true);
+        }
+        patches.push(Patch {
+            // From its `#`.
+            range: call.clone(),
+            text: doc.source()[words].into(),
+        });
+    }
+    // The bracket alone is nothing to delete.
+    let caret = match edit {
+        Edit::DeleteRange { from, to, .. } if from >= to => Some(from),
+        _ => None,
+    };
+    Some(Ready {
+        patches,
+        edit: caret.is_none().then_some(edit),
+        caret: caret.unwrap_or_default(),
+    })
+}
+
 /// What `edit` needs first, if it is on a prompt.
 pub(crate) fn ready(doc: &Document, edit: &Edit) -> Option<Ready> {
     let mut edit = edit.clone();
@@ -147,7 +180,7 @@ pub(crate) fn ready(doc: &Document, edit: &Edit) -> Option<Ready> {
     drop(places);
     let on = touched(doc, &edit, &at);
     if on.is_empty() {
-        return None;
+        return beside_words(doc, edit, &at);
     }
     if matches!(edit, Edit::JoinWithNext { .. }) {
         to = Becomes::Nothing;
@@ -237,6 +270,30 @@ mod tests {
             let mut doc = letter();
             assert_eq!(after(&mut doc, &[edit]), LETTER);
         }
+    }
+
+    #[test]
+    fn a_prompt_with_words_beside_it_is_words_once_it_is_written_in() {
+        let mut config = Config::default();
+        config
+            .add_declarations("[tool.quoin]\nprompts = [\"prompt\"]\n")
+            .unwrap();
+        let source = "- One\n\n#prompt[Your name]\nand yours.\n";
+        let at = source.find(" name").unwrap();
+        let mut doc = EditorDoc::with(source, config);
+        let typed = json!({"op": "insertText", "at": at, "text": " full"});
+        assert_eq!(
+            after(&mut doc, &[typed]),
+            "- One\n\nYour full| name\nand yours.\n"
+        );
+        assert_eq!(
+            after(&mut doc, &[json!({"op": "undo"})]).replace('|', ""),
+            source
+        );
+        // Beside it, it stays a prompt.
+        let end = source.find("yours").unwrap();
+        let typed = json!({"op": "insertText", "at": end, "text": "x"});
+        assert!(after(&mut doc, &[typed]).contains("#prompt[Your name]"));
     }
 
     #[test]

@@ -5,6 +5,9 @@
 
 use std::ops::Range;
 
+use typst_syntax::{LinkedNode, SyntaxKind};
+
+use crate::styles::styled;
 use crate::{Document, Patch};
 
 impl Document {
@@ -36,6 +39,28 @@ impl Document {
                 self.prompt(*b)
                     .is_some_and(|(call, _)| call.start <= at && at <= call.end)
             })
+    }
+
+    /// The whole call and the words of a prompt with `at` among them that has
+    /// other words beside it, and so is no block of its own.
+    pub fn prompt_in_line(&self, at: usize) -> Option<(Range<usize>, Range<usize>)> {
+        if self.config.prompts.is_empty() || self.prompt_at(at).is_some() {
+            return None;
+        }
+        let mut node = LinkedNode::new(self.src.root());
+        loop {
+            node = node.children().find(|c| {
+                let r = c.range();
+                r.start < at && at < r.end
+            })?;
+            if node.kind() == SyntaxKind::FuncCall
+                && let Some(call) = styled(&node, self.src.text())
+                && self.config.prompts.contains(&call.name)
+            {
+                let within = call.body.start <= at && at <= call.body.end;
+                return within.then_some((call.call, call.body));
+            }
+        }
     }
 
     /// The level of the heading that prompt `block` is for, if it is for one.

@@ -198,8 +198,11 @@ impl Document {
         let stray = |at: &Range<usize>, n: &str| n == UNNUMBERED && !ends.contains(&at.end);
         let gone = |(at, n): &&(Range<usize>, String)| known.contains(n) || stray(at, n);
         for (at, _) in names.iter().filter(gone).rev() {
-            let before = text[..at.start].trim_end_matches(' ').len();
-            text.replace_range(before..at.end, "");
+            let words = text[..at.start].trim_end_matches(' ');
+            // A line break keeps its space, or it would take in what follows.
+            let signs = words.len() - words.trim_end_matches('\\').len();
+            let before = words.len() + signs % 2;
+            text.replace_range(before.min(at.start)..at.end, "");
         }
         match text.trim().is_empty() {
             true => Err(EditError::OutOfBounds),

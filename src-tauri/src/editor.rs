@@ -1242,6 +1242,17 @@ impl EditorDoc {
         self.doc.source()
     }
 
+    /// The document with `source` in it, and nothing to undo.
+    pub(crate) fn start_over(&mut self, source: &str) {
+        *self = Self {
+            doc: self.doc.with_text(source),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            run: None,
+            joining: false,
+        };
+    }
+
     /// Says how lists count where the file starts.
     pub(crate) fn starts_counting(&mut self, counting: Counting) {
         self.doc.starts_counting(counting);

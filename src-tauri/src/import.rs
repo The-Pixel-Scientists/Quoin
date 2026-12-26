@@ -16,6 +16,7 @@ use crate::document::{self, DocumentInfo, SETTINGS_FILE, write_atomic};
 use crate::files;
 use crate::parcel;
 use crate::starters::{STARTER_SETTINGS, ensure_empty};
+use crate::steady::held;
 
 /// The new document, and what did not come across.
 #[derive(Debug, Serialize)]
@@ -169,6 +170,9 @@ pub async fn pick_reviewed_file<R: Runtime>(window: WebviewWindow<R>) -> Option<
     .await
 }
 
+/// For a file that is something no one had thought of.
+const NOT_READ: &str = "Quoin could not read that file, because of a fault in Quoin.";
+
 /// Reads the document at `source` into a new folder at `path` and opens it.
 #[tauri::command]
 pub async fn import_document<R: Runtime>(
@@ -185,7 +189,7 @@ pub async fn import_document<R: Runtime>(
                 Vec::new(),
             ));
         }
-        let imported = quoin_import::import(&source)?;
+        let imported = held(|| quoin_import::import(&source)).ok_or(NOT_READ)??;
         let location = write(&path, &imported)?;
         Ok::<_, String>((location, imported.notes))
     })
@@ -213,7 +217,7 @@ pub async fn import_dropped<R: Runtime>(
             let file = std::io::Cursor::new(bytes);
             return Ok((parcel::unpack(file, &path)?, Vec::new()));
         }
-        let imported = read_dropped(&name, &bytes)?;
+        let imported = held(|| read_dropped(&name, &bytes)).ok_or(NOT_READ)??;
         let location = write(&path, &imported)?;
         Ok::<_, String>((location, imported.notes))
     })

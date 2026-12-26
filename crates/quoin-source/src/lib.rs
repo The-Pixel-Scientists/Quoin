@@ -535,6 +535,11 @@ impl Document {
         Self::from_source(Source::detached(source.into()), config)
     }
 
+    /// Another document with the same settings and `source` in it.
+    pub fn with_text(&self, source: impl Into<String>) -> Self {
+        Self::open(source, self.config.clone())
+    }
+
     fn from_source(src: Source, config: Config) -> Self {
         let root = src.root();
         let mut effective = config.clone();
@@ -1891,6 +1896,8 @@ impl Document {
                 made.text.replace_range(end..end + label.len(), "");
                 return Ok(made);
             }
+            // With no words between them, the sign and the label share a space.
+            let label = label.start.max(made.range.end)..label.end;
             return Ok(self.combine(vec![(made.range, made.text), (label, String::new())]));
         }
         self.kind_of_block(block, kind)

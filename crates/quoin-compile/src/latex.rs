@@ -1441,15 +1441,23 @@ impl<'a> Writer<'a> {
             })
             .collect();
         let columns_stand: Vec<&str> = sides.iter().map(|s| standing(*s)).collect();
+        let wide = match look.taken {
+            all if all > 0.99 => String::new(),
+            some => format!("{some:.3}"),
+        };
+        let (name, wide) = match look.is_narrow() {
+            true => ("tabular", String::new()),
+            false => ("tabularx", format!("{{{wide}\\linewidth}}")),
+        };
         let _ = write!(
             self.out,
-            "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{}}}\n{}",
+            "\\noindent\\begin{{{name}}}{wide}{{{}}}\n{}",
             look.columns(&columns_stand),
             look.over(0, true),
         );
         let before = std::mem::replace(&mut self.in_cell, true);
         let outer_room = self.sure_room;
-        self.sure_room = outer_room / columns as f64;
+        self.sure_room = outer_room * look.taken / columns as f64;
         for (n, row) in rows.iter().enumerate() {
             let header = row.iter().all(|c| c.head);
             // The column that has been written, from 1.
@@ -1532,7 +1540,7 @@ impl<'a> Writer<'a> {
         }
         self.in_cell = before;
         self.sure_room = outer_room;
-        self.out.push_str("\\end{tabularx}");
+        let _ = write!(self.out, "\\end{{{name}}}");
     }
 
     /// The side `el` is set to, as LaTeX says it: there, left is the side

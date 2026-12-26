@@ -652,6 +652,12 @@ mod tests {
             )
             .is_err()
         );
+        // A line break before a name still ends a line, and not its cell.
+        let broken = "<<#table(\n  [A \\ <a>], [B \\\\ <b>],\n)>>\n";
+        assert_eq!(
+            held(broken, &["a", "b"]).unwrap(),
+            "#table(\n  [A \\ ], [B \\\\],\n)"
+        );
         assert!(held("<<See @gone.>>\n", &[]).is_err());
         assert!(held("<<See @gone.>>\n", &["gone"]).is_ok());
     }

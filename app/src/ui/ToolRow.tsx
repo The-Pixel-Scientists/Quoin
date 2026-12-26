@@ -82,15 +82,34 @@ export function ToolRow({ label, tools, more: name = 'More tools', bare = false 
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !more.current?.contains(e.target as Node) && setOpen(false);
+    // Opened with the mouse, the writing still has the keyboard.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      if (more.current?.contains(document.activeElement)) more.current.querySelector('button')?.focus();
+    };
     document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', escape, true);
+    };
   }, [open]);
 
   const rest = tools.filter((t) => under.includes(t.id));
   const groups = rest.length > FEW ? [...new Set(rest.map((t) => t.group))] : [undefined];
   const inGroup = (group: string | undefined) => rest.filter((t) => groups.length === 1 || t.group === group);
   return (
-    <div data-part="tools" role="toolbar" aria-label={label} className={bare ? undefined : 'border-b border-divider px-7 py-1.5'}>
+    <div
+      data-part="tools"
+      role="toolbar"
+      aria-label={label}
+      // The keyboard stays where it is, in the writing, so that the next key goes there.
+      onMouseDown={(e) => e.target instanceof Element && e.target.closest('button') && e.preventDefault()}
+      className={bare ? undefined : 'border-b border-divider px-7 py-1.5'}
+    >
       <div ref={row} className="flex items-center gap-1">
         {tools
           .filter((t) => !under.includes(t.id))
@@ -103,13 +122,6 @@ export function ToolRow({ label, tools, more: name = 'More tools', bare = false 
           <div
             ref={more}
             className="relative shrink-0"
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape' || !open) return;
-              e.preventDefault();
-              e.stopPropagation();
-              setOpen(false);
-              more.current?.querySelector('button')?.focus();
-            }}
             onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
           >
             <Button variant="quiet" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => setOpen((o) => !o)}>

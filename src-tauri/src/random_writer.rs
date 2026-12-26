@@ -6,7 +6,10 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use quoin_compile::{Compiler, Level, Location};
-use quoin_source::{Arg, Config, Document, Inline, Place, RowChange};
+use quoin_source::{
+    Arg, CellBlock, CellsChange, Config, Document, Inline, Lines, Place, RowChange, Shades,
+    TableChange as Table,
+};
 
 use crate::editor::{Edit, EditorDoc, Kind, MarkKind, SideName, View};
 
@@ -23,6 +26,7 @@ const DOCUMENTS: &[&str] = &[
     "= A\r\n\r\nOne two.\r\n\r\n- x\r\n- y\r\n",
     "#set heading(numbering: \"1.\")\n#show <unnumbered>: set heading(numbering: none)\n\n= Thanks *all* <unnumbered>\n\nOne two.\nThree.\n\n= Head\n\n- An item\n\n== Notes <unnumbered>\n\nLast @h.\n\n= More <h>\n",
     "Before.\n\n#grid(\n  columns: (1fr, 1fr),\n  gutter: 1em,\n  [#figure(\n    image(\"a.png\"),\n    caption: [Low *w*],\n  ) <low>],\n  [#figure(image(\"b.png\"), caption: [High])],\n)\n\n#figure(image(\"c.png\"), caption: [Slack])\n\n#image(\"d.png\")\n\nSee @low.\n",
+    "#figure(\n  table(\n    columns: (1fr, 40%, auto),\n    align: (left, right, auto),\n    table.header([Boat], [Trips], [Port]),\n    [Ada], [4], [Whitby],\n    table.cell(rowspan: 2)[Bea], [2], [Hull],\n    table.cell(colspan: 2)[Shut],\n    table.footer([Total], [6], []),\n  ),\n  numbering: none,\n)\n\nAfter.\n",
     "To do:\n\n- ☐ Tea *and* milk\n- ☑ Bread\n  - ☐ Brown\n- ☐ \n\nAfter.\n\n- Plain\n- ☐ Mixed\n",
     "Steps:\n\n+ One *b*\n\n  #figure(\n    image(\"a.png\"),\n    numbering: none,\n  )\n+ Two #image(\"b.png\")\n  - Deep\n\n    #figure(image(\"c.png\"), caption: [Low])\n+ #image(\"d.png\")\n+ Three\n\n  More of it\n\nAfter.\n\n#table(columns: 2, [A #image(\"a.png\")], [])\n",
 ];
@@ -292,6 +296,73 @@ fn copied(view: &View, at: usize, to: usize, place: usize) -> Edit {
     edit
 }
 
+/// Something done to the table at `from..to`, or to a block of its cells, and
+/// whether its letters stay, in whatever order.
+fn table_edit(dice: &mut Dice, (from, to): (usize, usize)) -> (Edit, bool) {
+    let (row, column) = (dice.upto(4), dice.upto(3));
+    if dice.upto(4) == 0 {
+        let block = CellBlock {
+            rows: [row, row + dice.upto(3)],
+            columns: [column, column + dice.upto(2)],
+        };
+        let change = *dice.of(&[
+            CellsChange::Merge,
+            CellsChange::AlignCentre,
+            CellsChange::Clear,
+            CellsChange::DeleteRows,
+            CellsChange::DeleteColumns,
+        ]);
+        let keeps = matches!(change, CellsChange::Merge | CellsChange::AlignCentre);
+        let edit = Edit::ChangeCells {
+            from,
+            to,
+            block,
+            change,
+        };
+        return (edit, keeps);
+    }
+    if dice.upto(6) == 0 {
+        let lines = Some(*dice.of(&[Lines::All, Lines::Across, Lines::Document]));
+        let shades = Some(*dice.of(&[Shades::Rows, Shades::Both, Shades::Document]));
+        let edit = Edit::SetTableLook {
+            from,
+            to,
+            lines,
+            shades,
+        };
+        return (edit, true);
+    }
+    let change = *dice.of(&[
+        Table::RowAbove,
+        Table::RowBelow,
+        Table::DeleteRow,
+        Table::RowUp,
+        Table::RowDown,
+        Table::ColumnBefore,
+        Table::ColumnAfter,
+        Table::DeleteColumn,
+        Table::ColumnLeft,
+        Table::ColumnRight,
+        Table::Header,
+        Table::MergeRight,
+        Table::MergeDown,
+        Table::Split,
+        Table::AlignRight,
+        Table::SortUp,
+        Table::Wide,
+        Table::Fit,
+    ]);
+    let edit = Edit::ChangeTable {
+        from,
+        to,
+        row,
+        column,
+        change,
+    };
+    let keeps = !matches!(change, Table::DeleteRow | Table::DeleteColumn);
+    (edit, keeps)
+}
+
 /// Edits `source` as `seed` has it, then undoes it all. `made` is told of
 /// each edit that was made, with the text before it and after it.
 fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &str, &str)) {
@@ -371,6 +442,15 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
                 },
             }];
         }
+        let tables: Vec<_> = calls
+            .iter()
+            .filter(|(from, _)| view.source[*from..].starts_with("table("))
+            .collect();
+        if !tables.is_empty() && dice.upto(3) == 0 {
+            let table = **dice.of(&tables);
+            let (edit, stay) = table_edit(&mut dice, table);
+            (edits, keeps) = (vec![edit], stay);
+        }
         if dice.upto(12) == 0 {
             edits = vec![Edit::InsertPicture {
                 at,
@@ -429,7 +509,13 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
                     if keeps {
                         let mut all =
                             [letters(&doc), before.1].map(|l| l.chars().collect::<Vec<_>>());
-                        if matches!(edit, Edit::MoveSection { .. } | Edit::ChangeRow { .. }) {
+                        if matches!(
+                            edit,
+                            Edit::MoveSection { .. }
+                                | Edit::ChangeRow { .. }
+                                | Edit::ChangeTable { .. }
+                                | Edit::ChangeCells { .. }
+                        ) {
                             all.iter_mut().for_each(|l| l.sort_unstable());
                         }
                         assert_eq!(all[0], all[1], "{done:#?}");

@@ -64,7 +64,9 @@ it('keeps one row as the window narrows, with the rest under More (issue #218)',
   expect(pressed).toHaveBeenCalledWith('Link');
   expect(screen.queryByRole('group')).toBeNull();
 
-  await user.click(screen.getByRole('button', { name: 'More' }));
+  screen.getByRole('button', { name: 'More' }).focus();
+  await user.keyboard('{Enter}');
+  screen.getByRole('button', { name: 'Data' }).focus();
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('group')).toBeNull();
   expect(document.activeElement?.textContent).toBe('More');
@@ -72,4 +74,28 @@ it('keeps one row as the window narrows, with the rest under More (issue #218)',
   room = 500;
   act(() => resized());
   expect(shown()).toEqual(names);
+});
+
+it('leaves the keyboard where it is when a tool is clicked', async () => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  });
+  const pressed = vi.fn();
+  render(
+    <>
+      <textarea aria-label="Writing" />
+      <ToolRow label="Table" tools={[{ id: 'a', node: <button onClick={pressed}>Right</button> }, { id: 'b', fold: 1, node: <button onClick={pressed}>Sort</button> }]} />
+    </>,
+  );
+  const writing = screen.getByLabelText('Writing');
+  writing.focus();
+  const user = userEvent.setup();
+  for (const button of screen.getAllByRole('button')) await user.click(button);
+  expect(pressed).toHaveBeenCalled();
+  expect(document.activeElement).toBe(writing);
+  // Escape closes the list and is not typed.
+  if (screen.queryByRole('group')) await user.keyboard('{Escape}');
+  expect(screen.queryByRole('group')).toBeNull();
+  expect(document.activeElement).toBe(writing);
 });

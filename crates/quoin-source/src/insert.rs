@@ -33,6 +33,9 @@ pub fn described_picture_markup(path: &str, alt: &DataItem, caption: &str) -> St
     figure(&format!("image({path}, alt: {})", alt.to_call()), caption)
 }
 
+/// The most columns that a new table has all as wide as each other.
+const MOST_EVEN: usize = 6;
+
 /// A figure holding an empty table of `rows` by `columns`, the first row
 /// a header when `header` is set, with an optional caption.
 pub fn table_markup(rows: usize, columns: usize, header: bool, caption: &str) -> Option<String> {
@@ -45,7 +48,14 @@ pub fn table_markup(rows: usize, columns: usize, header: bool, caption: &str) ->
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let mut lines = vec![format!("columns: {columns},")];
+    // As wide as the text, as in other programs. Many columns are better off
+    // with the room that their words need.
+    let widths = match columns {
+        1 => "(1fr,)".to_owned(),
+        2..=MOST_EVEN => format!("({})", vec!["1fr"; columns].join(", ")),
+        _ => columns.to_string(),
+    };
+    let mut lines = vec![format!("columns: {widths},")];
     let mut body = rows;
     if header {
         lines.push(format!(
@@ -153,7 +163,7 @@ mod tests {
     fn a_table_starts_empty_with_a_header() {
         assert_eq!(
             table_markup(3, 2, true, "").unwrap(),
-            "#figure(\n  table(\n    columns: 2,\n    table.header([Heading 1], [Heading 2]),\n    [], [],\n    [], [],\n  ),\n  numbering: none,\n)"
+            "#figure(\n  table(\n    columns: (1fr, 1fr),\n    table.header([Heading 1], [Heading 2]),\n    [], [],\n    [], [],\n  ),\n  numbering: none,\n)"
         );
         assert!(table_markup(0, 2, false, "").is_none());
         assert!(table_markup(2, MOST_CELLS + 1, false, "").is_none());

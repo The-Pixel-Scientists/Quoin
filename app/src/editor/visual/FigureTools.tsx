@@ -11,6 +11,7 @@ import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { onEnter } from '../../ui/onEnter.ts';
 import { ToolRow, type Tool } from '../../ui/ToolRow.tsx';
+import { isWide, widthsOf } from './columns.ts';
 import type { CellBlock, CellsChange, CellPlace, Edit, FramePlace, Picture, Side, Stands, TableChange } from './model.ts';
 
 /** The sizes there are to choose from, as shares of the width of the text. */
@@ -223,34 +224,13 @@ export function CaptionDialog({ picture, apply, onClose }: { picture: Picture | 
   );
 }
 
-/** The widths the column dialog offers, as Typst writes them. */
-const WIDTHS: { value: string; label: string }[] = [
-  { value: 'auto', label: 'Fit its contents' },
-  { value: '1fr', label: 'Share the space' },
-  { value: '2fr', label: 'Twice the share' },
-  { value: '3fr', label: 'Three times the share' },
-];
-
-/** The width of each column as written: `columns: 3` means three `auto` columns. */
-export function widthsOf(cell: CellPlace): string[] {
-  const t = cell.widths?.trim() ?? '';
-  if (t.startsWith('(') && t.endsWith(')')) {
-    const parts = t
-      .slice(1, -1)
-      .split(',')
-      .map((p) => p.trim())
-      .filter((p) => p !== '');
-    if (parts.length === cell.columns) return parts;
-  }
-  return Array.from({ length: cell.columns }, () => 'auto');
-}
-
 /** Writes the sum of a column in the cell the cursor is in (issue #426). */
 export const ADD_UP = 'Add up the numbers above';
 
 /** What can be done to the table the cursor is in, by name, and what cannot just there. */
-export function tableChanges({ row, column, span, deep, part, rows, columns, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
+export function tableChanges({ row, column, span, deep, part, rows, columns, widths, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
   const last = column + span >= columns;
+  const now = widthsOf({ widths, columns });
   return [
     { id: 'rowBelow', name: 'Add row below', words: 'insert new' },
     { id: 'columnAfter', name: 'Add column after', words: 'insert new right' },
@@ -267,6 +247,8 @@ export function tableChanges({ row, column, span, deep, part, rows, columns, has
     { id: 'sortUp', name: 'Sort rows by it, A to Z', words: 'order column ascending numbers' },
     { id: 'sortDown', name: 'Sort rows by it, Z to A', words: 'order column descending numbers' },
     { id: 'deleteColumn', name: 'Delete column', words: 'remove', not: columns < 2 },
+    { id: 'wide', name: 'Table as wide as the text', words: 'full width of the page autofit window stretch even columns wider', not: isWide(now) },
+    { id: 'fit', name: 'Table as wide as its words', words: 'autofit contents fit narrow shrink columns width', not: now.every((w) => w === 'auto') },
     { id: 'mergeDown', name: 'Merge with cell below', words: 'cells join span', not: row + deep >= part.to },
   ];
 }
@@ -320,8 +302,7 @@ export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block
 }
 
 /** Row and column controls for the table the cursor is in. */
-export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; addUp: () => void; ask: (what: 'lines' | 'behind') => void }) {
-  const [widths, setWidths] = useState<string[] | null>(null);
+export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; addUp: () => void; ask: (what: 'lines' | 'behind' | 'widths') => void }) {
   const t = { from: cell.table.start, to: cell.table.end };
   const { row, column } = cell;
   const changes = new Map(tableChanges(cell, fromRight).map((c) => [c.id, c]));
@@ -374,11 +355,13 @@ export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cel
       group: 'Columns',
       fold: Infinity,
       node: (
-        <Button variant="quiet" onClick={() => setWidths(widthsOf(cell))}>
+        <Button variant="quiet" onClick={() => ask('widths')}>
           Column widths
         </Button>
       ),
     },
+    under('Columns', 'wide'),
+    under('Columns', 'fit'),
     under('Columns', 'deleteColumn'),
     under('Cells', 'mergeDown'),
     {
@@ -441,51 +424,7 @@ export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cel
       ),
     },
   ];
-  return (
-    <>
-      <ToolRow label="Table" more="More for the table" bare tools={tools} />
-      <Dialog
-        open={widths !== null}
-        onOpenChange={(open) => !open && setWidths(null)}
-        title="Column widths"
-        description="Shared columns split the room left after the ones that fit their contents."
-        actions={
-          <>
-            <Button onClick={() => setWidths(null)}>Cancel</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (widths) apply({ op: 'setArg', ...t, name: 'columns', value: `(${widths.join(', ')})` });
-                setWidths(null);
-              }}
-            >
-              Set widths
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          {widths?.map((w, i) => (
-            <label key={i} className="flex items-center justify-between gap-4 text-sm">
-              <span className="font-semibold">Column {i + 1}</span>
-              <select
-                value={w}
-                onChange={(e) => setWidths(widths.map((x, j) => (j === i ? e.target.value : x)))}
-                className="rounded-md border border-divider bg-surface px-2 py-1"
-              >
-                {!WIDTHS.some((o) => o.value === w) && <option value={w}>As written: {w}</option>}
-                {WIDTHS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
-      </Dialog>
-    </>
-  );
+  return <ToolRow label="Table" more="More for the table" bare tools={tools} />;
 }
 
 /** Settings each layout call commonly takes, with what to call them (issue #58). */
