@@ -419,6 +419,7 @@ impl Document {
         let at = self.past_label(at);
         let split = match self.before_heading(at, markup) {
             Some(before) => Some(before),
+            None if self.empty_dressed(at).is_some() => None,
             None => self.split_around(at, markup)?,
         };
         let split = split.and_then(|patch| self.put_in(patch));

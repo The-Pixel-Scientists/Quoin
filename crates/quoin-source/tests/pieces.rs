@@ -43,6 +43,12 @@ fn a_page_break_leaves_the_cursor_on_the_next_page() {
         ("= On|e\n\nTwo.\n", "= One\n\n#pagebreak()\n\n|\n\nTwo.\n"),
         ("- On|e\n- Two\n", "- One\n- Two\n\n#pagebreak()\n\n|\n"),
         ("", "#pagebreak()\n\n|\n"),
+        // An empty paragraph in the middle is gone with it, and the next is plain.
+        (
+            "#align(center)[One]\n\n#align(center)[|]\n",
+            "#align(center)[One]\n\n#pagebreak()\n\n|\n",
+        ),
+        ("#align(center)[|]\n\nTwo.\n", "#pagebreak()\n\n|\n\nTwo.\n"),
         (
             "One.|\r\n\r\nTwo.\r\n",
             "One.\n\n#pagebreak()\n\n|\r\n\r\nTwo.\r\n",

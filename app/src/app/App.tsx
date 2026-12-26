@@ -307,7 +307,8 @@ function Window() {
     openAtRef.current = openAt;
   }, [usualStarter, chooseStarter, changeTemplate, importFile, bringBack, send, openAt]);
   const saveCopy = useCallback(() => void pickNewFolder('Save a copy of the document', `${doc?.name ?? 'Untitled'} copy`).then((p) => (p ? saveAsAt(p) : undefined), failed), [doc, saveAsAt, failed]);
-  const [exporting, setExporting] = useState(false);
+  /** Open, perhaps on a choice that was asked for by name. */
+  const [exporting, setExporting] = useState<boolean | 'booklet'>(false);
   /** The pages last printed, exactly as they were drawn (issue #208). They stay until the next are: the dialog may still be reading them. */
   const [printing, setPrinting] = useState<Page[] | null>(null);
   const asksToPrint = useRef(false);
@@ -322,12 +323,15 @@ function Window() {
   const exportAsPdf = useCallback(() => {
     if (doc) setExporting(true);
   }, [doc]);
+  const exportBooklet = useCallback(() => {
+    if (doc) setExporting('booklet');
+  }, [doc]);
   const exportChosen = useCallback(
     (choice: ExportChoice) => {
       setExporting(false);
       if (!doc) return;
       const kind = choice.ext.toUpperCase();
-      void pickSavePath(choice.format.kind === 'pdf' && choice.format.copies?.by ? 'Where to save the copies' : `Export ${choice.label}`, `${doc.name}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
+      void pickSavePath(choice.format.kind === 'pdf' && choice.format.copies?.by ? 'Where to save the copies' : `Export ${choice.label}`, `${doc.name}${choice.format.kind === 'booklet' ? ' booklet' : ''}.${choice.ext}`, [{ name: kind, extensions: [choice.ext] }]).then((p) => (p ? exportAs(p, choice.format) : undefined), failed);
     },
     [doc, exportAs, failed],
   );
@@ -588,6 +592,7 @@ function Window() {
           ...(backend.parcel ? [{ id: 'send', group: 'Actions', title: 'Send a copy as one file…', icon: 'export' as const, words: 'email share zip pack quoin colleague someone', run: send }] : []),
           { id: 'reviewed', group: 'Actions', title: 'Bring back a reviewed Word file…', icon: 'import', words: 'tracked changes comments docx track accept reject review merge', run: bringBack },
           { id: 'print', group: 'Actions', title: 'Print…', icon: 'page', words: 'paper printer double sided two sided both sides', run: () => void print() },
+          { id: 'booklet', group: 'Actions', title: 'Print as a booklet to fold…', icon: 'page', words: 'leaflet brochure pamphlet programme order of service zine two pages per sheet half fold imposition a5', run: exportBooklet },
         );
       }
       const comments = workspace.layout.comments !== 'hidden' && !leavePages;
@@ -641,7 +646,7 @@ function Window() {
     }
     for (const s of samples) all.push({ id: `sample-${s.id}`, group: 'Actions', title: `Open the sample ${s.name}`, detail: s.description, icon: 'text', words: 'example try demo', run: () => void openSample(s.id) });
     return all.map((c) => ({ ...c, keys: keysFor(c.id, desktop, workspace.shortcuts) }));
-  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, print, save, failed, samples, openSample]);
+  }, [desktop, doc, canVersion, versionsShown, askVersion, toggleVersions, toggleComments, leavePages, checkShown, preview, expert, workspace, toggle, say, focus, zoomBy, create, chooseStarter, changeTemplate, canPutBack, putTemplateBack, open, openFolder, importFile, bringBack, send, backend, saveCopy, exportAsPdf, exportBooklet, print, save, failed, samples, openSample]);
 
   return (
     <>
@@ -695,7 +700,7 @@ function Window() {
       />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
+      <ExportDialog open={exporting !== false} start={exporting === 'booklet' ? 'booklet' : undefined} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
         setExporting(false);
         if (!checkShown) toggle('check');
       }} />

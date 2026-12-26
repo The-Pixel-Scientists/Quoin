@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // File, Print (issue #208): what goes to the printer, and when nothing does.
+// Then a booklet to fold (issue #443).
 
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import type * as Desktop from '../shell/desktop.ts';
@@ -21,6 +23,7 @@ vi.mock('../shell/desktop.ts', async (original) => ({
   takePendingOpens: async () => shell.pending.splice(0),
   recentDocuments: async () => [],
   setWindowUnsaved: async () => {},
+  pickSavePath: async (_: string, name: string) => `/out/${name}`,
   printPages: async (width: number, height: number) => void shell.printed.push([width, height]),
 }));
 
@@ -32,10 +35,10 @@ beforeEach(() => {
 
 const drawing = (name: string): Compiled => ({ pages: [{ hash: name, width: 600, height: 800, svg: `<svg data-drawing="${name}"></svg>` }], diagnostics: [], millis: 1 });
 
-async function open(first: Compiled) {
+async function open(first: Compiled, more: Partial<Backend> = {}) {
   const next = { answer: Promise.resolve(first) };
   const compile = vi.fn(() => next.answer);
-  const backend: Backend = { ...sampleBackend(), kind: 'desktop', compile };
+  const backend: Backend = { ...sampleBackend(), kind: 'desktop', compile, ...more };
   render(<App backend={backend} />);
   await waitFor(() => expect(compile).toHaveBeenCalledTimes(1));
   await act(async () => {});
@@ -100,4 +103,16 @@ it('waits for the pictures on the pages, which are read apart from them (#314)',
   await frame();
   expect(shell.printed).toEqual([[600, 800]]);
   vi.unstubAllGlobals();
+});
+
+it('makes a booklet, and says how to print it', async () => {
+  const exportDocument = vi.fn(async (path: string) => [path]);
+  await open(drawing('one'), { exportDocument });
+  const user = userEvent.setup();
+  await user.keyboard('{Control>}k{/Control}');
+  await user.keyboard('order of service');
+  await user.click(await screen.findByRole('option', { name: /Print as a booklet to fold/ }));
+  await user.click(await screen.findByRole('button', { name: 'Choose where to save' }));
+  expect(await screen.findByText(/^Exported Sample document booklet\.pdf\. Print it on both sides, turned over the short edge/)).toBeTruthy();
+  expect(exportDocument).toHaveBeenCalledWith('/out/Sample document booklet.pdf', { kind: 'booklet' });
 });

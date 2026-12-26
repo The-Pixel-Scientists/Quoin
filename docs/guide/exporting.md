@@ -29,6 +29,7 @@ way is turned to fit, and a larger one is made smaller.
 | You want to | Choose |
 | --- | --- |
 | Send it for reading, or print it yourself | PDF |
+| Print it yourself as a booklet, such as an order of service | Booklet to print and fold |
 | Have it printed and cut by a print shop | PDF for a print shop |
 | Meet an accessibility requirement | PDF/UA-1 |
 | Deposit it in an archive or repository | PDF/A-2b, unless they ask for another |
@@ -38,6 +39,23 @@ way is turned to fit, and a larger one is made smaller.
 | Put it on a website or in an email | Web page |
 | Send it to a journal, or work on it in Overleaf | LaTeX |
 | Put pages in something else | PNG or SVG pictures |
+
+## A booklet to fold
+
+Choose **Booklet to print and fold** for an order of service, a programme or a short
+guide. It makes a PDF with two pages side by side, in the order that is right once the
+sheets are folded.
+
+1. Under **Settings**, set the page size to A5. Two of them fill a sheet of A4 at their
+   own size. Larger pages are made smaller to fit, and their words with them. Letter
+   pages go on Letter.
+2. Export the booklet, open it and print it on both sides of the paper, turned over the
+   short edge. Many programs choose that by themselves for this file.
+3. Lay the sheets in each other as they come out and fold them down the middle.
+
+Each sheet holds four pages. When yours do not come to a multiple of four, the last ones
+are blank, so a picture for the back cover goes on the last page of the four. Print one
+copy first, as some printers turn the paper the other way.
 
 ## For a print shop
 

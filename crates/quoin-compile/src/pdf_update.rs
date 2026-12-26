@@ -56,13 +56,15 @@ impl Update {
         Some(whole.strip_prefix(&format!("{id} 0 obj"))?.trim())
     }
 
+    /// The object that all others hang from.
+    pub(crate) fn root(&self) -> Option<usize> {
+        reference(&self.trailer, "/Root")
+    }
+
     /// The objects of the pages in order.
     pub(crate) fn pages(&self) -> Option<Vec<usize>> {
         let mut out = Vec::new();
-        let mut waiting = vec![reference(
-            self.object(reference(&self.trailer, "/Root")?)?,
-            "/Pages",
-        )?];
+        let mut waiting = vec![reference(self.object(self.root()?)?, "/Pages")?];
         while let Some(id) = waiting.pop() {
             let object = self.object(id)?;
             let Some(at) = object.find("/Kids[") else {
