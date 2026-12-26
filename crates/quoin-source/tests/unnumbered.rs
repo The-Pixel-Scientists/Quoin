@@ -193,7 +193,7 @@ fn nothing_goes_in_between_a_heading_and_its_label() {
         let at = "= One".len();
         let doc = open(source);
         for patch in [
-            doc.insert_line(at).unwrap().0,
+            doc.insert_line(at, false).unwrap().0,
             doc.paste_text(at, "- a\n- b").unwrap(),
             doc.split_block(at).unwrap(),
         ] {

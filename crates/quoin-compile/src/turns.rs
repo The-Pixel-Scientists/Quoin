@@ -253,6 +253,11 @@ pub(crate) struct Paper {
     pub(crate) usual: bool,
     /// Top, right, bottom and left.
     margins: [u32; 4],
+    /// Whether left and right change sides on every other page, as those of an
+    /// open book do (issue #445). On the first page the left is the inside.
+    pub(crate) facing: bool,
+    /// Whether main headings start on a page on the right.
+    right_hand: bool,
     /// How many columns the text is in, and whether its lines are numbered.
     columns: usize,
     lines: bool,
@@ -294,13 +299,17 @@ impl Paper {
         // Word has no paper smaller or larger.
         let fits = |(w, h): &(u32, u32)| (144..=31680).contains(w) && (144..=31680).contains(h);
         let size = drawn.or_else(named).filter(fits).unwrap_or(turned(A4));
-        let margins = document.argument("page", "margin").and_then(margins);
+        let margin = document.argument("page", "margin");
+        let facing = margin.is_some_and(|m| m.contains("inside:") || m.contains("outside:"));
+        let margins = margin.and_then(|value| margins(value, size));
         let sheet = look.sheet();
         let mm = |n: f64| twips(Abs::mm(n));
         let margins = margins.or(sheet.map(|s| s.margins.map(|m| Smart::Custom(mm(m)))));
         let settings = document.doc_settings();
         Self {
             usual,
+            facing,
+            right_hand: settings.chapters.as_deref() == Some("right"),
             // Word has no more.
             columns: look.columns.clamp(1, 45),
             gutter: sheet.map(|s| mm(s.gutter) as usize),
@@ -324,6 +333,8 @@ impl Paper {
             side,
             usual: side,
             margins,
+            facing: false,
+            right_hand: false,
             columns: 1,
             lines: false,
             gutter: None,
@@ -375,7 +386,16 @@ impl Paper {
             let between = self.column(self.usual)[1] as u32;
             let _ = write!(out, ",columnsep={:.0}mm", mm(between));
         }
-        format!("\\usepackage[{out}]{{geometry}}\n")
+        if self.facing || self.right_hand {
+            out.push_str(",twoside");
+        }
+        let chapters = match self.right_hand {
+            true => {
+                "% Main headings start on a right-hand page.\n\\AddToHook{cmd/section/before}{\\cleardoublepage}\n"
+            }
+            false => "",
+        };
+        format!("\\usepackage[{out}]{{geometry}}\n{chapters}")
     }
 
     /// Between the margins.
@@ -440,10 +460,10 @@ impl Paper {
     }
 }
 
-/// The four margins that `value` gives, where they are lengths: one for all
-/// of them, or some by name.
-fn margins(value: &str) -> Option<[Smart<u32>; 4]> {
-    let length = |text: &str| {
+/// The four margins that `value` gives on paper of this `size`, where they are
+/// lengths or shares of it: one for all of them, or some by name.
+fn margins(value: &str, size: (u32, u32)) -> Option<[Smart<u32>; 4]> {
+    let length = |text: &str, whole: u32| {
         let text = text.trim();
         let unit = text.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
         let number: f64 = text[..text.len() - unit.len()].parse().ok()?;
@@ -452,19 +472,23 @@ fn margins(value: &str) -> Option<[Smart<u32>; 4]> {
             "mm" => Abs::mm(1.0),
             "in" => Abs::inches(1.0),
             "pt" => Abs::pt(1.0),
+            "%" => Abs::pt(f64::from(whole) / 2000.0),
             _ => return None,
         };
         Some(twips(one * number))
     };
-    if let Some(all) = length(value) {
-        return Some([Smart::Custom(all); 4]);
+    // Across the page, or down it.
+    let of = |side: usize| if side % 2 == 1 { size.0 } else { size.1 };
+    let all = [0, 1, 2, 3].map(|side| length(value, of(side)));
+    if let [Some(top), Some(right), Some(bottom), Some(left)] = all {
+        return Some([top, right, bottom, left].map(Smart::Custom));
     }
     let sides = value.trim().strip_prefix('(')?.strip_suffix(')')?;
     let mut out = [Smart::Auto; 4];
     let sides = sides.split(',').filter(|s| !s.trim().is_empty());
-    let mut named: Vec<(&str, Option<u32>)> = sides
+    let mut named: Vec<(&str, &str)> = sides
         .filter_map(|s| s.split_once(':'))
-        .map(|(name, value)| (name.trim(), length(value)))
+        .map(|(name, value)| (name.trim(), value))
         .collect();
     // The more particular a name is, the more it counts.
     let order = |name: &str| {
@@ -480,13 +504,13 @@ fn margins(value: &str) -> Option<[Smart<u32>; 4]> {
             "x" => &[1, 3],
             "y" => &[0, 2],
             "top" => &[0],
-            "right" => &[1],
+            "right" | "outside" => &[1],
             "bottom" => &[2],
-            "left" => &[3],
+            "left" | "inside" => &[3],
             _ => return None,
         };
         for side in sides {
-            out[*side] = value.map_or(Smart::Auto, Smart::Custom);
+            out[*side] = length(value, of(*side)).map_or(Smart::Auto, Smart::Custom);
         }
     }
     Some(out)
@@ -522,14 +546,23 @@ mod tests {
     #[test]
     fn margins_are_read_where_they_are_lengths() {
         let read = |value: &str| {
-            let paper = Paper::new(A4, false, margins(value).unwrap_or_default());
+            let paper = Paper::new(A4, false, margins(value, A4).unwrap_or_default());
             paper.margins
         };
         assert_eq!(read("2.5cm"), [1417; 4]);
         assert_eq!(read("(x: 1in, y: 20mm)"), [1134, 1440, 1134, 1440]);
         assert_eq!(read("(top: 72pt, rest: 1cm)"), [1440, 567, 567, 567]);
         assert_eq!(read("(left: 1cm)"), [1440, 1440, 1440, 567]);
-        for other in ["auto", "10%", "(inside: 1cm)", "wide", "30cm"] {
+        // Those of the first page, which is on the right.
+        assert_eq!(
+            read("(inside: 3cm, outside: 2cm, y: 1in)"),
+            [1440, 1134, 1440, 1701]
+        );
+        assert_eq!(
+            read("(inside: 14%, outside: 10%, y: 10%)"),
+            [1684, 1191, 1684, 1667]
+        );
+        for other in ["auto", "wide%", "(start: 1cm)", "wide", "30cm"] {
             assert_eq!(read(other), [1440; 4], "{other}");
         }
     }

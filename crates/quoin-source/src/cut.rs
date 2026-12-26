@@ -75,19 +75,18 @@ impl Document {
         {
             patch.text.push(' ');
         }
-        // A bracket right after a call would be one more argument of it.
-        if patch.text.is_empty() && joins_call(rest) && self.call_ends_at(before.len()) {
-            patch.text.push(';');
+        // A bracket right after a call would be one more argument of it, unless
+        // it is one of its own that is left.
+        let next = format!("{}{rest}", patch.text);
+        let own = patch.text.starts_with(['[', ';']);
+        if !own && joins_call(&next) && self.call_ends_at(before.len()) {
+            patch.text.insert(0, ';');
         }
         // So would a letter that now follows the full stop after a call.
         let stop = before.len().saturating_sub(1);
-        if patch.text.is_empty()
-            && before.ends_with('.')
-            && joins_call(&format!(".{rest}"))
-            && self.call_ends_at(stop)
-        {
+        if before.ends_with('.') && joins_call(&format!(".{next}")) && self.call_ends_at(stop) {
             patch.range.start = stop;
-            patch.text.push_str(";.");
+            patch.text.insert_str(0, ";.");
         }
         Ok(patch)
     }
@@ -294,7 +293,7 @@ impl Document {
 
     /// `;` where what `left` closes would be carried on by the text at `at`.
     fn end_of_call(&self, left: &Left, at: usize) -> &'static str {
-        match left.text.ends_with(']') && joins_call(&self.source()[at..]) {
+        match left.text.ends_with([']', ')']) && joins_call(&self.source()[at..]) {
             true => ";",
             false => "",
         }

@@ -7,7 +7,7 @@ use roxmltree::{Document, Node};
 
 use super::runs::{instruction, outermost};
 use super::styles::Styles;
-use crate::edges::{Edge, PAGE, PAGES};
+use crate::edges::{Edge, HEADING, PAGE, PAGES};
 use crate::model::Align;
 use crate::xml::{attr, child, elements, is_on};
 
@@ -283,7 +283,7 @@ impl Reader<'_> {
         if self.shown()
             && let Some((_, words)) = self.parts.last_mut()
         {
-            words.extend(text.chars().filter(|c| ![PAGE, PAGES].contains(c)));
+            words.extend(text.chars().filter(|c| ![PAGE, PAGES, HEADING].contains(c)));
         }
     }
 
@@ -297,6 +297,7 @@ impl Reader<'_> {
         let sign = match name.first().map(|n| n.to_ascii_uppercase()).as_deref() {
             Some("PAGE") => PAGE,
             Some("NUMPAGES" | "SECTIONPAGES") => PAGES,
+            Some("STYLEREF") if name.get(1).is_some_and(|n| is_main(n)) => HEADING,
             _ => {
                 field.showing = true;
                 return;
@@ -310,6 +311,11 @@ impl Reader<'_> {
             words.push(sign);
         }
     }
+}
+
+/// Whether a field that asks for the words of a style asks for main headings.
+fn is_main(style: &str) -> bool {
+    style == "1" || style.eq_ignore_ascii_case("heading 1")
 }
 
 fn is_hidden(run: Node) -> bool {

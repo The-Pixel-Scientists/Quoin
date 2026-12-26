@@ -291,8 +291,8 @@ export interface DocSettings {
   columns?: string;
   /** How the lines are numbered, as Typst: `"1"`. */
   lines?: string;
-  /** Each main heading starts a page (issue #383). */
-  chapters?: boolean;
+  /** Each main heading starts a page (issue #383), or one on the right (issue #445). */
+  chapters?: 'true' | 'right';
   /** Where the title stands, if not where lines start (issue #430). */
   titleSide?: Side;
   /** The same for the headings of each level that say (issue #438). */
@@ -330,6 +330,8 @@ export interface Running {
   frameByHand?: boolean;
   /** The first page has no header, footer or number. */
   bareFirst?: boolean;
+  /** The header has the main heading that each page is under (issue #445). */
+  chapter?: boolean;
 }
 
 /** The numbers that the pages print for one file (issue #325). */
@@ -402,7 +404,7 @@ export type Edit =
   | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; bareFirst: boolean }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; bareFirst: boolean; chapter: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
@@ -481,7 +483,7 @@ export type Edit =
   | { op: 'setEntry'; from: number; to: number; entry: Entry }
   | { op: 'insertPageBreak'; at: number }
   /** A line from one side of the text to the other (issue #374). */
-  | { op: 'insertLine'; at: number }
+  | { op: 'insertLine'; at: number; /** Three stars, as between two scenes (issue #445). */ stars?: true }
   /** Empty space, such as `3em`, or `1fr` for what the page has left (issue #427). */
   | { op: 'insertSpace'; at: number; high: string }
   | { op: 'setSpace'; block: number; high: string }

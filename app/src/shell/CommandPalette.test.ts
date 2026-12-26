@@ -29,6 +29,11 @@ it('looks past the words round what is looked for, and slips of the finger', () 
   expect(first('start on a new page')).toBe(names[6]);
   // More than one is no slip, and what a sample says of itself comes after.
   expect(found([{ id: 's', group: '', title: 'Open the sample', detail: 'with footnotes', run: () => {} }, ...commands], 'footnotes')[0]?.title).toBe(names[2]);
+  // What needs a click elsewhere first comes after what does not, unless it fits better.
+  const waits = { id: 'w', group: '', title: 'Change a picture', words: 'trim size alt text', later: true as const, run: () => {} };
+  const paper = { id: 'p', group: '', title: 'Change the paper', words: 'trim size', run: () => {} };
+  expect(found([waits, paper], 'trim size').map((c) => c.id)).toEqual(['p', 'w']);
+  expect(found([waits, paper], 'picture size')[0]?.id).toBe('w');
   // Not so near that anything will do.
   expect(found(commands, 'bald eagle')).toEqual([]);
   expect(found(commands, 'macro')).toEqual([]);

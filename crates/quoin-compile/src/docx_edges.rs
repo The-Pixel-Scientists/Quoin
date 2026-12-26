@@ -121,6 +121,16 @@ fn words(running: &Running, width: usize) -> [Option<String>; 2] {
         let style = if top { "Header" } else { "Footer" };
         let number = number.as_deref().filter(|_| running.top == top);
         let (align, inside) = match (words.is_empty(), number) {
+            _ if top && running.chapter => {
+                let slots = beside_chapter(running).map(|slot| match slot {
+                    Some(Slot::Words) => run(words),
+                    Some(Slot::Number) => number.unwrap_or_default().to_string(),
+                    Some(Slot::Chapter) => HEADING.to_string(),
+                    None => String::new(),
+                });
+                let inside = slots.join(TAB);
+                ("", inside.trim_end_matches(TAB).to_string())
+            }
             (true, None) => return None,
             (false, None) => ("", run(words)),
             (true, Some(number)) => {
@@ -154,6 +164,33 @@ fn words(running: &Running, width: usize) -> [Option<String>; 2] {
             "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{tabs}{align}</w:pPr>{inside}</w:p>"
         ))
     })
+}
+
+/// The field for the first main heading on a page, or the last one before it.
+const HEADING: &str = "<w:fldSimple w:instr=\" STYLEREF 1 \"><w:r><w:t></w:t></w:r></w:fldSimple>";
+
+/// What a header has.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Slot {
+    Words,
+    Number,
+    Chapter,
+}
+
+/// What a header with the main heading in it has at the left, in the middle
+/// and at the right.
+pub(crate) fn beside_chapter(running: &Running) -> [Option<Slot>; 3] {
+    let words = (!running.header.is_empty()).then_some(Slot::Words);
+    let (number, chapter) = (Some(Slot::Number), Some(Slot::Chapter));
+    let side = running.numbers.as_ref().filter(|_| running.top);
+    match (side.map(|_| running.side), words) {
+        (None, None) => [chapter, None, None],
+        (None, words) => [words, None, chapter],
+        (Some(Side::Left), words) => [number, words, chapter],
+        (Some(Side::Center), words) => [words, number, chapter],
+        (Some(Side::Right), None) => [chapter, None, number],
+        (Some(Side::Right), words) => [words, chapter, number],
+    }
 }
 
 /// How far across the last tab stop of the styles is.

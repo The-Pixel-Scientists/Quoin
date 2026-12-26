@@ -244,10 +244,16 @@ fn headers_and_footers_come_from_what_the_packages_are_told() {
         "\\pagestyle{fancy}\\fancyhf{}\\fancyhead[RO]{Tides}\\fancyfoot[LE,RO]{Page \\thepage\\ of \\pageref{LastPage}}",
         ", numbering: \"1 of 1\", number-align: right, header: [Tides])",
     );
-    is(
+    // The heading that a page is under is what Quoin puts there too (#445).
+    let (line, notes) = page(
         "\\fancyhf{}\\fancyhead[C]{\\nouppercase{\\leftmark}}\\fancyhead[R]{\\thepage}\\pagestyle{fancy}",
-        ", numbering: \"1\", number-align: top + right)",
     );
+    assert!(
+        line.starts_with(", numbering: \"1\", number-align: top"),
+        "{line}"
+    );
+    assert!(line.contains("query(heading.where(level: 1))"), "{line}");
+    assert_eq!(notes, none);
     is("\\ihead{Trust}\\ohead{}\\cfoot{}", ", header: [Trust])");
     assert_eq!(
         page("\\pagestyle{fancy}\\fancyhead[L]{\\includegraphics{logo}}\\fancyhead[LE]{Ann}\\fancyfoot[L]{One}\\fancyfoot[R]{Two}"),

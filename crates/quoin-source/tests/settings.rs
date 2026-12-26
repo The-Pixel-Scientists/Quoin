@@ -237,7 +237,7 @@ fn main_headings_can_each_start_a_page() {
         Ok::<_, quoin_source::EditError>((d.source().to_string(), d.doc_settings().chapters))
     };
     let (after, on) = set(before, Some("true")).unwrap();
-    assert!(on);
+    assert_eq!(on.as_deref(), Some("true"));
     assert_eq!(
         after,
         format!(
@@ -245,7 +245,14 @@ fn main_headings_can_each_start_a_page() {
             quoin_source::CHAPTERS
         )
     );
-    assert_eq!(set(&after, None).unwrap(), (before.to_string(), false));
+    assert_eq!(set(&after, None).unwrap(), (before.to_string(), None));
+    // On the right of an open book (#445).
+    let (right, on) = set(&after, Some("right")).unwrap();
+    assert_eq!(on.as_deref(), Some("right"));
+    let rules = [quoin_source::CHAPTERS, quoin_source::CHAPTERS_RIGHT];
+    assert_eq!(right, after.replace(rules[0], rules[1]));
+    assert_eq!(set(&right, Some("true")).unwrap().0, after);
+    assert!(set(&right, Some("left")).is_err());
     assert!(set(before, None).is_err() && set(&after, Some("true")).is_err());
 }
 

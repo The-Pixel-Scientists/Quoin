@@ -44,8 +44,9 @@ pub struct Doc {
     /// Six hexadecimal digits.
     pub heading_colour: Option<String>,
     pub equations: Equations,
-    /// Each main heading starts a page.
+    /// Each main heading starts a page, and whether that is one on the right.
     pub chapters: bool,
+    pub right_hand: bool,
     /// The document's own styles, in the order they are first used.
     pub styles: Vec<Style>,
     /// Words are marked for the index.
@@ -166,6 +167,8 @@ pub struct Page {
     pub size: PageSize,
     /// Top, right, bottom and left, in centimetres.
     pub margins: Option<[f64; 4]>,
+    /// The left is the inside of an open book, and the right its outside.
+    pub facing: bool,
     /// The header, the footer and the page number.
     pub running: Running,
     /// How many the text is in, from 1.
@@ -181,6 +184,7 @@ impl Default for Page {
         Self {
             size: PageSize::Named("a4", false),
             margins: None,
+            facing: false,
             running: Running {
                 numbers: Some("\"1\"".into()),
                 ..Running::default()

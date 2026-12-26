@@ -2101,6 +2101,10 @@ impl Writer<'_> {
                 1,
             );
         }
+        if self.paper.facing {
+            let before = "<w:defaultTabStop";
+            settings = settings.replacen(before, &format!("<w:mirrorMargins/>{before}"), 1);
+        }
         if !self.footnotes.is_empty() {
             settings.push_str(
                 "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>",

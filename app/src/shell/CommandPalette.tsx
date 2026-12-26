@@ -25,6 +25,8 @@ export interface Command {
   words?: string;
   /** Its shortcut, shown at the end of its row (principle 3). */
   keys?: string[];
+  /** It says what to do first, such as to click a picture. */
+  later?: true;
   run: () => void;
 }
 
@@ -92,6 +94,8 @@ export function found(commands: readonly Command[], query: string): Command[] {
   const by = (fits: typeof score) =>
     commands
       .map((c) => ({ c, s: fits(c.title, query) * 3 + fits(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
+      // What can be done now comes before what fits about as well and cannot be yet.
+      .map((x) => (x.c.later ? { ...x, s: x.s * 0.75 } : x))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
       .slice(0, 30)

@@ -476,3 +476,43 @@ fn headings_in_the_middle_stay_there() {
         ["#show heading.where(level: 1): set align(center)"]
     );
 }
+
+/// Issue #445.
+#[test]
+fn what_a_book_needs_is_kept() {
+    let text =
+        "= The quay\n\nRosa walked.\n\n= Night water\n\nIt was late.\n\n= The far side\n\nLand.\n";
+    let mut doc = quoin_source::Document::open(text, quoin_source::Config::default());
+    let margin = "(inside: 2.5cm, outside: 1.5cm, y: 2cm)";
+    for (rule, name, value) in [
+        ("page", "margin", margin),
+        ("page", "paper", "\"us-trade\""),
+        ("chapters", "start a page", "right"),
+    ] {
+        let patch = doc.set_doc_setting(rule, name, Some(value)).unwrap();
+        doc.apply_locked(&patch).unwrap();
+    }
+    for header in ["", "Rosa Vale"] {
+        let mut want = doc.running();
+        want.chapter = true;
+        want.header = header.into();
+        want.numbers = Some("\"1\"".into());
+        let patch = doc.set_running(&want).unwrap();
+        doc.apply_locked(&patch).unwrap();
+        for format in [ExportFormat::Docx, ExportFormat::Latex] {
+            let made = by_way_of(&format, doc.source()).main;
+            let back = quoin_source::Document::open(&made, quoin_source::Config::default());
+            assert_eq!(back.running(), want, "{made}");
+            let settings = back.doc_settings();
+            assert_eq!(settings.paper.as_deref(), Some("us-trade"), "{made}");
+            assert_eq!(settings.margin.as_deref(), Some(margin), "{made}");
+            // Word has a page for each, on whichever side it falls.
+            let side = if format == ExportFormat::Docx {
+                "true"
+            } else {
+                "right"
+            };
+            assert_eq!(settings.chapters.as_deref(), Some(side), "{made}");
+        }
+    }
+}

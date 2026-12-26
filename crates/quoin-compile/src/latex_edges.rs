@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use quoin_source::{Frame, Running, Side};
 
+use crate::docx_edges::{Slot, beside_chapter};
 use crate::latex::escape;
 use crate::letterhead::{Letterhead, Line, Part, Run, Sheet, Words};
 
@@ -102,6 +103,10 @@ pub(crate) fn edges(
         let high = high.fold(0.0, f64::max).ceil();
         out.preamble
             .push_str("\\usepackage{fancyhdr}\n\\pagestyle{fancy}\n");
+        if running.chapter {
+            out.preamble
+                .push_str("\\renewcommand{\\sectionmark}[1]{\\markboth{#1}{#1}}\n");
+        }
         out.preamble.push_str(&placed(&rest, even.as_ref()));
         out.preamble.push_str(
             "\\renewcommand{\\headrulewidth}{0pt}\n% A page that starts with a title has them too.\n\\fancypagestyle{plain}{}\n",
@@ -228,6 +233,9 @@ fn dressed_all(part: &Part, points: f64) -> String {
     part.runs.iter().map(|r| dressed(r, points)).collect()
 }
 
+/// The first main heading on a page, or the last one before it.
+const HEADING: &str = "\\rightmark{}";
+
 /// How many pages there are.
 const LAST: &str = "\\pageref{LastPage}";
 
@@ -244,6 +252,16 @@ fn of_settings(running: &Running) -> Places {
             continue;
         }
         let number = number.as_ref().filter(|_| running.top == (n == 0));
+        if n == 0 && running.chapter {
+            for (at, slot) in beside_chapter(running).into_iter().enumerate() {
+                out[n][at].extend(slot.map(|slot| match slot {
+                    Slot::Words => escape(words),
+                    Slot::Number => number.cloned().unwrap_or_default(),
+                    Slot::Chapter => HEADING.into(),
+                }));
+            }
+            continue;
+        }
         let side = match running.side {
             Side::Left => 0,
             Side::Center => 1,

@@ -23,12 +23,25 @@ const PAPERS = [
   ['a3', 'A3'],
   ['us-letter', 'US Letter'],
   ['us-legal', 'US Legal'],
+  ['iso-b5', 'B5'],
+  ['a6', 'A6'],
+  ['us-trade', 'Book, 6 × 9 in'],
+  ['us-digest', 'Book, 5.5 × 8.5 in'],
+  ['uk-book-b', 'UK paperback, 129 × 198 mm'],
+  ['uk-book-a', 'UK small paperback, 111 × 178 mm'],
 ] as const;
 
 const MARGINS = [
   ['1.5cm', 'Narrow (1.5 cm)'],
   ['2.5cm', 'Normal (2.5 cm)'],
   ['3.5cm', 'Wide (3.5 cm)'],
+  ['(inside: 14%, outside: 10%, y: 10%)', 'Wider on the inside, for binding'],
+] as const;
+
+/** Where a main heading goes (issues #383 and #445). */
+const MAIN = [
+  ['true', 'Start a page'],
+  ['right', 'Start a page on the right, as in a book'],
 ] as const;
 
 const SIZES = ['9pt', '10pt', '11pt', '12pt', '13pt', '14pt'] as const;
@@ -132,13 +145,15 @@ interface Form {
   /** The line round every page. */
   frame: string;
   bareFirst: string;
+  /** The header has the main heading that a page is under. */
+  chapter: string;
   columns: string;
   lines: string;
 }
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ?? '', chapter: r.chapter ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -146,7 +161,7 @@ type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
 /** Whether the pages have a header, a footer or a number that this form writes. */
 const anyRuns = (f: Form, own: ByHand) => {
   const top = f.place.startsWith('top');
-  return Boolean((!own.headerByHand && (f.header.trim() || (f.numbers && top))) || (!own.footerByHand && (f.footer.trim() || (f.numbers && !top))));
+  return Boolean((!own.headerByHand && (f.header.trim() || f.chapter || (f.numbers && top))) || (!own.footerByHand && (f.footer.trim() || (f.numbers && !top))));
 };
 
 /** The edits that turn `was` into `now`, one argument each. */
@@ -184,9 +199,9 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
   /** Nothing on the pages is nothing to leave off the first. */
   const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
-  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
+  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.chapter !== now.chapter || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, bareFirst: bare(now) });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, bareFirst: bare(now), chapter: now.chapter !== '' });
   }
   return out;
 }
@@ -308,6 +323,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         <AcrossPages form={form} put={put} running={running} />
         <RoundPages form={form} put={put} running={running} />
       </div>
+      {!running.headerByHand && <Tick label="Put the main heading that each page is under in the header" on={form.chapter !== ''} onChange={(on) => put('chapter')(on ? 'true' : '')} />}
       {(anyRuns(form, running) || running.bareFirst) && (
         <>
           <Tick label="Leave the header, footer and number off the first page" on={form.bareFirst !== ''} onChange={(on) => put('bareFirst')(on ? 'true' : '')} />
@@ -422,13 +438,13 @@ export function SettingsDialog({ open, at = null, settings, running = NOTHING_RU
             {!templated && <Font label="Heading font" value={form.headingFont} byHand={settings.headingFontByHand} fonts={fonts} none="The same as the text" onChange={put('headingFont')} />}
             {!templated && <Choice label="Text size" value={form.size} onChange={put('size')} options={SIZES.map((s) => [s, s.replace('pt', ' pt')] as const)} none={usual('11 pt')} />}
             {!templated && <Choice label="Heading numbers" value={form.headings} onChange={put('headings')} options={HEADINGS} none="None" />}
+            {!templated && <Choice label="Main headings" value={form.chapters} onChange={put('chapters')} options={MAIN} none="Carry on down the page" />}
             {!templated && <Choice label="Columns" value={form.columns} onChange={put('columns')} options={COLUMNS} none="One" />}
             {!templated && <Choice label="Space between lines" value={form.leading} onChange={put('leading')} options={LINES} none={usual('Single')} />}
             {!templated && <Choice label="Between paragraphs" value={form.indent} onChange={put('indent')} options={STARTS} none="A space" />}
             {!templated && (
               <div className="flex flex-col self-end">
                 <Tick label="Line up both edges of the text" on={form.justify !== ''} onChange={(on) => put('justify')(on ? 'true' : '')} />
-                <Tick label="Start a page at each main heading" on={form.chapters !== ''} onChange={(on) => put('chapters')(on ? 'true' : '')} />
                 {counted}
               </div>
             )}

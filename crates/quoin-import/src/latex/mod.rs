@@ -21,7 +21,7 @@ use quoin_source::{BLANK, Running, Side, TO_RIGHT};
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::edges::{Edge, PAGE, PAGES, settle};
+use crate::edges::{Edge, HEADING, PAGE, PAGES, settle};
 use crate::headings::Shown;
 use crate::letters;
 use crate::markdown::read_beside;
@@ -1214,6 +1214,8 @@ impl Reader<'_> {
                     .iter()
                     .any(|c| class.contains(c));
                 self.doc.chapters = self.chapters;
+                // Those of a book start on the right unless they are told not to.
+                self.doc.right_hand = ["book", "memoir"].iter().any(|c| class.contains(c));
                 if class.starts_with("scr") || class.contains("memoir") {
                     self.doc.text_size = Some(11.0);
                 }
@@ -1251,6 +1253,12 @@ impl Reader<'_> {
                     }
                     "biblatex-chicago" => self.works.style = Some("chicago".into()),
                     _ => {}
+                }
+            }
+            "AddToHook" => {
+                let (place, what) = (self.input.group(), self.input.group());
+                if place == "cmd/section/before" && what.contains("\\cleardoublepage") {
+                    self.doc.right_hand = true;
                 }
             }
             "geometry" => {
@@ -1470,6 +1478,12 @@ impl Reader<'_> {
             *flipped = true;
         }
         self.language(key);
+        match (key, value) {
+            ("twoside", v) => self.doc.page.facing = v != "false",
+            ("openright", _) => self.doc.right_hand = true,
+            ("openany", _) => self.doc.right_hand = false,
+            _ => {}
+        }
         if key == "twocolumn" {
             self.doc.page.columns = 2;
             self.doc.page.title_across = true;
@@ -1494,9 +1508,9 @@ impl Reader<'_> {
             match key.as_str() {
                 "margin" => (*top, *right, *bottom, *left) = (length, length, length, length),
                 "top" | "tmargin" => *top = length,
-                "right" | "rmargin" | "outer" => *right = length,
+                "right" | "rmargin" | "outer" | "outermargin" => *right = length,
                 "bottom" | "bmargin" => *bottom = length,
-                "left" | "lmargin" | "inner" => *left = length,
+                "left" | "lmargin" | "inner" | "innermargin" => *left = length,
                 "hmargin" => (*left, *right) = (length, length),
                 "vmargin" => (*top, *bottom) = (length, length),
                 _ => continue,
@@ -1511,7 +1525,7 @@ impl Reader<'_> {
             && w > 5.0
             && h > 5.0
         {
-            self.doc.page.size = PageSize::Custom(w, h);
+            self.doc.page.size = crate::docx::paper(w, h);
         }
         if any {
             self.doc.page.margins = Some(sides);
@@ -2610,11 +2624,10 @@ impl Reader<'_> {
         ] {
             tex = tex.replace(from, &to.to_string());
         }
-        // The heading a page is under is LaTeX's to work out.
-        for name in ["\\leftmark", "\\rightmark", "\\headmark", "\\nouppercase"] {
-            tex = tex.replace(name, "");
+        for name in ["\\leftmark", "\\rightmark", "\\headmark"] {
+            tex = tex.replace(name, &HEADING.to_string());
         }
-        plain(&self.front(&tex))
+        plain(&self.front(&tex.replace("\\nouppercase", "")))
     }
 
     /// The header, footer and page number, once all is read.

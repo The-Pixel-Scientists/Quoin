@@ -95,7 +95,7 @@ pub use marks::Dressing;
 pub use pictures::{PictureLook, PictureUse, Stands};
 pub use reading::PhraseError;
 pub use running::{Frame, Running, Side};
-pub use settings::{CHAPTERS, DocSettings, LONG_TABLES, quote};
+pub use settings::{CHAPTERS, CHAPTERS_RIGHT, DocSettings, LONG_TABLES, quote};
 pub use styles::{Style, Styles};
 mod table;
 pub use table::{CellBlock, CellsChange, Lines, Shades, TableChange};

@@ -64,9 +64,10 @@ pub struct DocSettings {
     /// How the lines are numbered, as a Typst value such as `"1"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<String>,
-    /// Whether each main heading starts a page (issue #383).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub chapters: bool,
+    /// `true` where each main heading starts a page (issue #383), and `right`
+    /// where that is one on the right (issue #445).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chapters: Option<String>,
     /// Where the title stands, `left`, `center` or `right`, if not where lines
     /// start (issue #430).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,6 +93,13 @@ const NUMBER_EQUATIONS: &str = "#set math.equation(numbering: \"(1)\")\n";
 /// Has each main heading start a page, with the titles of the lists of
 /// contents and of works.
 pub const CHAPTERS: &str = "#show heading.where(level: 1): it => pagebreak(weak: true) + it\n";
+
+/// The same with pages that are on the right of an open book.
+pub const CHAPTERS_RIGHT: &str =
+    "#show heading.where(level: 1): it => pagebreak(weak: true, to: \"odd\") + it\n";
+
+/// Those two rules, by what the form calls them.
+const PAGES_STARTED: [(&str, &str); 2] = [("true", CHAPTERS), ("right", CHAPTERS_RIGHT)];
 
 /// The name the form gives that rule, which has no arguments.
 const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
@@ -265,11 +273,14 @@ impl Document {
             .map(|(.., value)| &self.src.text()[value.clone()])
     }
 
-    /// Where the rule is that has each main heading start a page.
-    fn chapters(&self) -> Option<Range<usize>> {
-        let rule = CHAPTERS.trim_start_matches('#').trim_end();
-        self.show_rule(|text| (text == rule).then_some(()))
-            .map(|(range, ())| range)
+    /// Where the rule is that has each main heading start a page, and what
+    /// the form calls it.
+    fn chapters(&self) -> Option<(Range<usize>, &'static str)> {
+        self.show_rule(|text| {
+            let is = |rule: &str| text == rule.trim_start_matches('#').trim_end();
+            let found = PAGES_STARTED.iter().find(|(_, rule)| is(rule));
+            found.map(|(name, _)| *name)
+        })
     }
 
     /// Where the rule is that sets the side of the title, and which it is.
@@ -338,7 +349,7 @@ impl Document {
     pub fn doc_settings(&self) -> DocSettings {
         let s = self.src.text();
         let mut d = DocSettings {
-            chapters: self.chapters().is_some(),
+            chapters: self.chapters().map(|(_, name)| name.to_string()),
             title_side: self.title_side().map(|(_, side)| side.into()),
             heading_sides: (1..=6)
                 .filter_map(|n| Some((n, self.side_by(&heading_align(n))?.1.into())))
@@ -409,9 +420,19 @@ impl Document {
             return Err(EditError::WrongKind);
         }
         if (func, name) == STARTS_PAGE {
+            let rule = |name| PAGES_STARTED.iter().find(|(n, _)| *n == name);
             return match (value, self.chapters()) {
-                (Some("true"), None) => Ok(self.settings_patch(CHAPTERS.to_string())),
-                (None, Some(range)) => Ok(self.without_rule(range)),
+                (None, Some((range, _))) => Ok(self.without_rule(range)),
+                (Some(name), now) if now.as_ref().is_none_or(|(_, n)| *n != name) => {
+                    let (_, rule) = rule(name).ok_or(EditError::WrongKind)?;
+                    Ok(match now {
+                        Some((range, _)) => Patch {
+                            range,
+                            text: rule.trim_end().to_string(),
+                        },
+                        None => self.settings_patch((*rule).to_string()),
+                    })
+                }
                 _ => Err(EditError::WrongKind),
             };
         }

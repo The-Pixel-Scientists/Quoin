@@ -287,8 +287,7 @@ are written in Typst. Click one to see what it says and change it.
 **Settings** at the top changes the whole document: its title, paper, margins,
 language, fonts, text size and the space between lines, and whether both edges
 of the text line up. **Between paragraphs** is a space, or an indented first line
-as in a novel or a journal. **Start a page at each main heading** does that for
-the chapters of a report or a book, however you move them about. It also has columns, and numbers for the lines, which
+as in a novel or a journal. It also has columns, and numbers for the lines, which
 journals often ask for so that reviewers can point to one. Word and LaTeX files
 take these with them. In columns, the title runs across all of them, and so can a
 picture or table: tick **Run across all the columns** in the size of the picture,
@@ -310,6 +309,24 @@ files and on paper. Empty the box to take it off again. **Line round the page** 
 thin, thick or double line a centimetre in from the edge, as on a certificate. A cover looks better
 with the header, footer and number left off the first page, and there is a box
 to tick for that.
+
+### Books, reports in chapters and theses
+
+- **Paper** has the sizes that books are printed in, such as 6 × 9 inches and the UK
+  paperback.
+- **Margins**: **Wider on the inside, for binding** leaves room where the pages
+  are bound. The wide side changes from page to page.
+- **Main headings** can start a page, however you move the chapters about, or
+  **Start a page on the right, as in a book**. The page before is left empty where
+  it has to be.
+- **Put the main heading that each page is under in the header** saves readers from turning
+  back to see where they are. A page that a chapter starts on goes without.
+
+Word and LaTeX files take these with them, though in Word a chapter starts on the next
+page, whichever side that is.
+
+Three stars between two scenes of a story are in Find anything, as **Add a scene
+break**.
 
 A document made from a template has its fonts and page numbers under
 **Template**. **Heading numbers** there numbers the headings, and

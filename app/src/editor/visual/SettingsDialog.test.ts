@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', bareFirst: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', bareFirst: '', chapter: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -103,6 +103,18 @@ describe('document settings as a form (#124)', () => {
     const chapters = (value: string | null) => [{ op: 'setDocSetting', rule: 'chapters', name: 'start a page', value }];
     expect(settingEdits(was, { ...was, chapters: 'true' })).toEqual(chapters('true'));
     expect(settingEdits({ ...was, chapters: 'true' }, was)).toEqual(chapters(null));
+    // Or on the right, as in a book (#445).
+    expect(settingEdits({ ...was, chapters: 'true' }, { ...was, chapters: 'right' })).toEqual(chapters('right'));
+  });
+
+  it('puts the main heading in the header (#445)', () => {
+    const on = { ...was, chapter: 'true' };
+    expect(settingEdits(was, on)).toEqual([expect.objectContaining({ op: 'setRunning', chapter: true, header: '', bareFirst: false })]);
+    // It is something to leave off the first page.
+    expect(settingEdits(on, { ...on, bareFirst: 'true' })).toEqual([expect.objectContaining({ chapter: true, bareFirst: true })]);
+    expect(settingEdits(on, was)).toEqual([expect.objectContaining({ op: 'setRunning', chapter: false })]);
+    // A header in Typst of the document's own is left alone.
+    expect(settingEdits(was, { ...on, bareFirst: 'true' }, undefined, { headerByHand: true })).toEqual([expect.objectContaining({ bareFirst: false })]);
   });
 
   it('writes Typst strings', () => {
@@ -110,11 +122,11 @@ describe('document settings as a form (#124)', () => {
   });
 
   it('sets the header, footer and page numbers together (#197)', () => {
-    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft', mark: '', frame: null, bareFirst: false }]);
-    expect(settingEdits(was, { ...was, mark: ' DRAFT ' })).toEqual([{ op: 'setRunning', numbers: null, top: false, side: 'center', header: '', footer: '', mark: 'DRAFT', frame: null, bareFirst: false }]);
+    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft', mark: '', frame: null, bareFirst: false, chapter: false }]);
+    expect(settingEdits(was, { ...was, mark: ' DRAFT ' })).toEqual([{ op: 'setRunning', numbers: null, top: false, side: 'center', header: '', footer: '', mark: 'DRAFT', frame: null, bareFirst: false, chapter: false }]);
     expect(settingEdits(was, { ...was, frame: 'double' })).toEqual([expect.objectContaining({ op: 'setRunning', frame: 'double', mark: '' })]);
     const numbers = { ...was, numbers: '"1"' };
-    expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' })).toEqual([{ op: 'setRunning', numbers: '"1"', top: false, side: 'center', header: '', footer: '', mark: '', frame: null, bareFirst: true }]);
+    expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' })).toEqual([{ op: 'setRunning', numbers: '"1"', top: false, side: 'center', header: '', footer: '', mark: '', frame: null, bareFirst: true, chapter: false }]);
     // There is nothing to leave off.
     expect(settingEdits(was, { ...was, bareFirst: 'true' })).toEqual([]);
     // Nor what the document writes in Typst of its own.
