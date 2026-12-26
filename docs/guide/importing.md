@@ -25,6 +25,8 @@ These come across:
   start with one of Word's check boxes, and lists with boxes for bullets, become a
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are.
   Captions can have names of their own, such as "Map 1"
+- which lines a table has, and the colours behind its cells. A table in one of Word's
+  own designs gets the look of tables in your document instead
 - pictures, with their alt text, and those that stand side by side in a table of
   their own
 - footnotes and equations, with their numbers. Endnotes become footnotes

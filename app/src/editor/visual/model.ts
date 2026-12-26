@@ -433,6 +433,10 @@ export type Edit =
   /** The same for all the cells in `block`, or with their words. */
   | { op: 'changeCells'; from: number; to: number; block: CellBlock; change: CellsChange }
   | { op: 'markCells'; from: number; to: number; block: CellBlock; look: CellsLook }
+  /** Gives a table other lines or shades (issue #416). */
+  | { op: 'setTableLook'; from: number; to: number; lines?: Lines; shades?: Shades }
+  /** Puts a colour behind the cells in `block`, or takes it off. */
+  | { op: 'fillCells'; from: number; to: number; block: CellBlock; colour: [number, number, number] | null }
   | { op: 'replaceLocked'; from: number; to: number; text: string }
   | { op: 'assistant'; id: number }
   | { op: 'setFrame'; from: number; to: number; x?: number; y?: number; width?: number; height?: number; rotate?: number }
@@ -445,6 +449,8 @@ export type Edit =
   | { op: 'insertLink'; at: number; text: string; url: string }
   | { op: 'insertFootnote'; at: number; text: string }
   | { op: 'insertPicture'; at: number; path: string; alt: string; /** Where the page reads the alt text instead, so that it follows the picture (issue #286). */ altFrom?: DataItem; caption: string }
+  /** Places for `people` to sign, with a line after each of `words` (issue #417). */
+  | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -598,6 +604,11 @@ export interface CellPlace {
   side: Side | null;
   /** Whether the table has a header row. */
   hasHeader: boolean;
+  /** The lines and shades of the table. */
+  lines: LinesNow;
+  shades: Shades | 'own';
+  /** The colour behind this cell, when it has one of its own. */
+  behind: string | null;
   /** It has no caption, and could have one (issue #372). */
   bare: boolean;
   /** Whether it runs across all the columns of the page; missing where there is one. */
@@ -812,21 +823,21 @@ export const schema = new Schema({
     },
     table: {
       content: 'row+',
-      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, columns: { default: 1 }, lines: { default: 'document' } },
       // Seven columns or more get smaller letters, so that words fit whole in them.
-      toDOM: (n) => ['div', { class: (n.attrs['columns'] as number) > 6 ? 'q-table q-table-many' : 'q-table', role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
+      toDOM: (n) => ['div', { class: `q-table q-lines-${n.attrs['lines'] as string}${(n.attrs['columns'] as number) > 6 ? ' q-table-many' : ''}`, role: 'table', style: `grid-template-columns: repeat(${n.attrs['columns'] as number}, minmax(4em, 1fr))` }, 0],
     },
     // Only there so that a screen reader can say which row and column the cursor is in (issue #265).
     row: { content: 'cell+', toDOM: () => ['div', { class: 'q-row', role: 'row' }, 0] },
     cell: {
       content: 'inline*',
-      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, row: { default: 0 }, column: { default: 0 }, span: { default: 1 }, deep: { default: 1 }, side: { default: null } },
+      attrs: { from: { default: 0 }, to: { default: 0 }, header: { default: false }, row: { default: 0 }, column: { default: 0 }, span: { default: 1 }, deep: { default: 1 }, side: { default: null }, behind: { default: null }, edges: { default: '' } },
       toDOM: (n) => {
-        const { header, row, column, span, deep, side } = n.attrs as { header: boolean; row: number; column: number; span: number; deep: number; side: Side | null };
+        const { header, row, column, span, deep, side, behind, edges } = n.attrs as { header: boolean; row: number; column: number; span: number; deep: number; side: Side | null; behind: string | null; edges: string };
         // Said outright, since a cell over several rows leaves no gap for the web view to go by.
-        const style = `grid-area: ${row + 1} / ${column + 1} / span ${deep} / span ${span}${side ? `; text-align: ${side}` : ''}`;
+        const style = `grid-area: ${row + 1} / ${column + 1} / span ${deep} / span ${span}${side ? `; text-align: ${side}` : ''}${behind ? `; --behind: ${behind}` : ''}`;
         const wide = { ...(span > 1 ? { 'aria-colspan': String(span) } : {}), ...(deep > 1 ? { 'aria-rowspan': String(deep) } : {}) };
-        return ['div', { class: header ? 'q-cell q-cell-header' : 'q-cell', role: header ? 'columnheader' : 'cell', style, ...wide }, 0];
+        return ['div', { class: `q-cell${header ? ' q-cell-header' : ''}${row === 0 ? ' q-cell-first' : ''}${column % 2 === 1 ? ' q-cell-odd' : ''}${behind ? ' q-cell-behind' : ''}${edges.replace(/\w+/g, ' q-edge-$&').replace(/ +/g, ' ')}`, role: header ? 'columnheader' : 'cell', style, ...wide }, 0];
       },
     },
     // A table or chart drawn from a data file (issue #27), as Typst draws it.
@@ -1302,6 +1313,10 @@ interface LaidCell {
   deep: number;
   part: CellPlace['part'];
   side: Side | null;
+  /** The colour behind it that is its own. */
+  behind: string | null;
+  /** The sides it has lines of its own at, with a space between them. */
+  edges: string;
 }
 
 /** The side in an alignment such as `right + horizon`. */
@@ -1314,6 +1329,50 @@ function sidesOf(args: Arg[]): (column: number) => Side | null {
   if (!source.startsWith('(')) return () => sideIn(source);
   const each = source.slice(1, -1).split(',').map((p) => p.trim()).filter(Boolean);
   return (column) => (each.length > 0 ? sideIn(each[column % each.length]!) : null);
+}
+
+/** Which lines a table can be given (issue #416). */
+export type Lines = 'document' | 'all' | 'across' | 'top' | 'none';
+/** The same, with those that are not for choosing: written by hand in Typst, or one under each place to sign (#417). */
+export type LinesNow = Lines | 'own' | 'signing';
+/** Which of its rows are shaded. */
+export type Shades = 'document' | 'top' | 'rows' | 'both';
+
+/** What the shell writes for each: `table/look.rs` in quoin-source has the same. */
+const LINES: Record<string, LinesNow> = {
+  '0.5pt': 'all',
+  '(x: none, y: 0.5pt)': 'across',
+  '(_, y) => if y == 0 { (bottom: 0.5pt) }': 'top',
+  none: 'none',
+  '(x, _) => if calc.odd(x) { (bottom: 0.5pt) }': 'signing',
+};
+const SHADES: Record<string, Shades> = {
+  '(_, y) => if y == 0 { luma(225) }': 'top',
+  '(_, y) => if y > 0 and calc.even(y) { luma(242) }': 'rows',
+  '(_, y) => if y == 0 { luma(225) } else if calc.even(y) { luma(242) }': 'both',
+};
+
+/** The lines and shades a table says it has. */
+function linesOf(args: Arg[]): { lines: LinesNow; shades: Shades | 'own'; behind: (row: number) => string | null } {
+  const known = <T>(name: string, all: Record<string, T>): T | 'document' | 'own' => {
+    const is = named(args, name);
+    return !is ? 'document' : ((is.type === 'value' && all[is.source]) || 'own');
+  };
+  const shades = known('fill', SHADES);
+  const fill = named(args, 'fill');
+  const every = shades === 'own' && fill ? fillOf(fill) : null;
+  const behind = (row: number) => {
+    if (row === 0 && (shades === 'top' || shades === 'both')) return '#e1e1e1';
+    return row > 0 && row % 2 === 0 && (shades === 'rows' || shades === 'both') ? '#f2f2f2' : every;
+  };
+  return { lines: known('stroke', LINES), shades, behind };
+}
+
+/** The sides in the `stroke:` of one cell, such as `(top: 0.5pt, bottom: 0.5pt)`. */
+function edgesIn(stroke: Arg | undefined): string {
+  const source = stroke?.type === 'value' ? stroke.source : '';
+  const sides = [...source.matchAll(/(top|right|bottom|left): 0\.5pt/g)].map((m) => m[1]!);
+  return source === `(${sides.map((side) => `${side}: 0.5pt`).join(', ')})` ? sides.join(' ') : '';
 }
 
 /** Puts the cells of a table where Typst does: each in the first place that no cell above reaches into. */
@@ -1345,7 +1404,8 @@ function layCells(args: Arg[], columns: number): { cells: LaidCell[]; rows: numb
       part.to = Math.max(part.to, part.from + row + deep);
       const body = settings ? positional(settings).find((x) => x.type === 'content') : arg;
       const at = settings && named(settings, 'align');
-      cells.push({ arg, content: body?.type === 'content' ? body : null, row: part.from + row, column, span, deep, part, side: (at?.type === 'value' && sideIn(at.source)) || side(column) });
+      const fill = settings && named(settings, 'fill');
+      cells.push({ arg, content: body?.type === 'content' ? body : null, row: part.from + row, column, span, deep, part, side: (at?.type === 'value' && sideIn(at.source)) || side(column), behind: fill ? fillOf(fill) : null, edges: settings ? edgesIn(named(settings, 'stroke')) : '' });
     }
     rows = part.to;
   }
@@ -1387,11 +1447,21 @@ const NAMED: Record<string, string> = {
   lime: '#01ff70',
 };
 
+/** A grey as `luma(240)` or `luma(94%)` says it. */
+function greyOf(given: string): string | null {
+  const [, number, share] = /^(\d+(?:\.\d+)?)(%?)$/.exec(given) ?? [];
+  if (number === undefined) return null;
+  const grey = Math.round(share ? (Number(number) * 255) / 100 : Number(number));
+  return grey > 255 ? null : `#${grey.toString(16).padStart(2, '0').repeat(3)}`;
+}
+
 /** The colour a `fill` gives, as `#rrggbb`; null when Typst works it out. */
 function fillOf(fill: Arg): string | null {
   if (fill.type === 'value') return NAMED[fill.source] ?? null;
-  if (fill.type !== 'call' || fill.callee !== 'rgb') return null;
+  if (fill.type !== 'call') return null;
   const given = fill.args.map((a) => (a.type === 'value' ? a.source : ''));
+  if (fill.callee === 'luma' && given.length === 1) return greyOf(given[0]!);
+  if (fill.callee !== 'rgb') return null;
   const hex = /^"#?([0-9a-f]{6})(?:[0-9a-f]{2})?"$/i.exec(given[0] ?? '');
   if (hex && given.length === 1) return `#${hex[1]!.toLowerCase()}`;
   const parts = given.map(Number);
@@ -1750,18 +1820,20 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       const widths = widthsArg?.type === 'value' ? widthsArg.source : null;
       const columns = columnCount(widths);
       const laid = layCells(table.args, columns);
+      const { lines, shades, behind: shadeOf } = linesOf(table.args);
+      const single = laid.cells.some((c) => c.edges !== '');
       const rows: PMNode[][] = [];
       let cellAt = at + 1;
       /** The row the cells now go in. */
       let filling = -1;
-      for (const { arg, content, row, column, span, deep, part, side } of laid.cells) {
+      for (const { arg, content, row, column, span, deep, part, side, behind, edges } of laid.cells) {
         if (row !== filling) {
           // Past the end of the last row and into the next.
           cellAt += rows.length > 0 ? 2 : 1;
           rows.push([]);
           filling = row;
         }
-        const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side };
+        const attrs = { from: arg.range.start, to: arg.range.end, header: part.name === 'header', row, column, span, deep, side, behind: behind ?? shadeOf(row), edges };
         if (!content) {
           // Typst that gives a cell of its own, which stays as it is.
           const label = arg.type === 'value' ? arg.source : arg.type === 'call' ? `${arg.callee}()` : 'Typst';
@@ -1781,7 +1853,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
           empty: content.range.start + 1,
           runs,
           editable: true,
-          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, bare: fig.bare, ...across },
+          cell: { table: table.range, block: b.index, row, column, span, deep, part, rows: laid.rows, columns, widths, side, hasHeader: laid.hasHeader, lines: single ? 'own' : lines, shades, behind, bare: fig.bare, ...across },
         });
         rows.at(-1)!.push(schema.nodes['cell']!.create(attrs, kids));
         cellAt = end + 1;
@@ -1790,7 +1862,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
         rows.push([schema.nodes['cell']!.create({ from: table.range.start, to: table.range.start })]);
         cellAt += 3;
       }
-      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
+      children.push(schema.nodes['table']!.create({ from: table.range.start, to: table.range.end, columns, lines }, rows.map((cells) => schema.nodes['row']!.create(null, cells))));
       // Past the ends of the last row and the table.
       at = cellAt + 2;
     }

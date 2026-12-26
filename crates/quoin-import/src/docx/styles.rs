@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use quoin_source::{StyleLook, StyleSide};
 use roxmltree::{Document, Node};
 
+use super::lines::{Style as TableStyle, TableStyles};
 use super::runs::symbol;
 use crate::headings::{Pattern, Shown};
 use crate::letters;
@@ -232,6 +233,7 @@ pub(super) struct Style {
 #[derive(Debug, Default)]
 pub(super) struct Styles {
     pub(super) by_id: HashMap<String, Style>,
+    pub(super) tables: TableStyles,
     /// The style of a paragraph that names none.
     pub(super) normal: Option<String>,
     pub(super) defaults: Look,
@@ -279,6 +281,9 @@ impl Styles {
             let Some(id) = attr(s, "styleId") else {
                 continue;
             };
+            if attr(s, "type") == Some("table") {
+                out.tables.insert(id.to_string(), TableStyle::read(s));
+            }
             let paragraph = child(s, "pPr");
             if attr(s, "type") == Some("paragraph")
                 && matches!(attr(s, "default"), Some("1" | "true" | "on"))

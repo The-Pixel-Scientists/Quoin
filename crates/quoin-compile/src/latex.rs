@@ -39,6 +39,7 @@ use crate::latex_edges::Edges;
 use crate::latex_maths::{self, math};
 use crate::latex_numbers::{Counts, HEADINGS, List};
 use crate::latex_scripts;
+use crate::latex_tables;
 use crate::look::Look;
 use crate::numbers::Form;
 use crate::sizes::{self, Wide};
@@ -1375,19 +1376,22 @@ impl<'a> Writer<'a> {
             return;
         }
         // A column stands to one side when all of it does, its heading aside.
-        let sides: String = (0..columns)
+        let look = latex_tables::Table::of(el, &rows, columns);
+        let sides: Vec<&str> = (0..columns)
             .map(|at| {
                 let body = rows.iter().filter(|r| !r.iter().all(|c| c.head));
                 let mut sides = body
                     .flat_map(|r| r.iter().filter(|c| c.at == at && c.across == 1))
                     .map(|c| self.side(c.cell));
                 let side = sides.next().flatten();
-                format!("{}X", standing(side.filter(|_| sides.all(|s| s == side))))
+                standing(side.filter(|_| sides.all(|s| s == side)))
             })
             .collect();
         let _ = write!(
             self.out,
-            "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{sides}}}\n\\hline\n"
+            "\\noindent\\begin{{tabularx}}{{\\linewidth}}{{{}}}\n{}",
+            look.columns(&sides),
+            look.over(0, true),
         );
         let before = std::mem::replace(&mut self.in_cell, true);
         for (n, row) in rows.iter().enumerate() {
@@ -1399,14 +1403,22 @@ impl<'a> Writer<'a> {
                 let next = " & ".repeat(c.at.saturating_sub(done.max(1) - 1));
                 self.out.push_str(&next);
                 if c.across > 1 {
-                    // As wide as the columns it takes, which are all as
-                    // wide as each other, so that its words wrap.
+                    // As wide as the columns it takes, so that its words wrap.
+                    let over = c.at..(c.at + c.across).min(columns);
+                    let [before, after] = look.bars(&over);
                     let _ = write!(
                         self.out,
-                        "\\multicolumn{{{0}}}{{{1}p{{\\dimexpr\\linewidth*{0}/{columns}-2\\tabcolsep\\relax}}}}{{",
+                        "\\multicolumn{{{}}}{{{before}{}p{{\\dimexpr\\linewidth*{}-2\\tabcolsep\\relax}}{after}}}{{",
                         c.across,
                         standing(self.side(c.cell)),
+                        look.share(&over),
                     );
+                }
+                if done == 0 {
+                    self.out.extend(look.height(n));
+                }
+                if let Some(colour) = latex_tables::behind(c) {
+                    self.out.push_str(&colour);
                 }
                 // One that ends below the table has its rows cut short.
                 let down = c.down.min(rows.len() - n);
@@ -1430,12 +1442,12 @@ impl<'a> Writer<'a> {
             }
             self.out.push_str(" \\\\\n");
             let more = (rows.get(n + 1)).is_some_and(|r| r.iter().all(|c| c.head));
-            if header && !more {
-                self.out.push_str("\\hline\n");
-            }
+            let last = n + 1 == rows.len();
+            self.out
+                .push_str(&look.over(n + 1, last || (header && !more)));
         }
         self.in_cell = before;
-        self.out.push_str("\\hline\n\\end{tabularx}");
+        self.out.push_str("\\end{tabularx}");
     }
 
     /// The side `el` is set to, as LaTeX says it: there, left is the side
@@ -1493,7 +1505,11 @@ impl<'a> Writer<'a> {
             tex.push_str(&works.style);
             let _ = writeln!(tex, "\\addbibresource{{{}}}", latex_cites::FILE);
         }
-        for (used, package) in [("\\multirow{", "multirow"), ("{landscape}", "pdflscape")] {
+        for (used, package) in [
+            ("\\multirow{", "multirow"),
+            ("\\cellcolor[", "colortbl"),
+            ("{landscape}", "pdflscape"),
+        ] {
             if self.out.contains(used) {
                 let _ = writeln!(tex, "\\usepackage{{{package}}}");
             }

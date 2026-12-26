@@ -2230,6 +2230,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (!r) return null;
         const place = placeOf(blockAt(b, head));
         if (place) place.colour = colourAt(v.state);
+        if (place && v.state.selection instanceof CellsSelection) place.cells = v.state.selection.block;
         const { depth, parent } = v.state.selection.$head;
         const blank = depth === 1 && parent.type.name === 'paragraph' && parent.content.size === 0;
         const near = from === to ? (wordAt(v.state.doc, head) ?? wordAt(v.state.doc, head - 1)) : null;

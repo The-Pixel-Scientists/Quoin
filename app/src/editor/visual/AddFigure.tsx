@@ -137,3 +137,46 @@ export function TableDialog({ open, at, refused, send, onClose }: Bits) {
     </Dialog>
   );
 }
+
+/** What each person who signs may fill in. */
+const TO_FILL = ['Signed', 'Name', 'Position', 'Date'] as const;
+
+/** Places to sign, for an agreement or minutes (issue #417). */
+export function SigningDialog({ open, at, refused, send, onClose }: Bits) {
+  const [people, setPeople] = useState('');
+  const [words, setWords] = useState<readonly string[]>(TO_FILL);
+  useEffect(() => setPeople(''), [open]);
+  const ready = at !== null && words.length > 0;
+  const go = () => ready && void send({ op: 'insertSigning', at, people: people.split('\n').map((p) => p.trim()).filter(Boolean), words: TO_FILL.filter((w) => words.includes(w)) });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title="Places to sign"
+      description="They go where the cursor was, and stay together on one page. The words in them can be changed afterwards."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={go} disabled={!ready}>
+            Add places to sign
+          </Button>
+        </>
+      }
+    >
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Who signs, each on a line of their own (optional)
+        <textarea data-autofocus rows={3} value={people} placeholder={'For the supplier\nFor the customer'} onChange={(e) => setPeople(e.target.value)} className={field} />
+      </label>
+      <fieldset className="flex flex-wrap items-center gap-x-5 text-sm">
+        <legend className="font-semibold">What each of them fills in</legend>
+        {TO_FILL.map((word) => (
+          <label key={word} className="flex min-h-control items-center gap-2">
+            <input type="checkbox" checked={words.includes(word)} onChange={(e) => setWords(e.target.checked ? [...words, word] : words.filter((w) => w !== word))} className="size-4 accent-(--color-accent)" />
+            {word}
+          </label>
+        ))}
+      </fieldset>
+      <Refused why={refused} />
+    </Dialog>
+  );
+}

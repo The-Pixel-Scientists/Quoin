@@ -111,6 +111,13 @@ they will in the finished document.
   it: merge or empty the cells, set their words left, centre or right, or delete their
   rows or columns. **Bold**, colours, copy and Delete work on the block too. **Select the whole row**,
   **column** or **table** in Find anything picks all of it.
+- **Lines and shading** in the table's tools gives it all its lines, only those across,
+  one under the top row or none, and shades the top row, every other row or both.
+  **Colour behind** is for the cell you are in, or for all that you have selected.
+  Exports keep both.
+- For an agreement or minutes that people sign, press Ctrl+K and choose **Places to
+  sign**. Write who signs, each on a line of their own, and tick what they fill in, such as
+  a name and a date. The places stay together on one page.
 - Cells copied from a spreadsheet and pasted in a table go into its cells, from the one
   the cursor is in, over what is there. The table grows to fit them. Pasted anywhere
   else they are a new table.

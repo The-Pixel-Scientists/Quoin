@@ -392,6 +392,20 @@ describe('the visual editor (issue #12)', () => {
     expect(localStorage.getItem('quoin.editor')).toBe('visual');
   });
 
+  it('goes from the pages to either kind of writing', async () => {
+    localStorage.setItem('quoin.mode', 'basic');
+    const { backend } = visualBackend();
+    render(<App backend={backend} />);
+    const user = userEvent.setup();
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    for (const [kind, name] of [['Visual', 'Visual editor for main.typ'], ['Typst', 'Text of main.typ']] as const) {
+      await user.click(screen.getByRole('button', { name: 'Pages', pressed: false }));
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: /main\.typ/ })).toBeNull());
+      await user.click(screen.getByRole('button', { name: kind, pressed: false }));
+      expect(await screen.findByRole('textbox', { name })).toBeTruthy();
+    }
+  });
+
   it('says why an edit was refused, quietly', async () => {
     localStorage.setItem('quoin.mode', 'basic');
     const { backend } = visualBackend();

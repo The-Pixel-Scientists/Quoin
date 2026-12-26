@@ -33,6 +33,7 @@ use crate::equation_numbers;
 use crate::laid_out;
 use crate::maths;
 use crate::numbers::Form;
+use crate::table_look::{self, Edges, Width};
 use layout::{CODE_ACROSS, lay_out};
 use write::Deck;
 
@@ -217,15 +218,26 @@ fn width(text: &str) -> f64 {
         .sum()
 }
 
+#[derive(Clone)]
 struct Cell {
     paras: Vec<Para>,
     head: bool,
     across: usize,
     down: usize,
+    /// Its lines, where the table has any but the usual ones.
+    lines: Option<Edges>,
+    /// Six digits.
+    fill: Option<String>,
+    /// `ctr` or `b`, where its words are not at the top.
+    anchor: Option<&'static str>,
 }
 
 struct Table {
     rows: Vec<Vec<Cell>>,
+    /// Of its columns, where the document says.
+    widths: Option<Vec<Width>>,
+    /// Points that a row is high at the least.
+    heights: Vec<Option<f64>>,
 }
 
 enum Piece {
@@ -587,12 +599,22 @@ impl Reader<'_> {
                             head,
                             across: span("colspan"),
                             down: span("rowspan"),
+                            lines: table_look::lines(cell),
+                            fill: table_look::fill(cell).map(str::to_owned),
+                            anchor: table_look::standing(cell).map(|s| match s {
+                                "middle" => "ctr",
+                                _ => "b",
+                            }),
                         }
                     })
                     .collect()
             })
             .collect();
-        rows.iter().any(|r| !r.is_empty()).then_some(Table { rows })
+        rows.iter().any(|r| !r.is_empty()).then(|| Table {
+            rows,
+            widths: table_look::widths(el),
+            heights: table_look::heights(el),
+        })
     }
 
     /// The paragraphs of a table's cell. A picture in one is named, since

@@ -42,9 +42,9 @@ As #ref(<fig-the-quay-at-low-tide>, supplement: none) shows, it is blue.
     columns: (1fr, 1fr, 1fr),
     align: (auto, right, right),
     table.header[Berth][Bollards][Loose],
-    [*North*], [12], [3],
+    table.cell(fill: rgb("#d3dfee"))[*North*], table.cell(fill: rgb("#d3dfee"))[12], table.cell(fill: rgb("#d3dfee"))[3],
     [*South*], [9], [1],
-    [*All*], [21], [4],
+    table.cell(fill: rgb("#d3dfee"))[*All*], table.cell(fill: rgb("#d3dfee"))[21], table.cell(fill: rgb("#d3dfee"))[4],
   ),
   caption: [Counts by berth],
 )

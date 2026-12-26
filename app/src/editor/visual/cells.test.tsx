@@ -40,13 +40,15 @@ function open() {
 
 describe('several cells of a table (issue #396)', () => {
   it('chooses the block between two cells, not all that is between them along the rows', () => {
-    const { cells, drag, shown, places, chosen } = open();
+    const { cells, drag, shown, places, chosen, editor } = open();
     const words = cells.map((c) => c.textContent);
     // The second column, from the header down.
     drag(cells[1]!, cells[5]!);
     expect(shown()).toEqual([words[1], words[3], words[5]]);
     expect(places.at(-1)!.cells).toEqual({ rows: [0, 2], columns: [1, 1] });
     expect(chosen.at(-1)).toBe(3);
+    // A dialog that is opened for them asks where they are.
+    expect(editor.selection()!.place!.cells).toEqual({ rows: [0, 2], columns: [1, 1] });
   });
 
   it('marks and empties them all in one edit, and keeps them chosen', async () => {
@@ -123,7 +125,7 @@ describe('several cells of a table (issue #396)', () => {
     drag(cells[2]!, cells[5]!);
     const { cell, cells: block } = places.at(-1)!;
     const apply = vi.fn();
-    render(<CellsTools cell={cell!} block={block!} apply={apply} />);
+    render(<CellsTools cell={cell!} block={block!} apply={apply} ask={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Merge the cells' }));
     expect(apply).toHaveBeenCalledWith({ op: 'changeCells', from: cell!.table.start, to: cell!.table.end, block, change: 'merge' });
     expect(screen.getByRole('button', { name: 'Delete 2 columns' })).toHaveProperty('disabled', true);

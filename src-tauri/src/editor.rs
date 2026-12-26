@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Case, CellBlock, CellsChange, Colour, Config, Counted,
     Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse,
-    FramePicture, Geometry, Layer, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
-    PhraseError, PictureLook, Place, RowChange, Running, Section, Side, Slot, Stands, Styles,
-    TableChange, Take, Target,
+    FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
+    PhraseError, PictureLook, Place, RowChange, Running, Section, Shades, Side, Slot, Stands,
+    Styles, TableChange, Take, Target,
 };
 use serde::{Deserialize, Serialize};
 
@@ -366,6 +366,22 @@ pub enum Edit {
         block: CellBlock,
         look: CellsLook,
     },
+    /// Gives the table at `from..to` other lines or shades (#416).
+    SetTableLook {
+        from: usize,
+        to: usize,
+        #[serde(default)]
+        lines: Option<Lines>,
+        #[serde(default)]
+        shades: Option<Shades>,
+    },
+    /// Puts a colour behind the cells in `block`, or takes it off.
+    FillCells {
+        from: usize,
+        to: usize,
+        block: CellBlock,
+        colour: Option<[u8; 3]>,
+    },
     /// Replaces the locked piece at exactly `from..to` with `text`: the
     /// locked-block drawer's edit.
     ReplaceLocked {
@@ -531,6 +547,13 @@ pub enum Edit {
         header: bool,
         #[serde(default)]
         caption: String,
+    },
+    /// Puts places for `people` to sign at `at`, with a line after each of
+    /// `words` (#417).
+    InsertSigning {
+        at: usize,
+        people: Vec<String>,
+        words: Vec<String>,
     },
     /// Puts a contents list at `at` (#199). No title is Typst's own, and an
     /// empty one is none.
@@ -1901,6 +1924,18 @@ impl EditorDoc {
                 };
                 d.mark_cells(range(*from, *to), *block, mark)
             }
+            Edit::SetTableLook {
+                from,
+                to,
+                lines,
+                shades,
+            } => d.set_table_look(range(*from, *to), *lines, *shades),
+            Edit::FillCells {
+                from,
+                to,
+                block,
+                colour,
+            } => d.fill_behind(range(*from, *to), *block, *colour),
             Edit::ReplaceLocked { from, to, text } => d.replace_locked(*from..*to, text),
             Edit::InsertPicture {
                 at,
@@ -1940,6 +1975,18 @@ impl EditorDoc {
                     ));
                 }
             },
+            Edit::InsertSigning { at, people, words } => {
+                match quoin_source::signing_markup(people, words) {
+                    Some(markup) => {
+                        let made = d.insert_block(*at, &markup);
+                        with_caret(
+                            made.and_then(|p| d.insert_and_go_on(*at, p)),
+                            &mut set_caret,
+                        )
+                    }
+                    None => return Err("Name what each of them fills in, for no more than 12 people.".into()),
+                }
+            }
             Edit::InsertContents {
                 at,
                 of,
@@ -2207,6 +2254,8 @@ impl EditorDoc {
                 | Edit::MoveBlocks { .. }
                 | Edit::MoveSection { .. }
                 | Edit::ChangeTable { .. }
+                | Edit::SetTableLook { .. }
+                | Edit::FillCells { .. }
                 | Edit::PutBeside { .. }
                 | Edit::ChangeRow { .. }
                 | Edit::AddCaption { .. }
@@ -4343,6 +4392,32 @@ mod tests {
             let (_, rest) = v.source.split_once("\n)").unwrap();
             assert_eq!(rest, after, "{source:?}: {:?}", v.source);
         }
+    }
+
+    #[test]
+    fn places_to_sign_go_in_and_the_writing_goes_on_under_them() {
+        // #417.
+        let mut doc = EditorDoc::open("First.\n", None);
+        let sign =
+            r#"{"op": "insertSigning", "at": 6, "people": ["For the Trust"], "words": ["Signed"]}"#;
+        let v = edit(&mut doc, serde_json::from_str(sign).unwrap());
+        assert!(v.source.contains("[*For the Trust*],"), "{}", v.source);
+        let caret = v.caret.unwrap();
+        assert!(v.source[..caret].contains("numbering: none,\n)"), "{caret}");
+        let undone = edit(&mut doc, Edit::Undo);
+        assert_eq!(undone.source, "First.\n");
+        // Lines and a colour are one step each.
+        let table = "#table(columns: 2, [a], [b])\n";
+        let mut doc = EditorDoc::open(table, None);
+        let look = r#"{"op": "setTableLook", "from": 1, "to": 28, "lines": "none"}"#;
+        let v = edit(&mut doc, serde_json::from_str(look).unwrap());
+        assert_eq!(v.source, "#table(columns: 2, stroke: none, [a], [b])\n");
+        let fill = r#"{"op": "fillCells", "from": 1, "to": 42, "block": {"rows": [0, 0], "columns": [1, 1]}, "colour": [255, 242, 184]}"#;
+        let v = edit(&mut doc, serde_json::from_str(fill).unwrap());
+        let yellow = r##"table.cell(fill: rgb("#fff2b8"))[b]"##;
+        assert!(v.source.contains(yellow), "{}", v.source);
+        edit(&mut doc, Edit::Undo);
+        assert_eq!(edit(&mut doc, Edit::Undo).source, table);
     }
 
     #[test]

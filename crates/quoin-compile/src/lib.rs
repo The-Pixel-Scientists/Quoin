@@ -29,6 +29,7 @@ mod docx_language;
 mod docx_lists;
 mod docx_numbers;
 mod docx_sides;
+mod docx_tables;
 mod dom;
 mod drawn;
 mod dress;
@@ -47,6 +48,7 @@ mod latex_edges;
 mod latex_maths;
 mod latex_numbers;
 mod latex_scripts;
+mod latex_tables;
 mod letterhead;
 mod lighter;
 mod links;
@@ -73,6 +75,7 @@ mod sizes;
 mod smaller;
 pub mod sources;
 mod stories;
+mod table_look;
 mod turns;
 mod web;
 mod web_look;
@@ -1036,6 +1039,7 @@ impl Compiler {
             .map_err(|e| e.iter().map(|d| self.world.diagnostic(d)).collect())
             .and_then(|mut document| {
                 links::sound(&mut document);
+                table_look::settle(&mut document);
                 turns::settle(&mut document);
                 numbers::settle(&mut document, || match drawn {
                     Some(drawn) => references::read(drawn, &self.world).references,
@@ -1070,6 +1074,9 @@ impl Compiler {
                     }
                 }
                 laid_out::settle(&mut document);
+                if !written {
+                    table_look::as_css(document.root_mut());
+                }
                 sizes::settle(&mut document);
                 gaps::settle(&mut document, &world);
                 colours::settle(&mut document, &world);

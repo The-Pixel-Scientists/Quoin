@@ -13,6 +13,7 @@ use super::{Kind, Look, Para, Table, say};
 use crate::colours;
 use crate::dom::escape;
 use crate::drawn::Picture;
+use crate::table_look::Line;
 
 fn emu(points: f64) -> i64 {
     (points * 12_700.0).round() as i64
@@ -307,7 +308,7 @@ impl Deck {
         let mut high = 0.0;
         let count = table.rows.len();
         for (r, row) in table.rows.iter().enumerate() {
-            let height = Table::row_height(row, &widths);
+            let height = table.row_height(r, &widths);
             high += height;
             let _ = write!(rows, "<a:tr h=\"{}\">", emu(height));
             let mut cells = row.iter();
@@ -359,9 +360,24 @@ impl Deck {
                     None => "<a:lnT w=\"0\"><a:noFill/></a:lnT>".into(),
                 };
                 let below = rule("lnB", cell.head);
+                let lines = match &cell.lines {
+                    Some([top, right, bottom, left]) => {
+                        let sides = [("L", left), ("R", right), ("T", top), ("B", bottom)];
+                        sides.map(|(side, l)| line(side, l.as_ref())).concat()
+                    }
+                    None => format!("{}{}{above}{below}", line("L", None), line("R", None)),
+                };
+                let anchor = cell.anchor.map(|a| format!(" anchor=\"{a}\""));
+                let anchor = anchor.unwrap_or_default();
+                let fill = match &cell.fill {
+                    Some(fill) => {
+                        format!("<a:solidFill><a:srgbClr val=\"{fill}\"/></a:solidFill>")
+                    }
+                    None => "<a:noFill/>".into(),
+                };
                 let _ = write!(
                     rows,
-                    "<a:tc{span}><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody><a:tcPr><a:lnL w=\"0\"><a:noFill/></a:lnL><a:lnR w=\"0\"><a:noFill/></a:lnR>{above}{below}<a:noFill/></a:tcPr></a:tc>"
+                    "<a:tc{span}><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody><a:tcPr{anchor}>{lines}{fill}</a:tcPr></a:tc>"
                 );
                 for i in 0..across {
                     held[at + i] = (down - 1, i > 0);
@@ -1006,4 +1022,23 @@ fn notes_master() -> String {
             ""
         )
     )
+}
+
+/// A line at one side of a table's cell, which is `L`, `R`, `T` or `B`.
+fn line(side: &str, line: Option<&Line>) -> String {
+    let Some(line) = line else {
+        return format!("<a:ln{side} w=\"0\"><a:noFill/></a:ln{side}>");
+    };
+    // A black one is light where the slides are dark.
+    let colour = match line.colour.as_str() {
+        "000000" => "<a:schemeClr val=\"tx1\"/>".to_owned(),
+        colour => format!("<a:srgbClr val=\"{colour}\"/>"),
+    };
+    let dash = match line.kind {
+        "dashed" => "<a:prstDash val=\"dash\"/>",
+        "dotted" => "<a:prstDash val=\"sysDot\"/>",
+        _ => "",
+    };
+    let wide = emu(line.points);
+    format!("<a:ln{side} w=\"{wide}\"><a:solidFill>{colour}</a:solidFill>{dash}</a:ln{side}>")
 }

@@ -403,9 +403,11 @@ fn vague(words: &str) -> bool {
 }
 
 /// The words of the first row of a table that has no header row. Nothing
-/// when it has one, or has no cells.
+/// when it has one, or has no cells, or a third of them or more are empty:
+/// that is one to fill in, such as places to sign.
 fn without_header(children: &[TableChild]) -> Option<String> {
     let mut words = Vec::new();
+    let (mut cells, mut empty) = (0, 0);
     for child in children {
         match child {
             TableChild::Header(_) => return None,
@@ -413,14 +415,17 @@ fn without_header(children: &[TableChild]) -> Option<String> {
                 if is_header(cell) {
                     return None;
                 }
+                let said = cell.body.plain_text().trim().to_string();
+                cells += 1;
+                empty += usize::from(said.is_empty());
                 if words.len() < 4 {
-                    words.push(cell.body.plain_text().trim().to_string());
+                    words.push(said);
                 }
             }
             _ => {}
         }
     }
-    (!words.is_empty()).then(|| words.join(", "))
+    (empty * 3 < cells).then(|| words.join(", "))
 }
 
 /// Whether `pdf.header-cell` says so.

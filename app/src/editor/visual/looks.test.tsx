@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The lines of a table, the colours behind its cells (issue #416) and places
+// to sign (#417). looks-view.json is what the shell's mapper answers.
+
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { SigningDialog } from './AddFigure.tsx';
+import { ColourDialog } from './ColourDialog.tsx';
+import { TableLookDialog } from './TableLookDialog.tsx';
+import { VisualEditor } from './VisualEditor.tsx';
+import type { CellPlace, Edit, EditorView } from './model.ts';
+import { build } from './model.ts';
+import looks from './looks-view.json';
+
+const view = looks as EditorView;
+const cells = build(view).blocks.filter((b) => b.role === 'cell').map((b) => b.cell!);
+afterEach(() => vi.restoreAllMocks());
+
+const sent = () => {
+  const edits: Edit[] = [];
+  return { edits, apply: async (e: Edit) => (edits.push(e), null) };
+};
+
+it('shows the lines and colours that the page has', () => {
+  render(<VisualEditor file="a.typ" view={view} send={async () => view} onView={() => {}} onRefused={() => {}} onPlace={() => {}} />);
+  const [first, sign, second] = [...screen.getByRole('textbox').querySelectorAll('.q-table')];
+  expect(first!.className).toContain('q-lines-across');
+  // Every other row under the first is grey, but for a cell with its own.
+  const behind = (table: Element) => [...table.querySelectorAll<HTMLElement>('.q-cell')].map((c) => c.style.getPropertyValue('--behind'));
+  expect(behind(first!)).toEqual(['', '', '', '', '#fff2b8', '#f2f2f2']);
+  // One cell has lines of its own, which came with an imported table.
+  expect(sign!.className).toContain('q-lines-none');
+  expect([...sign!.querySelectorAll('.q-cell')].map((c) => [...c.classList].filter((name) => name.startsWith('q-edge')))).toEqual([[], ['q-edge-top', 'q-edge-bottom']]);
+  expect(cells.at(-3)!.lines).toBe('own');
+  // Lines written by hand are left to the page, and a plain grey is not.
+  expect(second!.className).toContain('q-lines-own');
+  expect(behind(second!)).toEqual(['#e6e6e6', '#e6e6e6']);
+});
+
+it('asks for the lines and the shading in one go, and sends only what changed', async () => {
+  const user = userEvent.setup();
+  const { edits, apply } = sent();
+  const cell = cells[0]!;
+  expect([cell.lines, cell.shades]).toEqual(['across', 'rows']);
+  render(<TableLookDialog cell={cell} apply={apply} onClose={() => {}} />);
+  expect(screen.getByRole('radio', { name: 'Across the table only' })).toHaveProperty('checked', true);
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('radio', { name: 'None' }));
+  await user.keyboard('{Enter}');
+  const range = { from: cell.table.start, to: cell.table.end };
+  await waitFor(() => expect(edits).toEqual([{ op: 'setTableLook', ...range, lines: 'none' }]));
+});
+
+it('says that lines are written by hand, and leaves them unless others are chosen', async () => {
+  const user = userEvent.setup();
+  const { edits, apply } = sent();
+  const cell = cells.at(-1)!;
+  render(<TableLookDialog cell={cell} apply={apply} onClose={() => {}} />);
+  expect(screen.getAllByRole('radio', { name: 'As it is now', checked: true })).toHaveLength(2);
+  await user.click(screen.getByRole('radio', { name: 'Every other row' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setTableLook', from: cell.table.start, to: cell.table.end, shades: 'rows' }));
+});
+
+it('puts a colour behind the cells, and warns of one too dark for black words', async () => {
+  const user = userEvent.setup();
+  const { edits, apply } = sent();
+  const cell = cells.find((c) => c.behind) as CellPlace;
+  const block = { rows: [2, 2], columns: [0, 0] } satisfies { rows: [number, number]; columns: [number, number] };
+  const at = { from: 5, to: 9, block: null };
+  render(<ColourDialog open at={at} behind={block} now={cell.behind} template={{ headings: '#12263a' }} apply={apply} onClose={() => {}} />);
+  await user.click(screen.getByRole('button', { name: 'Headings' }));
+  expect(screen.getByText(/Black words are hard to read/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Blue' }));
+  expect(screen.queryByText(/hard to read/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Use this colour' }));
+  await waitFor(() => expect(edits).toEqual([{ op: 'fillCells', from: 5, to: 9, block, colour: [219, 233, 251] }]));
+  await user.click(screen.getByRole('button', { name: 'Take the colour off' }));
+  await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'fillCells', from: 5, to: 9, block, colour: null }));
+});
+
+it('asks who signs, and what each fills in', async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  render(<SigningDialog open at={12} refused={null} send={send} onClose={() => {}} />);
+  await user.type(screen.getByRole('textbox', { name: /Who signs/ }), 'For the supplier{Enter} {Enter}For the customer');
+  await user.click(screen.getByRole('checkbox', { name: 'Position' }));
+  await user.click(screen.getByRole('button', { name: 'Add places to sign' }));
+  expect(send).toHaveBeenCalledWith({ op: 'insertSigning', at: 12, people: ['For the supplier', 'For the customer'], words: ['Signed', 'Name', 'Date'] });
+});
