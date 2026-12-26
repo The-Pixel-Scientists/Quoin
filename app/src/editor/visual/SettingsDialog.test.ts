@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { SettingsDialog, inWords, settingEdits, typstString } from './SettingsDialog.tsx';
 
 describe('document settings as a form (#124)', () => {
-  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', bareFirst: '', columns: '', lines: '' };
+  const was = { title: 'Untitled', author: '', paper: 'a4', flipped: '', margin: '', language: 'en-gb', size: '', headings: '', font: '', headingFont: '', leading: '', indent: '', justify: '', chapters: '', numbers: '', place: 'bottom center', header: '', footer: '', mark: '', frame: '', bareFirst: '', columns: '', lines: '' };
 
   it('says a value that is none of the choices without its Typst signs', () => {
     expect(inWords('(x: 3.17cm, y: 2.54cm)')).toBe('3.17 cm at the sides, 2.54 cm above and below');
@@ -110,10 +110,11 @@ describe('document settings as a form (#124)', () => {
   });
 
   it('sets the header, footer and page numbers together (#197)', () => {
-    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft', mark: '', bareFirst: false }]);
-    expect(settingEdits(was, { ...was, mark: ' DRAFT ' })).toEqual([{ op: 'setRunning', numbers: null, top: false, side: 'center', header: '', footer: '', mark: 'DRAFT', bareFirst: false }]);
+    expect(settingEdits(was, { ...was, numbers: '"1 of 1"', place: 'top right', footer: ' Draft ' })).toEqual([{ op: 'setRunning', numbers: '"1 of 1"', top: true, side: 'right', header: '', footer: 'Draft', mark: '', frame: null, bareFirst: false }]);
+    expect(settingEdits(was, { ...was, mark: ' DRAFT ' })).toEqual([{ op: 'setRunning', numbers: null, top: false, side: 'center', header: '', footer: '', mark: 'DRAFT', frame: null, bareFirst: false }]);
+    expect(settingEdits(was, { ...was, frame: 'double' })).toEqual([expect.objectContaining({ op: 'setRunning', frame: 'double', mark: '' })]);
     const numbers = { ...was, numbers: '"1"' };
-    expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' })).toEqual([{ op: 'setRunning', numbers: '"1"', top: false, side: 'center', header: '', footer: '', mark: '', bareFirst: true }]);
+    expect(settingEdits(numbers, { ...numbers, bareFirst: 'true' })).toEqual([{ op: 'setRunning', numbers: '"1"', top: false, side: 'center', header: '', footer: '', mark: '', frame: null, bareFirst: true }]);
     // There is nothing to leave off.
     expect(settingEdits(was, { ...was, bareFirst: 'true' })).toEqual([]);
     // Nor what the document writes in Typst of its own.

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{Config, Document, Running, Side};
+use quoin_source::{Config, Document, Frame, Running, Side};
 use typst::World;
 use typst::model::Numbering;
 use typst_layout::PagedDocument;
@@ -25,6 +25,8 @@ pub(crate) fn running(world: &dyn World, drawn: Option<&PagedDocument>) -> Runni
         later: out.later,
         mark: out.mark.clone(),
         mark_by_hand: out.mark_by_hand,
+        frame: out.frame,
+        frame_by_hand: out.frame_by_hand,
         bare_first: out.bare_first,
         ..Running::default()
     };
@@ -59,6 +61,28 @@ pub(crate) fn edges(running: &Running, width: usize, side: usize) -> [Option<Str
         }
     }
     [header, footer]
+}
+
+/// The line round the pages, for the settings of a section. Word counts how
+/// thick it is in eighths of a point, and how far in it is in points.
+pub(crate) fn borders(frame: Option<Frame>) -> String {
+    let Some(frame) = frame else {
+        return String::new();
+    };
+    let (kind, thick) = match frame {
+        Frame::Double => ("double", frame.stroke()),
+        Frame::Thin | Frame::Thick => ("single", frame.stroke()),
+    };
+    let sides = ["top", "left", "bottom", "right"].map(|side| {
+        format!(
+            "<w:{side} w:val=\"{kind}\" w:sz=\"{:.0}\" w:space=\"28\" w:color=\"auto\"/>",
+            thick * 8.0
+        )
+    });
+    format!(
+        "<w:pgBorders w:offsetFrom=\"page\">{}</w:pgBorders>",
+        sides.concat()
+    )
 }
 
 /// The inside of a header with nothing in it but the words across the page.

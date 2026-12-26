@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use quoin_source::{Running, Side};
+use quoin_source::{Frame, Running, Side};
 
 use crate::latex::escape;
 use crate::letterhead::{Letterhead, Line, Part, Run, Sheet, Words};
@@ -19,6 +19,35 @@ pub(crate) struct Edges {
     pub(crate) first: Option<&'static str>,
     /// By the names they have in `preamble`.
     pub(crate) pictures: Vec<(String, Vec<u8>)>,
+}
+
+/// The line round every page, which goes under the words. What starts each
+/// page is at its top left corner.
+pub(crate) fn frame(frame: Option<Frame>) -> String {
+    let Some(frame) = frame else {
+        return String::new();
+    };
+    let boxed = |less: &str| {
+        format!(
+            "\\fbox{{\\parbox[b][\\dimexpr\\paperheight-{less}\\relax]{{\\dimexpr\\paperwidth-{less}\\relax}}{{\\mbox{{}}}}}}"
+        )
+    };
+    let line = frame.stroke();
+    // The lines are outside of what they are round, and as much of them is
+    // under where it stands.
+    let (drawn, under) = match frame {
+        Frame::Thin | Frame::Thick => (boxed(&format!("2cm-{}pt", line * 2.0)), line),
+        Frame::Double => (
+            format!(
+                "\\fboxsep=2.25pt\\fbox{{\\fboxsep=0pt{}}}",
+                boxed(&format!("2cm-{}pt", line * 4.0 + 4.5))
+            ),
+            line * 2.0 + 2.25,
+        ),
+    };
+    format!(
+        "\\AddToHook{{shipout/background}}{{\\put(1cm,\\dimexpr 1cm+{under}pt-\\paperheight\\relax){{\\fboxsep=0pt\\fboxrule={line}pt{drawn}}}}}\n"
+    )
 }
 
 /// Where words can be along the head or the foot of a page.

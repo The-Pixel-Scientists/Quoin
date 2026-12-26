@@ -241,3 +241,29 @@ fn the_first_page_can_go_without() {
     });
     assert_eq!(again, plain);
 }
+
+/// A line round the page (#428).
+#[test]
+fn a_line_round_the_page_comes_and_goes() {
+    use quoin_source::Frame;
+
+    let plain = "#set page(paper: \"a4\")\n\nWords.\n";
+    let mut now = plain.to_string();
+    for frame in Frame::ALL {
+        now = set(&now, |r| r.frame = Some(frame));
+        assert_eq!(open(&now).running().frame, Some(frame), "{now}");
+    }
+    let marked = set(&now, |r| r.mark = "DRAFT".into());
+    assert_eq!(open(&marked).running().frame, Some(Frame::Double));
+    let without = set(&marked, |r| {
+        r.mark = String::new();
+        r.frame = None;
+    });
+    assert_eq!(without, plain);
+    // What else is behind the words stays.
+    let own = open("#set page(background: image(\"a.png\"))\n\nWords.\n");
+    let mut want = own.running();
+    assert!(want.frame_by_hand && want.frame.is_none());
+    want.frame = Some(Frame::Thin);
+    assert_eq!(own.set_running(&want).unwrap().text, "");
+}

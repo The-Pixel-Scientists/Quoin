@@ -5,7 +5,7 @@
 // numbers (#197). Each change rewrites one argument of
 // the document's own #set rules, so the Typst stays the person's to read.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
@@ -78,6 +78,13 @@ const COLUMNS = [
 /** What people put across a page most. */
 const MARKS = ['DRAFT', 'CONFIDENTIAL', 'SAMPLE', 'DO NOT COPY'] as const;
 
+/** The line round every page (#428). */
+const FRAMES = [
+  ['thin', 'Thin'],
+  ['thick', 'Thick'],
+  ['double', 'Double'],
+] as const;
+
 const NOTHING_RUNS: Running = { top: false, side: 'center', header: '', footer: '', headerByHand: false, footerByHand: false, later: false };
 
 /** `text` as a Typst string. */
@@ -122,6 +129,8 @@ interface Form {
   footer: string;
   /** Words across every page. */
   mark: string;
+  /** The line round every page. */
+  frame: string;
   bareFirst: string;
   columns: string;
   lines: string;
@@ -129,7 +138,7 @@ interface Form {
 
 function formOf(s: DocSettings, r: Running): Form {
   const language = languageOf(s) ?? '';
-  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
+  return { title: s.title ?? '', author: s.author ?? '', paper: s.paper ?? '', flipped: s.flipped === 'false' ? '' : (s.flipped ?? ''), margin: s.margin ?? '', language, size: s.size ?? '', headings: s.headings ?? '', font: s.font ?? '', headingFont: s.headingFont ?? '', leading: s.leading ?? '', indent: isIndented(s.indent) ? s.indent! : '', justify: s.justify === 'false' ? '' : (s.justify ?? ''), chapters: s.chapters ? 'true' : '', numbers: r.numbers ?? '', place: `${r.top ? 'top' : 'bottom'} ${r.side}`, header: r.header, footer: r.footer, mark: r.mark ?? '', frame: r.frame ?? '', bareFirst: r.bareFirst ? 'true' : '', columns: s.columns === '1' ? '' : (s.columns ?? ''), lines: s.lines ?? '' };
 }
 
 type ByHand = Partial<Pick<Running, 'headerByHand' | 'footerByHand'>>;
@@ -175,9 +184,9 @@ export function settingEdits(was: Form, now: Form, /** The space between paragra
   const numbered = (f: Form) => (f.numbers ? `${f.numbers} ${f.place}` : '');
   /** Nothing on the pages is nothing to leave off the first. */
   const bare = (f: Form) => f.bareFirst !== '' && anyRuns(f, own);
-  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark) {
+  if (bare(was) !== bare(now) || numbered(was) !== numbered(now) || was.header !== now.header || was.footer !== now.footer || was.mark !== now.mark || was.frame !== now.frame) {
     const [edge, side] = now.place.split(' ');
-    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), bareFirst: bare(now) });
+    out.push({ op: 'setRunning', numbers: now.numbers || null, top: edge === 'top', side: side as Running['side'], header: now.header.trim(), footer: now.footer.trim(), mark: now.mark.trim(), frame: (now.frame || null) as NonNullable<Running['frame']> | null, bareFirst: bare(now) });
   }
   return out;
 }
@@ -244,6 +253,19 @@ function AcrossPages({ form, put, running }: { form: Form; put: (k: keyof Form) 
   );
 }
 
+/** The line round every page (issue #428). */
+function RoundPages({ form, put, running }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running }) {
+  if (running.frameByHand) {
+    return (
+      <p className="flex flex-col gap-1 text-sm">
+        <span className="font-semibold">Line round the page</span>
+        <span className="text-muted">This document puts something of its own behind the pages, so it is changed in its Typst.</span>
+      </p>
+    );
+  }
+  return <Choice label="Line round the page" value={form.frame} onChange={put('frame')} options={FRAMES} none="None" />;
+}
+
 /** The header, footer and page numbers. */
 function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k: keyof Form) => (v: string) => void; running: Running; design: Design | null; expert: boolean }) {
   /** What a thing nobody has chosen here comes to. */
@@ -284,6 +306,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
         )}
         {!inside && form.numbers && <Choice label="Where the number goes" value={form.place} onChange={put('place')} options={places} />}
         <AcrossPages form={form} put={put} running={running} />
+        <RoundPages form={form} put={put} running={running} />
       </div>
       {(anyRuns(form, running) || running.bareFirst) && (
         <>
@@ -309,7 +332,7 @@ function EveryPage({ form, put, running, design, expert }: { form: Form; put: (k
   );
 }
 
-export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design = null, families, expert = true, templated = false, onClose, apply }: { open: boolean; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** The fonts there are to choose from. */ families?: (() => Promise<FontFamily[]>) | undefined; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
+export function SettingsDialog({ open, at = null, settings, running = NOTHING_RUNS, design = null, families, expert = true, templated = false, onClose, apply }: { open: boolean; /** The label of the setting that was asked for. */ at?: string | null; settings: DocSettings; running?: Running; /** The file of its design that sets something for every page. */ design?: Design | null; /** The fonts there are to choose from. */ families?: (() => Promise<FontFamily[]>) | undefined; /** Expert sees the Typst, so it names it. */ expert?: boolean; /** The document's template sets its title, paper, margins, text size and page numbers. */ templated?: boolean; onClose: () => void; apply: (edit: Edit) => Promise<string | null> }) {
   const [form, setForm] = useState<Form>(() => formOf(settings, running));
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -321,6 +344,17 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
     // Only on opening: the form keeps what the person typed meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  const inside = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !at) return;
+    // Once the dialog has put the keyboard at its first setting.
+    const wait = requestAnimationFrame(() => {
+      const label = [...(inside.current?.querySelectorAll('label') ?? [])].find((l) => l.textContent?.startsWith(at));
+      label?.control?.focus();
+      label?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(wait);
+  }, [open, at]);
   const [fonts, setFonts] = useState<FontFamily[]>([]);
   useEffect(() => {
     if (!open || templated || !families) return;
@@ -368,7 +402,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
       }
     >
       <DialogBody>
-        <div onKeyDown={onEnter(() => void save())}>
+        <div ref={inside} onKeyDown={onEnter(() => void save())}>
           <div className="grid gap-4 sm:grid-cols-2">
             {!templated && (
               <label className="flex flex-col gap-1 text-sm font-semibold">
@@ -403,6 +437,7 @@ export function SettingsDialog({ open, settings, running = NOTHING_RUNS, design 
           {templated ? (
             <div className="mt-5 grid gap-4 border-t border-divider pt-4 sm:grid-cols-2">
               <AcrossPages form={form} put={put} running={running} />
+              <RoundPages form={form} put={put} running={running} />
               <div className="flex flex-col self-end">{counted}</div>
             </div>
           ) : (

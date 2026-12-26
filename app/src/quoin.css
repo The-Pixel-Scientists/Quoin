@@ -1026,11 +1026,24 @@
 /* The next line starts after it. */
 .q-visual .q-chip-linebreak {
   display: inline;
+  /* The sign takes up no room, so that lines break where they would without
+     it, and words at the right of one stay there. */
+  position: relative;
+  margin-inline: 0;
   padding: 0;
+  font-size: 0;
   border: 0;
   background: none;
   font-family: inherit;
   opacity: 0.6;
+}
+.q-visual .q-chip-linebreak::before {
+  content: '\21B5';
+  position: absolute;
+  inset-inline-start: 0.35rem;
+  bottom: 0;
+  font-size: 0.75rem;
+  line-height: 1;
 }
 .q-visual .q-chip-linebreak::after {
   content: '\A';

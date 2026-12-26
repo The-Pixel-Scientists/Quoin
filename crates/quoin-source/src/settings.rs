@@ -66,6 +66,10 @@ pub struct DocSettings {
     /// Whether each main heading starts a page (issue #383).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chapters: bool,
+    /// Where the title stands, `left`, `center` or `right`, if not where lines
+    /// start (issue #430).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_side: Option<String>,
 }
 
 /// `#show heading: set text(..)`, by the name the form gives that rule.
@@ -84,6 +88,12 @@ pub const CHAPTERS: &str = "#show heading.where(level: 1): it => pagebreak(weak:
 
 /// The name the form gives that rule, which has no arguments.
 const STARTS_PAGE: (&str, &str) = ("chapters", "start a page");
+
+/// The side of the title. An `#align` round the title would hide it from the
+/// writing, so it is a rule.
+const TITLE_SIDE: (&str, &str) = ("title", "align");
+const TITLE_ALIGN: (&str, &str) = ("show title: set align(", ")");
+const SIDES: [&str; 3] = ["left", "center", "right"];
 
 /// The arguments the form may change, by rule.
 const ALLOWED: &[(&str, &str)] = &[
@@ -105,6 +115,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("page", "columns"),
     ("par.line", "numbering"),
     STARTS_PAGE,
+    TITLE_SIDE,
 ];
 
 /// A top-level set rule: where it is, its function, and its arguments.
@@ -239,12 +250,54 @@ impl Document {
     /// Where the rule is that has each main heading start a page.
     fn chapters(&self) -> Option<Range<usize>> {
         let rule = CHAPTERS.trim_start_matches('#').trim_end();
+        self.show_rule(|text| (text == rule).then_some(()))
+            .map(|(range, ())| range)
+    }
+
+    /// Where the rule is that sets the side of the title, and which it is.
+    fn title_side(&self) -> Option<(Range<usize>, &'static str)> {
+        self.show_rule(|text| {
+            let side = text.strip_prefix(TITLE_ALIGN.0)?;
+            let side = side.strip_suffix(TITLE_ALIGN.1)?.trim();
+            SIDES.into_iter().find(|s| *s == side)
+        })
+    }
+
+    /// The first show rule of the document that `reads` makes something of,
+    /// from its `#`.
+    fn show_rule<T>(&self, reads: impl Fn(&str) -> Option<T>) -> Option<(Range<usize>, T)> {
         let mut at = 0;
         self.src.root().children().find_map(|child| {
             let start = at;
             at += child.len();
-            let is = child.kind() == SyntaxKind::ShowRule && child.full_text() == rule;
-            is.then(|| start - 1..start + child.len())
+            let rule = (child.kind() == SyntaxKind::ShowRule).then(|| child.full_text())?;
+            Some((start - 1..start + child.len(), reads(&rule)?))
+        })
+    }
+
+    /// Patch to take out the rule at `range`, with its line.
+    fn without_rule(&self, range: Range<usize>) -> Patch {
+        let end = range.end + usize::from(self.src.text()[range.end..].starts_with('\n'));
+        Patch {
+            range: range.start..end,
+            text: String::new(),
+        }
+    }
+
+    /// Patch to set the title to `side`, or back to where lines start.
+    fn set_title_side(&self, side: Option<&str>) -> Result<Patch, EditError> {
+        if side.is_some_and(|s| !SIDES.contains(&s)) || !self.title_names_typsts() {
+            return Err(EditError::WrongKind);
+        }
+        let rule = |side: &str| format!("#{}{side}{}", TITLE_ALIGN.0, TITLE_ALIGN.1);
+        Ok(match (side, self.title_side()) {
+            (Some(side), None) => self.settings_patch(rule(side) + "\n"),
+            (Some(side), Some((range, _))) => Patch {
+                range,
+                text: rule(side),
+            },
+            (None, Some((range, _))) => self.without_rule(range),
+            (None, None) => return Err(EditError::WrongKind),
         })
     }
 
@@ -254,6 +307,7 @@ impl Document {
         let s = self.src.text();
         let mut d = DocSettings {
             chapters: self.chapters().is_some(),
+            title_side: self.title_side().map(|(_, side)| side.into()),
             ..DocSettings::default()
         };
         for rule in self.top_rules() {
@@ -318,16 +372,12 @@ impl Document {
         if (func, name) == STARTS_PAGE {
             return match (value, self.chapters()) {
                 (Some("true"), None) => Ok(self.settings_patch(CHAPTERS.to_string())),
-                (None, Some(range)) => {
-                    let end =
-                        range.end + usize::from(self.src.text()[range.end..].starts_with('\n'));
-                    Ok(Patch {
-                        range: range.start..end,
-                        text: String::new(),
-                    })
-                }
+                (None, Some(range)) => Ok(self.without_rule(range)),
                 _ => Err(EditError::WrongKind),
             };
+        }
+        if (func, name) == TITLE_SIDE {
+            return self.set_title_side(value);
         }
         if (func, name) == ("page", "columns") {
             return self.set_columns(value);

@@ -408,8 +408,9 @@ impl Paper {
         self.size.0.min(self.size.1) as usize
     }
 
-    /// The end of a section's settings, which may have a `single` column.
-    pub(crate) fn section(&self, side: bool, single: bool) -> String {
+    /// The end of a section's settings, which may have a `single` column, with
+    /// the `borders` of its pages.
+    pub(crate) fn section(&self, side: bool, single: bool, borders: &str) -> String {
         let (w, h) = self.turned(side);
         let [top, right, bottom, left] = self.margins;
         let across = if w > h { " w:orient=\"landscape\"" } else { "" };
@@ -421,6 +422,7 @@ impl Paper {
             self.edges
                 .map_or((bottom / 2).min(708), |[_, footer]| footer)
         );
+        out.push_str(borders);
         if self.lines {
             out.push_str(
                 "<w:lnNumType w:countBy=\"1\" w:distance=\"140\" w:restart=\"continuous\"/>",

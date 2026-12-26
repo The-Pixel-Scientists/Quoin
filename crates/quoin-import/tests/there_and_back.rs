@@ -430,3 +430,19 @@ fn empty_space_is_as_high_as_it_was() {
         "{word}"
     );
 }
+
+#[test]
+fn a_line_round_the_page_is_still_there() {
+    use quoin_source::{Config, Document, Frame};
+
+    for frame in Frame::ALL {
+        let mut document = Document::open("Awarded to Sam Lowe.\n", Config::default());
+        let mut running = document.running();
+        running.frame = Some(frame);
+        let patch = document.set_running(&running).unwrap();
+        document.apply_locked(&patch).unwrap();
+        let word = by_way_of(&ExportFormat::Docx, document.source()).main;
+        let back = Document::open(&word, Config::default()).running();
+        assert_eq!(back.frame, Some(frame), "{word}");
+    }
+}

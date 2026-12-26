@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use quoin_source::{
     Across, BlockKind, BlockView, Border, Case, CellBlock, CellsChange, Colour, Config, Counted,
-    Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse,
+    Counting, Counts, DataItem, DataUse, Document, Dressing, EditError, Entry, EntryUse, Frame,
     FramePicture, Geometry, Layer, Lines, Listed, Listing, Look, MARKS, NextPage, Note, Patch,
     PhraseError, PictureLook, Place, RowChange, Running, Section, Shades, Side, Slot, Stands,
     Styles, TableChange, Take, Target,
@@ -84,6 +84,9 @@ pub enum Edit {
         /// Words across every page.
         #[serde(default)]
         mark: String,
+        /// The line round every page (#428).
+        #[serde(default)]
+        frame: Option<Frame>,
         #[serde(default)]
         bare_first: bool,
     },
@@ -1558,6 +1561,7 @@ impl EditorDoc {
                 header,
                 footer,
                 mark,
+                frame,
                 bare_first,
             } => d.set_running(&Running {
                 numbers: numbers.clone(),
@@ -1566,6 +1570,7 @@ impl EditorDoc {
                 header: header.clone(),
                 footer: footer.clone(),
                 mark: mark.clone(),
+                frame: *frame,
                 bare_first: *bare_first,
                 ..Running::default()
             }),

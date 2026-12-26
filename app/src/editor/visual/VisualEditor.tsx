@@ -247,7 +247,7 @@ export interface ChipToChange {
 const CHANGEABLE: readonly string[] = ['footnote', 'ref', 'cite', 'link', 'entry'] satisfies ChipToChange['kind'][];
 
 /** Where the cursor is, for the toolbar: the kind of text and, in a table, the cell. */
-export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'picture' | 'shared' | 'style' | 'title' | 'promptLevel'> & {
+export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' | 'picture' | 'shared' | 'style' | 'title' | 'side' | 'promptLevel'> & {
   /** Bold, italic and the like at the cursor, counting a choice made before typing (#123). */
   marks?: readonly Dressing[];
   /** The colour the words were given, as `#rrggbb`, or `mixed` (issue #281). */
@@ -424,7 +424,7 @@ const goesWith = (before: string, next: string) => /^[\p{L}\p{N}]/u.test(before)
 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey;
 
-const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, picture: block.picture, shared: block.shared, style: block.style, title: block.title, promptLevel: block.promptLevel } : null);
+const placeOf = (block: BlockMap | undefined | null): Place | null => (block && !block.piece ? { index: block.index, kind: block.kind, role: block.role, cell: block.cell, frame: block.frame, picture: block.picture, shared: block.shared, style: block.style, title: block.title, side: block.frame?.side ?? block.side, promptLevel: block.promptLevel } : null);
 
 /**
  * In Basic the document's settings are hidden (#124), so the cursor never
@@ -1293,12 +1293,18 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const first = blockAt(bb, from);
         const last = blockAt(bb, lastOf(state.selection));
         if (!first || !last) return [];
+        const now = (first.frame?.side ?? first.side) === side ? null : side;
+        if (first.title) {
+          // The title has a rule of its own, a line above all of them, so what else is selected goes first.
+          const under = bb.blocks.slice(bb.blocks.indexOf(first) + 1, bb.blocks.indexOf(last) + 1).filter((b) => b.index >= 0);
+          return [...(under.length > 0 ? [{ op: 'setSide' as const, first: under[0]!.index, last: last.index, side: now, at: under[0]!.src.start }] : []), { op: 'setDocSetting', rule: 'title', name: 'align', value: now }];
+        }
         if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
         if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
           latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to one side.');
           return [];
         }
-        return [{ op: 'setSide', first: first.index, last: last.index, side: first.frame?.side === side ? null : side, ...keeping(bb, state.selection, first.src.start) }];
+        return [{ op: 'setSide', first: first.index, last: last.index, side: now, ...keeping(bb, state.selection, first.src.start) }];
       }),
     [run],
   );

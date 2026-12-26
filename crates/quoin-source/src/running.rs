@@ -23,6 +23,41 @@ pub enum Side {
     Right,
 }
 
+/// A line round every page, a centimetre in from the edge of the paper
+/// (issue #428).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Frame {
+    Thin,
+    Thick,
+    Double,
+}
+
+impl Frame {
+    /// Every kind there is.
+    pub const ALL: [Self; 3] = [Self::Thin, Self::Thick, Self::Double];
+
+    /// How thick each line is, in points.
+    pub fn stroke(self) -> f64 {
+        match self {
+            Self::Thin | Self::Double => 0.75,
+            Self::Thick => 3.0,
+        }
+    }
+
+    /// As Typst, for the page's `background`.
+    fn code(self) -> String {
+        let line = format!("stroke: {}pt", self.stroke());
+        let inside = match self {
+            Self::Double => {
+                format!(", inset: 3pt, rect(width: 100%, height: 100%, {line})")
+            }
+            Self::Thin | Self::Thick => String::new(),
+        };
+        format!("rect(width: 100% - 2cm, height: 100% - 2cm, {line}{inside})")
+    }
+}
+
 /// The header, the footer and the page number.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +86,12 @@ pub struct Running {
     /// Something else is over the pages.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mark_by_hand: bool,
+    /// The line round every page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Frame>,
+    /// Something else is behind the words of the pages.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub frame_by_hand: bool,
     /// The first page, often a cover, has none of the header, the footer and
     /// the number.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -84,12 +125,13 @@ fn read_mark(value: &str) -> Option<String> {
     (nodes.next().is_none() && mark(&words) == value).then_some(words)
 }
 
-const ARGUMENTS: [&str; 5] = [
+const ARGUMENTS: [&str; 6] = [
     "numbering",
     "number-align",
     "header",
     "footer",
     "foreground",
+    "background",
 ];
 
 /// A number beside the words of an edge: where, and whether with the count.
@@ -265,6 +307,10 @@ impl Document {
             out.mark = read_mark(over).unwrap_or_default();
             out.mark_by_hand = out.mark.is_empty();
         }
+        if let Some(behind) = page("background").filter(|v| *v != "none") {
+            out.frame = Frame::ALL.into_iter().find(|f| f.code() == behind);
+            out.frame_by_hand = out.frame.is_none();
+        }
         out
     }
 
@@ -352,6 +398,9 @@ impl Document {
         if want.mark != now.mark && !now.mark_by_hand {
             let words = Some(&want.mark).filter(|w| !w.is_empty());
             changes.push(("foreground", words.map(|w| mark(w))));
+        }
+        if want.frame != now.frame && !now.frame_by_hand {
+            changes.push(("background", want.frame.map(Frame::code)));
         }
 
         // One argument at a time, each read afresh, as a single patch: the

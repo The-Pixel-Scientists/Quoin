@@ -290,6 +290,8 @@ export interface DocSettings {
   lines?: string;
   /** Each main heading starts a page (issue #383). */
   chapters?: boolean;
+  /** Where the title stands, if not where lines start (issue #430). */
+  titleSide?: Side;
 }
 
 /** Whether the first line of a paragraph starts further in: `1.5em`, or `(amount: 1.5em, all: true)`. */
@@ -314,6 +316,10 @@ export interface Running {
   mark?: string;
   /** Something else is over the pages. */
   markByHand?: boolean;
+  /** A line round every page (issue #428). */
+  frame?: 'thin' | 'thick' | 'double';
+  /** Something else is behind the words of the pages. */
+  frameByHand?: boolean;
   /** The first page has no header, footer or number. */
   bareFirst?: boolean;
 }
@@ -381,14 +387,14 @@ export type Edit =
   | { op: 'canPaste'; held: HeldCopy }
   | { op: 'replaceText'; from: number; to: number; text: string }
   | { op: 'replaceAll'; query: string; text: string; matchCase: boolean }
-  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters'; name: string; value: string | null }
+  | { op: 'setDocSetting'; rule: 'document' | 'page' | 'text' | 'heading' | 'heading text' | 'par' | 'par.line' | 'chapters' | 'title'; name: string; value: string | null }
   /** Has the list of references read `file`, a path from the document's folder; one is added at the end where there is none. */
   | { op: 'listBibliography'; file: string }
   /** Has the document ready for references to such things in its other files (#215). */
   | { op: 'readyReferences'; kind: 'heading' | 'equation' | 'item' }
   /** Lets long tables in figures go on over the pages (issue #359). */
   | { op: 'longTables' }
-  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; bareFirst: boolean }
+  | { op: 'setRunning'; numbers: string | null; top: boolean; side: Running['side']; header: string; footer: string; mark: string; frame: NonNullable<Running['frame']> | null; bareFirst: boolean }
   /** With `then`, the next edit takes its place, and one Undo takes back both. */
   | { op: 'deleteRange'; from: number; to: number; then?: boolean; pressed?: boolean }
   | { op: 'splitBlock'; at: number }
@@ -737,9 +743,9 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { ...blockAttrs, style: { default: null }, title: { default: false }, prompt: { default: false }, level: { default: null } },
+      attrs: { ...blockAttrs, style: { default: null }, title: { default: false }, side: { default: null }, prompt: { default: false }, level: { default: null } },
       toDOM: (n) => {
-        if (n.attrs['title']) return ['p', { class: 'q-block q-paragraph q-title', role: 'heading', 'aria-level': '1' }, 0];
+        if (n.attrs['title']) return ['p', { class: 'q-block q-paragraph q-title', role: 'heading', 'aria-level': '1', style: n.attrs['side'] ? `text-align: ${n.attrs['side'] as Side}` : undefined }, 0];
         if (n.attrs['prompt']) {
           const level = n.attrs['level'] as number | null;
           const tag = level === null ? 'p' : `h${level}`;
@@ -1025,6 +1031,8 @@ export interface BlockMap {
   style?: string;
   /** It is the title of the document, on the page. */
   title?: true;
+  /** Where the title stands, if not where lines start (issue #430). */
+  side?: Side;
   /** It says what to write here, until something is written (issue #363). */
   prompt?: true;
   /** The level of the heading that it is for. */
@@ -2078,7 +2086,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
     const title = styled !== null && b.style === 'title' && !view.styles?.paragraph.some((s) => s.name === 'title');
     const { content, runs, end } = inline(styled ? styled.inlines : b.inlines, pos + 1, [], b.kind);
     const type = b.kind.type === 'heading' ? 'heading' : b.kind.type === 'paragraph' ? 'paragraph' : 'item';
-    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: markerOf(b.kind), number: numbers.get(b.index)?.shown ?? null } : title ? { title } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
+    const extra = b.kind.type === 'heading' ? { level: b.kind.level, before: before.get(b.range.start) || null } : type === 'item' ? { depth: b.depth, marker: markerOf(b.kind), number: numbers.get(b.index)?.shown ?? null } : title ? { title, side: view.settings?.titleSide ?? null } : prompt ? { prompt, level: b.promptLevel ?? null } : styled ? { style: b.style } : {};
     nodes.push(schema.nodes[type]!.create({ ...attrs, ...extra }, content));
     blocks.push({
       index: b.index,
@@ -2091,7 +2099,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
       empty: styled ? styled.range.start + 1 : b.range.end,
       runs,
       editable: true,
-      ...(title ? { title } : prompt ? { prompt, ...(b.promptLevel ? { promptLevel: b.promptLevel } : {}) } : styled ? { style: b.style } : {}),
+      ...(title ? { title, ...(view.settings?.titleSide ? { side: view.settings.titleSide } : {}) } : prompt ? { prompt, ...(b.promptLevel ? { promptLevel: b.promptLevel } : {}) } : styled ? { style: b.style } : {}),
     });
     pos = end + 1;
   }

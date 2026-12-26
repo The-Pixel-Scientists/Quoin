@@ -278,10 +278,14 @@ The **Language** is what "Figure", "Contents", the dates and a template's own
 headings, such as "Summary", are written in, where words break at the end of a
 line, and what a screen reader reads the document in. In Arabic, Hebrew, Persian or Urdu, the pages and the writing run from the right.
 
+Find anything (Ctrl+K) knows each setting by name: type `margins`, `page numbers` or
+`font` to open Settings at that one.
+
 **Settings** also sets the header, the footer and the page numbers, which print
 on every page and go into a Word document. **Words across the page** puts a word
 such as DRAFT over every page, in large pale letters, in PDF, Word and LaTeX
-files and on paper. Empty the box to take it off again. A cover looks better
+files and on paper. Empty the box to take it off again. **Line round the page** draws a
+thin, thick or double line a centimetre in from the edge, as on a certificate. A cover looks better
 with the header, footer and number left off the first page, and there is a box
 to tick for that.
 

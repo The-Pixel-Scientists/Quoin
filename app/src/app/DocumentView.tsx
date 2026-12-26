@@ -216,6 +216,17 @@ function selectionInWriting(): boolean {
 /** How many levels of headings the side column shows. The panel shows all. */
 const DEEP = 3;
 
+/** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
+const SETTINGS = [
+  ['Change the paper size or the margins…', 'a4 a5 a3 us letter legal landscape on its side portrait margin', 'Paper'],
+  ['Number the pages…', 'page numbers numbering foot of the page', 'Page numbers'],
+  ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
+  ['Change the font or the size of the text…', 'fonts typeface text size letters bigger larger smaller', 'Text font'],
+  ['Change the space between lines…', 'line spacing double single one and a half', 'Space between lines'],
+  ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
+  ['Number the headings…', 'heading numbers numbering sections', 'Heading numbers'],
+] as const;
+
 export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, toolbar, snippets = NO_SNIPPETS, showPanel, onTogglePreview, onToggleSlots, onToggleTemplate, onSaveTemplate, onChangeTemplate, onPutTemplateBack, onToggleCheck, onCloseComments, zoom, onFit, onExport, canExport, versions, onDropFiles, drops, reviewed = null, onReviewed }: { /** Kept filled with what can be done to the writing on screen. */ tools?: RefObject<Command[]>; /** Told how to go back to the writing while the pages are in front of it, and null when they are not. */ onPages?: (leave: () => (() => void) | null) => void; /** A reviewed Word file to bring back (#278). */ reviewed?: string | null; onReviewed?: () => void; onToggleCheck?: () => void; onCloseComments?: () => void; layout: Layout; shortcuts?: Record<ShortcutCommand, string>; toolbar?: readonly string[]; snippets?: readonly Snippet[]; showPanel?: (panel: PanelId) => void; onTogglePreview?: () => void; onToggleSlots?: () => void; onToggleTemplate?: () => void; onSaveTemplate?: () => void; onChangeTemplate?: () => void; onPutTemplateBack?: (() => void) | undefined; zoom: Zoom; onFit: (zoom: number) => void; onExport: () => void; canExport: boolean; versions?: { state: VersionsState; asked: number; shown: boolean; onToggle: () => void } | undefined; onDropFiles?: (data: DataTransfer, at: number | null) => void; drops?: RefObject<TakeFiles | null> }) {
   const { doc, file, text, edit, editIn, save, followTyping, followWrites, redraw, drawnPages, unsaved, pages, frames, findings, printed, diagnostics, millis, slow, latency, stale, prefs, openFile, followVisits, backend, textOf, search, say, diskChanges, changedOnDisk, chapters: titles, readReviewed } = useStore();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -334,7 +345,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const lastFind = useRef<LastFind>({ query: '', matchCase: false, everywhere: false });
   const findPane = useCallback(() => pane.current, []);
   /** The document settings form (#124). */
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean | string>(false);
   const findKey = useRef('Mod+F');
   findKey.current = shortcuts?.['find-text'] ?? 'Mod+F';
   // Replace has these keys in most word processors. On a Mac they hide the
@@ -451,9 +462,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const cropped = altFor ? pictures.get(altFor.picture.path) : undefined;
   const changePicture = async (e: Edit) => (pane.current ? pane.current.apply(e, true) : null);
   /** The form reads the settings as it opens, and from a chapter they are in another file. */
-  const openSettings = async () => {
+  const openSettings = async (/** The label of the setting to go to. */ at?: string) => {
     if (file !== doc?.main) await askRest();
-    setSettingsOpen(true);
+    setSettingsOpen(at ?? true);
   };
   /** Sends an edit to the writing on screen. */
   const applyHere = (e: Edit) => pane.current?.apply(e, true) ?? Promise.resolve('The visual editor is not open.');
@@ -1613,7 +1624,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     ...(['center', far] as const).map(
       (side) =>
         onBar(side === 'center' ? side : 'right') && { id: side, group: 'Paragraph', fold: 12, node: (
-            <Button variant="quiet" aria-pressed={place?.frame?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : `Set the paragraph on the ${side}, or back`}>
+            <Button variant="quiet" aria-pressed={place?.side === side} onClick={() => pane.current?.toggleSide(side)} title={side === 'center' ? 'Set the paragraph in the middle, or back' : `Set the paragraph on the ${side}, or back`}>
               {side === 'center' ? 'Centre' : side === 'left' ? 'Left' : 'Right'}
             </Button>
           ) },
@@ -1772,7 +1783,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => pane.current?.toggleSide(far)],
-      place?.frame?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => pane.current?.toggleSide(place.frame!.side!)],
+      place?.side && ['Put the paragraph back where it was', `align ${far === 'left' ? 'right' : 'left'} normal`, () => pane.current?.toggleSide(place.side!)],
       backend.addPicture && ['Add a picture…', 'image photo figure caption logo insert', () => add('picture')],
       place?.picture?.joins && ['Put the picture beside the one above', 'side by side next to row together images', () => rowEdit({ op: 'putBeside', block: place.picture!.block })],
       place?.picture && place.picture.nth > 0 && [`Move the picture ${far === 'left' ? 'right' : 'left'} in its row`, 'side by side swap order before images', () => rowEdit({ op: 'changeRow', from: place.picture!.call.start, to: place.picture!.call.end, change: 'left' })],
@@ -1836,8 +1847,12 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Redo', 'again step after', () => runEditCommand('redo'), chordKeys('Mod+Shift+Z')],
       ['Select everything', 'select all', () => runEditCommand('select-all'), chordKeys('Mod+A')],
       counted !== undefined && ['How many words', 'word count length number', () => say(`${counted}. The foot of the window keeps count.`), undefined, counted],
-      ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings()],
-      ['Document settings…', 'page setup number lines line numbers first page cover title author authors date paper size a4 a5 letter margins landscape side portrait font fonts text size bigger larger smaller line spacing double single justify language header footer page numbers one two three columns heading numbers indent first line', () => openSettings()],
+      ['Put a line round the page…', 'page border frame box edge certificate menu invitation decorative outline', () => openSettings('Line round the page')],
+      ['Put DRAFT or other words across the pages…', 'watermark confidential sample stamp background', () => openSettings('Words across the page')],
+      // Under the names people look for, each at its own place in the settings. A template has most of them itself.
+      ...(hasLook ? [] : SETTINGS).map(([title, words, at]): Entry => [title, words, () => openSettings(at)]),
+      ['Change the document’s language…', 'english welsh french german spelling', () => openSettings('Language')],
+      ['Document settings…', `page setup number lines line numbers first page cover title author authors date justify indent first line language${hasLook ? ' paper size margins font fonts text size header footer page numbers columns' : ''}`, () => openSettings()],
     ];
     return list
       .filter((t) => t !== false && t !== undefined)
@@ -2206,7 +2221,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       )}
       {shown?.file === file && rest && (
         <SettingsDialog
-          open={settingsOpen}
+          open={settingsOpen !== false}
+          at={typeof settingsOpen === 'string' ? settingsOpen : null}
           settings={(rest.main ?? shown.view).settings ?? {}}
           running={(rest.main ?? shown.view).running}
           design={rest.design ?? null}

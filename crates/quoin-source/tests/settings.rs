@@ -248,3 +248,35 @@ fn main_headings_can_each_start_a_page() {
     assert_eq!(set(&after, None).unwrap(), (before.to_string(), false));
     assert!(set(before, None).is_err() && set(&after, Some("true")).is_err());
 }
+
+/// The title stands in the middle by a rule of its own (#430).
+#[test]
+fn the_title_can_stand_in_the_middle() {
+    let before = "#set text(lang: \"en\")\n\n#title[Menu]\n\nWords.\n";
+    let set = |text: &str, side: Option<&str>| {
+        let mut d = Document::open(text, Config::default());
+        let patch = d.set_doc_setting("title", "align", side)?;
+        d.apply_locked(&patch).unwrap();
+        Ok::<_, quoin_source::EditError>((d.source().to_string(), d.doc_settings().title_side))
+    };
+    let (middle, side) = set(before, Some("center")).unwrap();
+    assert_eq!(
+        middle,
+        "#set text(lang: \"en\")\n#show title: set align(center)\n\n#title[Menu]\n\nWords.\n"
+    );
+    assert_eq!(side.as_deref(), Some("center"));
+    let (right, side) = set(&middle, Some("right")).unwrap();
+    assert_eq!(right, middle.replace("center", "right"));
+    assert_eq!(side.as_deref(), Some("right"));
+    assert_eq!(set(&right, None).unwrap(), (before.to_string(), None));
+    assert!(set(before, Some("center); x")).is_err());
+    // An `#align` round it would hide it from the writing.
+    let doc = Document::open(before, Config::default());
+    let title = doc
+        .blocks()
+        .iter()
+        .position(|b| b.range.start == before.find("#title").unwrap());
+    let title = title.unwrap();
+    let round = doc.set_side(title, title, Some(quoin_source::Across::Centre), 0);
+    assert!(round.is_err());
+}
