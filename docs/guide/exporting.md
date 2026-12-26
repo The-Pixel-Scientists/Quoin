@@ -144,7 +144,7 @@ when someone adds one there. To bring "see Figure 3" and the lists up to date
 after that, press Ctrl+A and then F9. Numbers that Word cannot count to by
 itself, such as those that start again at some point, are written out.
 Equations can be edited in Word, and keep their numbers. The header, footer and page numbers you set in
-Settings come across, and so do words across the page such as DRAFT. A template's own header, footer or letterhead
+Settings come across, and so do words across the page such as DRAFT and a line round the page. A template's own header, footer or letterhead
 comes too, and so does one written in Typst: its words can be edited in Word, its page
 numbers count, and its pictures and lines stand where they do on Quoin's pages. A table
 of contents has page numbers too. Word lays out pages of its own, so choose **Update

@@ -1010,6 +1010,7 @@ impl Compiler {
                 let text = (paper.sides(), look.points(), paper.top());
                 let mut edges = latex_edges::edges(&running, letterhead.as_ref(), text);
                 edges.preamble.insert_str(0, &paper.in_latex());
+                edges.preamble.push_str(&latex_edges::frame(running.frame));
                 latex::latex(document, (&look, &running.mark, edges), world)
             }),
             ExportFormat::Pdf { .. }

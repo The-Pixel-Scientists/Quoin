@@ -1,0 +1,155 @@
+{
+  "blocks": [
+    {
+      "depth": 0,
+      "index": 0,
+      "inlines": [
+        {
+          "label": "show",
+          "range": {
+            "end": 30,
+            "start": 0
+          },
+          "type": "chip"
+        }
+      ],
+      "kind": {
+        "type": "locked"
+      },
+      "range": {
+        "end": 30,
+        "start": 0
+      }
+    },
+    {
+      "depth": 0,
+      "index": 1,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 32,
+        "start": 30
+      }
+    },
+    {
+      "depth": 0,
+      "index": 2,
+      "inlines": [
+        {
+          "args": [
+            {
+              "inlines": [
+                {
+                  "exact": true,
+                  "marks": [],
+                  "range": {
+                    "end": 43,
+                    "start": 39
+                  },
+                  "text": "Menu",
+                  "type": "text"
+                }
+              ],
+              "name": null,
+              "range": {
+                "end": 44,
+                "start": 38
+              },
+              "type": "content"
+            }
+          ],
+          "marks": [],
+          "name": "title",
+          "range": {
+            "end": 44,
+            "start": 32
+          },
+          "type": "call"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 44,
+        "start": 32
+      },
+      "style": "title"
+    },
+    {
+      "depth": 0,
+      "index": 3,
+      "inlines": [],
+      "kind": {
+        "type": "break"
+      },
+      "range": {
+        "end": 46,
+        "start": 44
+      }
+    },
+    {
+      "depth": 0,
+      "index": 4,
+      "inlines": [
+        {
+          "exact": true,
+          "marks": [],
+          "range": {
+            "end": 59,
+            "start": 46
+          },
+          "text": "Harbour Hall.",
+          "type": "text"
+        },
+        {
+          "exact": false,
+          "marks": [],
+          "range": {
+            "end": 60,
+            "start": 59
+          },
+          "text": " ",
+          "type": "text"
+        }
+      ],
+      "kind": {
+        "type": "paragraph"
+      },
+      "range": {
+        "end": 60,
+        "start": 46
+      }
+    }
+  ],
+  "counted": {
+    "equations": [],
+    "figures": [],
+    "headings": []
+  },
+  "counts": {
+    "blocks": 2,
+    "characters": 17,
+    "words": 3
+  },
+  "running": {
+    "footer": "",
+    "footerByHand": false,
+    "header": "",
+    "headerByHand": false,
+    "later": false,
+    "side": "center",
+    "top": false
+  },
+  "settings": {
+    "titleSide": "center"
+  },
+  "source": "#show title: set align(center)\n\n#title[Menu]\n\nHarbour Hall.\n",
+  "styles": {
+    "character": [],
+    "paragraph": []
+  },
+  "targets": []
+}

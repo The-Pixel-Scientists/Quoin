@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import middle from './middle-view.json';
 import { build } from './model.ts';
 import type { Edit, EditorView } from './model.ts';
 import sides from './sides-view.json';
@@ -17,7 +18,7 @@ const view = sides as EditorView;
 const at = (words: string) => view.source.indexOf(words);
 const blockOf = (words: string) => view.blocks.find((b) => b.range.start <= at(words) && at(words) < b.range.end)!.index;
 
-function open() {
+function open(view = sides as EditorView) {
   const edits: Edit[] = [];
   const onRefused = vi.fn();
   const things: string[] = [];
@@ -87,5 +88,18 @@ describe('paragraphs in the middle or on the right (issue #226)', () => {
     fireEvent.keyDown(box, { key: 'Backspace' });
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setSide', side: null, at: at('For') }));
     expect(onRefused).not.toHaveBeenCalled();
+  });
+
+  it('has the title in the middle by a rule, so that it can still be written in (issue #430)', async () => {
+    const view = middle as EditorView;
+    const { edits, editor, box } = open(view);
+    const title = box.querySelector<HTMLElement>('.q-title')!;
+    expect(title.textContent).toBe('Menu');
+    expect(title.style.textAlign).toBe('center');
+    act(() => editor.reveal(view.source.indexOf('Menu')));
+    act(() => editor.toggleSide('center'));
+    await waitFor(() => expect(edits).toEqual([{ op: 'setDocSetting', rule: 'title', name: 'align', value: null }]));
+    act(() => editor.toggleSide('right'));
+    await waitFor(() => expect(edits.at(-1)).toEqual({ op: 'setDocSetting', rule: 'title', name: 'align', value: 'right' }));
   });
 });

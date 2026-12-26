@@ -27,7 +27,7 @@ mod template;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 
-use quoin_source::Running;
+use quoin_source::{Frame, Running};
 use roxmltree::{Document, Node, NodeId};
 use zip::ZipArchive;
 
@@ -641,8 +641,21 @@ impl Word<'_> {
             Some("upperLetter") => "A",
             _ => "1",
         };
+        // One on the pages of some sections, or on the first of each.
+        let mut lines = sections.iter().map(|s| {
+            let borders = child(*s, "pgBorders")?;
+            let some = attr(borders, "display").is_some_and(|d| d != "allPages");
+            frame(borders).filter(|_| !some)
+        });
+        let first = lines.next().flatten();
+        let all = first.filter(|line| lines.all(|other| other == Some(*line)));
+        let any = |s: &Node| child(*s, "pgBorders").and_then(frame).is_some();
+        if all.is_none() && sections.iter().any(any) {
+            self.notes.add(Kind::PageLine, "");
+        }
         Running {
             bare_first,
+            frame: all,
             ..settle(header, footer, &others, sign, self.notes)
         }
     }
@@ -879,6 +892,26 @@ fn tidy_page_breaks(blocks: &mut Vec<Block>) {
         tidy.pop();
     }
     *blocks = tidy;
+}
+
+/// The line round the pages of a section, where it goes all the way round.
+fn frame(borders: Node) -> Option<Frame> {
+    let sides = ["top", "left", "bottom", "right"].map(|side| {
+        let line = child(borders, side)?;
+        let kind = attr(line, "val").filter(|v| !matches!(*v, "none" | "nil"))?;
+        let thick: f64 = attr(line, "sz").and_then(|s| s.parse().ok()).unwrap_or(4.0);
+        Some((kind, thick))
+    });
+    let [Some((kind, thick)), Some(_), Some(_), Some(_)] = sides else {
+        return None;
+    };
+    // In eighths of a point. Pictures in a row, which Word has as well, are
+    // measured in whole ones, and most are wide.
+    Some(match kind {
+        "double" | "triple" => Frame::Double,
+        _ if thick >= 14.0 => Frame::Thick,
+        _ => Frame::Thin,
+    })
 }
 
 /// A paper size by its name, where it has one.

@@ -721,7 +721,8 @@ impl Writer<'_> {
         if self.runs_on {
             out.push_str("<w:type w:val=\"continuous\"/>");
         }
-        out += &self.paper.section(self.sideways[0], self.across);
+        let borders = docx_edges::borders(self.running.frame);
+        out += &self.paper.section(self.sideways[0], self.across, &borders);
         // Only in the first section, where the first page is.
         if self.section == 0 && (own || self.drawn.iter().any(|e| e.pages == "first")) {
             out.push_str("<w:titlePg/>");

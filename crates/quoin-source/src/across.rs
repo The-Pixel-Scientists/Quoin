@@ -126,7 +126,7 @@ impl Document {
 
     /// Patch to set the paragraphs from block `first` to block `last` in the
     /// middle or to one side, or back from there, with where the place `at`
-    /// in them is then.
+    /// in them is then. The title has a setting of its own for that.
     pub fn set_side(
         &self,
         first: usize,
@@ -149,7 +149,10 @@ impl Document {
         for (i, b) in (first..=last).zip(blocks) {
             match b.kind {
                 BlockKind::Break if i != first && i != last => continue,
-                BlockKind::Paragraph if !self.is_quotation(i) && !self.is_page_break(i) => {}
+                BlockKind::Paragraph
+                    if !self.is_quotation(i)
+                        && !self.is_page_break(i)
+                        && self.title_words(i).is_none() => {}
                 _ => return Err(EditError::WrongKind),
             }
             let end = b.range.start + s[b.range.clone()].trim_end().len();

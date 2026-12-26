@@ -34,6 +34,8 @@ pub(crate) struct Look {
     pub(crate) columns: usize,
     /// Whether the title runs across them.
     pub(crate) title_across: bool,
+    /// Where it stands, `left`, `center` or `right`, if not where lines start.
+    pub(crate) title_side: Option<String>,
     /// The lines are numbered.
     pub(crate) lines: bool,
     /// The styles the document made for itself.
@@ -171,6 +173,7 @@ impl Look {
             justify: s.justify.as_deref() == Some("true"),
             columns: s.columns.and_then(|c| c.parse().ok()).unwrap_or(1),
             title_across: document.title_across(),
+            title_side: s.title_side,
             lines: s.lines.is_some(),
             own: Vec::new(),
             dress: None,
@@ -214,7 +217,16 @@ impl Look {
             {
                 line = line.replacen("</w:pPr>", "<w:jc w:val=\"left\"/></w:pPr>", 1);
             }
-            out.push_str(&self.worn(line));
+            let title = line.contains("w:styleId=\"Title\"");
+            let mut line = self.worn(line);
+            if let Some(side) = self.title_side.as_ref().filter(|_| title) {
+                let side = format!("<w:jc w:val=\"{side}\"/></w:pPr>");
+                line = match line.contains("</w:pPr>") {
+                    true => line.replacen("</w:pPr>", &side, 1),
+                    false => line.replacen("<w:rPr>", &format!("<w:pPr>{side}<w:rPr>"), 1),
+                };
+            }
+            out.push_str(&line);
         }
         if let Some((ems, close)) = self.indent {
             // In twentieths of a point.

@@ -711,7 +711,7 @@ describe('the visual editor (issue #12)', () => {
     await waitFor(() => expect(document.getElementById(find().getAttribute('aria-activedescendant')!)).toBe(screen.getAllByRole('option')[0]));
     await user.keyboard('landscape');
     expect(document.getElementById(find().getAttribute('aria-activedescendant')!)?.textContent).toBe('Add a page break');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Document settings…']);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a page break', 'Change the paper size or the margins…']);
     await user.keyboard('{Control>}a{/Control}reference{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Add a cross-reference' })).toBeTruthy();
     // On the pages there is no writing to do it to.
@@ -750,13 +750,26 @@ describe('the visual editor (issue #12)', () => {
       'dark mode': 'Use the dark appearance',
       'word count': 'How many words',
       'spell check': 'Preferences…',
-      A4: 'Document settings…',
+      A4: 'Change the paper size or the margins…',
+      margins: 'Change the paper size or the margins…',
+      'page numbers': 'Number the pages…',
+      footer: 'Put a header or a footer on the pages…',
+      'line spacing': 'Change the space between lines…',
+      'font size': 'Change the font or the size of the text…',
+      'two columns': 'Put the writing in columns…',
+      'page border': 'Put a line round the page…',
+      'page setup': 'Document settings…',
       color: 'Highlight',
       glossary: 'Mark a word for the index or glossary…',
     })) {
       await user.keyboard(`{Control>}a{/Control}${words}`);
       expect(choices()[0], words).toBe(title);
     }
+    // A setting is where the keyboard goes.
+    await user.keyboard('{Control>}a{/Control}page border{Enter}');
+    const settings = await screen.findByRole('dialog', { name: 'Document settings' });
+    await waitFor(() => expect(document.activeElement).toBe(within(settings).getByRole('combobox', { name: 'Line round the page' })));
+    await user.keyboard('{Escape}{Control>}k{/Control}');
     // What has no button in Basic opens from here all the same.
     await user.keyboard('{Control>}a{/Control}list of marked words{Enter}');
     expect(((await screen.findByRole('combobox', { name: 'What to list' })) as HTMLSelectElement).value).toBe('index');

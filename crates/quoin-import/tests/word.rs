@@ -1866,3 +1866,33 @@ fn empty_paragraphs_in_a_row_are_empty_space() {
     assert_eq!(words, expected.join("\n\n"));
     assert!(notes.is_empty(), "{notes:?}");
 }
+
+#[test]
+fn a_line_round_the_page_is_there_when_every_page_has_it() {
+    // #428.
+    let borders = |kind: &str, more: &str| {
+        let side = |s: &str| {
+            format!("<w:{s} w:val=\"{kind}\" w:sz=\"12\" w:space=\"24\" w:color=\"auto\"/>")
+        };
+        let sides = ["top", "left", "bottom", "right"].map(side).concat();
+        format!("<w:pgBorders w:offsetFrom=\"page\"{more}>{sides}</w:pgBorders>")
+    };
+    let of = |first: &str, last: &str| {
+        let text = format!(
+            "<w:p><w:pPr><w:sectPr>{first}</w:sectPr></w:pPr>{}</w:p>{}<w:sectPr>{last}</w:sectPr>",
+            t("One."),
+            p("", &t("Two."))
+        );
+        let made = read(&document(&text)).unwrap();
+        (made.main.contains("background: rect("), made.notes.len())
+    };
+    let double = borders("double", "");
+    assert_eq!(of(&double, &double), (true, 0));
+    assert_eq!(of("", ""), (false, 0));
+    // Only some of the pages have it.
+    assert_eq!(of(&double, ""), (false, 1));
+    assert_eq!(of("", &double), (false, 1));
+    let first = borders("single", " w:display=\"firstPage\"");
+    assert_eq!(of(&first, &first), (false, 1));
+    assert_eq!(of(&borders("none", ""), ""), (false, 0));
+}

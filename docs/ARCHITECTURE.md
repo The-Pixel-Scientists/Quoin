@@ -437,6 +437,11 @@ lines are often a little higher than Typst's, and one line too many starts a pag
 page has no foot, and gets a fixed height. From a Word file such a line, or four or more
 empty paragraphs in a row, is space again.
 
+A line round the page is a `rect` as the page's `background` (`quoin-source/src/running.rs`),
+known again by its exact words, as DRAFT is in the `foreground`. Word has it as a page
+border, LaTeX draws it in the hook for the background, and a web page has it round all
+of its words.
+
 ## Lines and colours of tables
 
 Each choice in **Lines and shading** is one short `stroke:` or `fill:` value

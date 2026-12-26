@@ -52,7 +52,8 @@ These come across:
 - numbers for the lines
 - the header, the footer and the page number, which you can change in **Settings**, and
   whether the first page is without them
-- words across the pages, such as DRAFT, where they are the same on every page
+- words across the pages, such as DRAFT, and a line round the page, where they are the
+  same on every page
 - comments, with their answers, on the words they were on
 
 These do not:
