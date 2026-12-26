@@ -734,3 +734,28 @@ fn paragraphs_hang_as_tex_and_a_package_have_them() {
     );
     assert!(notes.is_empty(), "{notes:?}");
 }
+
+#[test]
+fn columns_of_a_set_width_keep_their_shares() {
+    let columns = |table: &str, spec: &str| {
+        let inside = format!("\\begin{{{table}}}{spec}\na & b \\\\\n\\end{{{}}}", {
+            table.split('}').next().unwrap()
+        });
+        let (text, _) = body("\\usepackage{tabularx}", &inside);
+        let line = text.lines().find(|l| l.contains("columns: ")).unwrap();
+        line.trim().trim_end_matches(',').to_string()
+    };
+    // As Quoin writes them, in brackets of their own.
+    let ours = "{>{\\hsize=0.667\\hsize\\linewidth=\\hsize}X>{\\hsize=1.333\\hsize}X}";
+    let across = "tabularx}{\\linewidth";
+    assert_eq!(columns(across, ours), "columns: (1fr, 2fr)");
+    assert_eq!(columns(across, "{XX}"), "columns: (1fr, 1fr)");
+    assert_eq!(
+        columns(across, "{p{0.25\\textwidth}X}"),
+        "columns: (1fr, 3fr)"
+    );
+    assert_eq!(columns("tabular", "{p{4cm}|m{8cm}}"), "columns: (1fr, 2fr)");
+    // One as wide as its words, or two that leave most of the line.
+    assert_eq!(columns("tabular", "{lp{8cm}}"), "columns: 2");
+    assert_eq!(columns("tabular", "{p{2cm}p{3cm}}"), "columns: 2");
+}

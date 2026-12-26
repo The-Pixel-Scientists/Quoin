@@ -6,7 +6,7 @@ use roxmltree::Node;
 use super::Word;
 use super::lines::{self, Placed};
 use super::styles::twips;
-use crate::model::{Align, Block, Cell, Inline, Mark, Table, without_mark};
+use crate::model::{Align, Block, Cell, Inline, Mark, Table, shares, without_mark};
 use crate::notes::Kind;
 use crate::xml::{attr, child, elements, is_on};
 
@@ -201,11 +201,7 @@ impl Word<'_> {
             }
         }
         if grid.len() == columns && grid.iter().all(|w| *w > 0.0) {
-            let least = grid.iter().copied().fold(f64::MAX, f64::min);
-            table.widths = grid
-                .iter()
-                .map(|w| (w / least * 100.0).round() / 100.0)
-                .collect();
+            table.widths = shares(&grid);
         }
         lines::settle(&mut table, node, &self.styles.tables, &placed);
         // A side every body cell of a column shares belongs to the column.

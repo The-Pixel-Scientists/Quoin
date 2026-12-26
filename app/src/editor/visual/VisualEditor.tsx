@@ -22,7 +22,7 @@ import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
 import { cellAround, cellBeside, CellsSelection, leaving, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
-import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
+import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, caretAt, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, signBeside, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
 import { asDropped, hasFiles } from '../../app/drops.ts';
 import { actsOnCursor, pressAgain } from './inTurn.ts';
@@ -40,7 +40,7 @@ import { halfway, STAYING } from './stay.ts';
 import { sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
+import type { BlockKind, Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -121,7 +121,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'putInOrder', 'linesToTable', 'tableToLines', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'returnInCell', 'leaveList', 'listInCell', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'putInOrder', 'linesToTable', 'tableToLines', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -208,13 +208,30 @@ export interface VisualEditorHandle {
   selection: () => { from: number; to: number; place: Place | null; link: Link | 'mixed' | null; /** The cursor is on an empty line. */ blank: boolean; /** The word the cursor is in or after, when nothing is selected. */ word: { from: number; to: number } | null } | null;
 }
 
-/** A new line in the same paragraph, in place of what is selected. */
-function newLine(b: Built, { selection }: EditorState): Edit[] {
+/**
+ * The selection for `now` where its end is before the sign of an item in a
+ * cell, or null where it stays. Nothing is written before the first item, and
+ * Home goes to where the words of a line start, not to the end of the line
+ * above, which is the same place (issue #441).
+ */
+function pastSign(was: EditorState, now: EditorState, home: boolean): Selection | null {
+  const { selection, doc } = now;
+  if (!(selection instanceof TextSelection) || !signBeside(doc, selection.head, true)) return null;
+  const { $anchor, $head, head } = selection;
+  const first = $head.parentOffset === 0 && selection.empty;
+  if (!first && !(home && was.selection.head > head)) return null;
+  // Left from there goes on to the cell before.
+  if (first && !home && was.selection.head === head + 1) return Selection.findFrom(doc.resolve($head.before()), -1, true);
+  return TextSelection.create(doc, selection.empty ? head + 1 : $anchor.pos, head + 1);
+}
+
+/** A new line in the same paragraph, or what Return does in a cell, in place of what is selected. */
+function newLine(b: Built, { selection }: EditorState, op: 'breakLine' | 'returnInCell' = 'breakLine'): Edit[] {
   const r = toSourceRange(b, selection.from, selection.to);
   const here = blockAt(b, selection.head);
   // On an empty line there is nothing to stay with.
   if (!r || !here?.editable || here.blank) return [];
-  const add: Edit = { op: 'breakLine', at: r.from };
+  const add: Edit = { op, at: r.from };
   return r.to > r.from ? [{ op: 'deleteRange', from: r.from, to: r.to }, add] : [add];
 }
 
@@ -230,7 +247,7 @@ function wordsFrom(doc: PMNode, from: number, to: number): number {
     // What the person has not written, such as settings, is no part of it.
     if (['fixed', 'piece', 'data'].includes(node.type.name) || node.attrs['prompt'] === true) return false;
     if (!node.isTextblock) return true;
-    const said = node.textBetween(Math.max(0, from - pos - 1), Math.min(node.content.size, to - pos - 1), ' ', ({ attrs: { kind, note } }) => (kind === 'math' ? ' x ' : kind === 'footnote' ? ` ${note as string} ` : kind === 'linebreak' ? ' ' : ''));
+    const said = node.textBetween(Math.max(0, from - pos - 1), Math.min(node.content.size, to - pos - 1), ' ', ({ type, attrs: { kind, note } }) => (type.name === 'sign' ? ' ' : kind === 'math' ? ' x ' : kind === 'footnote' ? ` ${note as string} ` : kind === 'linebreak' || kind === 'parbreak' ? ' ' : ''));
     words += said.split(/\s+/).filter(Boolean).length;
     return false;
   });
@@ -267,6 +284,8 @@ export type Place = Pick<BlockMap, 'index' | 'kind' | 'role' | 'cell' | 'frame' 
   after?: number;
   /** The cells that are selected, when they are more than one. */
   cells?: CellBlock;
+  /** In a cell, what the line is (issue #441). */
+  line?: BlockKind;
   /** Several paragraphs or items are selected. */
   several?: boolean;
   /** The line has a tab in it (issue #437). */
@@ -599,6 +618,26 @@ function lastOf(sel: Selection): number {
   return last && last.to > sel.from ? last.to : sel.to;
 }
 
+/**
+ * Puts the browser's cursor in the words it is after, where the next line of a
+ * list in a cell starts. Between the two lines, where the browser may have
+ * left it, WebKit draws it outside the cell.
+ */
+function endLine(view: PMView) {
+  const { selection, doc } = view.state;
+  if (!(selection instanceof TextSelection) || !selection.empty || !signBeside(doc, selection.head, true) || !view.hasFocus()) return;
+  const { node, offset } = view.domAtPos(selection.head, -1);
+  const now = view.dom.ownerDocument.getSelection();
+  if (now && node.nodeType === Node.TEXT_NODE && now.anchorNode !== node) now.collapse(node, offset);
+}
+
+/** What the line of a cell with the cursor is: an item of a list, or none. */
+function lineIn({ $head }: Selection): BlockKind {
+  const marks = [...$head.marks(), ...($head.nodeBefore?.marks ?? [])];
+  const marker = marks.find((m) => m.type.name === 'line')?.attrs['marker'] as string | undefined;
+  return { type: marker === undefined ? 'paragraph' : marker === 'enum' ? 'enum_item' : 'list_item' };
+}
+
 /** The first and the last block that is selected, or the one with the cursor. */
 function blocksOf(b: Built, { from, to }: Selection): [first?: BlockMap, last?: BlockMap] {
   // A selection that only touches the edge of a block has nothing in it.
@@ -895,6 +934,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const pastePlain = useRef(false);
   /** Escape came last, so Tab goes on to the buttons. */
   const escaped = useRef(false);
+  /** Whether the key just pressed goes to the start of a line. */
+  const homing = useRef(false);
   const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
@@ -982,6 +1023,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const link = linkAt(state.doc, state.selection.from, state.selection.to);
       place.link = link !== null && link !== 'mixed';
       if (state.selection instanceof CellsSelection) place.cells = state.selection.block;
+      else if (place.role === 'cell') place.line = lineIn(state.selection);
       const [first, last] = blocksOf(b, state.selection);
       place.several = first !== undefined && first.index !== last?.index;
       place.tabbed = block?.kind.type === 'paragraph' && state.selection.$head.parent.textContent.includes('\t');
@@ -1012,11 +1054,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       let drawn = selection ? state.apply(state.tr.setSelection(selection)) : state;
       const skip = pastHidden(drawn, latest.current.hideSettings === true);
       if (skip) drawn = drawn.apply(drawn.tr.setSelection(skip));
+      const item = pastSign(drawn, drawn, false);
+      if (item) drawn = drawn.apply(drawn.tr.setSelection(item));
       const prompt = wholePrompt(drawn);
       if (prompt) drawn = drawn.apply(drawn.tr.setSelection(prompt));
       const half = halfway(v.state.doc, drawn.doc);
       if (half) v.updateState(EditorState.create({ doc: half, selection: TextSelection.between(half.resolve(drawn.selection.anchor), half.resolve(drawn.selection.head)), plugins: v.state.plugins }));
       v.updateState(drawn);
+      endLine(v);
       fitGaps(v.dom);
       tellCaret(v.state);
     },
@@ -1386,6 +1431,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const put: Edit = { op: 'setBlockKind', block: block.index, kind, ...(at === undefined ? {} : { at }) };
           return level === null || latest.current.headingSides[level] === side ? [put] : [put, { op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: side }];
         }
+        if (block?.role === 'cell' && ['paragraph', 'listItem', 'enumItem'].includes(kind.type)) {
+          const r = state.selection instanceof TextSelection ? toSourceRange(bb, from, to) : null;
+          return r ? [{ op: 'listInCell', ...r, kind }] : [];
+        }
         if (!block || !block.editable || block.role !== 'block') return [];
         // The empty line Return leaves becomes the heading or item (#122).
         if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
@@ -1491,6 +1540,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         let next = v.state.apply(tr);
         const skip = pastHidden(next, latest.current.hideSettings === true, next.selection.from < before);
         if (skip) next = next.apply(next.tr.setSelection(skip));
+        const item = pastSign(v.state, next, homing.current);
+        if (tr.selectionSet) homing.current = false;
+        if (item) next = next.apply(next.tr.setSelection(item));
         const prompt = wholePrompt(next);
         if (prompt) next = next.apply(next.tr.setSelection(prompt));
         v.updateState(next);
@@ -1601,7 +1653,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         return true;
       },
       // One click on a locked piece opens its Typst in the drawer.
-      handleClickOn(_view, _pos, clicked) {
+      handleClickOn(view, pos, clicked) {
+        // On the sign of an item in a cell, the cursor goes to its words.
+        if (clicked.type.name === 'sign') {
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + 1)));
+          return true;
+        }
         const open = (node: PMNode): boolean => {
           if (openMath(node) || openChip(node)) return true;
           if (openPiece(node)) return true;
@@ -1640,7 +1697,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // and the next words would go there. This puts it where it was, once
         // WebKit has moved it and before anything hears of the move.
         focus(view) {
-          if (!clicking.current) queueMicrotask(() => !view.isDestroyed && view.hasFocus() && view.focus());
+          if (!clicking.current) queueMicrotask(() => {
+            if (view.isDestroyed || !view.hasFocus()) return;
+            view.focus();
+            endLine(view);
+          });
           if (seek.current && !clicking.current) requestAnimationFrame(() => !view.isDestroyed && view.hasFocus() && view.dispatch(view.state.tr.scrollIntoView()));
           seek.current = false;
           return false;
@@ -1830,6 +1891,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return true;
         }
         if (key !== 'Tab' && key !== 'Shift') escaped.current = key === 'Escape';
+        homing.current = key === 'Home' || (isMac && e.metaKey && key === 'ArrowLeft') || (isMac && e.ctrlKey && key === 'a');
         const cells = view.state.selection;
         const leaves = cells instanceof CellsSelection && (key === 'Escape' || key === 'Enter' || (key.startsWith('Arrow') && !e.shiftKey));
         if (leaves && !isMod(e) && !e.altKey) {
@@ -1861,10 +1923,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           });
           return true;
         }
-        // A cell is one paragraph, so Enter there is a new line in it.
-        const inCell = v.state.selection instanceof TextSelection && blockAt(built.current, v.state.selection.head)?.role === 'cell';
+        // A cell is one paragraph, so Enter there is a new line in it, or the next item of a list (issue #441).
+        const here = v.state.selection;
+        const inCell = here instanceof TextSelection && (blockAt(built.current, here.head)?.role === 'cell' || lineIn(here).type !== 'paragraph');
         if (key === 'Enter' && (e.shiftKey || inCell) && !isMod(e) && !e.altKey) {
-          void run(newLine);
+          void run((bb, state) => newLine(bb, state, e.shiftKey ? 'breakLine' : 'returnInCell'));
           return true;
         }
         if (key === 'Enter' && !e.shiftKey && !isMod(e)) {
@@ -2045,6 +2108,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
               const after = bb.blocks[bb.blocks.indexOf(block) + 1];
               return takeBlank(after) ?? (after ? [{ op: 'joinWithNext', block: block.index }] : []);
             }
+            // At the start of an item in a cell it comes out of the list, as others do.
+            if (key === 'Backspace' && signBeside(state.doc, sel.head)) {
+              const at = toSource(bb, sel.head);
+              return at === undefined ? [] : [{ op: 'leaveList', at }];
+            }
             // One in a step or a cell is chosen first too (issue #420).
             const shot = shotBeside(state.doc, sel.head, key === 'Backspace');
             if (shot !== null) {
@@ -2055,7 +2123,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             // As many of the presses as there are letters for in this paragraph.
             for (let next = other; pressed.times > 0; other = next) {
               next = reach(state.doc, other, key === 'Backspace', false);
-              if (next === other || shotBeside(state.doc, other, key === 'Backspace') !== null) break;
+              if (next === other || signBeside(state.doc, other, key === 'Delete') || shotBeside(state.doc, other, key === 'Backspace') !== null) break;
               pressed.times -= 1;
               pressed.together += 1;
             }

@@ -87,7 +87,8 @@ describe('paragraphs in a frame on the page (issue #39)', () => {
   };
 
   it('draws each on its own line, with the empty ones Enter left', () => {
-    expect(parts(page).map((p) => p.text)).toEqual(['First words ', 'Second bold one', '', 'Third', '|', '| |', '', '']);
+    // The heading and the items under it have lines of their own as they are drawn.
+    expect(parts(page).map((p) => p.text)).toEqual(['First words ', 'Second bold one', '', 'Third', '||Item|Other', '', '']);
     const cards: unknown[] = [];
     build(page).doc.forEach((n) => n.type.name === 'frame' && cards.push(n.attrs['filled']));
     expect(cards).toEqual([false, true]);

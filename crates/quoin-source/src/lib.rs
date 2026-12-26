@@ -14,6 +14,7 @@ mod beside;
 mod blanks;
 mod captions;
 mod cases;
+mod cell_lists;
 pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
@@ -104,7 +105,7 @@ mod wide;
 pub use tabs::{TAB, with_tabs};
 pub use ticks::with_ticks;
 pub use unnumbered::{UNNUMBERED, unnumbered_rule};
-pub use view::{Arg, BlockKindView, BlockView, Inline, Mark};
+pub use view::{Arg, BlockKindView, BlockView, Inline, ItemSign, Mark};
 pub use wide::{ROWS_ACROSS, TITLE_ACROSS};
 
 /// Functions the editor understands when called from markup, beyond any a
@@ -703,6 +704,11 @@ impl Document {
             return None;
         }
         let typed = self.src.text().get(block.range.start..at)?;
+        if text == " "
+            && let Some(patch) = self.signs_in_cell(at)
+        {
+            return Some(patch);
+        }
         if text != " " {
             // Plain words need no signs of their own to stay as they are.
             if !text.chars().all(|c| c.is_alphanumeric() || c == ' ') {
@@ -728,6 +734,14 @@ impl Document {
             range: at - sign..at,
             text,
         })
+    }
+
+    /// Whether `at` is right after the backslash that breaks a line, which
+    /// needs a space after it.
+    pub(crate) fn after_backslash(&self, at: usize) -> bool {
+        LinkedNode::new(self.src.root())
+            .leaf_at(at, typst_syntax::Side::Before)
+            .is_some_and(|n| n.kind() == SyntaxKind::Linebreak && n.range().end == at)
     }
 
     /// [`Document::insert_text`] with nothing kept apart from code before it.
@@ -758,20 +772,15 @@ impl Document {
             && line.get(block.range.start..).is_some_and(|l| {
                 nothing_but_a_marker(l.trim_end_matches(|c: char| c.is_ascii_digit()))
             });
+        let inner = self.starts_inner_item(at);
         let before = match words.ends_with(['\n', '[']) {
             true => words.chars().next_back(),
-            false if of_item => Some('\n'),
+            false if of_item || inner.is_some() => Some('\n'),
             false => line.chars().next_back(),
         };
         let after = self.src.text()[at..].chars().next();
         let mut text = escape_text(text, before, after);
-        // The backslash that breaks a line needs a space after it.
-        let breaks = |n: &LinkedNode| n.kind() == SyntaxKind::Linebreak && n.range().end == at;
-        if !text.starts_with(' ')
-            && LinkedNode::new(self.src.root())
-                .leaf_at(at, typst_syntax::Side::Before)
-                .is_some_and(|n| breaks(&n))
-        {
+        if !text.starts_with(' ') && self.after_backslash(at) {
             text.insert(0, ' ');
         }
         if text.starts_with('.') && self.after_a_year(at) {
@@ -787,6 +796,11 @@ impl Document {
                 text.insert(0, ' ');
             }
         }
+        if inner == Some(true) && !text.starts_with(' ') {
+            text.insert(0, ' ');
+        }
+        // Words before a list in a cell are none of its first item.
+        text.push_str(&self.own_line(at).unwrap_or_default());
         Ok(Patch {
             range: at..at,
             text,
@@ -806,7 +820,8 @@ impl Document {
             .strip_suffix('[')
             .is_some_and(|b| !b.ends_with('\\'));
         let figures = line.len() - before.len();
-        let in_item = !before.trim().is_empty() && nothing_but_a_marker(before);
+        let in_item = !before.trim().is_empty() && nothing_but_a_marker(before)
+            || self.starts_inner_item(at).is_some();
         figures > 0 && (in_brackets || in_item)
             || figures > MOST_FIGURES && nothing_but_a_marker(before)
     }
@@ -1234,6 +1249,13 @@ impl Document {
         if block.kind == BlockKind::Break {
             return self.write_in_blank(block.range.clone(), at, String::new());
         }
+        // The line before a list in a cell is a new one already.
+        if self.own_line(at).is_some() {
+            return Ok(Patch {
+                range: at..at,
+                text: String::new(),
+            });
+        }
         let s = self.src.text();
         let spaces = s[at..].len() - s[at..].trim_start_matches([' ', '\t']).len();
         let apart = at == block.range.start || s[..at].ends_with(char::is_whitespace);
@@ -1256,7 +1278,10 @@ impl Document {
         if !s.is_char_boundary(at) {
             return Err(EditError::OutOfBounds);
         }
-        let text = write(&s[..at], &s[at..])?;
+        let mut text = write(&s[..at], &s[at..])?;
+        if !text.starts_with(' ') && self.after_backslash(at) {
+            text.insert(0, ' ');
+        }
         match block.kind {
             BlockKind::Comment => Err(EditError::WrongKind),
             BlockKind::Break => self.write_in_blank(block.range.clone(), at, text),

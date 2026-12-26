@@ -7,8 +7,9 @@ use std::ops::Range;
 use serde::Serialize;
 use typst_syntax::{SyntaxKind, SyntaxNode};
 
+use crate::cell_lists::{inner_sign, is_list_item};
 use crate::reading::cells;
-use crate::{BlockKind, Document, UNNUMBERED};
+use crate::{BlockKind, Document, UNNUMBERED, ticks};
 
 /// One block as the editor shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,6 +133,31 @@ pub enum Inline {
     },
     /// A comment inside a paragraph.
     Comment { range: Range<usize> },
+    /// Where an item of a list in brackets starts, such as in a cell
+    /// (issue #441). Its words follow, up to `end`, with the items in it.
+    Item {
+        sign: ItemSign,
+        /// The number of one in a numbered list.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        number: Option<usize>,
+        /// How many items it is in.
+        depth: usize,
+        /// How many of them have a number.
+        level: usize,
+        /// Its sign, with the space after it.
+        range: Range<usize>,
+        end: usize,
+    },
+}
+
+/// What an item of a list starts with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemSign {
+    Bullet,
+    Enum,
+    Tick,
+    Done,
 }
 
 /// Strong or emphasis around a run.
@@ -187,6 +213,7 @@ impl Inline {
             | Inline::Linebreak { range }
             | Inline::Call { range, .. }
             | Inline::Comment { range } => range.end,
+            Inline::Item { range, end, .. } => range.end.max(*end),
         }
     }
 }
@@ -213,6 +240,8 @@ impl Document {
                 doc: self,
                 chips: &b.locked,
                 emitted: Vec::new(),
+                within: 0,
+                items: Vec::new(),
             };
             let inlines = match b.kind {
                 BlockKind::Break => Vec::new(),
@@ -345,6 +374,10 @@ struct Walker<'a> {
     doc: &'a Document,
     chips: &'a [Range<usize>],
     emitted: Vec<Range<usize>>,
+    /// How many brackets and calls there are around what is read.
+    within: usize,
+    /// The items around it, with whether each has a number.
+    items: Vec<bool>,
 }
 
 impl Walker<'_> {
@@ -396,8 +429,28 @@ impl Walker<'_> {
 
     fn sequence(&mut self, nodes: &[(usize, &SyntaxNode)], marks: &[Mark], out: &mut Vec<Inline>) {
         let mut i = 0;
+        let mut number = None;
+        let item = |n: Option<&(usize, &SyntaxNode)>| n.is_some_and(|n| is_list_item(n.1.kind()));
         while i < nodes.len() {
             let (o, n) = nodes[i];
+            if self.within > 0 {
+                let gap = matches!(n.kind(), SyntaxKind::Space | SyntaxKind::Parbreak);
+                let locked = |c: &Range<usize>| c.start <= o && o + n.len() <= c.end;
+                if is_list_item(n.kind()) && !self.chips.iter().any(locked) {
+                    number = self.item(n, o, number, marks, out);
+                    i += 1;
+                    continue;
+                }
+                if gap && (item(nodes.get(i + 1)) || i > 0 && item(nodes.get(i - 1))) {
+                    let last = i + 1 == nodes.len();
+                    self.beside_item(o..o + n.len(), item(nodes.get(i + 1)), last, marks, out);
+                    i += 1;
+                    continue;
+                }
+                if !gap && n.kind() != SyntaxKind::LineComment {
+                    number = None;
+                }
+            }
             // `#` and its expression (and a closing `;`) go together.
             if n.kind() == SyntaxKind::Hash && i + 1 < nodes.len() {
                 let (eo, expr) = nodes[i + 1];
@@ -419,6 +472,101 @@ impl Walker<'_> {
             }
             self.node(n, o, marks, out);
             i += 1;
+        }
+    }
+
+    /// The item of a list `n` in brackets, whose number comes after `last`.
+    /// Answers its own.
+    fn item(
+        &mut self,
+        n: &SyntaxNode,
+        o: usize,
+        last: Option<usize>,
+        marks: &[Mark],
+        out: &mut Vec<Inline>,
+    ) -> Option<usize> {
+        let marker = n.children().next().map_or("", |m| m.leaf_text());
+        let number = (n.kind() == SyntaxKind::EnumItem).then(|| {
+            let written = marker.trim_end_matches('.').parse().ok();
+            written.unwrap_or_else(|| last.map_or(1, |n| n + 1))
+        });
+        let range = inner_sign(self.doc.source(), o, marker.len());
+        let sign = match self.src(&range).chars().rfind(|c| ticks::BOXES.contains(c)) {
+            _ if number.is_some() => ItemSign::Enum,
+            Some(sign) if sign == ticks::BOXES[0] => ItemSign::Tick,
+            Some(_) => ItemSign::Done,
+            None => ItemSign::Bullet,
+        };
+        let words = range.end;
+        out.push(Inline::Item {
+            sign,
+            number,
+            depth: self.items.len(),
+            level: self.items.iter().filter(|numbered| **numbered).count(),
+            range,
+            end: (o + n.len()).max(words),
+        });
+        self.items.push(number.is_some());
+        let mut at = o;
+        for c in n.children() {
+            if c.kind() == SyntaxKind::Markup {
+                let mut kids = children_with_offsets(c, at);
+                // The box to tick is part of the sign.
+                kids.retain(|(ko, k)| ko + k.len() > words);
+                match kids.first() {
+                    Some(&(ko, k)) if ko < words && k.kind() == SyntaxKind::Text => {
+                        let text = k.leaf_text()[words - ko..].to_string();
+                        self.text(text, words..ko + k.len(), true, marks, out);
+                        self.sequence(&kids[1..], marks, out);
+                    }
+                    _ => self.sequence(&kids, marks, out),
+                }
+            }
+            at += c.len();
+        }
+        self.items.pop();
+        number
+    }
+
+    /// The gap at `range` before an item, or after one. A line end there is
+    /// no words, but an empty line that somebody left to write on is a place
+    /// of its own, as is what follows a list.
+    fn beside_item(
+        &mut self,
+        range: Range<usize>,
+        before: bool,
+        last: bool,
+        marks: &[Mark],
+        out: &mut Vec<Inline>,
+    ) {
+        let signed = out.last().map_or(0, |i| match i {
+            Inline::Item { range, .. } => range.end,
+            _ => 0,
+        });
+        let start = range.start.max(signed.min(range.end));
+        let gap = &self.doc.source()[start..range.end];
+        let typed = gap.find(['\n', '\r']).unwrap_or(gap.len());
+        let lines = gap.matches('\n').count();
+        // Spaces at the end of the line, which the next word goes after.
+        if typed > 0 && !out.is_empty() && (!before || lines > 0) {
+            for i in out.iter_mut() {
+                if let Inline::Item { end, .. } = i
+                    && *end == start
+                {
+                    *end = start + typed;
+                }
+            }
+            let words = gap[..typed].replace('\t', " ");
+            self.text(words, start..start + typed, true, marks, out);
+        }
+        let place = match (before, last) {
+            (true, _) => lines > 2 || lines > 1 && out.is_empty(),
+            (false, true) => lines > 1,
+            (false, false) => true,
+        };
+        if place {
+            let rest = start + typed..range.end;
+            self.text("\n\n".to_string(), rest, false, marks, out);
         }
     }
 
@@ -499,7 +647,11 @@ impl Walker<'_> {
                 for c in node.children() {
                     if c.kind() == SyntaxKind::Markup {
                         let kids = children_with_offsets(c, o);
+                        let around = std::mem::take(&mut self.items);
+                        self.within += 1;
                         self.sequence(&kids, &[], &mut inlines);
+                        self.within -= 1;
+                        self.items = around;
                     }
                     o += c.len();
                 }

@@ -176,7 +176,9 @@ impl Document {
                 Inline::Text {
                     text, range, exact, ..
                 } => out.push((text.clone(), range.clone(), *exact)),
-                Inline::Linebreak { range } => out.push((" ".into(), range.clone(), false)),
+                Inline::Linebreak { range } | Inline::Item { range, .. } => {
+                    out.push((" ".into(), range.clone(), false))
+                }
                 Inline::Call { name, args, .. } => {
                     let apart = !self.only_dresses(name, args);
                     let space = |at: usize, out: &mut Vec<_>| {
@@ -247,7 +249,7 @@ fn plain(inlines: &[Inline], out: &mut String) {
         match i {
             Inline::Text { text, .. } => out.push_str(text),
             Inline::Math { .. } => out.push_str(" x "),
-            Inline::Linebreak { .. } => out.push(' '),
+            Inline::Linebreak { .. } | Inline::Item { .. } => out.push(' '),
             Inline::Call { args, .. } => said_in(args, out),
             _ => {}
         }

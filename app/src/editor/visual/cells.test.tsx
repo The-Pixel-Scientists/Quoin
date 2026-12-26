@@ -92,7 +92,7 @@ describe('several cells of a table (issue #396)', () => {
     expect(shown()).toEqual([]);
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(edits).toHaveLength(1));
-    expect(edits[0]!.op).toBe('breakLine');
+    expect(edits[0]!.op).toBe('returnInCell');
   });
 
   it('chooses whole rows, whole columns and all of the table', () => {

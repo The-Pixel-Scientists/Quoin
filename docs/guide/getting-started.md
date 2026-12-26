@@ -146,6 +146,10 @@ they will in the finished document.
   it: merge or empty the cells, set their words left, centre or right, or delete their
   rows or columns. **Bold**, colours, copy and Delete work on the block too. **Select the whole row**,
   **column** or **table** in Find anything picks all of it.
+- For a list in a cell, type `-` or `1.` and a space at the start of a line, or select
+  the lines and choose **Bulleted item** or **Numbered item** in the menu beside
+  **Pages**. Enter starts the next item, and Enter on an empty one ends the list.
+  Backspace at the start of an item takes it out.
 - **Lines and shading** in the table's tools gives it all its lines, only those across,
   one under the top row or none, and shades the top row, every other row or both.
   **Colour behind** is for the cell you are in, or for all that you have selected.

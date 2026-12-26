@@ -73,7 +73,10 @@ impl Table {
                     let _ = write!(out, "{standing}X");
                 }
                 Column::Shares(n) => {
-                    let _ = write!(out, ">{{\\hsize={n:.3}\\hsize}}{standing}X");
+                    let _ = write!(
+                        out,
+                        ">{{\\hsize={n:.3}\\hsize\\linewidth=\\hsize}}{standing}X"
+                    );
                 }
                 Column::Fits if standing.contains("raggedleft") => out.push('r'),
                 Column::Fits if standing.contains("centering") => out.push('c'),

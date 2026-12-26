@@ -80,8 +80,11 @@ pub struct DocSettings {
 const HEADING_TEXT: &str = "heading text";
 
 /// Lets a reference to a heading that has no number read as the heading's
-/// words (#215). Typst itself stops there.
-const PLAIN_REFERENCES: &str = "#show ref: it => if it.form == \"normal\" and it.element != none and it.element.func() == heading and it.element.numbering == none { link(it.target, it.element.body) } else { it }\n";
+/// words (#215). Typst itself stops there. A heading that refers to itself
+/// would never end, so the words leave that out.
+const PLAIN_REFERENCES: &str = "#show ref: it => if it.form == \"normal\" and it.element != none and it.element.func() == heading and it.element.numbering == none { link(it.target, { show ref.where(target: it.target): none; it.element.body }) } else { it }\n";
+/// How that rule starts, also as older documents have it.
+const PLAIN_REFERENCES_START: &str = "#show ref: it => if it.form == \"normal\" and it.element != none and it.element.func() == heading and it.element.numbering == none { link(it.target, ";
 
 /// Typst also stops at a reference to an equation without a number.
 const NUMBER_EQUATIONS: &str = "#set math.equation(numbering: \"(1)\")\n";
@@ -538,7 +541,7 @@ impl Document {
         let line = match kind {
             // Whatever else is said of headings and references: some may
             // have no number further on, and this lets all others by.
-            "heading" if !self.source().contains(PLAIN_REFERENCES.trim_end()) => PLAIN_REFERENCES,
+            "heading" if !self.source().contains(PLAIN_REFERENCES_START) => PLAIN_REFERENCES,
             "equation" => match self.argument("math.equation", "numbering") {
                 None => NUMBER_EQUATIONS,
                 Some("none") => {

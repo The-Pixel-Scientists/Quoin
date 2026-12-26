@@ -1969,6 +1969,11 @@ fn references_to_things_without_numbers_are_drawn() {
         .remove(0);
     let html = String::from_utf8(html).unwrap();
     assert!(html.contains("winds</a> and"), "{html}");
+    // Two headings joined into one can leave it with a reference to itself.
+    let round = doc.source().replace("winds <", "winds as in @tides <");
+    compiler.set_source("main.typ", &round).unwrap();
+    let out = compiler.compile(&HashSet::new());
+    assert!(out.pages.is_some(), "{:?}", out.diagnostics);
 }
 
 /// Typst says so again at every place that asks for the font (#312).

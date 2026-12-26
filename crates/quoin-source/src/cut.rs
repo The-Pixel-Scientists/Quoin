@@ -48,6 +48,15 @@ impl Document {
         }
         let (before, rest) = self.source().split_at(patch.range.start);
         let rest = &rest[patch.range.len()..];
+        // An item in a cell whose words before it went stays on its own line.
+        if patch.text.is_empty()
+            && !patch.range.is_empty()
+            && !before.trim_end_matches([' ', '\t']).ends_with(['[', '\n'])
+            && let Some(line) = self.own_line(patch.range.end)
+        {
+            patch.text = line;
+            return Ok(patch);
+        }
         let ends = |b: &Block| b.range.end >= before.len() && b.range.start < before.len();
         // The signs of a heading or an item, and the backslash of a line
         // break, need a space before the words that now follow them.

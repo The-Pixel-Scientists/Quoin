@@ -115,6 +115,22 @@ pub enum Edit {
     BreakLine {
         at: usize,
     },
+    /// Return in a cell: the next item of a list, the end of one on an empty
+    /// item, or a new line (#441).
+    ReturnInCell {
+        at: usize,
+    },
+    /// Makes items of the lines of a cell from `from` to `to`, or lines of
+    /// the items there (#441).
+    ListInCell {
+        from: usize,
+        to: usize,
+        kind: Kind,
+    },
+    /// Takes the item of a list in a cell out of it (#441).
+    LeaveList {
+        at: usize,
+    },
     /// An empty paragraph after `block`, a figure or a frame, with the
     /// cursor in it (#178).
     StartAfter {
@@ -829,7 +845,9 @@ impl Edit {
             | Self::PasteRich { at, .. }
             | Self::PasteHeld { at, .. }
             | Self::SplitBlock { at }
-            | Self::BreakLine { at } => vec![at],
+            | Self::BreakLine { at }
+            | Self::ReturnInCell { at }
+            | Self::LeaveList { at } => vec![at],
             Self::DeleteRange { from, to, .. } | Self::ReplaceText { from, to, .. } => {
                 vec![from, to]
             }
@@ -1641,6 +1659,18 @@ impl EditorDoc {
                 },
             },
             Edit::BreakLine { at } => d.break_line(*at),
+            Edit::ReturnInCell { at } => with_caret(d.return_in_cell(*at), &mut set_caret),
+            Edit::LeaveList { at } => with_caret(d.leave_list(*at), &mut set_caret),
+            Edit::ListInCell { from, to, kind } => {
+                let kind = kind.of_block().ok_or(EditError::WrongKind).map_err(describe)?;
+                let kind = Some(&kind).filter(|k| **k != BlockKind::Paragraph);
+                let made = d.list_in_cell(*from..*to, kind);
+                if to > from {
+                    selecting(made, &mut marked)
+                } else {
+                    with_caret(made.map(|(patch, now)| (patch, now.start)), &mut set_caret)
+                }
+            }
             Edit::StartAfter { block } => with_caret(d.start_after(*block), &mut set_caret),
             Edit::GoOnSide { block } => with_caret(d.go_on_side(*block), &mut set_caret),
             Edit::JoinWithNext { block } => match d.join_with_next(*block) {
@@ -2308,6 +2338,12 @@ impl EditorDoc {
                 let opens = self.doc.opens_again(*at);
                 let pasted = patch.text.strip_suffix(&opens).unwrap_or(&patch.text);
                 Some(patch.range.start + pasted.trim_end_matches('\n').len())
+            }
+            // Before a list in a cell, words get a line of their own.
+            Edit::InsertText { at, .. } if self.doc.own_line(*at).is_some() => {
+                let line = self.doc.own_line(*at).unwrap_or_default();
+                let words = patch.text.strip_suffix(&line).unwrap_or(&patch.text);
+                Some(patch.range.start + words.len())
             }
             // Typing into an empty paragraph may add a line break after the
             // text to keep it apart from what follows; the cursor stays on

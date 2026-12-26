@@ -46,7 +46,7 @@ const DEEPEST: usize = 3;
 const ENVIRONMENTS: [&str; 4] = ["minipage", "subfigure", "subtable", "subcaptionblock"];
 
 /// `0.45\textwidth` as 0.45.
-fn share(width: &str) -> Option<f64> {
+pub(super) fn share(width: &str) -> Option<f64> {
     let width = width.trim();
     let number = ["\\textwidth", "\\linewidth", "\\columnwidth", "\\hsize"]
         .iter()

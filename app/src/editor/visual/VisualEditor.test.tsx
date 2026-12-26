@@ -294,7 +294,7 @@ describe('the visual editor', () => {
     await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'cell', cell: expect.objectContaining({ row: 1, column: 1 }) })));
     fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
     await waitFor(() => expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ cell: expect.objectContaining({ column: 0 }) })));
-    expect(edits).toEqual([{ op: 'breakLine', at: at('[Ann]') + 2 }]);
+    expect(edits).toEqual([{ op: 'returnInCell', at: at('[Ann]') + 2 }]);
   });
 
   it('adds a row with Tab in the last cell, and leaves a table before its first (issue #236)', async () => {

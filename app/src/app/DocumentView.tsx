@@ -131,6 +131,9 @@ const KINDS: { id: string; label: string; kind: ChosenKind }[] = [
   { id: 'tick', label: 'Item to tick off', kind: { type: 'tickItem' } },
 ];
 
+/** Those that a line in a cell of a table can be (issue #441). */
+const IN_CELLS: readonly string[] = ['paragraph', 'bullet', 'numbered'];
+
 /** The style of a paragraph in a box. */
 const BOXED = { name: 'boxed', label: 'Boxed', look: { fill: '#eef2f7' } };
 /** The style of a paragraph with its lines after the first set in, as in a list of references (issue #435). */
@@ -283,9 +286,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const [place, setPlace] = useState<Place | null>(null);
   /** What the cursor is on when the kind menu has no entry for it. */
   const [thing, setThing] = useState('Other');
-  const block: BlockKind | null = place?.role === 'block' || place?.frame?.side ? place.kind : null;
+  const block: BlockKind | null = place?.role === 'block' || place?.frame?.side ? place.kind : (place?.line ?? null);
   /** What the kind menu shows. */
   const kind = place?.role === 'block' && place.title ? 'title' : kindId(place?.promptLevel ? { type: 'heading', level: place.promptLevel } : block);
+  /** A cell holds lines and lists, and no headings. */
+  const inCell = place?.line !== undefined;
   // A template puts the title where it goes, and a chapter has a heading.
   const titled = kind === 'title' || (file === doc?.main && !shown?.view.slots?.length);
   /** The picture that is being changed, and what of it. */
@@ -1808,7 +1813,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       backend.saveStyle && styleable && place.style !== HUNG.name && ['Set in the lines after the first', 'hanging indent paragraph list of references bibliography works cited harvard apa', () => putReady(HUNG)],
       place?.style === HUNG.name && ['Take the hanging indent off', 'lines after the first remove plain', () => putStyle(null)],
       backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')],
-      ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
+      ...KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align heading headings', () => putSide('center')],
       [`Set the paragraph on the ${far}`, 'align', () => putSide(far)],
@@ -1968,7 +1973,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
                 className="rounded-md border border-divider bg-surface px-2 py-1 text-sm disabled:opacity-60 @max-3xl:w-28"
               >
                 {kind === null && <option value="">{thing}</option>}
-                {KINDS.filter((k) => titled || k.id !== 'title').map((k) => (
+                {KINDS.filter((k) => (inCell ? IN_CELLS.includes(k.id) : titled || k.id !== 'title')).map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.label}
                   </option>
