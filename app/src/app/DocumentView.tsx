@@ -293,8 +293,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const bare = useMemo(() => (visual && shown?.file === file ? picturesIn(shown.view).filter((p) => !p.alt && !p.altFrom) : []), [visual, shown, file]);
   const pane = useRef<VisualEditorHandle>(null);
   // A dialog that took the place of another gives the keyboard back to no one,
-  // a moment after it closes, so this comes after that.
-  const focusWriting = useCallback(() => requestAnimationFrame(() => setTimeout(() => pane.current?.focus())), []);
+  // a moment after it closes, so this comes after that. By then another may
+  // be open, such as Find anything, and what is typed belongs there.
+  const focusWriting = useCallback(
+    () =>
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          if (!document.activeElement?.closest('[role="dialog"]')) pane.current?.focus();
+        }),
+      ),
+    [],
+  );
   /**
    * Too narrow for the writing and the pages side by side (#132): Expert
    * then shows one at a time, as Basic always does. Measured in rem, so
@@ -614,7 +623,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
-  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; onSide?: boolean; at: number } | null>(null);
+  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
   const [chapterAt, setChapterAt] = useState<number | null>(null);
   const addChapter = useCallback(() => {
@@ -624,13 +633,17 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     pane.current?.focus();
     setChapterAt(sel.to);
   }, [cursor]);
-  const addContents = useCallback(() => {
-    const sel = cursor();
-    if (!sel) return;
-    setAddRefused(null);
-    pane.current?.focus();
-    setPieceAt({ piece: null, at: sel.to });
-  }, [cursor]);
+  const addList = useCallback(
+    (first?: 'index') => {
+      const sel = cursor();
+      if (!sel) return;
+      setAddRefused(null);
+      pane.current?.focus();
+      setPieceAt({ piece: null, ...(first ? { first } : {}), at: sel.to });
+    },
+    [cursor],
+  );
+  const addContents = useCallback(() => addList(), [addList]);
   const addPageBreak = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertPageBreak', at: sel.to });
@@ -1680,8 +1693,6 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     const unnumbered = section && view?.blocks.find((b) => b.index === section.block)?.unnumbered;
     /** Its name, the words it answers to, what it does, its keys, and a line beside its name. */
     type Entry = [title: string, words: string, run: () => unknown, keys?: ShortcutCommand | string[], detail?: string];
-    // Basic says where to find what it leaves out, for someone who looks for it.
-    const inExpert = (entry: Entry): Entry => (expert ? entry : [entry[0], entry[1], () => say(`“${entry[0].replace('…', '')}” is in Expert mode, which you can choose in Preferences (${keysOf('preferences').join('+')}).`), undefined, 'In Expert mode']);
     const cell = place?.role === 'cell' ? place.cell : undefined;
     const counted = shown?.view.counts && sayWords(shown.view.counts.words, rest, file === doc.main, chosenWords);
     const list: (Entry | false | undefined)[] = [
@@ -1698,10 +1709,10 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['A capital for each word', 'change title case capitalise', () => pane.current?.changeCase('words')],
       ['A capital for each sentence', 'change sentence case', () => pane.current?.changeCase('sentences')],
       ['Take the formatting off', 'clear remove plain text normal no bold italic colour color', () => pane.current?.makePlain(), PLAIN_KEYS],
-      inExpert(['Text colour…', 'color font red', () => ask('colour')]),
+      ['Text colour…', 'color font red', () => ask('colour')],
       backend.saveStyle && styleable && place.style !== BOXED.name && ['Put the paragraph in a box', 'text box callout panel frame border shading shaded background colour color key message note tip warning', () => boxParagraph(place.index)],
       place?.style === BOXED.name && ['Take the paragraph out of its box', 'text box callout remove plain shading background', () => rowEdit({ op: 'setParagraphStyle', block: place.index, style: null })],
-      backend.saveStyle && inExpert(['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')]),
+      backend.saveStyle && ['Styles of your own…', 'make new style change font size colour color box shading callout named', () => ask('style')],
       ...KINDS.filter((k) => titled || k.id !== 'title').map((k): Entry => [k.label, KIND_WORDS[k.id] ?? '', () => pane.current?.setKind(k.kind), k.id === 'paragraph' ? 'plain' : k.id === 'h1' ? 'heading-1' : k.id === 'h2' ? 'heading-2' : k.id === 'h3' ? 'heading-3' : undefined]),
       ['Quotation', 'quote block indent', () => pane.current?.toggleQuotation(), 'quotation'],
       ['Centre the paragraph', 'center middle align', () => pane.current?.toggleSide('center')],
@@ -1724,8 +1735,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !place?.picture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
-      inExpert(['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')]),
-      inExpert(['Add an index or a glossary…', 'index and glossary list of marked words back matter', addContents]),
+      ['Mark a word for the index or glossary…', 'index and glossary entry term abbreviation definition back matter', () => ask('entry')],
+      ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
       ['Delete a page', 'remove empty blank page take out', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
@@ -1811,7 +1822,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
             </p>
             <h1 title={title} className="truncate text-xl font-semibold tracking-tight">{title}</h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 @max-4xl:gap-1">
             {backend.visual && (
               <div role="group" aria-label="Editor" className="flex rounded-md border border-divider p-0.5">
                 {(['visual', 'typst'] as const).map((m) => (

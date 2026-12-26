@@ -50,6 +50,8 @@ These come across:
 These do not:
 
 - fonts
+- the box round words that stand in a table of one cell with no lines, or with a heading
+  in it: the words are with the rest
 - columns in only some of the document, except that the title, or a picture or table
   on its own, stays across all the columns
 - pictures in the header or footer, and any that are only for some pages

@@ -53,6 +53,20 @@ describe('the export dialog (issue #23)', () => {
     expect(screen.getByRole('radio', { name: /^PNG pictures/ })).toHaveProperty('checked', true);
   });
 
+  it('goes on with Enter, from the choice that has the keyboard', async () => {
+    const onChoose = vi.fn();
+    render(<ExportDialog open expert={false} onClose={() => {}} onChoose={onChoose} />);
+    const user = userEvent.setup();
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: /^PDF/ }));
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ext: 'docx' }));
+    // On a button it is that button's own.
+    screen.getByRole('button', { name: /^More formats/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('radio', { name: /^EPUB book/ })).toBeTruthy();
+    expect(onChoose).toHaveBeenCalledOnce();
+  });
+
   it('sends a standard with the PDF', async () => {
     const onChoose = vi.fn();
     render(<ExportDialog open onClose={() => {}} onChoose={onChoose} />);

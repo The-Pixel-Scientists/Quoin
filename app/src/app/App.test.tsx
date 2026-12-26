@@ -721,7 +721,7 @@ describe('the visual editor (issue #12)', () => {
     const { backend, edits } = visualBackend();
     render(<App backend={backend} />);
     const user = userEvent.setup();
-    const box = await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
+    await screen.findByRole('textbox', { name: 'Visual editor for main.typ' });
     const choices = () => screen.getAllByRole('option').map((o) => o.querySelector('.font-medium')!.textContent);
     await user.keyboard('{Control>}k{/Control}');
     for (const [words, title] of Object.entries({
@@ -743,11 +743,11 @@ describe('the visual editor (issue #12)', () => {
       await user.keyboard(`{Control>}a{/Control}${words}`);
       expect(choices()[0], words).toBe(title);
     }
-    // What only Expert has says so, and nothing opens.
-    expect(screen.getAllByRole('option')[0]!.textContent).toContain('In Expert mode');
-    await user.keyboard('{Enter}');
-    expect(await screen.findByText(/is in Expert mode, which you can choose in Preferences/)).toBeTruthy();
-    act(() => box.focus());
+    // What has no button in Basic opens from here all the same.
+    await user.keyboard('{Control>}a{/Control}list of marked words{Enter}');
+    expect(((await screen.findByRole('combobox', { name: 'What to list' })) as HTMLSelectElement).value).toBe('index');
+    await user.keyboard('{Escape}');
+    // At once, before the writing has the keyboard back: it does not take it from the search.
     await user.keyboard('{Control>}k{/Control}bullets{Enter}');
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ op: 'setBlockKind', kind: { type: 'listItem' } }));
   });

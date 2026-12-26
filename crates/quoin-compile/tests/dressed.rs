@@ -92,6 +92,100 @@ fn white_words_on_a_dark_ground_are_not_white_on_paper() {
 }
 
 #[test]
+fn a_line_before_the_writing_has_the_templates_letters() {
+    let files = template("poster", &ExportFormat::Docx);
+    // What the poster says, in white on a dark panel, has a style of its own.
+    let message = style(&files, "Own-template-message");
+    assert!(message.contains("<w:b/>") && message.contains("<w:sz w:val=\"36\"/>"));
+    let document = text(&files, "word/document.xml");
+    let line = document
+        .split("<w:p>")
+        .find(|p| p.contains("Harbours that"));
+    let line = line.unwrap();
+    assert!(line.contains("w:val=\"Own-template-message\"") && line.contains("FFFFFF"));
+    // One that Word has a style for already has only that.
+    assert!(!text(&files, "word/styles.xml").contains("Own-template-title"));
+}
+
+/// What is in the first tables with a colour behind them in `document`, each
+/// with its colour.
+fn panels(document: &str) -> Vec<(&str, &str)> {
+    let cells = document.split("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"");
+    let cells = cells
+        .skip(1)
+        .map(|c| (&c[..6], c.split("</w:tc>").next().unwrap()));
+    cells.collect()
+}
+
+#[test]
+fn the_panels_a_template_stands_words_on_are_there() {
+    let word = |name| text(&template(name, &ExportFormat::Docx), "word/document.xml");
+    let report = word("report");
+    let [("EEF2F5", summary)] = panels(&report)[..] else {
+        panic!("{report}");
+    };
+    // The heading is the template's own, and has the panel's room over it.
+    assert!(summary.contains("Summary") && summary.contains("Most falls"));
+    assert!(summary.contains("<w:spacing w:before=\"0\"/>"));
+    assert!(!summary.contains("What five years"), "{summary}");
+
+    // Two slots on one dark panel, whose words stay light.
+    let briefing = word("briefing");
+    let [("0B3C49", title), (_, points)] = panels(&briefing)[..] else {
+        panic!("{briefing}");
+    };
+    assert!(title.contains("A night ferry") && title.contains("harbour board"));
+    assert_eq!(title.matches("<w:color w:val=\"FFFFFF\"/>").count(), 2);
+    assert!(points.contains("Key points") && points.contains("38 passengers"));
+    assert!(!points.contains("w:color w:val"), "{points}");
+}
+
+#[test]
+fn two_slots_next_to_each_other_on_a_panel_stay_so() {
+    let document = text(
+        &template("newsletter", &ExportFormat::Docx),
+        "word/document.xml",
+    );
+    let [("F3F1EA", dates), ("F3F1EA", contact)] = panels(&document)[..] else {
+        panic!("{document}");
+    };
+    assert!(dates.contains("Dates") && dates.contains("beach clean"));
+    assert!(contact.contains("Get in touch") && contact.contains("Send news"));
+    // It runs across both columns, and is the last thing in the file: an
+    // empty section after it would be a page of its own.
+    let end = document.rsplit("</w:tbl>").next().unwrap();
+    assert_eq!(end.matches("<w:sectPr>").count(), 1, "{end}");
+    assert!(!end.contains("w:num=\"2\""), "{end}");
+}
+
+#[test]
+fn what_stands_on_a_panel_after_the_writing_is_there_too() {
+    let document = text(
+        &template("minutes", &ExportFormat::Docx),
+        "word/document.xml",
+    );
+    let (_, actions) = document.split_once("<w:shd").unwrap();
+    let actions = actions.split("Next meeting").next().unwrap();
+    assert!(actions.contains("Actions") && actions.contains("Ada Quay"));
+}
+
+#[test]
+fn a_web_page_has_the_panels_too() {
+    let root = tempfile::tempdir().unwrap();
+    let all = common::templates(root.path());
+    let (_, folder, _) = all.iter().find(|(n, ..)| n == "briefing").unwrap();
+    let mut compiler = Compiler::open(&Location::find(folder).unwrap()).unwrap();
+    let page = compiler.export(&ExportFormat::Html).unwrap().remove(0);
+    let page = String::from_utf8(page).unwrap();
+    let panels: Vec<&str> = page.split("class=\"template-panel\"").skip(1).collect();
+    assert_eq!(panels.len(), 2);
+    assert!(panels[0].starts_with(" style=\"background: #0b3c49\""));
+    assert!(panels[0].contains("color: #ffffff"));
+    // Only an export that needs them has the marks.
+    assert!(!page.contains("data-slot") && !page.contains("data-front"));
+}
+
+#[test]
 fn a_poster_comes_out_to_scale() {
     let files = template("poster", &ExportFormat::Docx);
     let document = text(&files, "word/document.xml");

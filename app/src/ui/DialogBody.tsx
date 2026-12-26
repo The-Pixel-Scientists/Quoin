@@ -5,9 +5,9 @@
 // a button at the foot opened it scrolled to the end (#116). Content in
 // here scrolls on its own and the title and buttons stay in view.
 
-import type { ReactNode } from 'react';
+import type { KeyboardEventHandler, ReactNode } from 'react';
 
-export function DialogBody({ children, label }: { children: ReactNode; /** Names a body with no controls, which takes the keyboard itself so that it can be scrolled. */ label?: string }) {
+export function DialogBody({ children, label, onKeyDown }: { children: ReactNode; onKeyDown?: KeyboardEventHandler; /** Names a body with no controls, which takes the keyboard itself so that it can be scrolled. */ label?: string }) {
   return (
     // Its controls take focus, so the keyboard reaches everything without the
     // region itself taking focus. When Tab goes round from the last control
@@ -16,6 +16,6 @@ export function DialogBody({ children, label }: { children: ReactNode; /** Names
     // inside the scrolling box rather than stretching the dialog. The room on
     // the right is for a scroll bar that is drawn over the content, as on
     // Linux, where it took the clicks meant for what was under it.
-    <div {...(label === undefined ? {} : { role: 'region', 'aria-label': label, tabIndex: 0, 'data-autofocus': true })} onFocus={(e) => e.target !== e.currentTarget && e.target.scrollIntoView?.({ block: 'nearest' })} className="relative -mr-4 -ml-1 min-h-0 shrink overflow-y-auto pr-4 pl-1 py-0.5">{children}</div>
+    <div {...(label === undefined ? {} : { role: 'region', 'aria-label': label, tabIndex: 0, 'data-autofocus': true })} onKeyDown={onKeyDown} onFocus={(e) => e.target !== e.currentTarget && e.target.scrollIntoView?.({ block: 'nearest' })} className="relative -mr-4 -ml-1 min-h-0 shrink overflow-y-auto pr-4 pl-1 py-0.5">{children}</div>
   );
 }

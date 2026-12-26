@@ -681,6 +681,31 @@ fn captions_join_their_pictures_and_tables() {
 }
 
 #[test]
+fn a_box_of_one_cell_is_no_table() {
+    let boxed = |settings: &str, inside: &str| {
+        format!("<w:tbl><w:tblPr>{settings}</w:tblPr><w:tr><w:tc>{inside}</w:tc></w:tr></w:tbl>")
+    };
+    let grid = r#"<w:tblStyle w:val="TableGrid"/>"#;
+    let lines = r#"<w:tblBorders><w:top w:val="single" w:sz="4"/></w:tblBorders>"#;
+    let nothing = r#"<w:tblBorders><w:top w:val="nil"/><w:left w:val="none"/></w:tblBorders>"#;
+    let points = [p("Normal", &t("Bring:")), item(1, 0, "boots")].concat();
+    let headed = [p("H1", &t("Summary")), p("Normal", &t("All is well."))].concat();
+    // With no lines, or with a heading that belongs in the contents.
+    for (settings, inside, expected) in [
+        ("", &points, "Bring:\n\n+ boots"),
+        (nothing, &points, "Bring:\n\n+ boots"),
+        (grid, &headed, "= Summary\n\nAll is well."),
+    ] {
+        let (text, notes) = body(&boxed(settings, inside));
+        assert_eq!(text, expected);
+        assert!(notes[0].contains("without the box"), "{notes:?}");
+    }
+    let (text, notes) = body(&boxed(lines, &points));
+    assert!(text.starts_with("#table("), "{text}");
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
 fn table_cells_merge() {
     let cell = |settings: &str, words: &str| {
         format!("<w:tcPr>{settings}</w:tcPr>{}", p("Normal", &t(words)))

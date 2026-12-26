@@ -38,6 +38,28 @@ pub(crate) struct Letters {
     pub(crate) light: bool,
 }
 
+impl Letters {
+    /// How `text` looks.
+    pub(crate) fn of(text: &TextItem) -> Self {
+        let info = text.font.font().info();
+        let (colour, light) = match &text.fill {
+            Paint::Solid(colour) => {
+                let [r, g, b, _] = colour.to_vec4_u8();
+                (Colour::of([r, g, b]), !Colour::stands_out([r, g, b]))
+            }
+            _ => (None, false),
+        };
+        Self {
+            font: info.family.clone(),
+            size: (text.size.to_pt() * 100.0).round() / 100.0,
+            bold: info.variant.weight.to_number() >= 600,
+            italic: info.variant.style != FontStyle::Normal,
+            colour,
+            light,
+        }
+    }
+}
+
 /// A colour that can be read on white paper, and is not all but black.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Colour([u8; 3]);
@@ -297,22 +319,7 @@ impl Seen {
                 (*part, 1)
             }
         };
-        let info = text.font.font().info();
-        let (colour, light) = match &text.fill {
-            Paint::Solid(colour) => {
-                let [r, g, b, _] = colour.to_vec4_u8();
-                (Colour::of([r, g, b]), !Colour::stands_out([r, g, b]))
-            }
-            _ => (None, false),
-        };
-        let look = Letters {
-            font: info.family.clone(),
-            size: (text.size.to_pt() * 100.0).round() / 100.0,
-            bold: info.variant.weight.to_number() >= 600,
-            italic: info.variant.style != FontStyle::Normal,
-            colour,
-            light,
-        };
+        let look = Letters::of(text);
         let known = self
             .looks
             .iter_mut()

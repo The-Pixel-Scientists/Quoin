@@ -16,9 +16,14 @@ use crate::dom::{attr, tag};
 
 const ACROSS: &str = "data-across";
 
-/// Whether `figure` runs across the columns, once [`settle`] has seen to it.
-pub(crate) fn is(figure: &HtmlElement) -> bool {
-    attr(figure, ACROSS).is_some()
+/// Whether `el` runs across the columns, once [`settle`] has seen to it.
+pub(crate) fn is(el: &HtmlElement) -> bool {
+    attr(el, ACROSS).is_some()
+}
+
+/// Marks `el` as running across the columns.
+pub(crate) fn mark(el: &mut HtmlElement) {
+    el.attrs.push(HtmlAttr::constant(ACROSS), "true");
 }
 
 /// Marks each figure that runs across the columns.
@@ -44,7 +49,7 @@ fn inside(el: &mut HtmlElement, across: &HashSet<Span>) {
         };
         match tag(e).as_str() {
             "figure" if across.contains(&e.span) => {
-                e.attrs.push(HtmlAttr::constant(ACROSS), "true");
+                mark(e);
             }
             // One inside another thing is as wide as that leaves it.
             "figure" | "table" | "ul" | "ol" | "dl" | "blockquote" => {}

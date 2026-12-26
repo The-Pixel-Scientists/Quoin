@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use quoin_source::{OwnStyle, STYLES_FILE, StyleLook, StyleSide, own_styles, style_label};
 use typst::syntax::{FileId, Source, VirtualRoot};
-use typst_html::HtmlElement;
+use typst_html::{HtmlAttr, HtmlElement, HtmlNode};
 
 use crate::dom::{attr, escape};
 use crate::file_name;
@@ -85,19 +85,7 @@ impl StandIn {
             ..StyleLook::default()
         };
         let mut out = words.typst(false);
-        let mut css = Vec::new();
-        if let Some(font) = look.font.as_deref().and_then(plain_font) {
-            css.push(format!("font-family: '{font}'"));
-        }
-        if let Some(points) = look.size {
-            css.push(format!("font-size: {:.2}em", points / size));
-        }
-        if look.bold {
-            css.push("font-weight: bold".into());
-        }
-        if look.italic {
-            css.push("font-style: italic".into());
-        }
+        let css: Vec<String> = letters(look, size).collect();
         if !css.is_empty() {
             out = elem("span", None, &css.join("; "), &out);
         }
@@ -135,6 +123,46 @@ fn plain_font(font: &str) -> Option<&str> {
         f.chars()
             .all(|c| c.is_alphanumeric() || " -.&+".contains(c))
     })
+}
+
+/// `el` in `style`, for Word.
+pub(crate) fn named(el: &HtmlElement, style: &OwnStyle) -> HtmlElement {
+    let mut out = HtmlElement::new(typst_html::tag::div);
+    let class = format!("{CLASS}{}", style.name);
+    out.attrs.push(HtmlAttr::constant("class"), class);
+    out.children.push(HtmlNode::Element(el.clone()));
+    out
+}
+
+/// Whether anything in `el` is in `style`.
+pub(crate) fn uses(el: &HtmlElement, style: &OwnStyle) -> bool {
+    let class = attr(el, "class").and_then(|c| c.strip_prefix(CLASS));
+    class == Some(style.name.as_str())
+        || el
+            .children
+            .iter()
+            .any(|c| matches!(c, HtmlNode::Element(inside) if uses(inside, style)))
+}
+
+/// Has `el` look like `style` in a web page whose text is `points` high.
+pub(crate) fn dress(el: &mut HtmlElement, style: &OwnStyle, points: f64) {
+    let Some(look) = &style.look else { return };
+    if attr(el, "style").is_none() {
+        let css = letters(look, points).chain(look.colour.iter().map(|c| format!("color: {c}")));
+        let css: Vec<String> = css.collect();
+        el.attrs.push(HtmlAttr::constant("style"), css.join("; "));
+    }
+}
+
+/// The CSS of the font, the size and the weight in `look`, where the text is
+/// `points` high.
+fn letters(look: &StyleLook, points: f64) -> impl Iterator<Item = String> {
+    let font = look.font.as_deref().and_then(plain_font);
+    let font = font.map(|f| format!("font-family: '{f}'"));
+    let size = look.size.map(|s| format!("font-size: {:.2}em", s / points));
+    let bold = look.bold.then(|| "font-weight: bold".to_owned());
+    let italic = look.italic.then(|| "font-style: italic".to_owned());
+    [font, size, bold, italic].into_iter().flatten()
 }
 
 /// Which of `styles` the words in `el` have, for Word.

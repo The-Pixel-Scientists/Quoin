@@ -11,6 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
+import { onEnter } from '../ui/onEnter.ts';
 import type { Backend, MadeTemplate, Starter } from '../app/backend.ts';
 
 /** The starters the shell offers, read again whenever `refresh` is called. Empty without a shell. */
@@ -178,7 +179,7 @@ export function StarterDialog({
         </>
       }
     >
-      <DialogBody>
+      <DialogBody onKeyDown={onEnter(() => starters.length > 0 && (onChange ? change() : onChoose(id)))}>
         <fieldset>
           <legend className="mb-2 text-sm font-semibold text-muted">{onChange ? 'With Quoin' : 'Starters'}</legend>
           <div className={cards}>{shipped.map(card)}</div>

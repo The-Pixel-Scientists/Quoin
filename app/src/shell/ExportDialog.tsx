@@ -12,6 +12,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { DialogBody } from '../ui/DialogBody.tsx';
+import { onEnter } from '../ui/onEnter.ts';
 import { Icon } from '../ui/icons.tsx';
 import type { Copies, ExportFormat, Remark } from '../app/backend.ts';
 import { countFindings } from '../app/findings.ts';
@@ -43,7 +44,7 @@ export const EXPORT_CHOICES: ExportChoice[] = [
   {
     id: 'docx',
     label: 'Word document',
-    about: 'For people who edit in Word. Headings, lists, tables, links, pictures and maths carry over with Word\'s own styles; page layout does not. Word makes pages of its own, so choose Update Table on a contents list there to put its page numbers right.',
+    about: 'For people who edit in Word. Headings, lists, tables, links, pictures and maths carry over, in the fonts and colours of the document. Word makes pages of its own, so choose Update Table on a contents list there to put its page numbers right.',
     format: { kind: 'docx' },
     ext: 'docx',
   },
@@ -192,7 +193,7 @@ export function ExportDialog({ open, onClose, onChoose, expert = true, preset, f
         </>
       }
     >
-      <DialogBody>
+      <DialogBody onKeyDown={onEnter(go)}>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">Export as</legend>
           {(expert ? EXPORT_CHOICES : COMMON).map(row)}

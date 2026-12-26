@@ -9,6 +9,8 @@ import type { ReactNode } from 'react';
 
 import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
+import { chordKeys } from '../../shell/shortcuts.ts';
+import { onEnter } from '../../ui/onEnter.ts';
 import type { Edit, Listed, NextPage, Piece } from './model.ts';
 
 const DEPTHS = ['Heading 1 only', 'Down to heading 2', 'Down to heading 3', 'Down to heading 4', 'Down to heading 5', 'Down to heading 6'];
@@ -36,9 +38,9 @@ interface Props<P extends Piece | null> {
 }
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
-export function PieceDialog({ piece, at, expert = false, onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen. */ first?: Listed; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
   if (piece?.name === 'line') return null;
-  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} expert={expert} {...rest} />;
+  return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} first={first} expert={expert || isMarked(first)} {...rest} />;
 }
 
 function Frame({ title, description, done, by, piece, refused, send, onClose, children }: { title: string; description?: string; done: string; by: Edit; children: ReactNode } & Props<Piece | null>) {
@@ -65,7 +67,7 @@ function Frame({ title, description, done, by, piece, refused, send, onClose, ch
         </>
       }
     >
-      {byHand ? <p className="text-sm text-muted">This one has settings written by hand in Typst. Change them in the Typst view.</p> : children}
+      {byHand ? <p className="text-sm text-muted">This one has settings written by hand in Typst. Change them in the Typst view.</p> : <div className="contents" onKeyDown={onEnter(() => void send(by))}>{children}</div>}
       {refused && (
         <p role="alert" className="text-sm text-danger">
           {refused}
@@ -147,11 +149,11 @@ export function ChapterDialog({ at, here, lettered = false, main = true, refused
   );
 }
 
-function ContentsForm({ at, expert, ...rest }: Props<Extract<Piece, { name: 'outline' }> | null> & { at: number; expert: boolean }) {
+function ContentsForm({ at, first, expert, ...rest }: Props<Extract<Piece, { name: 'outline' }> | null> & { at: number; first: Listed; expert: boolean }) {
   const { piece } = rest;
-  const [of, setOf] = useState<Listed>(piece?.of ?? 'headings');
+  const [of, setOf] = useState<Listed>(piece?.of ?? first);
   const [titled, setTitled] = useState(piece?.title !== '');
-  const [title, setTitle] = useState(piece?.title ?? '');
+  const [title, setTitle] = useState(piece?.title ?? LISTS.find((l) => l.of === first)!.title);
   const [depth, setDepth] = useState(piece?.depth ?? null);
   const words = titled ? title.trim() || undefined : '';
   const list = (next: Listed) => {
@@ -165,7 +167,7 @@ function ContentsForm({ at, expert, ...rest }: Props<Extract<Piece, { name: 'out
   const lists = LISTS.filter((l) => (piece ? (marked ? l.of === of : !isMarked(l.of)) : expert || !isMarked(l.of)));
   const by: Edit = piece ? { op: 'setContents', block: piece.block, ...what } : { op: 'insertContents', at, ...what };
   return (
-    <Frame {...rest} title={of === 'index' && piece ? 'Index' : of === 'glossary' && piece ? 'Glossary' : piece ? 'Table of contents' : 'Add a table of contents'} description={marked ? 'It lists the words marked for it, in every chapter, and keeps up as they change. To mark one, select it and choose Index.' : 'It lists the document’s headings, figures or tables with their page numbers, and keeps up as they change.'} done={piece ? 'Save' : of === 'index' ? 'Add index' : of === 'glossary' ? 'Add glossary' : 'Add contents'} by={by}>
+    <Frame {...rest} title={of === 'index' ? (piece ? 'Index' : 'Add an index') : of === 'glossary' ? (piece ? 'Glossary' : 'Add a glossary') : piece ? 'Table of contents' : 'Add a table of contents'} description={marked ? `It lists the words marked for it, in every chapter, and keeps up as they change. To mark one, select it, press ${chordKeys('Mod+K').join('+')} and type “index”.` : 'It lists the document’s headings, figures or tables with their page numbers, and keeps up as they change.'} done={piece ? 'Save' : of === 'index' ? 'Add index' : of === 'glossary' ? 'Add glossary' : 'Add contents'} by={by}>
       {lists.length > 1 && (
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         What to list
