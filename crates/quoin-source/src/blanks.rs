@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Lines to write an answer on, in a form or a questionnaire (issue #423).
 //! Each goes on to the side of the page, wherever the words before it end.
+//! And words at the right of a line whose first words are at the left (#424).
 
 use crate::ticks::BOXES;
 use crate::{Document, EditError, Patch, nothing_but_a_marker};
 
 /// One of them, among words.
 pub const BLANK: &str = "box(width: 1fr, height: 1.8em, stroke: (bottom: 0.5pt))";
+/// Puts what follows it at the right of the line, among words.
+pub const TO_RIGHT: &str = "h(1fr)";
 /// The most that go in at once.
 pub const MOST_BLANKS: usize = 30;
 
@@ -18,7 +21,24 @@ impl Document {
             return Err(EditError::OutOfBounds);
         }
         let more = format!(" \\ #{BLANK}").repeat(lines - 1);
-        let mut patch = self.insert_code(at, &format!("{BLANK}{more}"))?;
+        self.insert_among(at, &format!("{BLANK}{more}"), lines > 1)
+    }
+
+    /// Patch to put what is after `at` in its line at the right, and where the
+    /// writing goes on.
+    pub fn insert_to_right(&self, at: usize) -> Result<(Patch, usize), EditError> {
+        self.insert_among(at, TO_RIGHT, false)
+    }
+
+    /// Patch to put `code` among words, with spaces to keep it apart from
+    /// them, or `under` them.
+    fn insert_among(
+        &self,
+        at: usize,
+        code: &str,
+        under: bool,
+    ) -> Result<(Patch, usize), EditError> {
+        let mut patch = self.insert_code(at, code)?;
         // In an empty line there are no words to keep them apart from.
         if patch.range.is_empty() && patch.text.starts_with('#') {
             let s = self.source();
@@ -27,7 +47,7 @@ impl Document {
             let (before, after) = (&s[line..at], &s[at..end]);
             let words = before.trim_end().trim_end_matches(BOXES).trim_end();
             let first = words.ends_with(['[', '\\']) || nothing_but_a_marker(&format!("{words} "));
-            if lines > 1 && !first {
+            if under && !first {
                 patch.text.insert_str(0, "\\ ");
             }
             if !(before.is_empty() || before.ends_with([' ', '['])) {
@@ -35,14 +55,14 @@ impl Document {
             }
             // What follows goes on after them.
             if !after.trim_start().is_empty() && !after.trim_start().starts_with([']', '\\']) {
-                patch.text.push_str(if lines > 1 { " \\" } else { "" });
+                patch.text.push_str(if under { " \\" } else { "" });
                 if !after.starts_with(' ') {
                     patch.text.push(' ');
                 }
             }
         }
-        let last = patch.text.rfind(BLANK).ok_or(EditError::BreaksSyntax)?;
-        let caret = patch.range.start + last + BLANK.len();
+        let last = patch.text.rfind(code).ok_or(EditError::BreaksSyntax)?;
+        let caret = patch.range.start + last + code.len();
         Ok((patch, caret))
     }
 }
@@ -79,6 +99,23 @@ mod tests {
             "#table([Other: _|], [])\n"
         );
         assert_eq!(put("#table([|], [])\n", 2), "#table([_ \\ _|], [])\n");
+    }
+
+    #[test]
+    fn what_follows_goes_to_the_right() {
+        let put = |text: &str| {
+            let at = text.find('|').unwrap();
+            let mut d = Document::open(text.replacen('|', "", 1), Config::default());
+            let (patch, caret) = d.insert_to_right(at).unwrap();
+            d.apply(&patch).unwrap();
+            let mut out = d.source().to_owned();
+            out.insert(caret, '|');
+            out
+        };
+        assert_eq!(put("Master| 2019\n"), "Master #h(1fr)| 2019\n");
+        assert_eq!(put("Master |2019\n"), "Master #h(1fr)| 2019\n");
+        assert_eq!(put("+ Why?|\n"), "+ Why? #h(1fr)|\n");
+        assert_eq!(put("|2019\n"), "#h(1fr)| 2019\n");
     }
 
     #[test]

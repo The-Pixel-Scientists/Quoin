@@ -19,7 +19,7 @@ import { setVisualEditCommands } from '../../shell/editCommands.ts';
 import { matches, moveOf, resolveShortcuts } from '../../shell/shortcuts.ts';
 import type { ShortcutCommand } from '../../shell/shortcuts.ts';
 import { isMac } from '../../ui/icons.tsx';
-import { cellAround, cellBeside, CellsSelection, leaving } from './cells.ts';
+import { cellAround, cellBeside, CellsSelection, leaving, saidBeside } from './cells.ts';
 import { isFromRight } from './language.ts';
 import { CLAUSES, DRESSINGS, NOTHING_PRINTED, NO_CHAPTERS, NO_EQUATIONS, NO_TARGETS, SIDE_WORDS, WordReader, addressBefore, addressIn, blockAt, build, findingAt, inLastLine, inText, isItem, lastFigure, linkAt, paragraphsIn, reach, readOut, toPm, toSource, toSourceRange, wordAt } from './model.ts';
 import type { GrammarFinding } from '../../app/backend.ts';
@@ -31,8 +31,11 @@ import { readCopied } from './clipboard.ts';
 import type { Rich } from './clipboard.ts';
 import { DropLine } from './dropLine.ts';
 import { findIn } from './find.ts';
+import { fitGaps } from './gaps.ts';
 import { NO_LOOKS, PictureView } from './pictures.ts';
 import { halfway, STAYING } from './stay.ts';
+import { sumOf } from './sums.ts';
+import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
 import type { Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
@@ -115,7 +118,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'insertLine', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -162,6 +165,8 @@ export interface VisualEditorHandle {
   makePlain: () => void;
   /** Selects all of the rows, or of the columns, of what is selected in a table, or the whole table. */
   selectCells: (what: 'rows' | 'columns' | 'table') => void;
+  /** Writes the sum of the numbers above the cell the cursor is in, or before it, and answers what it is of (issue #426). Null if there is none. */
+  addUp: (language: string) => Promise<Sum | null>;
   /** Starts a new line in the same paragraph, as Shift+Enter does. */
   breakLine: () => void;
   /** Sets the paragraphs of the selection apart as a quotation, or takes that away. */
@@ -664,7 +669,7 @@ function lineAt(b: Built, state: EditorState): { from: number; to: number } | nu
   return ['---', '***'].includes(state.doc.textBetween(block.pmFrom, block.pmTo, undefined, '\ufffc').trim()) ? (toSourceRange(b, block.pmFrom, block.pmTo) ?? null) : null;
 }
 
-const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter' };
+const THINGS = { outline: 'Table of contents', pagebreak: 'Page break', line: 'Line', chapter: 'Chapter', space: 'Empty space' };
 
 /** What the cursor is on, as the person would say it, for the kind menu (#173). */
 function thingAt(state: EditorState, block: BlockMap | undefined | null): string {
@@ -981,6 +986,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const half = halfway(v.state.doc, drawn.doc);
       if (half) v.updateState(EditorState.create({ doc: half, selection: TextSelection.between(half.resolve(drawn.selection.anchor), half.resolve(drawn.selection.head)), plugins: v.state.plugins }));
       v.updateState(drawn);
+      fitGaps(v.dom);
       tellCaret(v.state);
     },
     [tellCaret],
@@ -2029,7 +2035,11 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       if (e.target instanceof HTMLImageElement && Date.now() < pushed.current && v.hasFocus()) v.dispatch(v.state.tr.scrollIntoView());
     };
     v.dom.addEventListener('load', risen, true);
+    // Seen at once as well as whenever the page gets wider or narrower.
+    const sized = new ResizeObserver(() => fitGaps(v.dom));
+    sized.observe(v.dom);
     return () => {
+      sized.disconnect();
       dropLine.hide();
       gone.current = true;
       const end = () => {
@@ -2195,6 +2205,26 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const cells = view && CellsSelection.whole(view.state.doc, view.state.selection, what);
         if (cells) view.dispatch(view.state.tr.setSelection(cells));
         view?.focus();
+      },
+      addUp: async (language) => {
+        let made: Sum | null = null;
+        const why = await run((bb, state) => {
+          const { $from } = state.selection;
+          const at = cellAround($from);
+          if (at === null) return [];
+          const { above, before } = saidBeside(state.doc, at);
+          const up = sumOf(above, language);
+          const sum = 'refused' in up && !up.unlike ? sumOf(before, language) : up;
+          const cell = toSourceRange(bb, $from.start(), $from.end());
+          if ('refused' in sum || !cell) {
+            latest.current.onRefused('refused' in sum ? sum.refused : 'The sum cannot go in this cell.');
+            return [];
+          }
+          made = sum;
+          return [cell.to > cell.from ? { op: 'replaceText', ...cell, text: sum.text } : { op: 'insertText', at: cell.from, text: sum.text }];
+        });
+        pm.current?.focus();
+        return why === null ? made : null;
       },
       breakLine: () => void run(newLine),
       makePlain: () => {

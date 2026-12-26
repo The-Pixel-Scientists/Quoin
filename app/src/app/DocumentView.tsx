@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -648,7 +648,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   /** A picture or table being added (#121): where, and the picture's path in the folder. */
   const [adding, setAdding] = useState<{ kind: 'picture' | 'table' | 'signing' | 'blanks'; at: number; path: string | null } | null>(null);
   /** A table of contents to add at `at`, or one to change, or a page break (#199). */
-  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index'; onSide?: boolean; at: number } | null>(null);
+  const [pieceAt, setPieceAt] = useState<{ piece: Piece | null; first?: 'index' | 'space'; onSide?: boolean; at: number } | null>(null);
   /** Where a chapter is to go (#207). */
   const [chapterAt, setChapterAt] = useState<number | null>(null);
   const addChapter = useCallback(() => {
@@ -659,7 +659,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     setChapterAt(sel.to);
   }, [cursor]);
   const addList = useCallback(
-    (first?: 'index') => {
+    (first?: 'index' | 'space') => {
       const sel = cursor();
       if (!sel) return;
       setAddRefused(null);
@@ -677,6 +677,26 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const addLine = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertLine', at: sel.to });
+    pane.current?.focus();
+  }, [cursor]);
+  /** The sum of a column in the cell the cursor is in (issue #426). */
+  const addUp = async () => {
+    const sum = await pane.current?.addUp(written === null || written === 'en' ? language : written);
+    if (!sum) return;
+    const [first, ...more] = sum.left;
+    const left = first === undefined ? '' : ` Not in it: “${first}”${more.length > 0 ? ` and ${more.length} more` : ''}, which ${more.length > 0 ? 'are' : 'is'} no number.`;
+    say(`${sum.text} is the sum of ${sum.count === 1 ? 'one number' : `${sum.count} numbers`}.${left}`);
+  };
+  const putAtRight = useCallback(() => {
+    const sel = cursor();
+    // Selected words are the ones to go there.
+    if (sel) void pane.current?.apply({ op: 'insertToRight', at: sel.from });
+    pane.current?.focus();
+  }, [cursor]);
+  const putAtFoot = useCallback(() => {
+    const sel = cursor();
+    // Selected words are the ones to go there.
+    if (sel) void pane.current?.apply({ op: 'insertSpace', at: sel.from, high: '1fr' });
     pane.current?.focus();
   }, [cursor]);
   const today = dayIn(written === null || written === 'en' ? language : written);
@@ -1529,7 +1549,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   ) : place?.role === 'cell' && place.cell && place.cells ? (
     <CellsTools cell={place.cell} block={place.cells} apply={(e) => pane.current?.apply(e)} ask={ask} />
   ) : place?.role === 'cell' && place.cell ? (
-    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} ask={ask} />
+    <TableTools cell={place.cell} fromRight={isFromRight(written)} apply={(e) => pane.current?.apply(e)} addUp={() => void addUp()} ask={ask} />
   ) : null;
 
   const styles = shown?.view.styles;
@@ -1765,6 +1785,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       cell && [`Select the whole ${place?.cells && place.cells.rows[1] > place.cells.rows[0] ? 'rows' : 'row'}`, 'table choose mark all cells in', () => pane.current?.selectCells('rows')],
       cell && [`Select the whole ${place?.cells && place.cells.columns[1] > place.cells.columns[0] ? 'columns' : 'column'}`, 'table choose mark all cells in', () => pane.current?.selectCells('columns')],
       cell && ['Select the whole table', 'choose mark all cells rows columns', () => pane.current?.selectCells('table')],
+      cell && !place?.cells && [ADD_UP, 'table sum total calculate formula column row amount invoice budget subtotal =sum(above) autosum plus', () => void addUp()],
       cell && ['Lines and shading of the table…', 'borders gridlines grid rules outline banded striped alternate rows style design none', () => ask('lines')],
       cell && [`Colour behind the ${place?.cells ? 'cells' : 'cell'}…`, 'table shading shade background fill highlight color', () => ask('behind')],
       cell && ['Delete table', 'remove whole', () => rowEdit({ op: 'removePiece', block: cell.block })],
@@ -1774,6 +1795,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
+      ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between justify push far edge same line cv exam', putAtRight],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
@@ -1781,6 +1803,8 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add an index or a glossary…', 'index and glossary list of marked words back matter', () => addList('index')],
       ['Add a page break', 'insert page start new blank page landscape side sideways turn', addPageBreak],
       ['Delete a page', 'remove empty blank page take out', () => say('Pages come and go with the writing. To lose an empty one, click the page break before it and press Delete, or take out what is written on it.')],
+      ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert', () => addList('space')],
+      ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],

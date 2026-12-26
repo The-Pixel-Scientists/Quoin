@@ -568,6 +568,10 @@ pub enum Edit {
         at: usize,
         lines: usize,
     },
+    /// Puts what is after `at` in its line at the right (#424).
+    InsertToRight {
+        at: usize,
+    },
     /// Puts a contents list at `at` (#199). No title is Typst's own, and an
     /// empty one is none.
     InsertContents {
@@ -607,6 +611,16 @@ pub enum Edit {
     /// Puts a line across the page (#374).
     InsertLine {
         at: usize,
+    },
+    /// Puts empty space there, such as `3em`, or `1fr` for what the page has
+    /// left (#427).
+    InsertSpace {
+        at: usize,
+        high: String,
+    },
+    SetSpace {
+        block: usize,
+        high: String,
     },
     SetPageBreak {
         block: usize,
@@ -2032,7 +2046,12 @@ impl EditorDoc {
                 }
                 with_caret(d.insert_blanks(*at, *lines), &mut set_caret)
             }
+            Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
             Edit::InsertLine { at } => with_caret(d.insert_line(*at), &mut set_caret),
+            Edit::InsertSpace { at, high } => {
+                with_caret(d.insert_space(*at, high), &mut set_caret)
+            }
+            Edit::SetSpace { block, high } => d.set_space(*block, high),
             Edit::SetPageBreak { block, next, side } => d.set_page_break(*block, *next, *side),
             // The window's command turns it into the next (chapters.rs).
             Edit::AddChapter { .. } => return Err("A chapter is added in the app.".into()),
@@ -2250,7 +2269,7 @@ impl EditorDoc {
                 Some(patch.range.start + before_rest(&patch.text).trim_end_matches('\n').len())
             }
             // One that is all there is on its line has no words of its own.
-            Edit::SetContents { .. } | Edit::SetPageBreak { .. } => {
+            Edit::SetContents { .. } | Edit::SetPageBreak { .. } | Edit::SetSpace { .. } => {
                 Some(patch.range.start + patch.text.len())
             }
             Edit::OpenSlot { .. } | Edit::ChangeTable { .. } | Edit::ChangeCells { .. } => {

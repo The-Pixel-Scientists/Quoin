@@ -24,7 +24,9 @@ These come across:
 - the title, headings, lists, tables, captions, cross-references and links. Lines that
   start with one of Word's check boxes, and lists with boxes for bullets, become a
   list to tick off. Boxes to answer with, such as ☐ Yes ☐ No, stay as they are, and
-  the lines that a form has to write on are still that long.
+  the lines that a form has to write on are still that long. Words that a tab puts at
+  the right of a line, such as dates in a CV, are still there. Four or more empty
+  paragraphs in a row become as much empty space
   Captions can have names of their own, such as "Map 1"
 - which lines a table has, and the colours behind its cells. A table in one of Word's
   own designs gets the look of tables in your document instead
@@ -78,7 +80,7 @@ These come across: sections and how they are numbered, contents and lists of
 figures, labels and references, citations with their BibTeX file and style,
 equations, theorems, tables, figures, figures side by side and in parts, the alt
 text of pictures where `\includegraphics` has one, footnotes, lists, code, page size, margins, two columns and what runs across
-them, numbered lines, wide pages, text size, indented first lines where
+them, numbered lines, wide pages, empty space down the page, text size, indented first lines where
 `\parindent` sets them, and headers and footers set with
 `fancyhdr` or `scrlayer-scrpage`. So do words across the pages set with
 `draftwatermark`, and kinds of figure the document makes for itself, such as

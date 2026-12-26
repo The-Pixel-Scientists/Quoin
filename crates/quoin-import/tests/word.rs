@@ -1784,3 +1784,85 @@ fn items_in_bold_over_clauses_are_headings() {
     );
     assert!(!imported.main.contains("\n= "), "{}", imported.main);
 }
+
+/// A paragraph whose tabs stop at `stops`, with a tab for each `|`.
+fn tabbed(stops: &[(&str, u32)], words: &str) -> String {
+    let stops: String = stops
+        .iter()
+        .map(|(side, at)| format!(r#"<w:tab w:val="{side}" w:pos="{at}"/>"#))
+        .collect();
+    let runs: Vec<String> = words.split('|').map(t).collect();
+    let runs = runs.join("<w:r><w:tab/></w:r>");
+    format!("<w:p><w:pPr><w:tabs>{stops}</w:tabs></w:pPr>{runs}</w:p>")
+}
+
+#[test]
+fn a_tab_that_stops_at_the_right_has_words_there() {
+    // #424.
+    let right = [("left", 720), ("right", 9026)];
+    let both = [("center", 4513), ("right", 9026)];
+    let (words, notes) = body(
+        &[
+            // Its first words are past the first stop.
+            tabbed(&right, "Harbour master|2019 to 2024"),
+            tabbed(&both, "Left|Middle|Right"),
+            tabbed(&both, "One||two"),
+            // Nothing is there to go to the right.
+            tabbed(&right, "Harbour master|"),
+            // A column in the middle of the page is no side of it.
+            tabbed(&[("right", 3000)], "Tea|2.50"),
+            tabbed(&[("center", 4513)], "Tea|2.50"),
+            tabbed(&[], "Tea|2.50"),
+        ]
+        .concat(),
+    );
+    let expected = [
+        "Harbour master #h(1fr) 2019 to 2024",
+        "Left #h(1fr) Middle #h(1fr) Right",
+        "One #h(1fr) two",
+        "Harbour master",
+        "Tea 2.50",
+        "Tea 2.50",
+        "Tea 2.50",
+    ];
+    assert_eq!(words, expected.join("\n\n"));
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn empty_paragraphs_in_a_row_are_empty_space() {
+    // #427.
+    let empty = p("", "");
+    let high = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"1134\" w:lineRule=\"exact\"/></w:pPr></w:p>";
+    let of = |words: &str| p("", &t(words));
+    let (words, notes) = body(
+        &[
+            of("Awarded to"),
+            empty.repeat(4),
+            of("Sam Lowe"),
+            // Two are only there to stand between.
+            empty.repeat(2),
+            of("for the ferry"),
+            high.into(),
+            of("May 2026"),
+            // These get to the end of the page.
+            empty.repeat(6),
+            p("", "<w:r><w:br w:type=\"page\"/></w:r>"),
+            of("Words."),
+            empty.repeat(9),
+        ]
+        .concat(),
+    );
+    let expected = [
+        "Awarded to",
+        "#v(6em)",
+        "Sam Lowe",
+        "for the ferry",
+        "#v(2cm)",
+        "May 2026",
+        "#pagebreak()",
+        "Words.",
+    ];
+    assert_eq!(words, expected.join("\n\n"));
+    assert!(notes.is_empty(), "{notes:?}");
+}

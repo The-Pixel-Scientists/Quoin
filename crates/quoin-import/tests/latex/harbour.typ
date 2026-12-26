@@ -78,6 +78,6 @@ def f(x): % not a comment
 
 #quote(block: true)[Nobody has fallen in.]
 
-#text(fill: rgb("#ff0000"))[Red] done.
+#text(fill: rgb("#ff0000"))[Red] #h(1fr) done.
 
 #bibliography("references.bib", style: "apa")

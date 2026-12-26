@@ -3,8 +3,8 @@
 //! HTML, which the exports to Word, LaTeX, EPUB and the web start from. One
 //! in a box among words is a blank to fill in, such as after "Name:". So is
 //! an empty box with a line under it, which may go on to the side of the page
-//! (issue #423). Who a quotation is from is on the right on the pages, and on
-//! the left there.
+//! (issue #423). What follows `h(1fr)` is at the right of its line (#424). Who
+//! a quotation is from is on the right on the pages, and on the left there.
 
 use std::sync::LazyLock;
 
@@ -13,18 +13,22 @@ use typst::foundations::{
     CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Packed,
     Recipe, Resolve, Scope, Selector, Smart, StyleChain, TargetElem, Transformation,
 };
-use typst::layout::{AlignElem, Alignment, Angle, BoxElem, HAlignment, Sizing};
+use typst::layout::{AlignElem, Alignment, Angle, BoxElem, HAlignment, HElem, Sizing, Spacing};
 use typst::model::QuoteElem;
 use typst::syntax::Span;
 use typst::visualize::LineElem;
 use typst_html::{HtmlAttr, HtmlDocument, HtmlElem, HtmlElement, HtmlNode, attr as names};
 
-use crate::dom::{attr, tag};
+use crate::dom::{attr, is_block, tag};
 
 /// Holds how long a line is, in points, until [`settle`] has read it.
 const LONG: &str = "data-long";
 /// On a blank that goes on to the side of the page, how high it is in points.
 const FILL: &str = "data-fill-in";
+/// On what pushes the words after it to the right.
+const GAP: &str = "data-gap";
+/// What stands for one where a format has nothing better.
+const SPACE: &str = "\u{2003}\u{2003}";
 /// What holds words, and no line across the page.
 const WORDS: &[&str] = &[
     "p", "span", "a", "strong", "b", "em", "i", "u", "s", "sub", "sup", "mark", "h1", "h2", "h3",
@@ -39,6 +43,7 @@ pub(crate) fn keep(library: &mut Library) {
     for (element, rule) in [
         (LineElem::ELEM, &KEEP),
         (BoxElem::ELEM, &BLANK),
+        (HElem::ELEM, &TO_RIGHT),
         (QuoteElem::ELEM, &FROM),
     ] {
         library.styles.push(Recipe::new(
@@ -155,16 +160,120 @@ static BLANK: NativeFuncData = NativeFuncData {
     returns: LazyLock::new(&|| CastInfo::Any),
 };
 
+static TO_RIGHT: NativeFuncData = NativeFuncData {
+    function: NativeFuncPtr(&|_, context, args| {
+        let it: Content = args.expect("element")?;
+        let html = (context.styles()).is_ok_and(|s| s.get(TargetElem::target).is_html());
+        let fills = |h: &&Packed<HElem>| html && matches!(h.amount, Spacing::Fr(_));
+        if it.to_packed::<HElem>().filter(fills).is_none() {
+            return Ok(it.into_value());
+        }
+        Ok(HtmlElem::new(typst_html::tag::span)
+            .with_attr(HtmlAttr::constant(GAP), "")
+            .pack()
+            .into_value())
+    }),
+    name: "h",
+    title: "Spacing (H)",
+    docs: "",
+    def_site: None,
+    keywords: &[],
+    contextual: true,
+    scope: LazyLock::new(&Scope::new),
+    params: LazyLock::new(&Vec::new),
+    returns: LazyLock::new(&|| CastInfo::Any),
+};
+
+/// Whether `el` pushes the words after it to the right.
+pub(crate) fn is_gap(el: &HtmlElement) -> bool {
+    attr(el, GAP).is_some()
+}
+
 /// How high a blank is that goes on to the side of the page, in points, where
 /// `el` is one.
 pub(crate) fn fills(el: &HtmlElement) -> Option<f64> {
     attr(el, FILL)?.parse().ok()
 }
 
+/// Has the words after a gap at the right of their line with CSS. In a line
+/// with more gaps than one, the parts are spread along it.
+fn part_lines(el: &mut HtmlElement) {
+    let gap = |c: &HtmlNode| matches!(c, HtmlNode::Element(e) if is_gap(e));
+    if !el.children.iter().any(gap) {
+        return;
+    }
+    let side = match attr(el, "dir") {
+        Some("rtl") => "float: left",
+        _ => "float: right",
+    };
+    let is_break = |c: &HtmlNode| matches!(c, HtmlNode::Element(e) if tag(e) == "br");
+    let ends = |c: &HtmlNode| is_break(c) || matches!(c, HtmlNode::Element(e) if is_block(e));
+    let mut out: Vec<HtmlNode> = Vec::new();
+    // Whether what came last is a block, and needs no break after it.
+    let mut block = false;
+    for line in el.children.split_inclusive(ends) {
+        let (line, end) = match line.split_last() {
+            Some((last, line)) if ends(last) => (line, Some(last)),
+            _ => (line, None),
+        };
+        let parts: Vec<_> = line.split(gap).collect();
+        match parts.as_slice() {
+            [words, last] if !is_empty(words) => {
+                out.extend(words.iter().cloned());
+                out.push(span(last.to_vec(), side));
+            }
+            [_] | [] => out.extend(line.iter().cloned()),
+            parts => {
+                block = true;
+                let style = match parts.len() {
+                    2 => "display: block; text-align: end",
+                    _ => "display: flex; justify-content: space-between; gap: 1em",
+                };
+                let held = match parts {
+                    [_, last] => last.to_vec(),
+                    _ => parts.iter().map(|p| span(p.to_vec(), "")).collect(),
+                };
+                out.push(span(held, style));
+            }
+        }
+        out.extend(end.filter(|end| !block || !is_break(end)).cloned());
+        block = false;
+    }
+    el.children = out.into_iter().collect();
+}
+
+/// Whether nothing in `nodes` shows.
+pub(crate) fn is_empty(nodes: &[HtmlNode]) -> bool {
+    nodes.iter().all(|node| match node {
+        HtmlNode::Tag(_) => true,
+        HtmlNode::Text(text, _) => text.trim().is_empty(),
+        HtmlNode::Element(e) => tag(e) == "span" && fills(e).is_none() && is_empty(&e.children),
+        HtmlNode::Frame(_) => false,
+    })
+}
+
+fn span(held: Vec<HtmlNode>, style: &str) -> HtmlNode {
+    let mut out = HtmlElement::new(typst_html::tag::span).with_children(held.into_iter().collect());
+    if !style.is_empty() {
+        out.attrs.push(names::style, style);
+    }
+    out.into()
+}
+
+fn add_style(el: &mut HtmlElement, more: &str) {
+    let style = match attr(el, "style") {
+        Some(style) => format!("{}; {more}", style.trim_end_matches([';', ' '])),
+        None => more.to_owned(),
+    };
+    el.attrs.0.retain(|(name, _)| *name != names::style);
+    el.attrs.push(names::style, style);
+}
+
 /// Draws the blanks that go on to the side of the page with CSS: each is as
 /// wide as the whole line and takes up no room in it, and what holds it cuts
 /// off the end. Where the lines start from the right, so does the cut.
 pub(crate) fn as_css(el: &mut HtmlElement) {
+    part_lines(el);
     let mut held = false;
     let from_right = attr(el, "dir") == Some("rtl");
     // Words after one on the same line need room of their own.
@@ -202,12 +311,7 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
             true => "clip-path: inset(-1em -5em -1em 0)",
             false => "clip-path: inset(-1em 0 -1em -5em)",
         };
-        let style = match attr(el, "style") {
-            Some(style) => format!("{}; {cut}", style.trim_end_matches([';', ' '])),
-            None => cut.to_owned(),
-        };
-        el.attrs.0.retain(|(name, _)| *name != names::style);
-        el.attrs.push(names::style, style);
+        add_style(el, cut);
     }
 }
 
@@ -227,6 +331,10 @@ fn inside(el: &mut HtmlElement, among_words: bool) {
         let HtmlNode::Element(e) = child else {
             continue;
         };
+        if is_gap(e) {
+            e.children.push(HtmlNode::text(SPACE, e.span));
+            continue;
+        }
         if fills(e).is_some() {
             // For the formats that have nothing else for it.
             e.children.push(HtmlNode::text("_".repeat(24), e.span));

@@ -74,6 +74,7 @@ mod rules;
 mod sizes;
 mod smaller;
 pub mod sources;
+mod spaces;
 mod stories;
 mod table_look;
 mod turns;
@@ -1046,6 +1047,11 @@ impl Compiler {
                     None => BTreeMap::new(),
                 });
                 rules::settle(&mut document);
+                let measure = ExportWorld {
+                    library: &self.world.libraries.spaces,
+                    ..self.on_paper()
+                };
+                spaces::settle(&mut document, &measure);
                 let written = !matches!(format, ExportFormat::Html | ExportFormat::Epub);
                 equation_numbers::settle(&mut document, written);
                 let boxes = match format {
@@ -1077,6 +1083,7 @@ impl Compiler {
                 if !written {
                     table_look::as_css(document.root_mut());
                     rules::as_css(document.root_mut());
+                    spaces::as_css(document.root_mut());
                 }
                 sizes::settle(&mut document);
                 gaps::settle(&mut document, &world);
@@ -1546,6 +1553,8 @@ struct Libraries {
     preview: LazyHash<Library>,
     /// For pages that are exported.
     pages: LazyHash<Library>,
+    /// Those pages again, where each space says how high it is.
+    spaces: LazyHash<Library>,
     /// With Typst's HTML features, for web pages.
     html: LazyHash<Library>,
     /// That one for Word documents, which keep page breaks.
@@ -1562,9 +1571,12 @@ impl Libraries {
             let library = Library::builder().with_inputs(inputs(preview, row));
             LazyHash::new(library.build())
         };
+        let mut spaces = Library::builder().with_inputs(inputs(false, row)).build();
+        spaces::measure(&mut spaces);
         Self {
             preview: pages(true),
             pages: pages(false),
+            spaces: LazyHash::new(spaces),
             html: LazyHash::new(html_library(row)),
             word: LazyHash::new(docx::library(row)),
             latex: LazyHash::new(latex::library(row)),
@@ -1582,6 +1594,7 @@ fn html_library(row: Option<usize>) -> Library {
     equation_numbers::keep(&mut library);
     math_lines::keep(&mut library);
     rules::keep(&mut library);
+    spaces::keep(&mut library);
     library
 }
 

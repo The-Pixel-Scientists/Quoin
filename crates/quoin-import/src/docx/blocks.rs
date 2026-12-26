@@ -8,12 +8,12 @@ use roxmltree::Node;
 
 use super::cite::Works;
 use super::runs::{Field, Line, Wrap, instruction, tag};
-use super::styles::{Look, Role, list_of, outline_level};
+use super::styles::{Look, Role, list_of, outline_level, twips};
 use super::{MAX_DEPTH, Target, Word, equations};
 use crate::letters;
 use crate::model::{
-    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, boxed_item, named, own_name,
-    plain, take_box, without_mark,
+    Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, boxed_item, named,
+    own_name, plain, settle_gaps, take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -258,6 +258,7 @@ impl Word<'_> {
         self.runs(node, &mut line, 0);
         line.signs_alone();
         line.close_to(0);
+        settle_gaps(&mut line.done);
         for f in &mut self.fields {
             f.wraps = 0;
         }
@@ -309,7 +310,11 @@ impl Word<'_> {
         if over {
             out.push(Piece::Block(Block::Rule));
         }
+        let space = (is_empty(&line.done) && !under)
+            .then(|| space_of(node))
+            .flatten();
         self.place(line, role, style.as_deref(), settings, out);
+        out.extend(space.map(|s| Piece::Block(Block::Space(s))));
         if under {
             out.push(Piece::Block(Block::Rule));
         }
@@ -1162,6 +1167,54 @@ fn last_line(runs: &mut Vec<Inline>) -> Option<Vec<Inline>> {
 }
 
 /// Whether `runs` print nothing.
+/// The empty space that an empty paragraph is there for: a line that is
+/// high, as Quoin writes it, or the last of several paragraphs in a row.
+/// Fewer only stand between paragraphs, which have their own space.
+fn space_of(node: Node) -> Option<Space> {
+    const SOME: usize = 4;
+    // So many are there to get to the next page.
+    const MANY: usize = 25;
+    let holds = |n: Node| {
+        const NOTHING: [&str; 9] = [
+            "p",
+            "pPr",
+            "rPr",
+            "r",
+            "proofErr",
+            "bookmarkStart",
+            "bookmarkEnd",
+            "t",
+            "lastRenderedPageBreak",
+        ];
+        let settings = |n: Node| n.ancestors().any(|a| a.tag_name().name() == "pPr");
+        n.descendants().filter(Node::is_element).any(|n| {
+            let name = n.tag_name().name();
+            name == "sectPr"
+                || !settings(n)
+                    && (!NOTHING.contains(&name) || n.text().is_some_and(|t| !t.trim().is_empty()))
+        })
+    };
+    let empty = |n: &Node| n.tag_name().name() == "p" && !holds(*n);
+    if !empty(&node) || node.parent_element()?.tag_name().name() != "body" {
+        return None;
+    }
+    let spacing = child(node, "pPr").and_then(|p| child(p, "spacing"));
+    let exact = spacing.filter(|s| attr(*s, "lineRule") == Some("exact"));
+    if let Some(high) = exact.and_then(|s| twips(s, "line")) {
+        // One of 12 points stands under a letterhead.
+        return (high > 0.43).then_some(Space::High(high));
+    }
+    let next = node.next_siblings().skip(1).find(Node::is_element);
+    if next.is_some_and(|n| empty(&n)) {
+        return None;
+    }
+    let before = node.prev_siblings().filter(Node::is_element);
+    let lines = before.take_while(empty).count();
+    (SOME..=MANY)
+        .contains(&lines)
+        .then_some(Space::Lines(lines))
+}
+
 fn is_empty(runs: &[Inline]) -> bool {
     runs.iter().all(|r| match r {
         Inline::Text(t) => t.trim().is_empty(),

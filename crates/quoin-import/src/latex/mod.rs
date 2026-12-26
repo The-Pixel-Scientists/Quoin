@@ -17,7 +17,7 @@ mod table;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use quoin_source::{BLANK, Running, Side};
+use quoin_source::{BLANK, Running, Side, TO_RIGHT};
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -27,8 +27,8 @@ use crate::letters;
 use crate::markdown::read_beside;
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Form, Inline, Mark, PageSize, Pattern,
-    Picture, Reference, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
-    index_mark, named, own_name, plain,
+    Picture, Reference, Space, Table, Width, all_runs, boxed_item, each_label, each_run, each_runs,
+    index_mark, named, own_name, plain, settle_gaps,
 };
 use crate::notes::{Kind, Notes};
 use crate::pictures::Pictures;
@@ -82,6 +82,8 @@ pub fn read(
         words: Default::default(),
         scopes: vec![Scope::default()],
         depth: 0,
+        flow: true,
+        passes: false,
         before: 0,
         numbers: Vec::new(),
         targets: Vec::new(),
@@ -187,6 +189,10 @@ struct Reader<'a> {
     words: (String, Scope),
     scopes: Vec<Scope>,
     depth: usize,
+    /// Whether what is read stands on the page itself, and not in a list, a
+    /// figure or a cell, and whether the next of `blocks` still does.
+    flow: bool,
+    passes: bool,
     /// How many blocks came before those being read, in what they are in.
     before: usize,
     /// The number of the item being read in each numbered list, outermost first.
@@ -407,6 +413,13 @@ impl Reader<'_> {
         }
     }
 
+    /// Puts what follows at the right of the line.
+    fn at_right(&mut self) {
+        self.push(Inline::Text(" ".into()));
+        self.push(Inline::Call(TO_RIGHT.into()));
+        self.push(Inline::Text(" ".into()));
+    }
+
     fn block(&mut self, block: Block) {
         if self.body {
             self.end_paragraph();
@@ -414,9 +427,38 @@ impl Reader<'_> {
         }
     }
 
+    /// Empty space `high`, where it stands on the page itself. Less than a
+    /// centimetre is most often there to nudge something, unless `sure`.
+    fn space(&mut self, high: &str, sure: bool) {
+        let high = high.trim();
+        let share = high
+            .strip_prefix("\\stretch")
+            .map(|n| n.trim().trim_matches(['{', '}']).trim().parse());
+        let space = match share {
+            _ if high == "\\fill" => Space::Rest(1.0),
+            Some(Ok(share)) if share > 0.0 => Space::Rest(share),
+            _ => {
+                let lines = high.strip_suffix("\\baselineskip").map(str::trim);
+                let lines = lines.map(|n| if n.is_empty() { Ok(1.0) } else { n.parse() });
+                let cm = match lines {
+                    Some(Ok(lines)) => 0.5 * lines,
+                    _ => centimetres(high).unwrap_or(0.0),
+                };
+                if cm < if sure { 0.2 } else { 0.95 } {
+                    return;
+                }
+                Space::High(cm)
+            }
+        };
+        if self.flow {
+            self.block(Block::Space(space));
+        }
+    }
+
     fn end_paragraph(&mut self) {
         self.gather();
         let mut runs = std::mem::take(&mut self.line);
+        settle_gaps(&mut runs);
         let blank = |r: &Inline| match r {
             Inline::Text(t) => t.trim().is_empty(),
             Inline::LineBreak => true,
@@ -448,6 +490,8 @@ impl Reader<'_> {
         }
         self.depth += 1;
         self.gather();
+        let flow = self.flow;
+        self.flow &= std::mem::take(&mut self.passes);
         let inner = self.input.within(text);
         let mut input = std::mem::replace(&mut self.input, inner);
         let out = std::mem::take(&mut self.out);
@@ -461,6 +505,7 @@ impl Reader<'_> {
         input.count_from(&self.input);
         self.input = input;
         self.depth -= 1;
+        self.flow = flow;
         self.before -= out.len();
         std::mem::replace(&mut self.out, out)
     }
@@ -560,10 +605,19 @@ impl Reader<'_> {
             }
             "\\" | "newline" | "tabularnewline" => {
                 self.input.take('*');
-                self.input.option();
+                let apart = self.input.option();
                 self.push(Inline::LineBreak);
+                if let Some(high) = apart {
+                    self.space(&high, false);
+                }
             }
             "par" | "endgraf" => self.end_paragraph(),
+            "vfill" | "vfil" => self.space("\\fill", true),
+            "vspace" => {
+                let sure = self.input.take('*');
+                let high = self.input.group();
+                self.space(&high, sure);
+            }
             "index" => {
                 let entry = self.input.group();
                 self.index(&entry);
@@ -644,6 +698,13 @@ impl Reader<'_> {
                 let number = self.input.option().and_then(|n| n.trim().parse().ok());
                 if self.body {
                     self.note_mark(number);
+                }
+            }
+            "hfill" | "hfil" if self.body => self.at_right(),
+            "hspace" => {
+                self.input.take('*');
+                if self.input.group().trim() == "\\fill" && self.body {
+                    self.at_right();
                 }
             }
             "hrulefill" | "dotfill" if self.body => self.push(Inline::Call(BLANK.into())),
@@ -1927,6 +1988,7 @@ impl Reader<'_> {
                 };
                 self.end_paragraph();
                 let before = std::mem::replace(&mut self.scope().align, align);
+                self.passes = true;
                 let blocks = self.blocks(&inside);
                 self.scope().align = before;
                 self.out.extend(blocks);
@@ -2049,6 +2111,7 @@ impl Reader<'_> {
                 self.input.option();
                 let inside = self.input.environment(name);
                 self.end_paragraph();
+                self.passes = matches!(whole, "titlepage" | "frontmatter" | "letter" | "CJK");
                 let blocks = self.blocks(&inside);
                 if self.body {
                     self.out.extend(blocks);

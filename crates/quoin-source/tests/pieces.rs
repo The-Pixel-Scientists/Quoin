@@ -338,3 +338,24 @@ fn a_line_goes_in_as_a_page_break_does() {
     assert_eq!(line("One |two.\n"), "One\n\n#line(length: 100%)\n\n|two.\n");
     assert_eq!(line("One.|\n"), "One.\n\n#line(length: 100%)\n\n|\n");
 }
+
+/// Empty space (#427).
+#[test]
+fn space_goes_in_changes_and_comes_out() {
+    let mut doc = open("One.\n\nTwo.\n");
+    let (patch, caret) = doc.insert_space(4, "3em").unwrap();
+    doc.apply(&patch).unwrap();
+    // There is a line to write on after it, until something is.
+    assert_eq!(doc.source(), "One.\n\n#v(3em)\n\n\n\nTwo.\n");
+    assert_eq!(caret, 15);
+    let patch = doc.set_space(2, "1fr").unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "One.\n\n#v(1fr)\n\n\n\nTwo.\n");
+    let (patch, _) = doc.remove_piece(2).unwrap();
+    doc.apply(&patch).unwrap();
+    assert_eq!(doc.source(), "One.\n\n\n\nTwo.\n");
+    for high in ["", "3", "-1em", "0cm", "3em)", "1e3cm", "2 cm", "9999cm"] {
+        assert!(doc.insert_space(4, high).is_err(), "{high}");
+    }
+    assert!(doc.set_space(0, "3em").is_err());
+}

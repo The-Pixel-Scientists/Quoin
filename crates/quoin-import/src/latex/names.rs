@@ -30,7 +30,7 @@ pub const SYMBOLS: &[(&str, &str)] = &[
     ("thinspace", "\u{2009}"), ("space", " "), ("nobreakspace", "\u{a0}"), ("slash", "/"),
     ("ie", "i.e."), ("eg", "e.g."), ("%", "%"), ("&", "&"), ("#", "#"), ("$", "$"), ("_", "_"),
     ("{", "{"), ("}", "}"), (" ", " "), ("\n", " "), (",", "\u{2009}"), (":", "\u{2009}"),
-    (";", "\u{2009}"), ("-", "\u{ad}"), ("hfill", " "), ("hfil", " "), ("lbrack", "["), ("rbrack", "]"),
+    (";", "\u{2009}"), ("-", "\u{ad}"), ("lbrack", "["), ("rbrack", "]"),
 ];
 
 /// Accents, by the character that puts one on the letter before it.
@@ -55,7 +55,7 @@ pub const ACCENTS: &[(&str, &str)] = &[
 /// Commands about how the page is set, which Typst decides for itself, by
 /// how many groups each takes along.
 pub fn ignored(name: &str) -> Option<usize> {
-    const NONE: &str = "noindent indent smallskip medskip bigskip vfill vfil hss vss \
+    const NONE: &str = "noindent indent smallskip medskip bigskip hss vss \
         frenchspacing nonfrenchspacing sloppy fussy raggedbottom flushbottom singlespacing \
         onehalfspacing doublespacing leavevmode protect relax bgroup egroup begingroup endgroup \
         phantomsection mainmatter frontmatter backmatter samepage null \
@@ -68,7 +68,7 @@ pub fn ignored(name: &str) -> Option<usize> {
         makeindex printglossaries makeglossaries boldmath unboldmath \
         maketitlesupplementary IEEEpeerreviewmaketitle ! / @ fill tightlist pandocbounded passthrough \
         globalcolor nobreak startcolumn";
-    const ONE: &str = "vspace hspace hypersetup linespread \
+    const ONE: &str = "hspace hypersetup linespread \
         selectlanguage enlargethispage hyphenation markright glossary stepcounter \
         refstepcounter usetikzlibrary captionsetup sisetup lstset setstretch pgfplotsset \
         RequirePackage ProvidesPackage \

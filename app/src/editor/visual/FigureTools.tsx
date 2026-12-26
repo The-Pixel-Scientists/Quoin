@@ -245,6 +245,9 @@ export function widthsOf(cell: CellPlace): string[] {
   return Array.from({ length: cell.columns }, () => 'auto');
 }
 
+/** Writes the sum of a column in the cell the cursor is in (issue #426). */
+export const ADD_UP = 'Add up the numbers above';
+
 /** What can be done to the table the cursor is in, by name, and what cannot just there. */
 export function tableChanges({ row, column, span, deep, part, rows, columns, hasHeader }: CellPlace, fromRight = false): { id: TableChange; name: string; words: string; not?: boolean }[] {
   const last = column + span >= columns;
@@ -317,7 +320,7 @@ export function CellsTools({ cell, block, apply, ask }: { cell: CellPlace; block
 }
 
 /** Row and column controls for the table the cursor is in. */
-export function TableTools({ cell, fromRight = false, apply, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; ask: (what: 'lines' | 'behind') => void }) {
+export function TableTools({ cell, fromRight = false, apply, addUp, ask }: { cell: CellPlace; /** The first column is at the right. */ fromRight?: boolean; apply: (edit: Edit) => void; addUp: () => void; ask: (what: 'lines' | 'behind') => void }) {
   const [widths, setWidths] = useState<string[] | null>(null);
   const t = { from: cell.table.start, to: cell.table.end };
   const { row, column } = cell;
@@ -378,6 +381,16 @@ export function TableTools({ cell, fromRight = false, apply, ask }: { cell: Cell
     },
     under('Columns', 'deleteColumn'),
     under('Cells', 'mergeDown'),
+    {
+      id: 'addUp',
+      group: 'Cells',
+      fold: Infinity,
+      node: (
+        <Button variant="quiet" onClick={addUp}>
+          {ADD_UP}
+        </Button>
+      ),
+    },
     behindTool(cell, ask),
     {
       id: 'lines',

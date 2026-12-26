@@ -17,7 +17,7 @@ mod cases;
 pub use beside::{MOST_BESIDE, RowChange};
 mod bibliography;
 pub use bibliography::{Listing, PageSets, Reads, names_file, reads};
-pub use blanks::{BLANK, MOST_BLANKS};
+pub use blanks::{BLANK, MOST_BLANKS, TO_RIGHT};
 mod clip;
 pub use clip::is_plain_equation;
 mod counting;

@@ -195,7 +195,7 @@ impl Compiler {
         if pages.len() != equations.len() {
             return None;
         }
-        let one = |page: &typst_layout::Page| {
+        let one = |(page, equation): (&typst_layout::Page, &String)| {
             let height = page.frame.height().to_pt();
             let line = line_of(&page.frame, 0.0)?;
             let svg = typst_svg::svg(page, &typst_svg::SvgOptions::default());
@@ -203,9 +203,13 @@ impl Compiler {
                 svg: svg.replace("\"#000000\"", "\"currentColor\""),
                 width: page.frame.width().to_pt() / SIZE,
                 height: height / SIZE,
-                below: (height - line) / SIZE,
+                // What is no equation stands on the line, as a picture does.
+                below: match equation.starts_with('$') {
+                    true => (height - line) / SIZE,
+                    false => 0.0,
+                },
             })
         };
-        Some(pages.iter().map(one).collect())
+        Some(pages.iter().zip(equations).map(one).collect())
     }
 }

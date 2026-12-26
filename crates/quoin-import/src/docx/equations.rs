@@ -5,7 +5,7 @@
 
 use super::remarks::without_signs;
 use super::{Target, Word};
-use crate::model::{Block, Cell, Doc, Equations, Inline, Table};
+use crate::model::{Block, Cell, Doc, Equations, Inline, Table, is_gap};
 
 /// The equations on lines of their own, as they are read.
 #[derive(Debug, Default, Clone)]
@@ -36,6 +36,7 @@ fn only_words(runs: &[Inline]) -> Option<String> {
     let words = runs.iter().map(|run| match run {
         Inline::Text(t) => Some(t.clone()),
         Inline::LineBreak => Some(" ".into()),
+        gap if is_gap(gap) => Some(" ".into()),
         Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Jump { body, .. } => {
             only_words(body)
         }

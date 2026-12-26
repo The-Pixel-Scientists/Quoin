@@ -9,6 +9,7 @@ use roxmltree::{Document, Node};
 
 use super::lines::{Style as TableStyle, TableStyles};
 use super::runs::symbol;
+use super::tabs::{Stop, stops};
 use crate::headings::{Pattern, Shown};
 use crate::letters;
 use crate::model::{Align, Form, Mark};
@@ -228,6 +229,8 @@ pub(super) struct Style {
     pub(super) look: Look,
     pub(super) list: Option<(String, usize)>,
     pub(super) level: Option<u8>,
+    /// Where its tabs stop.
+    pub(super) stops: Vec<Stop>,
 }
 
 #[derive(Debug, Default)]
@@ -310,6 +313,7 @@ impl Styles {
                     look: Look::read(child(s, "rPr"), paragraph),
                     list: paragraph.and_then(list_of),
                     level: paragraph.and_then(outline_level),
+                    stops: stops(paragraph),
                 },
             );
         }

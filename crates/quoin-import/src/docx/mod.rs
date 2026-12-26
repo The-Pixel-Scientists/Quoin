@@ -21,6 +21,7 @@ mod reviewed;
 mod runs;
 mod styles;
 mod table;
+mod tabs;
 mod template;
 
 use std::collections::{HashMap, HashSet};
@@ -134,6 +135,8 @@ fn read_with(
         signs,
         signs_waiting: String::new(),
         sections: Vec::new(),
+        text_width: tabs::text_width(body),
+        tabs: Default::default(),
         size: Page::default().size,
         from_right: letters::from_right(language.as_deref()),
         english: language.as_ref().is_none_or(|l| l.starts_with("en")),
@@ -341,6 +344,10 @@ struct Word<'a> {
     /// Signs between paragraphs, which go in the next one.
     signs_waiting: String,
     sections: Vec<Section>,
+    /// How wide the text of a page is, in twentieths of a point.
+    text_width: i64,
+    /// The paragraph last looked at for its tabs, and what those are for.
+    tabs: (Option<NodeId>, HashMap<NodeId, tabs::Tab>),
     /// The document's paper.
     size: PageSize,
     /// The label that what each bookmark is on got.
@@ -732,7 +739,7 @@ fn title_by_its_words(doc: &mut Doc) {
     for b in &mut doc.blocks {
         let mut centred = false;
         let first = match &mut *b {
-            Block::PageBreak | Block::Picture(_) => continue,
+            Block::PageBreak | Block::Space(_) | Block::Picture(_) => continue,
             Block::Aligned(side, inner) => match inner.as_mut_slice() {
                 [only] => {
                     centred = *side == Align::Centre;
