@@ -311,6 +311,23 @@
   flex: 1;
   border-top: 1px solid currentColor;
 }
+/* Empty space (issue #427), as high as it is on the pages. */
+.q-visual .q-piece-space {
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.4em;
+  max-height: 40em;
+  margin-block: 0;
+  border-radius: 0.3em;
+  outline: 1px dashed var(--color-divider);
+  overflow: hidden;
+  /* Its height is counted in the letters of the page. */
+  font-size: 1em;
+}
+.q-visual .q-piece-space > * {
+  font-size: 0.8rem;
+}
 .q-visual .q-piece-pagebreak {
   align-items: center;
 }
@@ -355,6 +372,11 @@
   padding-inline: 0.1em;
   border-radius: 0.15em;
   background: #fff;
+}
+/* Lines fill up from the first, as they do on the pages. Evened out, the
+   words of a whole paragraph would move from line to line while one types. */
+.q-visual :is(p, h1, h2, h3, h4, h5, h6) {
+  text-wrap: wrap;
 }
 .q-visual .q-chip {
   display: inline-block;
@@ -1040,7 +1062,19 @@
 .q-visual :has(> .q-chip-blank):dir(rtl) {
   clip-path: inset(-1em -5em -1em 0);
 }
-/* So does the next paragraph, with the space there is between two. */
+/* What follows is at the right of the line (issue #424). gaps.ts says how wide
+   it is. The dots show that there is something to take out. */
+.q-visual .q-chip-gap {
+  width: 0;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: radial-gradient(circle, currentColor 0.5px, transparent 1px) 0 72% / 0.5em 0.35em repeat-x;
+  opacity: 0.35;
+}
+
+/* The next paragraph starts on a new line too, with the space there is between two. */
 .q-visual .q-chip-parbreak {
   display: block;
   height: 0.6em;

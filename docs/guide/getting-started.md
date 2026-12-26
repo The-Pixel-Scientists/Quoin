@@ -61,6 +61,17 @@ they will in the finished document.
   `lines`: **Lines to write on** puts as many as you ask for under the question. A single
   one goes after the words on the line, as in "Name:". They go up to the side of the
   page, also in Word, LaTeX and web pages.
+- For words at both sides of a line, such as a job and its dates in a CV, or a question
+  and its marks, write the first ones, press Ctrl+K, type `right` and choose **Put the
+  rest of the line at the right**. What comes next is at the right of the line. For words
+  that are there already, select the ones to move first. Do it twice in one line for some
+  at the left, in the middle and at the right. Backspace takes it away.
+- For empty space down the page, press Ctrl+K and type `space`. **Add empty space** takes
+  a number of lines or centimetres, or all that the page has left, which puts what
+  follows at the foot of the page. **Put what comes next at the foot of the page** does
+  that in one go. For a certificate or a title page, put one of those
+  above the words and one below, and they are in the middle. Click the space in the
+  writing to change it or take it out. Word, LaTeX and web pages get it too.
 - To set a paragraph apart in a shaded box, press Ctrl+K and type `box`. The first one
   makes a style called Boxed, which Word gets too, and which you can change for all of
   them in [Styles](styles.md).
@@ -121,6 +132,10 @@ they will in the finished document.
   one under the top row or none, and shades the top row, every other row or both.
   **Colour behind** is for the cell you are in, or for all that you have selected.
   Exports keep both.
+- For a total, put the cursor in its cell, press Ctrl+K, type `sum` and choose **Add up
+  the numbers above**. The sum is written as they are, with the same currency sign and
+  decimals, and Quoin says when a cell above is no number. Where there are none above, it adds up
+  those before it in the row. It is worked out once: do it again after a change.
 - For an agreement or minutes that people sign, press Ctrl+K and choose **Places to
   sign**. Write who signs, each on a line of their own, and tick what they fill in, such as
   a name and a date. The places stay together on one page.

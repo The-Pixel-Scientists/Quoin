@@ -681,3 +681,42 @@ fn the_language_is_the_one_the_document_is_mostly_in() {
         assert_eq!(of(setup, words), language, "{setup}");
     }
 }
+
+#[test]
+fn what_fills_a_line_has_words_at_the_right() {
+    // #424.
+    let (words, _) = body(
+        "",
+        "\\textbf{Master \\hfill 2019}\n\nWhy? \\hspace*{\\fill} three marks\n\nOver\\hfill\\\\ the page\\hfill\n\nNear \\hspace{1em} by",
+    );
+    let expected = [
+        "*Master #h(1fr) 2019*",
+        "Why? #h(1fr) three marks",
+        "Over \\ the page",
+        "Near by",
+    ];
+    assert_eq!(words, expected.join("\n\n"));
+}
+
+#[test]
+fn empty_space_down_the_page_stays() {
+    // #427.
+    let (words, _) = body(
+        "",
+        "\\begin{titlepage}\\centering\\vspace*{2cm}\nAwarded to\\\\[1.5cm]\nSam Lowe\n\n\\vfill\nMay 2026\n\\vfill\n\\end{titlepage}\n\\newpage\nWords.\\vspace{2mm}\n\n\\begin{itemize}\\item One\\vspace{3cm}\\end{itemize}\\vspace{\\stretch{2}}\nFoot.\\vfill",
+    );
+    let expected = [
+        "#v(2cm)",
+        "#align(center)[Awarded to]",
+        "#v(1.5cm)",
+        "#align(center)[Sam Lowe]",
+        "#v(1fr)",
+        "#align(center)[May 2026]",
+        "#pagebreak()",
+        "Words.",
+        "- One",
+        "#v(2fr)",
+        "Foot.",
+    ];
+    assert_eq!(words, expected.join("\n\n"));
+}

@@ -452,6 +452,7 @@ export type Edit =
   /** Places for `people` to sign, with a line after each of `words` (issue #417). */
   | { op: 'insertSigning'; at: number; people: string[]; words: string[] }
   | { op: 'insertBlanks'; at: number; lines: number }
+  | { op: 'insertToRight'; at: number }
   | { op: 'insertTable'; at: number; rows: number; columns: number; header: boolean; caption: string }
   | { op: 'insertContents'; at: number; /** Headings when missing. */ of?: Listed; /** Typst's own when missing, and none when empty. */ title?: string; depth?: number }
   | { op: 'setContents'; block: number; /** Missing, it lists what it did. */ of?: Listed; title?: string; depth?: number }
@@ -460,6 +461,9 @@ export type Edit =
   | { op: 'insertPageBreak'; at: number }
   /** A line from one side of the text to the other (issue #374). */
   | { op: 'insertLine'; at: number }
+  /** Empty space, such as `3em`, or `1fr` for what the page has left (issue #427). */
+  | { op: 'insertSpace'; at: number; high: string }
+  | { op: 'setSpace'; block: number; high: string }
   | { op: 'setPageBreak'; block: number; next: NextPage; /** Whether the pages after it lie on their side, where it says. */ side?: boolean }
   /** A new chapter of that name, or the document's file of that path (#207). */
   | { op: 'addChapter'; at: number; chapter: string; new: boolean; /** Lettered, as are those after it. */ appendix?: boolean }
@@ -775,12 +779,13 @@ export const schema = new Schema({
       group: 'block',
       atom: true,
       selectable: true,
-      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, title: { default: 'Click to change it or take it out.' } },
+      attrs: { ...blockAttrs, name: { default: 'pagebreak' }, label: { default: '' }, detail: { default: null }, /** Of empty space. */ high: { default: null }, title: { default: 'Click to change it or take it out.' } },
       toDOM: (n) => {
         if (n.attrs['name'] === 'line') return ['div', { class: 'q-block q-piece q-piece-line', contenteditable: 'false', role: 'separator', 'aria-label': n.attrs['label'] as string, title: 'A line across the page. To take it out, click it and press Delete.' }];
         const detail = n.attrs['detail'] as string | null;
+        const high = n.attrs['high'] as string | null;
         const label = ['span', { class: 'q-piece-label' }, n.attrs['label'] as string];
-        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
+        return ['div', { class: `q-block q-piece q-piece-${n.attrs['name'] as string}`, contenteditable: 'false', title: n.attrs['title'] as string, ...(high ? { style: `height: ${high.endsWith('fr') ? '6em' : high}` } : {}) }, label, ...(detail ? [['span', { class: 'q-piece-detail' }, detail]] : [])];
       },
     },
     // Where one of the template's slots starts (issue #30): its name, and
@@ -1100,6 +1105,13 @@ function isBlank(i: Inline): boolean {
   return (i.args ?? []).every((a) => a.name !== null) && /^\d*\.?\d*fr$/.test(said('width')?.source.trim() ?? '') && /^\(\s*bottom:[^,]*,?\s*\)$/.test(said('stroke')?.source.trim() ?? '');
 }
 
+/** What puts the words after it at the right of the line (issue #424). */
+function isGap(i: Inline): boolean {
+  if (i.type !== 'call' || i.name !== 'h' || i.args?.length !== 1) return false;
+  const [much] = i.args;
+  return much?.type === 'value' && much.name === null && /^\d*\.?\d*fr$/.test(much.source.trim());
+}
+
 /** What a cross-reference shows: what the page prints for one `written` this way or, before there is a page, what it points at. */
 function referenceChip(target: string, written: string, words: string | undefined, ctx?: ChipContext) {
   const t = ctx?.targets.get(target);
@@ -1148,6 +1160,7 @@ function chipLabel(i: Inline, ctx?: ChipContext): { label: string; kind: string;
         return { label, kind: 'entry', note: JSON.stringify(entry), title: `${says}${/[.?!…]$/.test(says) ? '' : '.'} Click to change it.` };
       }
       if (isBlank(i)) return { label: '', kind: 'blank', title: 'A line to write on, up to the side of the page. To take it out, click it and press Delete.' };
+      if (isGap(i)) return { label: '', kind: 'gap', title: 'What follows is at the right of the line. To take that away, put the cursor after this and press Backspace.' };
       const key = (i.args ?? []).map((a) => (a.type === 'value' && a.name === null ? /^<(.+)>$/.exec(a.source.trim())?.[1] : undefined)).find(Boolean);
       // How Quoin writes a reference that touches a word.
       const after = i.args?.find((a) => a.name === 'supplement');
@@ -2008,7 +2021,7 @@ export function build(view: EditorView, citations: readonly Citation[] = [], dra
 
     const piece = pieceOf(b);
     if (piece) {
-      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, label: piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
+      nodes.push(schema.nodes['piece']!.create({ ...attrs, name: piece.name, ...(piece.name === 'space' ? { high: piece.high } : {}), label: piece.name === 'space' ? 'Empty space' : piece.name !== 'outline' || piece.of === 'headings' ? CALL_NAMES[piece.name]! : piece.of === 'index' ? 'Index' : piece.of === 'glossary' ? 'Glossary' : `List of ${piece.of}`, detail: pieceDetail(piece) }));
       blocks.push({ index: b.index, kind: b.kind, role: 'block', pmFrom: pos, pmTo: pos + 1, src: b.range, empty: b.range.end, runs: [], editable: false, piece: piece.name });
       pos += 1;
       continue;
@@ -2115,15 +2128,15 @@ const TARGETS: Record<string, Listed> = { image: 'figures', table: 'tables' };
 /** The lists of marked words (issue #307). */
 const MARKED: Record<string, Listed> = { 'index-list': 'index', 'glossary-list': 'glossary' };
 
-/** A table of contents, a page break (issue #199) or a line (#374) that is a block of its own. */
+/** A table of contents, a page break (issue #199), a line (#374) or empty space (#427) that is a block of its own. */
 export type Piece = {
   /** Its index in the shell's view. */
   block: number;
   /** All it says is what its form can set. */
   plain: boolean;
-} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null } | { name: 'line' });
+} & ({ name: 'outline'; of: Listed; /** Null for Typst's own, and empty for none. */ title: string | null; depth: number | null } | { name: 'pagebreak'; next: NextPage; /** The pages after it lie on their side, or upright, where it says (issue #277). */ side: boolean | null } | { name: 'line' } | { name: 'space'; /** As it is written, such as `3em` or `1fr`. */ high: string });
 
-/** The table of contents, page break or line that is all there is in a block, or null. */
+/** The table of contents, page break, line or space that is all there is in a block, or null. */
 export function pieceOf(b: BlockView): Piece | null {
   const [only, ...more] = b.inlines.filter((i) => i.type !== 'text' || i.text.trim() !== '');
   if (b.kind.type !== 'paragraph' || more.length > 0 || only?.type !== 'call') return null;
@@ -2141,6 +2154,11 @@ export function pieceOf(b: BlockView): Piece | null {
   }
   // One of some other length, or at a slant, stays as it was written.
   if (only.name === 'line') return value('length') === '100%' && args.every((a) => a.name === 'length' || a.name === 'stroke') ? { name: 'line', block: b.index, plain: true } : null;
+  if (only.name === 'v') {
+    const [much] = positional(args);
+    const high = much?.type === 'value' ? much.source.trim() : '';
+    return args.length === 1 && /^\d*\.?\d+(em|cm|mm|pt|in|fr)$/.test(high) ? { name: 'space', block: b.index, high, plain: true } : null;
+  }
   const marked = MARKED[only.name];
   if (only.name !== 'outline' && !marked) return null;
   const heading = named(args, 'title');
@@ -2211,9 +2229,22 @@ export function fileFrom(from: string, path: string): string | null {
   return parts.join('/');
 }
 
+/** How high a line of words is, which is what people count empty space in. */
+export const LINE = 1.5;
+
+/** How much space `high` is, for a person. */
+function spaceIn(high: string): string {
+  const much = parseFloat(high);
+  if (high.endsWith('fr')) return 'all that the page has left';
+  if (!high.endsWith('em')) return high.replace(/[a-z]+$/, ' $&');
+  const lines = Math.round((much / LINE) * 10) / 10;
+  return `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+}
+
 /** What a table of contents or page break says of itself in the writing. */
 function pieceDetail(p: Piece): string | null {
   if (p.name === 'line') return null;
+  if (p.name === 'space') return spaceIn(p.high);
   if (p.name === 'pagebreak' && p.side !== null) return p.side ? 'to pages on their side' : 'to upright pages';
   if (p.name === 'pagebreak') return p.next === 'any' ? null : p.next === 'odd' ? 'to a right-hand page' : 'to a left-hand page';
   const depth = p.depth === null ? null : p.depth === 1 ? 'top headings only' : `down to heading ${p.depth}`;
@@ -2227,7 +2258,7 @@ const CALL_NAMES: Record<string, string> = {
   pagebreak: 'Page break',
   line: 'Line across the page',
   colbreak: 'Column break',
-  'v': 'Vertical space',
+  v: 'Empty space',
 };
 
 const SET_NAMES: Record<string, string> = {

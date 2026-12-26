@@ -158,3 +158,15 @@ export function leaving(doc: PMNode, sel: CellsSelection, back: boolean): Select
   const cell = sel.cells.at(back ? 0 : -1)!;
   return TextSelection.create(doc, cell.pos + 1 + (back ? 0 : cell.node.content.size));
 }
+
+/** What the cells above the one at `pos` say, from the top and with no headings, and those before it in its row. */
+export function saidBeside(doc: PMNode, pos: number): { above: string[]; before: string[] } {
+  const here = spot(doc.nodeAt(pos)!);
+  const all = cellsOf(doc, tableOf(doc, pos)).filter((c) => c.pos !== pos && !c.node.attrs['header']);
+  // Live data and the like are one node each, and show what they say.
+  const said = (cells: Found[]) => cells.map((c) => c.node.textBetween(0, c.node.content.size, ' ', (leaf) => String(leaf.attrs['label'] ?? '')));
+  return {
+    above: said(all.filter((c) => c.row < here.row && c.column <= here.column && c.column + c.span > here.column)),
+    before: said(all.filter((c) => c.column < here.column && c.row <= here.row && c.row + c.deep > here.row)),
+  };
+}

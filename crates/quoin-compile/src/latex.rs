@@ -44,6 +44,7 @@ use crate::look::Look;
 use crate::numbers::Form;
 use crate::rules;
 use crate::sizes::{self, Wide};
+use crate::spaces;
 use crate::turns::{self, Turn};
 
 /// Typst's library for a LaTeX file.
@@ -973,6 +974,17 @@ impl<'a> Writer<'a> {
                 self.paragraph_break();
             }
             // It would stop LaTeX in a table, and do nothing twice over.
+            "div" if let Some(space) = spaces::of(el) => {
+                // A cell is no higher than its words.
+                if !self.in_cell {
+                    let high = match space.share {
+                        Some(share) => format!("\\stretch{{{share}}}"),
+                        None => format!("{:.0}pt", space.high),
+                    };
+                    self.paragraph_break();
+                    let _ = write!(self.out, "\\vspace*{{{high}}}\n\n");
+                }
+            }
             "div" if turns::is_page_break(el) => {
                 self.paragraph_break();
                 let here = self.out.trim_end();
@@ -1040,7 +1052,13 @@ impl<'a> Writer<'a> {
     }
 
     fn inlines(&mut self, el: &HtmlElement) {
-        for child in &el.children {
+        for (n, child) in el.children.iter().enumerate() {
+            let gap = matches!(child, HtmlNode::Element(e) if rules::is_gap(e));
+            if gap && rules::is_empty(&el.children[n + 1..]) {
+                // LaTeX drops one that a line ends with.
+                self.out.push_str("\\hspace*{\\fill}");
+                return;
+            }
             self.inline(child);
         }
     }
@@ -1188,6 +1206,14 @@ impl<'a> Writer<'a> {
                         } else {
                             self.inlines(el);
                         }
+                    }
+                    "span" if rules::is_gap(el) => {
+                        let at_start = self.at_line_start();
+                        // LaTeX drops one that a line starts with.
+                        self.out.push_str(match at_start {
+                            true => "\\hspace*{\\fill}",
+                            false => "\\hfill{}",
+                        });
                     }
                     // A line up to the side of the text. The rule with no
                     // width makes room above it to write in.

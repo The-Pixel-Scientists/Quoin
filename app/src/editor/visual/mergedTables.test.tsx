@@ -91,7 +91,7 @@ it('is copied as a table, which a spreadsheet and Quoin itself can read', () => 
 it('keeps the tools used most in sight and the rest under More', async () => {
   const user = userEvent.setup();
   const apply = vi.fn();
-  const show = (name: string) => <TableTools cell={cellOf(name).cell!} apply={apply} ask={vi.fn()} />;
+  const show = (name: string) => <TableTools cell={cellOf(name).cell!} apply={apply} addUp={vi.fn()} ask={vi.fn()} />;
   const { rerender } = render(show('North'));
   const bar = screen.getByRole('toolbar', { name: 'Table' });
   expect(within(bar).getByRole('button', { name: 'Left' }).getAttribute('aria-pressed')).toBe('true');
@@ -109,7 +109,7 @@ it('keeps the tools used most in sight and the rest under More', async () => {
   expect(apply).toHaveBeenLastCalledWith({ op: 'removePiece', block: 0 });
   // Only in columns is there anything to run across (#354).
   expect(within(bar).queryByRole('button', { name: 'Across all columns' })).toBeNull();
-  rerender(<TableTools cell={{ ...cellOf('North').cell!, across: false }} apply={apply} ask={vi.fn()} />);
+  rerender(<TableTools cell={{ ...cellOf('North').cell!, across: false }} apply={apply} addUp={vi.fn()} ask={vi.fn()} />);
   await user.click(within(bar).getByRole('button', { name: 'Across all columns' }));
   expect(apply).toHaveBeenLastCalledWith({ op: 'setAcross', from, to, across: true });
   // A cell of its own that ends its row has nothing to split or to merge with.

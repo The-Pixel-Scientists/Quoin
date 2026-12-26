@@ -181,6 +181,10 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             (over(Edit::InsertText { at, text }), false)
         }
         4 if dice.upto(4) == 0 => (over(Edit::InsertLine { at }), !selected),
+        4 if dice.upto(4) == 0 => {
+            let high = (*dice.of(&["3em", "2cm", "1fr"])).to_string();
+            (over(Edit::InsertSpace { at, high }), !selected)
+        }
         4 => (over(Edit::SplitBlock { at }), !selected),
         5 => (over(Edit::BreakLine { at }), !selected),
         6 => {
@@ -380,6 +384,10 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
         if dice.upto(20) == 0 {
             let lines = 1 + dice.upto(3);
             edits = vec![Edit::InsertBlanks { at, lines }];
+            keeps = true;
+        }
+        if dice.upto(20) == 0 {
+            edits = vec![Edit::InsertToRight { at }];
             keeps = true;
         }
         if !view.sections.is_empty() && dice.upto(10) == 0 {

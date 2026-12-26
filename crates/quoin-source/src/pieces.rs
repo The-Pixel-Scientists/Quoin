@@ -68,6 +68,20 @@ pub const DEEPEST: u8 = 6;
 /// A line from one side of the text to the other (#374).
 const ACROSS: &str = "#line(length: 100%)";
 
+/// Empty space (#427) as `high` says: a length such as `3em` or `2cm`, or a
+/// share such as `1fr` of what the page has left.
+fn space(high: &str) -> Result<String, EditError> {
+    let digits = high.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    let unit = &high[digits.len()..];
+    let known = ["em", "cm", "mm", "pt", "in", "fr"].contains(&unit);
+    let plain = digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    let much: f64 = digits.parse().map_err(|_| EditError::OutOfBounds)?;
+    if !known || !plain || !(much > 0.0 && much <= 1000.0) {
+        return Err(EditError::OutOfBounds);
+    }
+    Ok(format!("#v({high})"))
+}
+
 /// The arguments the contents dialog sets. No title is Typst's own, in the
 /// document's language, and an empty one is none at all. What it lists stays
 /// as it is when `of` does not say.
@@ -198,6 +212,23 @@ impl Document {
         self.insert_piece(at, ACROSS)
     }
 
+    /// Patch to put empty space as high as `high` says at byte `at`, with
+    /// where the cursor goes.
+    pub fn insert_space(&self, at: usize, high: &str) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, &space(high)?)
+    }
+
+    /// Patch to have the empty space in `block` as high as `high` says.
+    pub fn set_space(&self, block: usize, high: &str) -> Result<Patch, EditError> {
+        let call = self.only_call(block);
+        let call = call.filter(|c| c.children().next().is_some_and(|n| n.leaf_text() == "v"));
+        let range = call.ok_or(EditError::WrongKind)?.range();
+        Ok(Patch {
+            range: range.start - 1..range.end,
+            text: space(high)?,
+        })
+    }
+
     /// Patch to put the file at `path`, as this one names it, at byte `at`,
     /// with where the cursor goes. The first `appendix` starts the letters.
     pub fn insert_chapter(
@@ -303,7 +334,7 @@ impl Document {
             .collect()
     }
 
-    /// Patch to take out the contents list, page break, line, chapter,
+    /// Patch to take out the contents list, page break, line, space, chapter,
     /// picture, table or chart in `block`, with where the cursor goes. A chapter's
     /// file stays.
     pub fn remove_piece(&self, block: usize) -> Result<(Patch, usize), EditError> {
@@ -311,7 +342,7 @@ impl Document {
         let is_piece = self.turn(block).is_some()
             || callee.is_some_and(|c| {
                 let name = &c.leaf_text()[..];
-                ["pagebreak", "line"].contains(&name)
+                ["pagebreak", "line", "v"].contains(&name)
                     || LISTS.contains(&name)
                     || FIGURES.contains(&name)
             });

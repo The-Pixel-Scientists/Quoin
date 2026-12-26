@@ -423,6 +423,20 @@ at its foot (`quoin-source/src/blanks.rs`). Typst's HTML leaves the stroke out, 
 `quoin-compile/src/rules.rs` marks it, and each format draws its own: a tab with a line
 before it in Word, `\hrulefill` in LaTeX, CSS in web pages and EPUB.
 
+Words at both sides of a line have `#h(1fr)` between them, as people write it in Typst by
+hand. The same file marks it for the exports: a tab that stops at the right in Word,
+`\hfill` in LaTeX. In the writing it is a node that `gaps.ts` makes as wide as the room its
+line has left, after each edit and when the page gets wider or narrower. From a Word file,
+`quoin-import/src/docx/tabs.rs` measures the words roughly to say which stop a tab gets to.
+
+Empty space down the page is `#v(3em)`, or `#v(1fr)` for what the page has left. Typst's
+HTML has neither, so `quoin-compile/src/spaces.rs` keeps them for the exports. Word cannot
+fill a page, so a document with one of the second kind is laid out once more to see how
+high each came out, and Word gets an empty line that is exactly 90% as high: its other
+lines are often a little higher than Typst's, and one line too many starts a page. A web
+page has no foot, and gets a fixed height. From a Word file such a line, or four or more
+empty paragraphs in a row, is space again.
+
 ## Lines and colours of tables
 
 Each choice in **Lines and shading** is one short `stroke:` or `fill:` value

@@ -99,6 +99,15 @@ fn there_are_still_lines_to_write_on() {
 }
 
 #[test]
+fn words_at_both_sides_of_a_line_stay_there() {
+    // #424.
+    let text = "*Harbour master* #h(1fr) 2019 to 2024\n\n+ Why? #h(1fr) \\[3 marks\\]\n+ How? \\ #h(1fr) \\[4 marks\\]\n\nLeft #h(1fr) Middle #h(1fr) Right \\ One #h(1fr) two\n\n#h(1fr) Alone #h(1fr)";
+    for format in [ExportFormat::Docx, ExportFormat::Latex] {
+        assert_eq!(words(&by_way_of(&format, text)), text);
+    }
+}
+
+#[test]
 fn citations_are_still_citations() {
     let text = "= Tides\n\nIt is known @vale2019[p. 14]. Others agree @love:1843 @vale2019[chapter 2]. As #cite(<vale2019>, form: \"prose\") say, tides vary, @love:1843[and so on]. In #cite(<vale2019>, form: \"year\") @love:1843 #cite(<vale2019>, form: \"prose\").\n\n#bibliography(\"works.bib\", title: none, style: \"apa\")\n";
     let imported = there_and_back(text);
@@ -405,4 +414,19 @@ fn clauses_and_references_to_them_are_still_that() {
         assert!(main.contains(&rule), "{main}");
         assert!(main.trim_end().ends_with(words_of), "{format:?}\n{main}");
     }
+}
+
+#[test]
+fn empty_space_is_as_high_as_it_was() {
+    let text = "= Award\n\nTo Sam Lowe.\n\n#v(2cm)\n\nFor the ferry.\n\n#v(1fr)\n\nMay 2026.\n";
+    let latex = by_way_of(&ExportFormat::Latex, text).main;
+    assert!(
+        latex.contains("\n\n#v(2cm)\n\nFor the ferry.\n\n#v(1fr)\n\nMay"),
+        "{latex}"
+    );
+    let word = by_way_of(&ExportFormat::Docx, text).main;
+    assert!(
+        word.contains("\n\n#v(2cm)\n\nFor the ferry.\n\n#v("),
+        "{word}"
+    );
 }

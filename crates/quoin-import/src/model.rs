@@ -2,7 +2,7 @@
 //! What every reader produces and the Typst writer takes: a document as
 //! blocks and runs, with nothing in it about the format it came from.
 
-use quoin_source::{BLANK, Entry, Lines, Running, Shades, StyleLook};
+use quoin_source::{BLANK, Entry, Lines, Running, Shades, StyleLook, TO_RIGHT};
 
 pub use crate::headings::Pattern;
 pub use crate::numbers::Form;
@@ -80,6 +80,29 @@ impl Doc {
         }
     }
 
+    /// Takes out empty space that holds nothing apart: at the end, before a
+    /// new page, and between the title and the first words, where the
+    /// template has its own.
+    pub fn settle_spaces(&mut self) {
+        let mut out: Vec<Block> = Vec::with_capacity(self.blocks.len());
+        let is_space = |b: &Block| matches!(b, Block::Space(_));
+        for b in self.blocks.drain(..) {
+            if is_space(&b) && out.is_empty() && self.title.is_some() {
+                continue;
+            }
+            if matches!(b, Block::PageBreak | Block::Turn(_)) {
+                while out.last().is_some_and(is_space) {
+                    out.pop();
+                }
+            }
+            out.push(b);
+        }
+        while out.last().is_some_and(is_space) {
+            out.pop();
+        }
+        self.blocks = out;
+    }
+
     /// Has the table of contents list `levels` of headings and no more.
     /// Typst lists them all, which is the same when none are deeper.
     pub fn list_contents_to(&mut self, levels: usize) {
@@ -155,6 +178,16 @@ pub struct Style {
     pub look: StyleLook,
 }
 
+/// How much empty space there is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Space {
+    Lines(usize),
+    /// In centimetres.
+    High(f64),
+    /// A share of what the page has left.
+    Rest(f64),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Paragraph(Vec<Inline>),
@@ -212,6 +245,8 @@ pub enum Block {
     /// How numbered lists from here on count, as Typst's rule has it.
     Numbers(String),
     Rule,
+    /// Empty space down the page.
+    Space(Space),
     PageBreak,
     /// The pages from here on lie on their side, or stand upright again.
     Turn(bool),
@@ -455,6 +490,48 @@ pub fn push_blank(runs: &mut Vec<Inline>) {
     }
 }
 
+/// Whether `run` puts what follows it at the right of the line, in whatever
+/// look.
+pub fn is_gap(run: &Inline) -> bool {
+    match run {
+        Inline::Call(call) => call == TO_RIGHT,
+        Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Styled { body, .. } => {
+            !body.is_empty() && body.iter().all(is_gap)
+        }
+        _ => false,
+    }
+}
+
+/// Has the gaps in `runs` be spaces where nothing is there to go to the right,
+/// and between pictures. Those with no words between them are one.
+pub fn settle_gaps(runs: &mut [Inline]) {
+    for line in runs.split_mut(|r| *r == Inline::LineBreak) {
+        let shows = |r: &Inline| match r {
+            Inline::Text(t) => !t.trim().is_empty(),
+            Inline::Name(_) => false,
+            r => !is_gap(r),
+        };
+        let mut words = true;
+        for run in line.iter_mut() {
+            if !is_gap(run) {
+                words |= shows(run);
+            } else if !std::mem::take(&mut words) {
+                *run = Inline::Text(" ".into());
+            }
+        }
+        let gaps = line.iter().filter(|r| is_gap(r)).count();
+        let last = line.iter().rposition(is_gap);
+        let after = last.is_some_and(|at| line[at..].iter().any(shows));
+        let picture = line.iter().any(|r| matches!(r, Inline::Picture(_)));
+        // One at each side has the words in the middle.
+        if picture || !(after || gaps > 1 && line.iter().any(shows)) {
+            for run in line.iter_mut().filter(|r| is_gap(r)) {
+                *run = Inline::Text(" ".into());
+            }
+        }
+    }
+}
+
 /// The signs for a box to tick, the first of which is not ticked.
 pub const BOXES: [char; 3] = ['☐', '☑', '☒'];
 
@@ -555,6 +632,7 @@ pub fn each_runs(blocks: &mut [Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
             | Block::Bibliography { .. }
             | Block::Numbers(_)
             | Block::Rule
+            | Block::Space(_)
             | Block::PageBreak
             | Block::Turn(_)
             | Block::Outline(_)

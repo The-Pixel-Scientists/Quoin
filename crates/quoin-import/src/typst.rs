@@ -16,7 +16,7 @@ use quoin_source::{
 
 use crate::model::{
     Align, Block, Captioned, Cell, Cited, Doc, Equations, Inline, Mark, Page, PageSize, Pattern,
-    Picture, Reference, Table, Width, plain,
+    Picture, Reference, Space, Table, Width, plain,
 };
 
 /// The same lines as in src-tauri/starters/plain/main.typ.
@@ -566,6 +566,18 @@ fn block(b: &Block) -> String {
             )
         }
         Block::Rule => "#line(length: 100%)".into(),
+        Block::Space(space) => format!("#v({})", high(space)),
+    }
+}
+
+/// Space down the page, as Typst has it.
+fn high(space: &Space) -> String {
+    let short = |n: f64| (n * 100.0).round() / 100.0;
+    match space {
+        // A line is one and a half times its letters.
+        Space::Lines(n) => format!("{}em", f64::from(u32::try_from(*n).unwrap_or(1)) * 1.5),
+        Space::High(cm) => format!("{}cm", short(*cm)),
+        Space::Rest(share) => format!("{}fr", short(*share)),
     }
 }
 

@@ -11,6 +11,7 @@ import { Button } from '../../fairfold/Button.tsx';
 import { Dialog } from '../../fairfold/dialog/Dialog.tsx';
 import { chordKeys } from '../../shell/shortcuts.ts';
 import { onEnter } from '../../ui/onEnter.ts';
+import { LINE } from './model.ts';
 import type { Edit, Listed, NextPage, Piece } from './model.ts';
 
 const DEPTHS = ['Heading 1 only', 'Down to heading 2', 'Down to heading 3', 'Down to heading 4', 'Down to heading 5', 'Down to heading 6'];
@@ -38,8 +39,10 @@ interface Props<P extends Piece | null> {
 }
 
 /** The dialog to change a page break or a table of contents, or to add one of those at `at`. Drawn only while it is open. */
-export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen. */ first?: Listed; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
+export function PieceDialog({ piece, at, expert = false, first = 'headings', onSide = false, ...rest }: Props<Piece | null> & { at: number; /** Whether it offers an index and a glossary. */ expert?: boolean; /** What a new one lists until something else is chosen, or empty space. */ first?: Listed | 'space'; /** Whether the pages before a page break lie on their side. */ onSide?: boolean }) {
   if (piece?.name === 'line') return null;
+  if (piece ? piece.name === 'space' : first === 'space') return <SpaceForm piece={piece as Extract<Piece, { name: 'space' }> | null} at={at} {...rest} />;
+  if (first === 'space' || piece?.name === 'space') return null;
   return piece?.name === 'pagebreak' ? <PageBreakForm piece={piece} onSide={onSide} {...rest} /> : <ContentsForm piece={piece} at={at} first={first} expert={expert || isMarked(first)} {...rest} />;
 }
 
@@ -246,6 +249,56 @@ function PageBreakForm({ onSide, ...rest }: Props<Extract<Piece, { name: 'pagebr
           <p className="text-sm text-muted">A page is left blank where one is needed to get there.</p>
         </>
       )}
+    </Frame>
+  );
+}
+
+const UNITS = { lines: 'em', cm: 'cm' } as const;
+type Unit = keyof typeof UNITS;
+
+/** How much is in a space, in lines or centimetres. */
+function amountIn(high: string): { much: string; unit: Unit } {
+  const n = parseFloat(high);
+  const [much, unit]: [number, Unit] = high.endsWith('em') ? [n / LINE, 'lines'] : [n * ({ cm: 1, mm: 0.1, in: 2.54, pt: 2.54 / 72 }[/[a-z]+$/.exec(high)![0]] ?? 1), 'cm'];
+  return { much: String(Math.round(much * 100) / 100), unit };
+}
+
+/** Empty space (issue #427): so many lines, or all that the page has left. */
+function SpaceForm({ at, ...rest }: Props<Extract<Piece, { name: 'space' }> | null> & { at: number }) {
+  const { piece } = rest;
+  const now = piece && !piece.high.endsWith('fr') ? amountIn(piece.high) : { much: '3', unit: 'lines' as Unit };
+  const [left, setLeft] = useState(piece?.high.endsWith('fr') ?? false);
+  const [much, setMuch] = useState(now.much);
+  const [unit, setUnit] = useState<Unit>(now.unit);
+  const n = /^\d*[.,]?\d+$/.test(much.trim()) ? Number(much.trim().replace(',', '.')) : NaN;
+  const fits = left || (n > 0 && n <= (unit === 'cm' ? 100 : 200));
+  // One that already takes a larger share of the page keeps it.
+  const high = left ? (piece?.high.endsWith('fr') ? piece.high : '1fr') : `${Math.round(n * (unit === 'lines' ? LINE : 1) * 1000) / 1000}${UNITS[unit]}`;
+  const by: Edit = piece ? { op: 'setSpace', block: piece.block, high } : { op: 'insertSpace', at, high };
+  const send = async (edit: Edit) => {
+    if (fits || edit.op === 'removePiece') await rest.send(edit);
+  };
+  return (
+    <Frame {...rest} send={send} title={piece ? 'Empty space' : 'Add empty space'} done={piece ? 'Save' : 'Add space'} by={by}>
+      <fieldset className="flex flex-col gap-3 text-sm">
+        <legend className="mb-1.5 font-semibold">How much</legend>
+        <div className="flex items-center gap-2">
+          <input type="radio" name="space" aria-label="So many" checked={!left} onChange={() => setLeft(false)} className="size-4 accent-(--color-accent)" />
+          <input {...(left ? {} : { 'data-autofocus': true })} aria-label="How much space" inputMode="decimal" value={much} onFocus={(e) => e.target.select()} onChange={(e) => (setMuch(e.target.value), setLeft(false))} className={`${field} w-20`} />
+          <select aria-label="Counted in" value={unit} onChange={(e) => (setUnit(e.target.value as Unit), setLeft(false))} className={field}>
+            <option value="lines">lines</option>
+            <option value="cm">cm</option>
+          </select>
+        </div>
+        <label className="flex items-start gap-2">
+          <input type="radio" name="space" {...(left ? { 'data-autofocus': true } : {})} checked={left} onChange={() => setLeft(true)} className="mt-0.5 size-4 accent-(--color-accent)" />
+          <span>
+            All that the page has left
+            <span className="block text-muted">What follows is at the foot of the page. With one of these above some words and one below, they are in the middle.</span>
+          </span>
+        </label>
+      </fieldset>
+      {!fits && <p className="text-sm text-muted">A number of lines or centimetres, such as 3.</p>}
     </Frame>
   );
 }

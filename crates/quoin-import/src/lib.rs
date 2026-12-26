@@ -100,6 +100,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
             let write = |mut doc: model::Doc| {
                 doc.name = doc.name.or_else(|| file_name.clone());
                 numbers::settle(&mut doc);
+                doc.settle_spaces();
                 doc.settle_chapters();
                 typst::write(&doc)
             };
@@ -116,6 +117,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     if mixed.clauses {
         notes.add(notes::Kind::ClauseNumbers, "");
     }
+    doc.settle_spaces();
     doc.settle_chapters();
     if doc.index {
         pictures.files.push((INDEX_FILE.into(), INDEX_TYPST.into()));
