@@ -89,6 +89,9 @@ pub enum Edit {
         frame: Option<Frame>,
         #[serde(default)]
         bare_first: bool,
+        /// The header has the main heading that a page is under (#445).
+        #[serde(default)]
+        chapter: bool,
     },
     /// Every match of `query` in the document's own text, as one edit (#125).
     ReplaceAll {
@@ -647,6 +650,9 @@ pub enum Edit {
     /// Puts a line across the page (#374).
     InsertLine {
         at: usize,
+        /// Three stars, as between two scenes (#445).
+        #[serde(default)]
+        stars: bool,
     },
     /// Puts empty space there, such as `3em`, or `1fr` for what the page has
     /// left (#427).
@@ -1634,6 +1640,7 @@ impl EditorDoc {
                 mark,
                 frame,
                 bare_first,
+                chapter,
             } => d.set_running(&Running {
                 numbers: numbers.clone(),
                 top: *top,
@@ -1643,6 +1650,7 @@ impl EditorDoc {
                 mark: mark.clone(),
                 frame: *frame,
                 bare_first: *bare_first,
+                chapter: *chapter,
                 ..Running::default()
             }),
             Edit::ReplaceAll {
@@ -2186,7 +2194,7 @@ impl EditorDoc {
             }
             Edit::InsertToRight { at } => with_caret(d.insert_to_right(*at), &mut set_caret),
             Edit::InsertTab { at } => with_caret(d.insert_tab(*at), &mut set_caret),
-            Edit::InsertLine { at } => with_caret(d.insert_line(*at), &mut set_caret),
+            Edit::InsertLine { at, stars } => with_caret(d.insert_line(*at, *stars), &mut set_caret),
             Edit::InsertSpace { at, high } => {
                 with_caret(d.insert_space(*at, high), &mut set_caret)
             }

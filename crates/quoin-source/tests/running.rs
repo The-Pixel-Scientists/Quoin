@@ -267,3 +267,38 @@ fn a_line_round_the_page_comes_and_goes() {
     want.frame = Some(Frame::Thin);
     assert_eq!(own.set_running(&want).unwrap().text, "");
 }
+
+/// Issue #445.
+#[test]
+fn the_header_can_have_the_heading_that_a_page_is_under() {
+    let source = "#set page(numbering: \"1\")\n\n= One\n";
+    for words in ["", "The night *ferry*"] {
+        for (top, side) in [
+            (false, Side::Center),
+            (true, Side::Left),
+            (true, Side::Center),
+            (true, Side::Right),
+        ] {
+            for bare_first in [false, true] {
+                let with = set(source, |r| {
+                    r.chapter = true;
+                    r.header = words.into();
+                    r.bare_first = bare_first;
+                    number(r, "1", top, side);
+                });
+                assert!(with.contains("query(heading.where(level: 1))"));
+                assert!(!with.contains("#h(1fr) #h(1fr)"), "{with}");
+                let without = set(&with, |r| {
+                    r.chapter = false;
+                    r.header = String::new();
+                    r.bare_first = false;
+                    number(r, "1", false, Side::Center);
+                });
+                assert_eq!(without, source);
+            }
+        }
+    }
+    // It is for the header only.
+    let by_hand = set(source, |r| r.chapter = true).replace("header:", "footer:");
+    assert!(open(&by_hand).running().footer_by_hand);
+}

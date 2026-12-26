@@ -339,10 +339,18 @@ fn a_line_goes_in_as_a_page_break_does() {
     let line = |source: &str| {
         let at = source.find('|').unwrap();
         let source = source.replace('|', "");
-        done(&source, open(&source).insert_line(at))
+        done(&source, open(&source).insert_line(at, false))
     };
     assert_eq!(line("One |two.\n"), "One\n\n#line(length: 100%)\n\n|two.\n");
     assert_eq!(line("One.|\n"), "One.\n\n#line(length: 100%)\n\n|\n");
+    // Between two scenes of a story (#445).
+    let mut doc = open("One.\n\nTwo.\n");
+    let (patch, _) = doc.insert_line(4, true).unwrap();
+    doc.apply(&patch).unwrap();
+    assert!(
+        doc.source()
+            .starts_with("One.\n\n#align(center)[\\* \\* \\*]\n")
+    );
 }
 
 /// Empty space (#427).

@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use quoin_source::{
-    APPENDIX, CHAPTERS, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES, STYLES_FILE,
-    TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
+    APPENDIX, CHAPTERS, CHAPTERS_RIGHT, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES,
+    STYLES_FILE, TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -97,7 +97,11 @@ pub fn write(doc: &Doc) -> String {
         out.push_str(&unnumbered_rule(name));
     }
     if doc.chapters {
-        out.push_str(CHAPTERS);
+        out.push_str(if doc.right_hand {
+            CHAPTERS_RIGHT
+        } else {
+            CHAPTERS
+        });
     }
     if doc.items {
         out.push_str(ITEMS);
@@ -185,7 +189,17 @@ fn page(page: &Page) -> String {
     };
     if let Some(sides) = page.margins {
         let [top, right, bottom, left] = sides.map(number);
-        let _ = if top == bottom && left == right {
+        let _ = if page.facing && left != right && top == bottom {
+            write!(
+                out,
+                ", margin: (inside: {left}cm, outside: {right}cm, y: {top}cm)"
+            )
+        } else if page.facing && left != right {
+            write!(
+                out,
+                ", margin: (inside: {left}cm, outside: {right}cm, top: {top}cm, bottom: {bottom}cm)"
+            )
+        } else if top == bottom && left == right {
             write!(out, ", margin: (x: {left}cm, y: {top}cm)")
         } else {
             write!(

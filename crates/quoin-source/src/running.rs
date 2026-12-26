@@ -71,6 +71,9 @@ pub struct Running {
     /// The words of each, empty where there are none.
     pub header: String,
     pub footer: String,
+    /// Whether the header has the main heading that each page is under.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chapter: bool,
     /// Whether each is written in Typst that is more than plain words.
     pub header_by_hand: bool,
     pub footer_by_hand: bool,
@@ -100,6 +103,10 @@ pub struct Running {
 
 /// What an edge that the first page is without starts and ends with.
 const NOT_FIRST: (&str, &str) = ("context if here().page() > 1 { ", " }");
+
+/// The main heading that a page is under (issue #445): the first on it, or the
+/// last one before. A page that starts with one says it large enough.
+const CHAPTER: &str = "context { let page = here().page(); let all = query(heading.where(level: 1)); let on = all.filter(h => h.location().page() == page); let its = if on != () { on.first() } else { all.filter(h => h.location().page() < page).at(-1, default: none) }; if its != none and (on == () or its.location().position().y > 5cm) { show footnote: none; its.body } }";
 
 /// `words` in large, pale letters from corner to corner of a page of any
 /// size, as the page's `foreground`. They are over the text, or a picture as
@@ -137,21 +144,36 @@ const ARGUMENTS: [&str; 6] = [
 /// A number beside the words of an edge: where, and whether with the count.
 type Number = (Side, bool);
 
-/// What comes before and after the words of an edge.
-fn around(number: Option<Number>) -> (String, String) {
+/// What comes before and after the words of an edge, with the main heading
+/// after them where that has a `chapter`.
+fn around(number: Option<Number>, chapter: bool) -> (String, String) {
+    let heading = match chapter {
+        true => format!(" #h(1fr) #{CHAPTER}"),
+        false => String::new(),
+    };
     let Some((side, count)) = number else {
-        return ("[".into(), "]".into());
+        return ("[".into(), format!("{heading}]"));
     };
     let count = if count { "both: true" } else { "" };
     let shown = format!("context counter(page).display({count})");
     match side {
-        Side::Left => (format!("[#{shown} #h(1fr) "), "]".into()),
+        Side::Left => (format!("[#{shown} #h(1fr) "), format!("{heading}]")),
         Side::Center => (
             "grid(columns: (1fr, auto, 1fr), [".into(),
-            format!("], {shown})"),
+            match chapter {
+                true => format!("], {shown}, align(end, {CHAPTER}))"),
+                false => format!("], {shown})"),
+            },
         ),
-        Side::Right => ("[".into(), format!(" #h(1fr) #{shown}]")),
+        Side::Right => ("[".into(), format!("{heading} #h(1fr) #{shown}]")),
     }
+}
+
+/// The main heading with no words before it.
+fn chapter_alone(number: Option<Number>) -> String {
+    let (before, after) = around(number, true);
+    let gap = " #h(1fr) ";
+    before + after.strip_prefix(gap).unwrap_or(&after)
 }
 
 /// A number with no words beside it, which Typst draws itself but on a first
@@ -163,10 +185,11 @@ fn alone((side, count): Number) -> String {
 }
 
 /// An edge with `words`, as Typst. None leaves it to Typst.
-fn edge(words: &str, number: Option<Number>, bare_first: bool) -> Option<String> {
+fn edge(words: &str, chapter: bool, number: Option<Number>, bare_first: bool) -> Option<String> {
     let words = words.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
-    let (before, after) = around(number);
+    let (before, after) = around(number, chapter);
     let inside = match words.is_empty() {
+        true if chapter => chapter_alone(number),
         true => alone(number.filter(|_| bare_first)?),
         false => format!("{before}{}{after}", escape_markup(&words)),
     };
@@ -184,21 +207,41 @@ fn not_first(raw: &str) -> (&str, bool) {
     }
 }
 
-/// The words of an edge and the number beside them, where it is one that
-/// [`edge`] would write.
-fn read_edge(raw: &str) -> Option<(String, Option<Number>)> {
+/// What an edge that [`edge`] wrote has.
+struct Edge {
+    words: String,
+    chapter: bool,
+    number: Option<Number>,
+}
+
+/// The words of an edge and what is beside them, where it is one that [`edge`]
+/// would write.
+fn read_edge(raw: &str) -> Option<Edge> {
     let (raw, bare_first) = not_first(raw);
     let numbers = [Side::Left, Side::Center, Side::Right]
         .into_iter()
         .flat_map(|side| [Some((side, false)), Some((side, true))]);
     let mut lone = numbers.clone().flatten().filter(|_| bare_first);
     if let Some(number) = lone.find(|n| alone(*n) == raw) {
-        return Some((String::new(), Some(number)));
+        return Some(Edge {
+            words: String::new(),
+            chapter: false,
+            number: Some(number),
+        });
     }
-    numbers.chain([None]).find_map(|number| {
-        let (before, after) = around(number);
-        let inner = raw.strip_prefix(&*before)?.strip_suffix(&*after)?;
-        Some((plain(inner)?, number))
+    let kinds = numbers.chain([None]).flat_map(|n| [(n, true), (n, false)]);
+    kinds.into_iter().find_map(|(number, chapter)| {
+        let words = if chapter && chapter_alone(number) == raw {
+            String::new()
+        } else {
+            let (before, after) = around(number, chapter);
+            plain(raw.strip_prefix(&*before)?.strip_suffix(&*after)?)?
+        };
+        Some(Edge {
+            words,
+            chapter,
+            number,
+        })
     })
 }
 
@@ -277,18 +320,21 @@ impl Document {
         (out.top, out.side) = page("number-align").map(read_align).unwrap_or_default();
         let header = page("header").map(read_edge);
         let footer = page("footer").map(read_edge);
-        out.header_by_hand = header == Some(None);
-        out.footer_by_hand = footer == Some(None);
+        out.header_by_hand = matches!(header, Some(None));
+        // The heading is for the top of the page.
+        let footer = footer.map(|f| f.filter(|f| !f.chapter));
+        out.footer_by_hand = matches!(footer, Some(None));
         let edges = [page("header"), page("footer")].into_iter().flatten();
         // One by hand may start the same way, and say anything after it.
         out.bare_first = edges
             .filter(|raw| read_edge(raw).is_some())
             .any(|raw| not_first(raw).1);
-        for (top, words) in [(true, header.flatten()), (false, footer.flatten())] {
-            let Some((words, number)) = words else {
+        for (top, edge) in [(true, header.flatten()), (false, footer.flatten())] {
+            let Some(edge) = edge else {
                 continue;
             };
-            match number {
+            out.chapter |= edge.chapter;
+            match edge.number {
                 Some((side, _)) => {
                     (out.top, out.side) = (top, side);
                     out.numbers.get_or_insert_with(|| "\"1\"".into());
@@ -301,7 +347,7 @@ impl Document {
                 &mut out.header
             } else {
                 &mut out.footer
-            }) = words;
+            }) = edge.words;
         }
         if let Some(over) = page("foreground").filter(|v| *v != "none") {
             out.mark = read_mark(over).unwrap_or_default();
@@ -354,7 +400,8 @@ impl Document {
         if number_moves && want.numbers.is_some() && by_hand(want.top) {
             return Err(EditError::WrongKind);
         }
-        let words_change = want.header != now.header || want.footer != now.footer;
+        let words_change =
+            want.header != now.header || want.footer != now.footer || want.chapter != now.chapter;
         let first_changes = want.bare_first != now.bare_first;
         let changed = number_moves || words_change || first_changes;
         let mut changes: Vec<(&str, Option<String>)> = Vec::new();
@@ -380,8 +427,10 @@ impl Document {
             // Left as it is written where nothing on it changes.
             let moves = number_moves || first_changes;
             let on = |r: &Running| moves && r.numbers.is_some() && r.top == top;
-            let first = first_changes && !words.is_empty();
-            if by_hand(top) || !(words != was || first || on(want) || on(&now)) {
+            let chapter = top && want.chapter;
+            let first = first_changes && (chapter || !words.is_empty());
+            let heading = top && want.chapter != now.chapter;
+            if by_hand(top) || !(words != was || heading || first || on(want) || on(&now)) {
                 continue;
             }
             let number = want.numbers.as_deref().filter(|_| want.top == top);
@@ -389,6 +438,7 @@ impl Document {
                 name,
                 edge(
                     words,
+                    chapter,
                     number.map(|n| (want.side, with_count(n))),
                     want.bare_first,
                 ),

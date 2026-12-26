@@ -68,6 +68,9 @@ pub const DEEPEST: u8 = 6;
 /// A line from one side of the text to the other (#374).
 const ACROSS: &str = "#line(length: 100%)";
 
+/// What stands between two scenes of a story (#445).
+const STARS: &str = "#align(center)[\\* \\* \\*]";
+
 /// Empty space (#427) as `high` says: a length such as `3em` or `2cm`, or a
 /// share such as `1fr` of what the page has left.
 fn space(high: &str) -> Result<String, EditError> {
@@ -206,10 +209,10 @@ impl Document {
         self.insert_piece(at, "#pagebreak()")
     }
 
-    /// Patch to put a line across the page at byte `at`, with where the
-    /// cursor goes.
-    pub fn insert_line(&self, at: usize) -> Result<(Patch, usize), EditError> {
-        self.insert_piece(at, ACROSS)
+    /// Patch to put a line across the page at byte `at`, or three stars in the
+    /// middle of one of their own, with where the cursor goes.
+    pub fn insert_line(&self, at: usize, stars: bool) -> Result<(Patch, usize), EditError> {
+        self.insert_piece(at, if stars { STARS } else { ACROSS })
     }
 
     /// Patch to put empty space as high as `high` says at byte `at`, with

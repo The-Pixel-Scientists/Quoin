@@ -594,6 +594,7 @@ impl Word<'_> {
         Page {
             size,
             margins,
+            facing: self.has_setting("mirrorMargins"),
             running,
             columns: most,
             title_across: false,
@@ -601,16 +602,21 @@ impl Word<'_> {
         }
     }
 
-    /// The header, the footer and the page number of section `at`, which
-    /// all pages get, and notes on what the others have.
-    fn running(&mut self, sections: &[Node], at: usize) -> Running {
+    /// Whether the document's settings say `name`.
+    fn has_setting(&mut self, name: &str) -> bool {
         let settings = self.relations.values().find(|r| r.kind == "settings");
         let settings = settings.map(|r| r.target.clone());
         let settings = settings.and_then(|t| self.package.part(&t));
-        let facing = settings
+        settings
             .as_deref()
             .and_then(|t| Document::parse(t).ok())
-            .is_some_and(|t| is_set(t.root_element(), "evenAndOddHeaders"));
+            .is_some_and(|t| is_set(t.root_element(), name))
+    }
+
+    /// The header, the footer and the page number of section `at`, which
+    /// all pages get, and notes on what the others have.
+    fn running(&mut self, sections: &[Node], at: usize) -> Running {
+        let facing = self.has_setting("evenAndOddHeaders");
         // A section without one of its own goes on with that of the one
         // before.
         let mut now: HashMap<(&str, &str), String> = HashMap::new();
@@ -944,7 +950,7 @@ fn frame(borders: Node) -> Option<Frame> {
 }
 
 /// A paper size by its name, where it has one.
-fn paper(width: f64, height: f64) -> PageSize {
+pub(crate) fn paper(width: f64, height: f64) -> PageSize {
     const SIZES: &[(&str, f64, f64)] = &[
         ("a4", 21.0, 29.7),
         ("us-letter", 21.59, 27.94),
@@ -952,6 +958,11 @@ fn paper(width: f64, height: f64) -> PageSize {
         ("a3", 29.7, 42.0),
         ("us-legal", 21.59, 35.56),
         ("iso-b5", 17.6, 25.0),
+        ("a6", 10.5, 14.8),
+        ("us-trade", 15.24, 22.86),
+        ("us-digest", 13.97, 21.59),
+        ("uk-book-a", 11.1, 17.8),
+        ("uk-book-b", 12.9, 19.8),
     ];
     let near = |a: f64, b: f64| (a - b).abs() < 0.12;
     for (name, w, h) in SIZES {

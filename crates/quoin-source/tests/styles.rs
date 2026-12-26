@@ -230,6 +230,15 @@ fn paragraphs_with_a_style_join_and_part_like_any_other() {
         ),
         ("#note[One.<]\n\n#note[>Two.]\n", "#note[One.Two.]\n"),
         ("#note[<One.]\n\n#note[Two.>]\n", "#note[]\n"),
+        // What follows a call within is no more of that.
+        (
+            "#note[*One*#strong[o].<]\n\nFour >five.\n",
+            "#note[*One*#strong[o];.five.]\n",
+        ),
+        (
+            "#note[*One*#strong[o]<.]\n\nFour >(five).\n",
+            "#note[*One*#strong[o];(five).]\n",
+        ),
     ] {
         let source = before.replace(['<', '>'], "");
         let from = before.find('<').unwrap();

@@ -1686,3 +1686,18 @@ fn what_has_lines_of_its_own_keeps_them_when_all_before_it_goes() {
         assert_eq!(doc.source(), format!("= Head\n\n{next}\n\nEnd"));
     }
 }
+
+/// A full stop and a letter right after a table would be Typst for a part of it.
+#[test]
+fn words_up_to_a_full_stop_after_a_table_go_and_it_stays_a_table() {
+    let source = "- #figure(table(columns: 2, [Name], [Age]), caption: [Who]) After.a\n";
+    let mut doc = open(source);
+    let from = source.find("Age").unwrap();
+    let patch = doc.delete_range(from..source.find(".a").unwrap());
+    doc.apply(&patch.unwrap()).unwrap();
+    assert_eq!(
+        doc.source(),
+        "- #figure(table(columns: 2, [Name], []), caption: [Who]);.a\n"
+    );
+    assert!(doc.insert_text(from, "x").is_ok());
+}

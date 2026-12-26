@@ -197,7 +197,13 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
             let text = (*dice.of(TYPED)).to_string();
             (over(Edit::InsertText { at, text }), false)
         }
-        4 if dice.upto(4) == 0 => (over(Edit::InsertLine { at }), !selected),
+        4 if dice.upto(4) == 0 => (
+            over(Edit::InsertLine {
+                at,
+                stars: dice.upto(2) == 0,
+            }),
+            !selected,
+        ),
         4 if dice.upto(4) == 0 => {
             let high = (*dice.of(&["3em", "2cm", "1fr"])).to_string();
             (over(Edit::InsertSpace { at, high }), !selected)

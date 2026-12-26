@@ -224,12 +224,17 @@ const DEEP = 3;
 
 /** Settings under the names people look for: what each is called, other words for it, and its label in the form. */
 const SETTINGS = [
-  ['Change the paper size or the margins…', 'a4 a5 a3 us letter legal landscape on its side portrait margin', 'Paper'],
-  ['Number the pages…', 'page numbers numbering foot of the page', 'Page numbers'],
+  ['Change the paper size or the margins…', 'a4 a5 a3 a6 b5 us letter legal landscape on its side portrait margin book 6 x 9 paperback custom trim size page size width height', 'Paper'],
+  ['Number the pages…', 'page numbers numbering foot of the page roman numerals i ii iii', 'Page numbers'],
   ['Put a header or a footer on the pages…', 'running head top bottom of every page', 'Header'],
+  ['Put the chapter’s heading in the header…', 'chapter title running head section name top of every page', 'Put the main heading that each page is under in the header'],
+  ['Start chapters on a new page…', 'chapter right hand odd page recto main heading book', 'Main headings'],
+  ['Make the inside margin wider, for binding…', 'gutter inside outside margin facing pages mirror margins two sided bound book thesis', 'Margins'],
   ['Change the font or the size of the text…', 'fonts typeface text size letters bigger larger smaller', 'Text font'],
   ['Change the space between lines…', 'line spacing double single one and a half', 'Space between lines'],
   ['Put the writing in columns…', 'one two three newsletter', 'Columns'],
+  ['Indent the first line of each paragraph…', 'first line indent manuscript novel story space between paragraphs', 'Between paragraphs'],
+  ['Line up both edges of the text…', 'justify justified align left right margins straight', 'Line up both edges of the text'],
   ['Number the headings…', 'heading numbers numbering sections', 'Heading numbers'],
 ] as const;
 
@@ -697,6 +702,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
   const addLine = useCallback(() => {
     const sel = cursor();
     if (sel) void pane.current?.apply({ op: 'insertLine', at: sel.to });
+    pane.current?.focus();
+  }, [cursor]);
+  const addStars = useCallback(() => {
+    const sel = cursor();
+    if (sel) void pane.current?.apply({ op: 'insertLine', at: sel.to, stars: true });
     pane.current?.focus();
   }, [cursor]);
   /** The sum of a column in the cell the cursor is in (issue #426). */
@@ -1846,7 +1856,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       !cell && !inOrder && ['Sort a list or paragraphs', 'order alphabetical alphabetically arrange ascending descending', () => say('Put the cursor in the list first, or select the paragraphs.'), undefined, 'With the cursor in a list'],
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
-      ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between justify push far edge same line cv exam', putAtRight],
+      ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between push far edge same line cv exam', putAtRight],
       ['Places to sign…', 'signature signature line block signatory sign here name date agreement contract witness initials add insert', () => add('signing')],
       ['Add a table of contents…', 'toc page list of figures tables insert', addContents],
       !cell && ['Change a table’s rows, columns or cells', 'add insert delete remove merge split join row column cell above below before after sort order header move borders lines gridlines shading banded colour color', () => say('Put the cursor in the table first. What you can do to its rows, columns and cells is then above the page, and here.'), undefined, 'With the cursor in a table'],
@@ -1857,6 +1867,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       ['Add empty space…', 'blank lines gap room between paragraphs above below spacing vertical middle centre center of the page push down lower certificate title insert', () => addList('space')],
       ['Put what comes next at the foot of the page', 'bottom end down lower push space vertical date address', putAtFoot],
       ['Add a line across the page', 'rule horizontal divider separator border insert', addLine],
+      ['Add a scene break', 'three stars asterisks ornament section break novel story fiction insert', addStars],
       backend.chapters && ['Add a chapter…', 'file part section insert', addChapter],
       section && ['Move the section up', 'heading chapter part reorder arrange before', () => void moveHeading(section, 'up')],
       section && ['Move the section down', 'heading chapter part reorder arrange after', () => void moveHeading(section, 'down')],
@@ -1903,7 +1914,7 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
         icon: 'text',
         words,
         ...(keys ? { keys: typeof keys === 'string' ? keysOf(keys) : keys } : {}),
-        ...(detail ? { detail } : {}),
+        ...(detail ? { detail, later: true } : {}),
         run: () =>
           requestAnimationFrame(() =>
             setTimeout(() => {

@@ -9,6 +9,8 @@ use crate::notes::{Kind, Notes};
 /// Stand for the page number and the count of pages among the words.
 pub const PAGE: char = '\u{1}';
 pub const PAGES: char = '\u{2}';
+/// Stands for the main heading that the page is under.
+pub const HEADING: char = '\u{e}';
 
 /// The words for "page" that stand before a number. Quoin writes the number
 /// alone.
@@ -28,6 +30,8 @@ pub struct Edge {
     pub number: Option<(Side, bool)>,
     /// Its words were in several places, and are now one after another.
     pub joined: bool,
+    /// It has the main heading that the page is under.
+    pub heading: bool,
     pub pictures: bool,
     /// What is printed large behind the words of each page.
     pub watermark: Option<String>,
@@ -40,6 +44,14 @@ impl Edge {
         let mut all = Vec::new();
         for (side, words) in parts {
             let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words = match words.split_once(HEADING) {
+                Some((before, after)) => {
+                    out.heading = true;
+                    let halves = trimmed_apart(before, after).map(|h| h.replace(HEADING, ""));
+                    halves.join(" ").trim().to_string()
+                }
+                None => words,
+            };
             let (words, number) = apart(&words);
             if let Some(count) = number {
                 out.number.get_or_insert((side, count));
@@ -136,7 +148,9 @@ pub fn settle(
     // Quoin prints one number. The foot of the page is where most are.
     let number = footer.number.map(|n| (false, n));
     let number = number.or_else(|| header.number.map(|n| (true, n)));
+    let chapter = header.heading || others.iter().any(|e| e.heading);
     let mut out = Running {
+        chapter,
         header: header.words,
         footer: footer.words,
         mark,
