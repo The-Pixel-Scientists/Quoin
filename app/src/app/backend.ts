@@ -169,7 +169,8 @@ export interface GrammarFinding {
   rule: string;
 }
 
-export type ExportFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
+export type ExportFormat = AnyFormat & { /** With no more dots in a picture than it needs at its size, to send by email (issue #411). */ smaller?: boolean };
+type AnyFormat = { kind: 'pdf'; standard?: 'a-2b' | 'a-3b' | 'a-4' | 'ua-1'; /** One for each row of a data file, named by what the column `by` says, or all of them in one file. */ copies?: { by: string | null }; /** With the document's comments, which the store finds the words of. Not with a standard. */ comments?: boolean } | { kind: 'print' } | { kind: 'png'; ppi: number } | { kind: 'svg' } | { kind: 'html' } | { kind: 'docx'; comments?: boolean } | { kind: 'latex' } | { kind: 'epub' } | { kind: 'pptx' };
 
 /** The table a document has a copy for each row of. */
 export interface Copies {
@@ -445,6 +446,8 @@ export interface Backend {
   compile(known: string[]): Promise<Compiled>;
   /** Writes the document as `format` to `path`; answers the files written. A Word file and a PDF take `remarks` as their comments. */
   exportDocument(path: string, format: ExportFormat, remarks?: Remark[]): Promise<string[]>;
+  /** How many bytes the pictures weigh that an export could have with fewer dots (issue #411). */
+  heavyPictures?(): Promise<number>;
   /** Opens a file made since Quoin started, or the folder of one, in the computer's own program for it. */
   openMade?(path: string): Promise<void>;
   /** A copy of the document for each row of a data file. */
@@ -482,6 +485,10 @@ export interface Backend {
   addPicture?(): Promise<string | null>;
   /** The picture `file` places from `path`, as it is written there (#169). */
   picture?(file: string, path: string): Promise<ArrayBuffer>;
+  /** Makes a file of part of that picture, its sides as shares from the top left; its path in the document's folder (issue #410). */
+  cropPicture?(file: string, path: string, area: { left: number; top: number; right: number; bottom: number }): Promise<string>;
+  /** The picture that one was cropped from and how many times as wide it is, or null when it is not there. */
+  wholePicture?(file: string, path: string): Promise<{ path: string; wider: number } | null>;
   /** The files a person writes in, in the order they print, with the first heading of each (issue #207). */
   chapters?(): Promise<Chapter[]>;
   /** What the document's other files say, for the file at `path` (issue #212). */
@@ -626,7 +633,8 @@ export const desktopBackend: Backend = {
     show: (row) => call('show_copy', { row }),
     export: (path, by) => call('export_copies', { path, by }),
   },
-  exportDocument: (path, format, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}) }),
+  exportDocument: (path, { smaller, ...format }, remarks) => call('export_document', { path, format, ...(remarks ? { remarks } : {}), ...(smaller ? { smaller } : {}) }),
+  heavyPictures: () => call('heavy_pictures'),
   openMade: (path) => call('open_made', { path }),
   parcel: { contents: () => call('parcel_contents'), send: (path, chosen) => call('send_parcel', { path, with: chosen }) },
   readReviewed: (path) => call('read_reviewed', { path }),
@@ -642,6 +650,8 @@ export const desktopBackend: Backend = {
   putFrame: (file, spot, moved) => call('put_frame', { path: file, spot, moved }),
   highlight: (text) => call('highlight_typst', { text }),
   picture: (file, path) => call('picture', { file, path }),
+  cropPicture: (file, path, area) => call('crop_picture', { file, path, area }),
+  wholePicture: (file, path) => call('whole_picture', { file, path }),
   addPicture: () => call('add_file', { kind: 'picture' }),
   takeBack: (path) => call('take_back_file', { path }),
   pastedPicture: () => call('pasted_picture'),

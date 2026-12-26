@@ -18,6 +18,7 @@ use typst_kit::datetime::Time;
 use typst_layout::PagedDocument;
 
 use crate::data::{as_table, csv_rows, is_json};
+use crate::smaller::Smaller;
 use crate::{
     Compiler, Diagnostic, ExportWorld, Libraries, QuoinWorld, files_of, inputs, pdf_options,
 };
@@ -79,6 +80,8 @@ impl Compiler {
                 overlay: self.world.overlay.clone(),
                 kept: std::collections::HashMap::new(),
                 nowhere: self.world.nowhere.clone(),
+                smaller: Smaller::default(),
+                lighter: self.world.lighter.clone(),
                 time: Arc::new(Time::system()),
             },
             last: None,

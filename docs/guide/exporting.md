@@ -7,6 +7,17 @@ people want come first; choose **More formats** for the others.
 The place to save it starts beside the document. When it is made, choose **Open** in
 the message to look at it in the program your computer has for that kind of file.
 
+## A smaller file, to send by email
+
+Photos from a phone or a camera have many times the dots that a page can show, and a
+report with a lot of them can be too large for an email. When that is so, Export has
+**Smaller file, to send by email**. The pictures keep 200 dots to the inch at the size
+they have on the page, which is sharp on a screen and on most printers. Nothing on the
+pages moves, and the pictures in the document's folder stay as they are.
+
+It is there for PDF, PDF/UA-1, Word, PowerPoint, web pages and EPUB. A print shop, an
+archive and a journal get the pictures whole.
+
 ## Print
 
 Choose **Print** in the File menu, or press Ctrl+P. The pages print as **Pages**

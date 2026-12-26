@@ -695,7 +695,7 @@ function Window() {
       />
       <ImportNotes imported={importNotes} onClose={() => setImportNotes(null)} />
       {!expert && <VersionsDialog open={versionsShown} onClose={() => setVersionsOpen(false)} state={versions} asked={versionAsked} />}
-      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} onCheck={() => {
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} onChoose={exportChosen} expert={expert} preset={workspace.exporting} findings={findings?.length ?? 0} remarks={remarks} copies={backend.copies?.find} heavy={backend.heavyPictures} onCheck={() => {
         setExporting(false);
         if (!checkShown) toggle('check');
       }} />

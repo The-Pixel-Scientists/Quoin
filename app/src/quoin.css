@@ -695,6 +695,82 @@
 .q-choosing-cells ::selection {
   background: transparent;
 }
+.q-crop {
+  position: relative;
+  width: fit-content;
+  /* Room for the handles, which stand on the edges. */
+  margin: 8px auto;
+  touch-action: none;
+  user-select: none;
+}
+.q-crop img {
+  display: block;
+  max-width: 100%;
+  max-height: 48vh;
+  /* What shows through is seen against white, as on the page. */
+  background: #fff;
+}
+.q-crop-shade {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.q-crop-shade > div {
+  position: absolute;
+  box-shadow: 0 0 0 200vmax rgb(10 11 13 / 0.6);
+}
+.q-crop-frame {
+  position: absolute;
+  cursor: move;
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 2px #14161a;
+}
+.q-crop-frame > span {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border: 1px solid #14161a;
+  border-radius: 3px;
+  background: #fff;
+}
+/* An edge can be taken anywhere along it. */
+.q-crop-frame > [data-edges='top'],
+.q-crop-frame > [data-edges='bottom'] {
+  inset-inline: 7px;
+  width: auto;
+  margin-inline: 0;
+  border: 0;
+  background: transparent;
+  cursor: ns-resize;
+}
+.q-crop-frame > [data-edges='left'],
+.q-crop-frame > [data-edges='right'] {
+  inset-block: 7px;
+  height: auto;
+  margin-block: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+.q-crop-frame > [data-edges~='left'] {
+  left: 0;
+}
+.q-crop-frame > [data-edges~='right'] {
+  right: 0;
+}
+.q-crop-frame > [data-edges~='top'] {
+  top: 0;
+}
+.q-crop-frame > [data-edges~='bottom'] {
+  bottom: 0;
+}
+.q-crop-frame > :is([data-edges='left top'], [data-edges='right bottom']) {
+  cursor: nwse-resize;
+}
+.q-crop-frame > :is([data-edges='right top'], [data-edges='left bottom']) {
+  cursor: nesw-resize;
+}
 .q-visual .q-caption {
   margin-top: 0.5em;
   color: var(--color-muted);

@@ -6,6 +6,7 @@ pub mod chapters;
 mod clip;
 pub mod compare;
 pub mod copies;
+mod crop;
 pub mod data;
 pub mod dialogs;
 pub mod document;
@@ -165,6 +166,8 @@ pub fn run() {
             drops::dropped_file,
             clip::pasted_picture,
             files::picture,
+            crop::crop_picture,
+            crop::whole_picture,
             spell::check_spelling,
             spell::spelling_suggestions,
             spell::add_document_word,
@@ -189,6 +192,7 @@ pub fn run() {
             document::refresh_document,
             document::compile,
             document::export_document,
+            document::heavy_pictures,
             document::jump_from_click,
             document::jump_from_cursor,
             document::page_start,

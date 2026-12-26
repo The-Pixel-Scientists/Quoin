@@ -416,6 +416,19 @@ offers to fetch it (`src-tauri/src/packages.rs`).
 - **What a package can do** is up to Typst, which gives its code no files but
   the package's own and no network.
 
+## Large pictures
+
+Typst keeps every picture unpacked while a document is open, which for a photo from a
+phone is 36 MB. The pages on screen are therefore set with photos that have fewer dots
+(`lighter.rs`), and the visual editor shows the same ones. They are as large on the page
+to a hundred thousandth, or they are left alone, so that no line can move between the
+preview and an export. Exports read the files as they are, through `ExportWorld`.
+**Smaller file, to send by email** gives an export pictures with 200 dots to the inch at
+the size they are drawn (`smaller.rs`).
+
+A cropped picture is a new file beside the whole one (`crop.rs`), named so that the way
+back can be found.
+
 ## Import
 
 Importing makes a new document folder and never changes the original. Each

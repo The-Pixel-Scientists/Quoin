@@ -119,4 +119,31 @@ describe('the export dialog (issue #23)', () => {
     expect(onChoose.mock.lastCall![0]).toMatchObject({ format: { kind: 'docx' } });
     expect(onChoose.mock.lastCall![0].format).not.toHaveProperty('comments');
   });
+
+  it('offers a smaller file where the pictures weigh a lot (issue #411)', async () => {
+    const onChoose = vi.fn();
+    const chosen = () => (onChoose.mock.calls.at(-1)![0] as { format: unknown }).format;
+    const tick = () => screen.queryByRole<HTMLInputElement>('checkbox', { name: /^Smaller file/ });
+    const dialog = (bytes: number) => <ExportDialog key={bytes} open onClose={() => {}} onChoose={onChoose} heavy={async () => bytes} />;
+    const { rerender } = render(dialog(81_700_000));
+    const user = userEvent.setup();
+    const go = () => user.click(screen.getByRole('button', { name: 'Choose where to save' }));
+    expect((await screen.findByRole('checkbox', { name: /^Smaller file/ })).closest('label')!.textContent).toContain('82 MB');
+    // Off until it is asked for.
+    await go();
+    expect(chosen()).toEqual({ kind: 'pdf' });
+    await user.click(tick()!);
+    await go();
+    expect(chosen()).toEqual({ kind: 'pdf', smaller: true });
+    // Not for a print shop or an archive.
+    for (const name of [/^PDF for a print shop/, /^PDF.A-2b/, /^LaTeX/]) {
+      await user.click(screen.getByRole('radio', { name }));
+      expect(tick()).toBeNull();
+      await go();
+      expect(chosen()).not.toHaveProperty('smaller');
+    }
+    rerender(dialog(900_000));
+    await user.click(screen.getByRole('radio', { name: /^Word/ }));
+    expect(tick()).toBeNull();
+  });
 });

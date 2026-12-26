@@ -500,7 +500,7 @@ pub async fn add_dropped_file<R: Runtime>(
 
 /// Copies a file into the open document with `copy`, and remembers whether
 /// it is one that was not there before.
-fn bring(
+pub(crate) fn bring(
     open: &mut Open,
     copy: impl FnOnce(&Path) -> Result<Kept, String>,
 ) -> Result<String, String> {
@@ -580,14 +580,14 @@ pub async fn picture<R: Runtime>(
         let open = open.lock().map_err(|e| e.to_string())?;
         let bytes = open
             .compiler
-            .file_beside(&file, &path)
+            .picture_beside(&file, &path)
             .ok_or_else(|| format!("There is no picture at {path}."))?;
         if bytes.len() > MOST_SHOWN {
             return Err(format!(
                 "{path} is too large to show here. The pages show it."
             ));
         }
-        Ok(tauri::ipc::Response::new(bytes))
+        Ok(tauri::ipc::Response::new(bytes.to_vec()))
     })
     .await
     .map_err(|e| e.to_string())?

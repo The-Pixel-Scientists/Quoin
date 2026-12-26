@@ -12,6 +12,8 @@ use crate::{Document, EditError, Patch, callee_name, string_literal};
 /// What to change about a picture. What is `None` stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PictureLook {
+    /// Another file for it, as the document names it.
+    pub path: Option<String>,
     pub alt: Option<String>,
     /// Such as `50%` of the width of the text, or `6cm`. Empty for the
     /// picture's own size.
@@ -191,6 +193,13 @@ impl Document {
         let mut given: Vec<(Option<String>, String)> = Vec::new();
         for (name, node) in arguments(&image) {
             let set = match name.as_deref() {
+                None => {
+                    let path = look.path.as_deref().map(string_literal);
+                    given.push((None, path.unwrap_or_else(|| s[node.range()].to_string())));
+                    continue;
+                }
+                // What kind of file the other one was.
+                Some("format") => look.path.is_some(),
                 // A height set for another width would cut the picture.
                 Some("width" | "height") => look.width.is_some(),
                 Some("alt") => look.alt.is_some(),
@@ -211,7 +220,7 @@ impl Document {
             add("alt", string_literal(alt));
         }
         let given: Vec<String> = given.into_iter().map(|(_, text)| text).collect();
-        let changed = look.width.is_some() || look.alt.is_some();
+        let changed = look.width.is_some() || look.alt.is_some() || look.path.is_some();
         let mut text = if changed {
             format!("image({})", given.join(", "))
         } else {

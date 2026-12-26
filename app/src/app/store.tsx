@@ -785,7 +785,7 @@ export function StoreProvider({ backend, children }: { backend: Backend; childre
         await settled();
         const copies = format.kind === 'pdf' ? format.copies : undefined;
         if (copies) say('Making the copies. You can go on writing.');
-        const written = await (copies ? backend.copies!.export(path, copies.by) : (format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind }, await remarks()) : backend.exportDocument(path, format));
+        const written = await (copies ? backend.copies!.export(path, copies.by) : (format.kind === 'docx' || format.kind === 'pdf') && format.comments ? backend.exportDocument(path, { kind: format.kind, ...(format.smaller ? { smaller: true } : {}) }, await remarks()) : backend.exportDocument(path, format));
         const name = (p: string) => p.split(/[\\/]/).pop();
         const one = written.length === 1 && !copies?.by;
         say(copies?.by ? `Exported ${written.length === 1 ? 'a PDF' : `${written.length} PDFs`} to the folder ${written[0]!.split(/[\\/]/).at(-2)}.` : written.length > 1 ? `Exported ${written.length} pictures, ${name(written[0]!)} to ${name(written.at(-1)!)}.` : `Exported ${name(written[0] ?? path)}.${last.current.unknown ? ' It says ?? where it points at something that is not in the document.' : ''}`, 'success', false, lookAt(written[0] ?? path, one));

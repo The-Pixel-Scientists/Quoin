@@ -274,6 +274,9 @@ pub enum Edit {
     SetPicture {
         from: usize,
         to: usize,
+        /// Another file for it, from the document's folder, as after a crop.
+        #[serde(default)]
+        path: Option<String>,
         #[serde(default)]
         alt: Option<String>,
         /// Such as `50%` or `6cm`. Empty for the picture's own size.
@@ -1788,12 +1791,17 @@ impl EditorDoc {
             Edit::SetPicture {
                 from,
                 to,
+                path,
                 alt,
                 width,
                 stands,
                 across,
             } => {
+                if let Some(path) = path {
+                    in_folder(path)?;
+                }
                 let look = PictureLook {
+                    path: path.as_ref().map(|p| format!("/{p}")),
                     alt: alt.clone(),
                     width: width.clone(),
                     stands: stands.map(Into::into),

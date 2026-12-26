@@ -463,8 +463,8 @@ export type Edit =
   | { op: 'openSlot'; name: string }
   | { op: 'textToSlot'; name: string; text: string }
   | { op: 'pictureToSlot'; name: string; file: string }
-  /** Changes a picture's alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
-  | { op: 'setPicture'; from: number; to: number; alt?: string; width?: string; stands?: Stands; across?: boolean }
+  /** Changes a picture's file, alt text, width (empty for its own size) or side. What is left out stays (issue #276). */
+  | { op: 'setPicture'; from: number; to: number; path?: string; alt?: string; width?: string; stands?: Stands; across?: boolean }
   /** Has the table at `from..to` run across all the columns of the page, or stay in one (issue #354). */
   | { op: 'addCaption'; from: number; to: number }
   | { op: 'takeCaption'; from: number; to: number }
