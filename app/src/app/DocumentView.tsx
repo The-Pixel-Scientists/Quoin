@@ -24,7 +24,7 @@ import { PackagesDialog } from './PackagesDialog.tsx';
 import { SettingsDialog } from '../editor/visual/SettingsDialog.tsx';
 import type { ChipToChange, GrammarAsked, Place, VisualEditorHandle } from '../editor/visual/VisualEditor.tsx';
 import { hold } from '../editor/visual/copied.ts';
-import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP } from '../editor/visual/FigureTools.tsx';
+import { CaptionDialog, ChangePictureDialog, FrameTools, QuoteTools, CellsTools, cellsChanges, TableTools, tableChanges, ADD_UP, TO_LINES } from '../editor/visual/FigureTools.tsx';
 import { LockedDrawer } from '../editor/visual/LockedDrawer.tsx';
 import { InsertDialogs } from '../editor/visual/InsertTools.tsx';
 import { BlanksDialog, PictureDialog, SigningDialog, TableDialog } from '../editor/visual/AddFigure.tsx';
@@ -1777,6 +1777,9 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
     /** Its name, the words it answers to, what it does, its keys, and a line beside its name. */
     type Entry = [title: string, words: string, run: () => unknown, keys?: ShortcutCommand | string[], detail?: string];
     const cell = place?.role === 'cell' ? place.cell : undefined;
+    const line = place && place.index >= 0 && !place.title && (place.role === 'block' || (place.role === 'part' && !!place.side)) ? place.kind.type : undefined;
+    const inLines = line === 'paragraph' && (place?.several || place?.tabbed);
+    const inOrder = line === 'paragraph' ? place?.several && 'paragraphs' : line?.endsWith('_item') && 'list';
     const onPicture = thing === 'Picture' || (place?.picture !== undefined && thing === 'Caption');
     /** Does `run` with the picture that is selected, or whose caption the cursor is in. */
     const withPicture = (run: (picture: Picture) => void) => () => {
@@ -1831,7 +1834,11 @@ export function DocumentView({ tools: toolsFor, onPages, layout, shortcuts, tool
       onPicture && ['Size of the picture…', 'image photo resize bigger smaller width scale left right side', withPicture((p) => (p.look?.beside ? say('Pictures side by side share the width of the text. Take this one out of the row to give it a size.') : setAltFor(p, 'size')))],
       onPicture && ['Alt text of the picture…', 'image photo describe description accessibility screen reader', withPicture((p) => setAltFor(p))],
       !onPicture && ['Change a picture', 'image photo figure caption alt text size resize bigger smaller crop cut trim wrap side by side', () => say('Click the picture first. What you can do to it is then under it and above the page.'), undefined, 'With a picture selected'],
+      cell && !place?.cells && [TO_LINES, 'convert table to text remove the table keep its words tabs paragraphs', () => rowEdit({ op: 'tableToLines', from: cell.table.start, to: cell.table.end })],
       ['Add a table…', 'grid rows columns insert', () => add('table')],
+      inLines ? ['Turn the lines into a table', 'convert text to table make tabs columns rows selected', () => pane.current?.arrange('table')] : !cell && ['Turn lines into a table', 'convert text to table make tabs columns rows', () => say('Select the lines first, with a Tab between the words that go in different columns.'), undefined, 'With the lines selected'],
+      ...(inOrder ? (['up', 'down'] as const).map((how): Entry => [`Sort the ${inOrder}, ${how === 'up' ? 'A to Z' : 'Z to A'}`, `order alphabetical alphabetically arrange ${how === 'up' ? 'ascending' : 'descending reverse'} numbers dates`, () => pane.current?.arrange(how)]) : []),
+      !cell && !inOrder && ['Sort a list or paragraphs', 'order alphabetical alphabetically arrange ascending descending', () => say('Put the cursor in the list first, or select the paragraphs.'), undefined, 'With the cursor in a list'],
       ['Lines to write on…', 'answer blank fill in form questionnaire survey exam test worksheet space handwriting underscore dotted lined add insert', () => add('blanks')],
       ['Add a tab', 'tab stop line up words align space between column times programme agenda list names gap', putTab],
       ['Put the rest of the line at the right', 'dates marks price tab stop both sides split line left and right space between justify push far edge same line cv exam', putAtRight],

@@ -471,6 +471,25 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
             let (edit, stay) = table_edit(&mut dice, table);
             (edits, keeps) = (vec![edit], stay);
         }
+        if !tables.is_empty() && dice.upto(12) == 0 {
+            let (from, to) = **dice.of(&tables);
+            (edits, keeps) = (vec![Edit::TableToLines { from, to }], true);
+        }
+        if dice.upto(12) == 0 {
+            let first = block.map_or(0, |b| b.index);
+            let last = first + dice.upto(6);
+            let down = dice.upto(2) == 0;
+            edits = vec![match dice.upto(2) {
+                0 => Edit::LinesToTable { first, last },
+                _ => Edit::PutInOrder {
+                    first,
+                    last,
+                    down,
+                    at,
+                },
+            }];
+            keeps = true;
+        }
         if dice.upto(12) == 0 {
             edits = vec![Edit::InsertPicture {
                 at,
@@ -551,6 +570,8 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
                         if matches!(
                             edit,
                             Edit::MoveSection { .. }
+                                | Edit::PutInOrder { .. }
+                                | Edit::TableToLines { .. }
                                 | Edit::ChangeRow { .. }
                                 | Edit::ChangeTable { .. }
                                 | Edit::ChangeCells { .. }
