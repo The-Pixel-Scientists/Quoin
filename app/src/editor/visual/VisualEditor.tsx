@@ -12,6 +12,7 @@ import { AllSelection, EditorState, NodeSelection, Selection, TextSelection } fr
 import type { Mark as PMMark, Node as PMNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, EditorView as PMView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
+import type { CSSProperties } from 'react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { movedWith } from '../../assistant/edits.ts';
@@ -39,7 +40,7 @@ import { halfway, STAYING } from './stay.ts';
 import { sumOf } from './sums.ts';
 import type { Sum } from './sums.ts';
 import type { Looks } from './pictures.ts';
-import type { Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
+import type { Address, BlockMap, Built, Case, CellBlock, ChosenKind, Citation, DataDrawing, DataUse, Dressing, Edit, EditorView, Equations, Heading, HeadingSides, Link, Picture, Printed, RefTarget, Side, SourceRange } from './model.ts';
 
 /** A cursor at `pm`, or the nearest place a cursor can go (never inside a chip or a fixed block). */
 const near = (doc: PMNode, pm: number) => Selection.near(doc.resolve(Math.max(0, Math.min(pm, doc.content.size))));
@@ -120,7 +121,7 @@ function chosenAt(built: Built, spot: Spot): Selection {
  * Edits that may leave the cursor out of sight: the line that Enter starts at
  * the foot of the window, the end of what was pasted, or what Undo brings back.
  */
-const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
+const MAY_LEAVE_SIGHT: readonly Edit['op'][] = ['insertText', 'splitBlock', 'breakLine', 'startAfter', 'goOnSide', 'insertPageBreak', 'insertLine', 'insertSpace', 'deleteRange', 'joinWithNext', 'pasteText', 'pasteRich', 'pasteHeld', 'undo', 'redo'];
 
 /** How near the edge of the window the cursor may be, in pixels: there is always a line to see under it. */
 const EDGES = { top: 8, bottom: 48, left: 5, right: 5 };
@@ -281,6 +282,8 @@ interface Props {
   hideSettings?: boolean;
   /** Paragraphs start with an indented line, and have no space between them (issue #374). */
   indented?: boolean;
+  /** Where the headings of each level stand, in a chapter as its main file says. */
+  headingSides?: HeadingSides;
   /** The document's language, or null when it does not say. */
   language?: string | null;
   /** Sends one edit; answers the new view, or throws with why it was refused. */
@@ -826,7 +829,12 @@ function lockedOf(node: PMNode): SourceRange | null {
   return locked ? { start: node.attrs['from'] as number, end: node.attrs['to'] as number } : null;
 }
 
-export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
+const NO_SIDES: HeadingSides = {};
+
+/** Where the headings of each level stand, for the style sheet. */
+const sidesOf = (sides: HeadingSides) => Object.fromEntries(Object.entries(sides).map(([level, side]) => [`--h${level}-side`, side])) as CSSProperties;
+
+export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function VisualEditor({ file, view, hideSettings = false, indented = false, headingSides = NO_SIDES, language = null, send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, citations = NO_CITATIONS, drawings = NO_DRAWINGS, equations = NO_EQUATIONS, chapters = NO_CHAPTERS, elsewhere = NO_TARGETS, printed = NOTHING_PRINTED, pictures = NO_LOOKS, onData, misspelt = NO_WORDS, onSpelling, grammar = NO_GRAMMAR, onGrammar, onMath, commented = NO_RANGES, shortcuts = DEFAULT_KEYS, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const pm = useRef<PMView | null>(null);
   const cites = useRef(citations);
@@ -872,7 +880,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
   const composing = useRef<{ from: number; to: number } | null>(null);
   /** Ctrl+Shift+V was pressed: what is pasted next is only its words (issue #206). */
   const pastePlain = useRef(false);
-  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language });
+  /** Escape came last, so Tab goes on to the buttons. */
+  const escaped = useRef(false);
+  const latest = useRef({ send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides });
   /** Opens an equation chip in the maths editor. */
   const openMath = useCallback((node: PMNode) => {
     if (node.type.name !== 'chip' || node.attrs['kind'] !== 'math' || !latest.current.onMath) return false;
@@ -905,7 +915,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     if (use) latest.current.onData(use);
     return use !== undefined;
   }, []);
-  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language };
+  latest.current = { send, onView, onRefused, onCaret, onChosen, onPlace, onThing, onAlt, onAddPicture, onLocked, onAsk, onSpelling, onGrammar, onMath, onData, shortcuts, hideSettings, onDrag, onDropSlot, isHeld, onTabOut, onChip, onPiece, onDropFiles, pastedPicture, language, headingSides };
   const spelling = useRef({ misspelt, grammar, commented, doc: null as PMNode | null, set: DecorationSet.empty });
   spelling.current.misspelt = misspelt;
   spelling.current.grammar = grammar;
@@ -952,6 +962,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
       const here = new Set(marksAt(state));
       const p = pendingMark.current;
       if (p) p.on ? here.add(p.mark) : here.delete(p.mark);
+      if (place.role === 'block' && place.kind.type === 'heading') place.side = latest.current.headingSides[place.kind.level];
       place.marks = [...here];
       place.colour = colourAt(state);
       place.wordStyle = (state.selection.$to.marks().findLast((m) => m.type.name === 'cstyle')?.attrs['name'] as string | undefined) ?? null;
@@ -1021,7 +1032,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         if (edits.length === 0) return null;
         const sel = v.state.selection;
         const from = toSource(built.current, sel.from);
-        const keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
+        let keep = { from: from ?? 0, to: toSource(built.current, sel.to) ?? 0 };
         // It has no words that the cursor could stay on.
         const type = sel instanceof NodeSelection && (from === undefined || sel.node.type.name === 'shot') ? sel.node.type.name : null;
         let chosen: Partial<Spot> = sel instanceof CellsSelection ? cellsIn(v.state.doc, sel) : type === null ? {} : { chosen: { type, nth: alike(v.state.doc, type).indexOf(sel.from), at: sel.from } };
@@ -1034,6 +1045,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         // What is chosen as one thing still is after it has moved.
         const whole = edits.some((e) => ['moveBlocks', 'undo', 'redo'].includes(e.op));
         const before = shownSource.current;
+        // What the answer so far says, for where the cursor is in it.
+        let was = before;
         let answer: EditorView | null = null;
         let refused: string | null = null;
         for (const [n, each] of edits.entries()) {
@@ -1051,6 +1064,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
             if (last?.op === 'deleteRange') answer = await latest.current.send({ op: 'undo' }).catch(() => answer);
             break;
           }
+          if (n < edits.length - 1) {
+            // The next one may not say where the cursor goes, or change words
+            // somewhere else (issue #438).
+            const [start, end] = answer.selection ?? [answer.caret, answer.caret];
+            keep = start === undefined || end === undefined ? movedWith(was, answer.source, keep) : { from: start, to: end };
+            was = answer.source;
+          }
         }
         if (answer) {
           // Where the answer does not say, the cursor stays on its words, as
@@ -1059,7 +1079,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           const elsewhere = edits.some((e) => e.op === 'assistant');
           if (elsewhere && composing.current) composing.current = movedWith(before, answer.source, composing.current);
           for (const aim of aims.current) Object.assign(aim, movedWith(before, answer.source, aim, true));
-          show(answer, { ...movedWith(before, answer.source, keep), whole, ...chosen });
+          show(answer, { ...movedWith(was, answer.source, keep), whole, ...chosen });
           if (v.hasFocus() && edits.some((e) => MAY_LEAVE_SIGHT.includes(e.op))) v.dispatch(v.state.tr.scrollIntoView());
           // What a dialog puts in shows once the dialog gives the keyboard back.
           const added = edits.some((e) => e.op.startsWith('insert'));
@@ -1304,6 +1324,12 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           return [...(under.length > 0 ? [{ op: 'setSide' as const, first: under[0]!.index, last: last.index, side: now, at: under[0]!.src.start }] : []), { op: 'setDocSetting', rule: 'title', name: 'align', value: now }];
         }
         if (first.blank && first === last) return [{ op: 'startSide', at: first.empty, side }];
+        // The headings of a level look alike, so all of them go there (issue #438).
+        if (first === last && first.role === 'block' && first.kind.type === 'heading') {
+          const { level } = first.kind;
+          const back = bb.headingSides[level] === undefined ? 'left' : null;
+          return [{ op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: latest.current.headingSides[level] === side ? back : side }];
+        }
         if ([first, last].some((b) => b.index < 0 || (b.role !== 'block' && !b.frame?.side))) {
           latest.current.onRefused(first.index < 0 ? 'Write something first, then choose where it goes.' : 'Only paragraphs can go in the middle or to one side.');
           return [];
@@ -1336,6 +1362,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
         const several = chosen.length > 1 && kind.type !== 'title' ? toSourceRange(bb, from, to) : null;
         if (several) return [{ op: 'setBlockKinds', first: chosen[0]!.index, last: chosen.at(-1)!.index, kind, ...several }];
         const block = blockAt(bb, state.selection.head);
+        // One in the middle comes out, and the first of its level is there again as a heading.
+        const side = block?.frame?.side;
+        if (block && side && kind.type !== 'paragraph') {
+          const level = kind.type === 'heading' && !bb.blocks.some((b) => b.kind.type === 'heading' && b.kind.level === kind.level) ? kind.level : null;
+          const at = toSource(bb, state.selection.head);
+          const put: Edit = { op: 'setBlockKind', block: block.index, kind, ...(at === undefined ? {} : { at }) };
+          return level === null || latest.current.headingSides[level] === side ? [put] : [put, { op: 'setDocSetting', rule: 'heading', name: `align ${level}`, value: side }];
+        }
         if (!block || !block.editable || block.role !== 'block') return [];
         // The empty line Return leaves becomes the heading or item (#122).
         if (block.blank) return kind.type === 'paragraph' ? [] : [{ op: 'startBlock', at: block.src.start, kind }];
@@ -1769,6 +1803,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           inTurn((now) => pressAgain(now, e));
           return true;
         }
+        if (key !== 'Tab' && key !== 'Shift') escaped.current = key === 'Escape';
         const cells = view.state.selection;
         const leaves = cells instanceof CellsSelection && (key === 'Escape' || key === 'Enter' || (key.startsWith('Arrow') && !e.shiftKey));
         if (leaves && !isMod(e) && !e.altKey) {
@@ -1851,11 +1886,21 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           // A quotation, or words in the middle, end where the words do; in the middle of them they get another paragraph.
           const quote = here?.role === 'part' && inText(here.frame);
           const next = here && built.current.blocks[built.current.blocks.indexOf(here) + 1];
+          // In the middle Return goes on there, and on an empty line it ends it, as with a list (issue #438).
+          const aside = here?.role === 'part' && here.frame?.side !== undefined && sel.empty;
+          const alone = aside && built.current.blocks.filter((b) => b.index === here.index).length === 1;
+          if (alone && here.runs.length === 0) {
+            run((bb, state) => {
+              const part = blockAt(bb, state.selection.head);
+              return part?.frame?.side ? [{ op: 'setSide', first: part.index, last: part.index, side: null, at: part.empty }] : [];
+            });
+            return true;
+          }
           const more = quote && next?.index === here.index && !next.source;
           if (quote && (here.source || (!more && sel.empty && sel.head === here.pmTo))) {
             run((bb, state) => {
               const part = blockAt(bb, state.selection.head);
-              return part?.role === 'part' ? [{ op: 'startAfter', block: part.index }] : [];
+              return part?.role === 'part' ? [{ op: part.frame?.side ? 'goOnSide' : 'startAfter', block: part.index }] : [];
             });
             return true;
           }
@@ -2067,6 +2112,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
           }
           if (slot) {
             view.dispatch(view.state.tr.setSelection(slot).scrollIntoView());
+            return true;
+          }
+          // After words it lines up what follows, as in Word (issue #437).
+          // Escape before it has it move on, as in the box for the source.
+          if (!e.shiftKey && !escaped.current && from === to && block && (block.role === 'block' || (block.role === 'part' && inText(block.frame))) && block.editable && block.kind.type === 'paragraph' && !block.title && from > block.pmFrom) {
+            run((bb, state) => {
+              const at = toSource(bb, state.selection.head);
+              return at === undefined ? [] : [{ op: 'insertTab', at }];
+            });
             return true;
           }
           latest.current.onTabOut?.(e.shiftKey);
@@ -2339,5 +2393,5 @@ export const VisualEditor = forwardRef<VisualEditorHandle, Props>(function Visua
     [run],
   );
 
-  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
+  return <div ref={host} lang={language ?? undefined} dir={isFromRight(language) ? 'rtl' : undefined} style={sidesOf(headingSides)} className={`min-h-0 flex-1 overflow-y-auto px-10 py-8${indented ? ' q-indented' : ''}${hideSettings ? ' q-plain' : ''}`} />;
 });

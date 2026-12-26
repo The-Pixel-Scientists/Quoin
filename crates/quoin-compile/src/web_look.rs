@@ -111,7 +111,11 @@ pub(crate) fn page(look: &Look, up: u32, world: &dyn World) -> String {
                 style.push_str(" font-style: italic;");
             }
         }
-        if let Some(side) = look.title_side.as_ref().filter(|_| part == Part::Title) {
+        let side = match part {
+            Part::Heading(level) => look.heading_sides.get(&(level as u8)),
+            _ => look.title_side.as_ref(),
+        };
+        if let Some(side) = side {
             let _ = write!(style, " text-align: {side};");
         }
         let _ = writeln!(out, "h{n} {{ {style} }}");

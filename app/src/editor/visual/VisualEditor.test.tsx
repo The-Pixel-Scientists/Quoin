@@ -185,13 +185,32 @@ describe('the visual editor', () => {
     expect(edits[0]).toMatchObject({ op: 'outdentItem' });
   });
 
-  it('indents a list item with Tab and leaves Tab alone elsewhere', async () => {
+  it('indents a list item with Tab and leaves it alone where a paragraph starts', async () => {
     const { ref, box, edits } = setup();
     act(() => ref.current!.reveal(96));
     fireEvent.keyDown(box, { key: 'Tab' });
     await waitFor(() => expect(edits).toEqual([{ op: 'indentItem', block: 4 }]));
-    act(() => ref.current!.reveal(25));
+    act(() => ref.current!.reveal(23));
     expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+  });
+
+  it('lines up what follows with Tab after words, and Escape then Tab goes on (issue #437)', async () => {
+    const edits: Edit[] = [];
+    const onTabOut = vi.fn();
+    const ref = createRef<VisualEditorHandle>();
+    render(<VisualEditor ref={ref} file="main.typ" view={view} send={async (e) => (edits.push(e), view)} onView={() => {}} onRefused={() => {}} onTabOut={onTabOut} />);
+    const box = screen.getByRole('textbox');
+    // Before its first word there is nothing to line up.
+    act(() => ref.current!.reveal(23));
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+    act(() => ref.current!.reveal(31));
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(false);
+    await waitFor(() => expect(edits).toEqual([{ op: 'insertTab', at: 31 }]));
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(fireEvent.keyDown(box, { key: 'Tab' })).toBe(true);
+    fireEvent.keyDown(box, { key: 'Tab', shiftKey: true });
+    expect(onTabOut.mock.calls).toEqual([[false], [false], [true]]);
+    expect(edits).toHaveLength(1);
   });
 
   it('says what the cursor is on when it is not writing (issue #173)', () => {

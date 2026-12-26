@@ -13,7 +13,9 @@ use typst::foundations::{
     CastInfo, Content, Func, IntoValue, NativeElement, NativeFuncData, NativeFuncPtr, Packed,
     Recipe, Resolve, Scope, Selector, Smart, StyleChain, TargetElem, Transformation,
 };
-use typst::layout::{AlignElem, Alignment, Angle, BoxElem, HAlignment, HElem, Sizing, Spacing};
+use typst::layout::{
+    Abs, AlignElem, Alignment, Angle, BoxElem, HAlignment, HElem, Rel, Sizing, Spacing,
+};
 use typst::model::QuoteElem;
 use typst::syntax::Span;
 use typst::visualize::LineElem;
@@ -27,6 +29,11 @@ const LONG: &str = "data-long";
 const FILL: &str = "data-fill-in";
 /// On what pushes the words after it to the right.
 const GAP: &str = "data-gap";
+/// On what has the words after it start at the next stop.
+const TAB: &str = "data-tab";
+/// How far apart the stops are, in centimetres. A tab in a document is a space
+/// as wide as one of them, and the pages line up what comes after it.
+pub(crate) const STOP: f64 = 1.27;
 /// What stands for one where a format has nothing better.
 const SPACE: &str = "\u{2003}\u{2003}";
 /// What holds words, and no line across the page.
@@ -164,12 +171,13 @@ static TO_RIGHT: NativeFuncData = NativeFuncData {
     function: NativeFuncPtr(&|_, context, args| {
         let it: Content = args.expect("element")?;
         let html = (context.styles()).is_ok_and(|s| s.get(TargetElem::target).is_html());
-        let fills = |h: &&Packed<HElem>| html && matches!(h.amount, Spacing::Fr(_));
-        if it.to_packed::<HElem>().filter(fills).is_none() {
-            return Ok(it.into_value());
-        }
+        let is = match it.to_packed::<HElem>().filter(|_| html).map(|h| h.amount) {
+            Some(Spacing::Fr(_)) => GAP,
+            Some(Spacing::Rel(wide)) if wide == Rel::from(Abs::cm(STOP)) => TAB,
+            _ => return Ok(it.into_value()),
+        };
         Ok(HtmlElem::new(typst_html::tag::span)
-            .with_attr(HtmlAttr::constant(GAP), "")
+            .with_attr(HtmlAttr::constant(is), "")
             .pack()
             .into_value())
     }),
@@ -187,6 +195,11 @@ static TO_RIGHT: NativeFuncData = NativeFuncData {
 /// Whether `el` pushes the words after it to the right.
 pub(crate) fn is_gap(el: &HtmlElement) -> bool {
     attr(el, GAP).is_some()
+}
+
+/// Whether the words after `el` start at the next stop.
+pub(crate) fn is_tab(el: &HtmlElement) -> bool {
+    attr(el, TAB).is_some()
 }
 
 /// How high a blank is that goes on to the side of the page, in points, where
@@ -289,6 +302,14 @@ pub(crate) fn as_css(el: &mut HtmlElement) {
         let HtmlNode::Element(e) = child else {
             continue;
         };
+        if is_tab(e) {
+            e.attrs
+                .0
+                .retain(|(name, _)| *name != HtmlAttr::constant(TAB));
+            let style = format!("white-space: pre-wrap; tab-size: {STOP}cm");
+            e.attrs.push(names::style, style);
+            continue;
+        }
         let Some(high) = fills(e) else {
             as_css(e);
             continue;
@@ -333,6 +354,10 @@ fn inside(el: &mut HtmlElement, among_words: bool) {
         };
         if is_gap(e) {
             e.children.push(HtmlNode::text(SPACE, e.span));
+            continue;
+        }
+        if is_tab(e) {
+            e.children.push(HtmlNode::text("\t", e.span));
             continue;
         }
         if fills(e).is_some() {

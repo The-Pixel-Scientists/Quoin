@@ -35,7 +35,7 @@ fn is_number(words: &str) -> bool {
 fn only_words(runs: &[Inline]) -> Option<String> {
     let words = runs.iter().map(|run| match run {
         Inline::Text(t) => Some(t.clone()),
-        Inline::LineBreak => Some(" ".into()),
+        Inline::LineBreak | Inline::Tab => Some(" ".into()),
         gap if is_gap(gap) => Some(" ".into()),
         Inline::Marked(_, body) | Inline::Coloured(_, body) | Inline::Jump { body, .. } => {
             only_words(body)

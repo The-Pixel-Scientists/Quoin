@@ -358,6 +358,10 @@ impl Word<'_> {
                     Some(true) => Tab::Line,
                     _ => self.tab(n),
                 };
+                if tab == Tab::Space && self.keeps_tabs {
+                    runs.push(Inline::Tab);
+                    return;
+                }
                 if tab != Tab::Line {
                     runs.push(text(" "));
                 }

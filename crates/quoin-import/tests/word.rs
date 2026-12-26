@@ -1801,7 +1801,7 @@ fn a_tab_that_stops_at_the_right_has_words_there() {
     // #424.
     let right = [("left", 720), ("right", 9026)];
     let both = [("center", 4513), ("right", 9026)];
-    let (words, notes) = body(
+    let imported = read(&document(
         &[
             // Its first words are past the first stop.
             tabbed(&right, "Harbour master|2019 to 2024"),
@@ -1815,18 +1815,21 @@ fn a_tab_that_stops_at_the_right_has_words_there() {
             tabbed(&[], "Tea|2.50"),
         ]
         .concat(),
-    );
+    ))
+    .unwrap();
     let expected = [
         "Harbour master #h(1fr) 2019 to 2024",
         "Left #h(1fr) Middle #h(1fr) Right",
         "One #h(1fr) two",
         "Harbour master",
-        "Tea 2.50",
-        "Tea 2.50",
-        "Tea 2.50",
+        "Tea\\u{9}2.50",
+        "Tea\\u{9}2.50",
+        "Tea\\u{9}2.50",
     ];
-    assert_eq!(words, expected.join("\n\n"));
-    assert!(notes.is_empty(), "{notes:?}");
+    // After the rule for the tabs, and the settings under it.
+    let words = imported.main.rsplit_once("it }\n\n").unwrap().1;
+    assert_eq!(words.trim_end(), expected.join("\n\n"));
+    assert!(imported.notes.is_empty(), "{:?}", imported.notes);
 }
 
 #[test]
@@ -1920,4 +1923,33 @@ fn paragraphs_hang_where_the_file_says_so() {
         all[0]
     ));
     assert!(!text.contains("hanging"), "{text}");
+}
+
+#[test]
+fn tabs_between_words_line_them_up() {
+    let tab = "<w:r><w:tab/></w:r>";
+    let bold = "<w:r><w:rPr><w:b/></w:rPr><w:t>10:00</w:t></w:r>";
+    let line = |parts: &[&str]| p("Normal", &parts.concat());
+    let list = "<w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>";
+    let text = read(&document(
+        &[
+            line(&[bold, tab, &t("Gates open")]),
+            line(&[&t("Name: "), tab, tab, &t(" Ada"), tab]),
+            // The first line set in, and an address on the right.
+            line(&[tab, &t("One line in.")]),
+            line(&[tab, tab, tab, &t("1 Quay")]),
+            line(&[tab]),
+            format!("<w:p>{list}{}{tab}{}</w:p>", t("Tea"), t("Milk")),
+        ]
+        .concat(),
+    ))
+    .unwrap()
+    .main;
+    let words = text.replace("\\u{9}", "→");
+    assert!(
+        words.contains("\n*10:00*→Gates open\n\nName:→→Ada\n\nOne line in.\n\n→→→1 Quay\n\n"),
+        "{words}"
+    );
+    assert!(words.contains("Tea Milk"), "{words}");
+    assert!(text.contains("#show \"\\t\": h(1.27cm)"), "{text}");
 }

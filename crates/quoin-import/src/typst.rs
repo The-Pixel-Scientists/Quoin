@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use quoin_source::{
     APPENDIX, CHAPTERS, CLAUSES, Config, Document, INDEX_FILE, ITEMS, LONG_TABLES, STYLES_FILE,
-    TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_ticks,
+    TAB, TITLE_ACROSS, UNNUMBERED, unnumbered_rule, with_tabs, with_ticks,
 };
 
 use crate::model::{
@@ -123,6 +123,13 @@ pub fn write(doc: &Doc) -> String {
     if doc.centred_title {
         out.push_str("#show title: set align(center)\n");
     }
+    for (level, at) in &doc.heading_sides {
+        let side = side(*at);
+        let _ = writeln!(
+            out,
+            "#show heading.where(level: {level}): set align({side})"
+        );
+    }
     let titled = doc.title.is_some() || first_heading(&doc.blocks, true).is_some();
     if doc.page.columns > 1 && doc.page.title_across && titled {
         out.push_str(TITLE_ACROSS);
@@ -164,7 +171,7 @@ pub fn write(doc: &Doc) -> String {
         out.push_str(&body);
         out.push('\n');
     }
-    with_ticks(out)
+    with_tabs(with_ticks(out))
 }
 
 /// The rule for the pages, as Quoin's own settings write it.
@@ -915,6 +922,17 @@ fn tidy(inlines: &[Inline]) -> Vec<Inline> {
         }
         match (out.last_mut(), next) {
             (_, Inline::Text(t)) if t.is_empty() => {}
+            (Some(Inline::Text(a)), Inline::Tab) if a.ends_with(' ') => {
+                a.truncate(a.trim_end_matches(' ').len());
+                if a.is_empty() {
+                    out.pop();
+                }
+                out.push(Inline::Tab);
+            }
+            // The words after a tab start where it stops.
+            (Some(Inline::Tab), Inline::Text(t)) if t.starts_with(' ') => {
+                push(out, Inline::Text(t.trim_start_matches(' ').into()));
+            }
             (Some(Inline::Text(a)), Inline::Text(b)) => {
                 a.push_str(&b);
                 *a = collapse(a);
@@ -1230,6 +1248,10 @@ impl Writer {
                 }
             }
             Inline::Call(call) => self.call(call),
+            Inline::Tab => {
+                self.after_call = false;
+                self.out.push_str(TAB);
+            }
             Inline::Name(name) => {
                 self.after_call = false;
                 let _ = write!(self.out, "<{name}>");

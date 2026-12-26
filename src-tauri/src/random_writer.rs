@@ -240,7 +240,8 @@ fn press(dice: &mut Dice, block: usize, at: usize, to: usize) -> (Vec<Edit>, boo
                 };
                 return (vec![kinds], true);
             }
-            (vec![Edit::SetBlockKind { block, kind }], true)
+            let at = Some(at);
+            (vec![Edit::SetBlockKind { block, kind, at }], true)
         }
         10 if selected && dice.upto(2) == 0 => {
             let last = block + dice.upto(5);
@@ -487,6 +488,15 @@ fn write(source: &str, seed: u64, config: Config, made: &mut dyn FnMut(&Edit, &s
         }
         if dice.upto(20) == 0 {
             edits = vec![Edit::InsertToRight { at }];
+            keeps = true;
+        }
+        if dice.upto(20) == 0 {
+            edits = vec![Edit::InsertTab { at }];
+            keeps = true;
+        }
+        let aside = block.filter(|b| view.source[b.range.clone()].starts_with("#align("));
+        if let Some(b) = aside.filter(|_| dice.upto(3) == 0) {
+            edits = vec![Edit::GoOnSide { block: b.index }];
             keeps = true;
         }
         if !view.sections.is_empty() && dice.upto(10) == 0 {

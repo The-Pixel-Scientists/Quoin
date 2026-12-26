@@ -58,6 +58,7 @@ fn places(edit: &mut Edit) -> Option<(Becomes, Vec<&mut usize>)> {
         | Edit::InsertSpace { at, .. }
         | Edit::InsertBlanks { at, .. }
         | Edit::InsertToRight { at }
+        | Edit::InsertTab { at }
         | Edit::InsertData { at, .. }
         | Edit::AddChapter { at, .. }
         | Edit::IncludeFile { at, .. } => (Becomes::Nothing, vec![at]),
@@ -95,6 +96,7 @@ fn touched(doc: &Document, edit: &Edit, at: &[usize]) -> Vec<usize> {
         Edit::SetBlockKind {
             kind: Kind::Paragraph,
             block,
+            ..
         } if doc.prompt_level(block).is_none() => Vec::new(),
         Edit::SetBlockKind { block, .. } => vec![block],
         Edit::SetQuotation { first, last, .. } | Edit::SetSide { first, last, .. } => {

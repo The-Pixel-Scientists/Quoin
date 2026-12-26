@@ -13,7 +13,7 @@ use super::{MAX_DEPTH, Target, Word, equations};
 use crate::letters;
 use crate::model::{
     Align, BOXES, Block, Captioned, Form, Inline, Mark, PageSize, Space, boxed_item, named,
-    own_name, plain, settle_gaps, take_box, without_mark,
+    own_name, plain, settle_gaps, settle_tabs, take_box, without_mark,
 };
 use crate::notes::Kind;
 use crate::omml;
@@ -255,10 +255,16 @@ impl Word<'_> {
         if was_index || was_works {
             line.open.push((Wrap::Dropped, Vec::new()));
         }
+        // In a heading, a list or a cell one is no more than a space.
+        let words = matches!(role, Role::Body | Role::Own(_)) && self.depth <= 3;
+        let keeps = words && self.list_of(style.as_deref(), settings).is_none();
+        let outside = std::mem::replace(&mut self.keeps_tabs, keeps);
         self.runs(node, &mut line, 0);
+        self.keeps_tabs = outside;
         line.signs_alone();
         line.close_to(0);
         settle_gaps(&mut line.done);
+        settle_tabs(&mut line.done);
         for f in &mut self.fields {
             f.wraps = 0;
         }
@@ -448,10 +454,16 @@ impl Word<'_> {
                 let body = without_mark(runs, Mark::Strong);
                 // Zero is the title, until all the headings are known.
                 let level = if let Role::Heading(l) = role { l } else { 0 };
-                if level == 0 && plain(&body).chars().any(char::is_alphanumeric) {
+                if plain(&body).chars().any(char::is_alphanumeric) {
                     let own = settings.and_then(|s| Look::read(None, Some(s)).align);
                     let align = own.or_else(|| self.styles.look(style?).align);
-                    self.centred_title |= align == Some(Align::Centre);
+                    if level == 0 {
+                        self.centred_title |= align == Some(Align::Centre);
+                    } else {
+                        let align = align.filter(|a| *a != Align::Left);
+                        let same = self.heading_sides.entry(level).or_insert(align);
+                        *same = same.filter(|_| *same == align);
+                    }
                 }
                 let label = (!bookmarks.is_empty())
                     .then(|| self.label(&plain(&body), Target::Place, &bookmarks));

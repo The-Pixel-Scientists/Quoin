@@ -311,6 +311,16 @@ it('has a line to write on in a file with nothing in it', () => {
   expect(toSourceRange(built, 1, 1)).toEqual({ from: 0, to: 0 });
 });
 
+it('writes after a tab at the end of a paragraph, not in the code that stands for it (issue #437)', () => {
+  const text = (text: string, start: number, end: number, exact: boolean) => ({ type: 'text' as const, text, range: { start, end }, exact, marks: [] });
+  const source = '10:00\\u{9}\n';
+  const view: EditorView = { source, blocks: [{ index: 0, kind: { type: 'paragraph' }, range: { start: 0, end: 11 }, depth: 0, inlines: [text('10:00', 0, 5, true), text('\t', 5, 10, false), text(' ', 10, 11, false)] }] };
+  const built = build(view);
+  expect(built.doc.textContent).toBe('10:00\t');
+  expect(toPm(built, 10)).toBe(7);
+  expect(toSource(built, 7)).toBe(10);
+});
+
 describe('reach', () => {
   const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('Two  brown foxes, 👩‍🚒 end')])]);
   const text = doc.textContent;
